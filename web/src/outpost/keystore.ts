@@ -61,20 +61,49 @@ function wrap(st: Stored): Identity {
 
 let cached: Promise<Identity> | null = null
 
-/** This browser's identity, created on first use. One browser profile is one client. */
+function rawKey(): Stored {
+  const priv = x25519.utils.randomSecretKey()
+  return { kind: 'raw', priv, pub: x25519.getPublicKey(priv) }
+}
+
+/** Stores the identity and proves it comes back, because a key that is lost on reload is worse than none. */
+async function persist(st: Stored): Promise<boolean> {
+  try {
+    await kvSet('identity', st)
+    const back = await kvGet<Stored>('identity')
+    return !!back && hex(back.pub) === hex(st.pub)
+  } catch {
+    return false
+  }
+}
+
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+
+let cached: Promise<Identity> | null = null
+
+/**
+ * This browser's identity, created on first use. One browser profile is one client.
+ *
+ * The preferred key is a non-extractable WebCrypto key. Some browsers (WebKit, so Safari) can
+ * make one but cannot store it, and would then start every page load with a new identity. So
+ * the key is only kept if it survives a round trip through storage; otherwise a raw key is
+ * used, which every browser can store.
+ */
 export function loadIdentity(): Promise<Identity> {
   return (cached ??= (async () => {
-    const existing = await kvGet<Stored>('identity')
+    const existing = await kvGet<Stored>('identity').catch(() => undefined)
     if (existing) return wrap(existing)
-    let st: Stored
+    let st: Stored | null = null
     try {
       const kp = (await crypto.subtle.generateKey({ name: 'X25519' }, false, ['deriveBits'])) as CryptoKeyPair
       st = { kind: 'webcrypto', privateKey: kp.privateKey, pub: new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)) }
     } catch {
-      const priv = x25519.utils.randomSecretKey()
-      st = { kind: 'raw', priv, pub: x25519.getPublicKey(priv) }
+      // No X25519 in WebCrypto here.
     }
-    await kvSet('identity', st)
+    if (!st || !(await persist(st))) {
+      st = rawKey()
+      if (!(await persist(st))) throw new Error('this browser will not store data for this site')
+    }
     return wrap(st)
   })().catch((e) => {
     cached = null
