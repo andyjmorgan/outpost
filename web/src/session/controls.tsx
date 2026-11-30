@@ -2,6 +2,7 @@
 // Each item type and request kind has one here; anything else falls to <Unknown>, which the
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
+import { Diagram } from './Diagram'
 import { Children, createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -104,6 +105,38 @@ function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
   return <SentImage path={decodeURI(src.replace(/^file:\/\//, ''))} load={load} label={alt} wide />
 }
 
+/**
+ * An SVG the agent wrote into its reply. It is shown through an <img>, where a browser draws
+ * the picture and runs none of it: no script, no outside requests, no access to the page.
+ */
+function Drawing({ source }: { source: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [big, setBig] = useState(false)
+  const [showSource, setShowSource] = useState(false)
+  useEffect(() => {
+    const u = URL.createObjectURL(new Blob([source.trim()], { type: 'image/svg+xml' }))
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [source])
+  if (!url) return <pre>{source}</pre>
+  return (
+    <div className="my-2" data-shape-part="drawing">
+      <button type="button" onClick={() => setBig(true)} aria-label="Open the drawing" className="block w-full cursor-zoom-in rounded-md border border-border bg-card p-3">
+        <img src={url} alt="A drawing in the reply" className="mx-auto max-h-96 max-w-full" />
+      </button>
+      {showSource && <pre>{source}</pre>}
+      <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
+        {showSource ? 'Hide source' : 'Source'}
+      </button>
+      {big && (
+        <button type="button" onClick={() => setBig(false)} aria-label="Close the drawing" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center bg-background/95 p-4">
+          <img src={url} alt="A drawing in the reply" className="max-h-full max-w-full" />
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Markdown as the assistant writes it. Nothing here runs HTML from the text. */
 export function Prose({ text, className }: { text: string; className?: string }) {
   return (
@@ -112,7 +145,17 @@ export function Prose({ text, className }: { text: string; className?: string })
         remarkPlugins={[remarkGfm]}
         // Keep file paths as they are written; everything else goes through the usual filter.
         urlTransform={(url, key) => (key === 'src' && !/^[a-z][a-z0-9+.-]*:/i.test(url.replace(/^file:/i, '')) ? url : defaultUrlTransform(url))}
-        components={{ img: ({ src, alt }) => <ReplyImage src={typeof src === 'string' ? src : undefined} alt={alt} /> }}
+        components={{
+          img: ({ src, alt }) => <ReplyImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
+          // A fenced block marked as mermaid is drawn as the diagram it describes.
+          pre: ({ children, ...rest }) => {
+            const code = Children.toArray(children)[0] as { props?: { className?: string; children?: unknown } } | undefined
+            if (code?.props?.className?.includes('language-mermaid')) return <Diagram source={String(code.props.children ?? '')} />
+            // An SVG written straight into the reply is drawn too, as a picture.
+            if (code?.props?.className?.includes('language-svg') && /<svg[\s>]/i.test(String(code.props.children ?? ''))) return <Drawing source={String(code.props.children ?? '')} />
+            return <pre {...rest}>{children}</pre>
+          },
+        }}
       >
         {text}
       </Markdown>

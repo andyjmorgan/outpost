@@ -1,0 +1,189 @@
+// A Mermaid diagram in an agent's reply, after Fabric's (shared/markdown/MermaidDiagram.tsx):
+// the library is fetched on first use, its output is sanitised before it touches the page,
+// renders are cached by source and theme, and the source stays one tap away. It differs in
+// colour: the diagram is drawn in Outpost's own palette, read from the page's tokens.
+
+import { memo, useEffect, useState } from 'react'
+import DOMPurify from 'dompurify'
+import { useTheme } from '../theme'
+
+type Result = { status: 'ready'; svg: string } | { status: 'error'; message: string }
+
+// Rendered this page load, by theme and source: a block that is unmounted and mounted again
+// (a long conversation re-rendering) shows at once and nothing is drawn twice.
+const cache = new Map<string, Result>()
+let initialised: string | null = null
+
+function hash(text: string) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(36)
+}
+
+/** Mermaid's colours from the page's own tokens, so a diagram belongs to the theme it is in. */
+function palette() {
+  const css = getComputedStyle(document.documentElement)
+  const v = (name: string) => css.getPropertyValue(name).trim()
+  return {
+    background: v('--card'),
+    primaryColor: v('--elevated'),
+    primaryTextColor: v('--foreground'),
+    primaryBorderColor: v('--border-strong'),
+    secondaryColor: v('--accent-subtle'),
+    secondaryTextColor: v('--foreground'),
+    secondaryBorderColor: v('--accent'),
+    tertiaryColor: v('--card'),
+    tertiaryTextColor: v('--foreground'),
+    tertiaryBorderColor: v('--border'),
+    lineColor: v('--muted-foreground'),
+    textColor: v('--foreground'),
+    mainBkg: v('--elevated'),
+    nodeBorder: v('--border-strong'),
+    clusterBkg: v('--card'),
+    clusterBorder: v('--border'),
+    titleColor: v('--foreground'),
+    edgeLabelBackground: v('--card'),
+    // sequence diagrams
+    actorBkg: v('--elevated'),
+    actorBorder: v('--border-strong'),
+    actorTextColor: v('--foreground'),
+    actorLineColor: v('--border-strong'),
+    signalColor: v('--muted-foreground'),
+    signalTextColor: v('--foreground'),
+    labelBoxBkgColor: v('--elevated'),
+    labelBoxBorderColor: v('--border-strong'),
+    labelTextColor: v('--foreground'),
+    loopTextColor: v('--muted-foreground'),
+    noteBkgColor: v('--accent-subtle'),
+    noteBorderColor: v('--accent'),
+    noteTextColor: v('--foreground'),
+    activationBkgColor: v('--accent-subtle'),
+    activationBorderColor: v('--accent'),
+    // state, class, er, gantt, pie
+    labelColor: v('--foreground'),
+    altBackground: v('--card'),
+    classText: v('--foreground'),
+    attributeBackgroundColorOdd: v('--card'),
+    attributeBackgroundColorEven: v('--elevated'),
+    sectionBkgColor: v('--elevated'),
+    altSectionBkgColor: v('--card'),
+    gridColor: v('--border'),
+    taskBkgColor: v('--accent'),
+    taskBorderColor: v('--accent-strong'),
+    taskTextColor: v('--on-accent'),
+    taskTextDarkColor: v('--foreground'),
+    doneTaskBkgColor: v('--border-strong'),
+    doneTaskBorderColor: v('--border-strong'),
+    activeTaskBkgColor: v('--accent-subtle'),
+    activeTaskBorderColor: v('--accent'),
+    critBkgColor: v('--danger'),
+    critBorderColor: v('--danger'),
+    todayLineColor: v('--info'),
+    pie1: v('--accent'),
+    pie2: v('--info'),
+    pie3: v('--success'),
+    pie4: v('--plum'),
+    pie5: v('--warning'),
+    pie6: v('--danger'),
+    pieStrokeColor: v('--card'),
+    pieOuterStrokeColor: v('--border'),
+    pieTitleTextColor: v('--foreground'),
+    pieSectionTextColor: v('--on-accent'),
+    pieLegendTextColor: v('--foreground'),
+    fontSize: '13px',
+  }
+}
+
+async function render(source: string, theme: string, id: string) {
+  const { default: mermaid } = await import('mermaid')
+  if (initialised !== theme) {
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      themeVariables: palette(),
+      fontFamily: 'inherit',
+      // Both switches: the unified renderer reads the top one, the old flowchart renderer its
+      // own. With HTML labels on, node text comes out as <foreignObject>, which the sanitiser
+      // drops, so the nodes would be empty.
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
+    })
+    initialised = theme
+  }
+  const { svg } = await mermaid.render(id, source)
+  return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true, html: true }, FORBID_TAGS: ['script', 'iframe', 'object', 'embed'] })
+}
+
+const explain = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error)
+  // Mermaid's parse errors start with the useful line and go on with a dump of tokens.
+  return message.split('\n').slice(0, 2).join(' ').trim() || 'unknown error'
+}
+
+export const Diagram = memo(function Diagram({ source, streaming = false }: { source: string; streaming?: boolean }) {
+  const theme = useTheme()
+  const text = source.trim()
+  const key = `${theme}\n${text}`
+  const [done, setDone] = useState<{ key: string; result: Result } | null>(null)
+  const [showSource, setShowSource] = useState(false)
+  const [big, setBig] = useState(false)
+  const cached = cache.get(key)
+  // Whatever was drawn last stays up while a new version is on its way, so nothing blanks.
+  const state: Result | { status: 'loading' } = done?.key === key ? done.result : (cached ?? done?.result ?? { status: 'loading' })
+  const pending = !cached && done?.key !== key
+
+  useEffect(() => {
+    if (!pending) return
+    let live = true
+    // While the reply is still being written the block changes many times a second, and is
+    // rarely a whole diagram yet: draw once it has rested.
+    const timer = setTimeout(
+      () =>
+        render(text, theme, `diagram-${hash(key)}`).then(
+          (svg) => {
+            const result: Result = { status: 'ready', svg }
+            cache.set(key, result)
+            if (live) setDone({ key, result })
+          },
+          (e: unknown) => {
+            const result: Result = { status: 'error', message: explain(e) }
+            if (!streaming) cache.set(key, result)
+            if (live) setDone({ key, result })
+          },
+        ),
+      streaming ? 600 : 50,
+    )
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [key, text, theme, pending, streaming])
+
+  return (
+    <div className="my-2" data-shape-part="diagram">
+      {state.status === 'ready' && (
+        // The markup is Mermaid's own output in strict mode, sanitised above.
+        <button type="button" onClick={() => setBig(true)} aria-label="Open the diagram" className="block w-full cursor-zoom-in overflow-x-auto rounded-md border border-border bg-card p-3 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: state.svg }} />
+      )}
+      {state.status === 'loading' && <div className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">Drawing the diagram…</div>}
+      {(showSource || state.status === 'error') && <pre>{text}</pre>}
+      {state.status === 'error' && !streaming && (
+        <p className="mt-1 text-xs text-danger" role="alert">
+          The diagram did not draw: {state.message}
+        </p>
+      )}
+      {state.status === 'ready' && (
+        <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
+          {showSource ? 'Hide source' : 'Source'}
+        </button>
+      )}
+      {big && state.status === 'ready' && (
+        <button type="button" onClick={() => setBig(false)} aria-label="Close the diagram" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center overflow-auto bg-background/95 p-4 [&_svg]:h-auto [&_svg]:max-h-full [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: state.svg }} />
+      )}
+    </div>
+  )
+})

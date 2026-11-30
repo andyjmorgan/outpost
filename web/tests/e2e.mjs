@@ -399,6 +399,9 @@ for (const engine of engines) {
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
     ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 23, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    await page.locator('[data-shape-part="diagram"] svg').first().waitFor({ timeout: 20000 })
+    ok('a mermaid block in a reply is drawn as a diagram', (await page.locator('[data-shape-part="diagram"] svg').first().innerHTML()).includes('IK handshake'))
+    ok('an svg block in a reply is drawn as a picture', (await page.locator('[data-shape-part="drawing"] img').first().evaluate((el) => el.complete && el.naturalWidth > 0)))
     // The floating control for what runs beside a conversation, and its tabbed panel.
     const pill = page.getByTestId('agents-pill')
     ok('the floating control counts sub-agents working and background tasks', (await pill.innerText()).replace(/\s+/g, ' ').trim() === '1 2')
