@@ -1,0 +1,245 @@
+// Package session is the host's record of coding sessions and the one contract every client
+// uses to watch and drive them (docs/contract.md). A harness adapter speaks the CLI's native
+// protocol; this package turns what it reports into sessions, turns, items and requests, keeps
+// them in SQLite, and publishes each change as a sequenced event.
+package session
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"time"
+)
+
+// Harnesses.
+const (
+	HarnessClaude = "claude"
+	HarnessCodex  = "codex"
+)
+
+// Session status: the state of its latest turn. Whether a CLI process is alive is not status.
+const (
+	StatusIdle     = "idle"
+	StatusStarting = "starting"
+	StatusRunning  = "running"
+	StatusWaiting  = "waiting" // on the user: an approval or a question
+	StatusFailed   = "failed"
+)
+
+// Turn status.
+const (
+	TurnQueued      = "queued"
+	TurnStarting    = "starting"
+	TurnRunning     = "running"
+	TurnWaiting     = "waiting"
+	TurnCompleted   = "completed"
+	TurnInterrupted = "interrupted"
+	TurnFailed      = "failed"
+)
+
+// Item status.
+const (
+	ItemRunning     = "running"
+	ItemWaiting     = "waiting"
+	ItemCompleted   = "completed"
+	ItemFailed      = "failed"
+	ItemInterrupted = "interrupted"
+	ItemDeclined    = "declined"
+)
+
+// Request status, and how an answer can be delivered.
+const (
+	RequestPending   = "pending"
+	RequestResolved  = "resolved"
+	RequestExpired   = "expired"
+	RequestCancelled = "cancelled"
+
+	AnswerLive    = "live"    // a callback in the running process
+	AnswerMessage = "message" // reply by sending a normal message
+	AnswerNone    = "none"
+)
+
+// Permission modes, the same four for both harnesses.
+const (
+	ModeAsk         = "ask"
+	ModeAcceptEdits = "accept-edits"
+	ModeAuto        = "auto"
+	ModeFullAccess  = "full-access"
+)
+
+// Event types. Every event carries the whole entity as it now stands.
+const (
+	EventSessionUpdated = "session.updated"
+	EventSessionRemoved = "session.removed"
+	EventTurnUpdated    = "turn.updated"
+	EventItemUpdated    = "item.updated"
+	EventRequestUpdated = "request.updated"
+)
+
+type Git struct {
+	Repo     string  `json:"repo"`
+	Branch   *string `json:"branch"`
+	Worktree *string `json:"worktree"`
+}
+
+type Failure struct {
+	Class   string     `json:"class"` // usage_limit | provider | transport | permission | unknown
+	Message string     `json:"message"`
+	ResetAt *time.Time `json:"resetAt,omitempty"`
+}
+
+type ContextUsage struct {
+	Used   int64 `json:"used"`
+	Window int64 `json:"window"`
+}
+
+type Usage struct {
+	Input      int64 `json:"input"`
+	Output     int64 `json:"output"`
+	CacheRead  int64 `json:"cacheRead"`
+	CacheWrite int64 `json:"cacheWrite"`
+	Reasoning  int64 `json:"reasoning"`
+}
+
+type PendingRef struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type BackgroundTask struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+}
+
+// Session is one conversation with a harness, in one folder on this machine.
+type Session struct {
+	ID              string           `json:"id"`
+	Harness         string           `json:"harness"`
+	NativeID        *string          `json:"nativeId"`
+	Title           *string          `json:"title"`
+	Cwd             string           `json:"cwd"`
+	Git             *Git             `json:"git"`
+	Model           *string          `json:"model"`
+	Effort          *string          `json:"effort"`
+	Mode            string           `json:"mode"`
+	Plan            bool             `json:"plan"`
+	Status          string           `json:"status"`
+	ActiveTurnID    *string          `json:"activeTurnId"`
+	PendingRequest  *PendingRef      `json:"pendingRequest"`
+	BackgroundTasks []BackgroundTask `json:"backgroundTasks"`
+	LastError       *Failure         `json:"lastError"`
+	ContextUsage    *ContextUsage    `json:"contextUsage"`
+	External        bool             `json:"external"`
+	CreatedAt       time.Time        `json:"createdAt"`
+	UpdatedAt       time.Time        `json:"updatedAt"`
+	ArchivedAt      *time.Time       `json:"archivedAt"`
+}
+
+type Turn struct {
+	ID             string     `json:"id"`
+	SessionID      string     `json:"sessionId"`
+	Ordinal        int        `json:"ordinal"`
+	Status         string     `json:"status"`
+	Trigger        string     `json:"trigger"` // user | steer | background | continuation
+	ContinuationOf *string    `json:"continuationOf"`
+	StartedAt      time.Time  `json:"startedAt"`
+	EndedAt        *time.Time `json:"endedAt"`
+	Usage          *Usage     `json:"usage"`
+	Failure        *Failure   `json:"failure"`
+}
+
+// Item is one rendered row of a conversation. Body holds the fields of its Type.
+type Item struct {
+	ID           string          `json:"id"`
+	SessionID    string          `json:"sessionId"`
+	TurnID       string          `json:"turnId"`
+	ParentItemID *string         `json:"parentItemId"`
+	Ordinal      int             `json:"ordinal"`
+	Type         string          `json:"type"`
+	Status       string          `json:"status"`
+	StartedAt    time.Time       `json:"startedAt"`
+	EndedAt      *time.Time      `json:"endedAt"`
+	NativeID     *string         `json:"nativeId"`
+	Body         json.RawMessage `json:"body"`
+}
+
+type Option struct {
+	Decision string `json:"decision"` // accept | accept_session | decline | cancel
+	Label    string `json:"label"`
+	Warning  string `json:"warning,omitempty"`
+}
+
+type Question struct {
+	ID       string           `json:"id"`
+	Text     string           `json:"text"`
+	Header   string           `json:"header,omitempty"`
+	Options  []QuestionOption `json:"options"`
+	Multi    bool             `json:"multi"`
+	FreeText bool             `json:"freeText"`
+}
+
+type QuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+type Resolution struct {
+	Decision string              `json:"decision,omitempty"`
+	Answers  map[string][]string `json:"answers,omitempty"`
+	Feedback string              `json:"feedback,omitempty"`
+	By       string              `json:"by"` // user | host | harness
+	At       time.Time           `json:"at"`
+}
+
+// Request is something the harness is waiting on the user for.
+type Request struct {
+	ID         string          `json:"id"`
+	SessionID  string          `json:"sessionId"`
+	TurnID     string          `json:"turnId"`
+	ItemID     string          `json:"itemId"`
+	NativeID   string          `json:"-"`
+	Kind       string          `json:"kind"` // command | file_change | tool | question | elicitation | plan
+	Status     string          `json:"status"`
+	Title      string          `json:"title"`
+	Detail     json.RawMessage `json:"detail"`
+	Options    []Option        `json:"options"`
+	Questions  []Question      `json:"questions"`
+	Answer     string          `json:"answer"`
+	Resolution *Resolution     `json:"resolution"`
+	CreatedAt  time.Time       `json:"createdAt"`
+}
+
+// Event is one committed change: the entity as it now stands.
+type Event struct {
+	Seq       int64           `json:"seq"`
+	At        time.Time       `json:"at"`
+	CommandID *string         `json:"commandId"`
+	Type      string          `json:"type"`
+	SessionID string          `json:"sessionId"`
+	Entity    json.RawMessage `json:"entity"`
+}
+
+// Command is every mutation a client can ask for. ID is the client's idempotency key.
+type Command struct {
+	ID        string          `json:"id"`
+	SessionID string          `json:"sessionId,omitempty"`
+	Op        string          `json:"op"`
+	Args      json.RawMessage `json:"args,omitempty"`
+}
+
+// newID returns a time-ordered id (UUIDv7) with a prefix, so ids sort by creation.
+func newID(prefix string) string {
+	var b [16]byte
+	binary.BigEndian.PutUint64(b[:8], uint64(time.Now().UnixMilli())<<16)
+	if _, err := rand.Read(b[6:]); err != nil {
+		panic(err)
+	}
+	b[6] = (b[6] & 0x0f) | 0x70
+	b[8] = (b[8] & 0x3f) | 0x80
+	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+func ptr[T any](v T) *T { return &v }

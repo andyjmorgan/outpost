@@ -1,0 +1,391 @@
+package session
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Store is the SQLite database. The entity tables are the truth; the event log is a tail kept
+// for resume and command retries.
+type Store struct{ db *sql.DB }
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS turns_session ON turns (session_id, ordinal);
+CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, ordinal INTEGER NOT NULL, native_id TEXT, status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS items_session ON items (session_id, ordinal);
+CREATE INDEX IF NOT EXISTS items_native ON items (session_id, native_id);
+CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, native_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS requests_session ON requests (session_id, status);
+CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, session_id TEXT NOT NULL, type TEXT NOT NULL, command_id TEXT, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_session ON events (session_id, seq);
+CREATE TABLE IF NOT EXISTS receipts (command_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, op TEXT NOT NULL, result_seq INTEGER NOT NULL, accepted_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL, process_bound INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS outbox_status ON outbox (status);
+`
+
+// Open opens (and creates) the database at path.
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)")
+	if err != nil {
+		return nil, err
+	}
+	// One connection: every write is one transaction at a time, and reads see what was committed.
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schemaSQL); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// Receipt records that a command was accepted, and the sequence its changes ended at.
+type Receipt struct {
+	CommandID string
+	SessionID string
+	Op        string
+	ResultSeq int64
+}
+
+// Effect is a side effect to carry out after the commit. A process-bound effect is tied to the
+// harness process that was running when it was recorded: if that process is gone, it is
+// cancelled, never sent again.
+type Effect struct {
+	ID           string
+	SessionID    string
+	Kind         string
+	ProcessBound bool
+	Payload      json.RawMessage
+}
+
+// Write is one transaction. Changes holds *Session, *Turn, *Item, *Request (upserts, in the
+// order their events should appear) and Removed (a session deleted).
+type Write struct {
+	Receipt *Receipt
+	Changes []any
+	Effects []Effect
+}
+
+// Removed deletes a session and everything in it.
+type Removed struct{ SessionID string }
+
+// ErrDuplicateCommand: the command id already has a receipt.
+var ErrDuplicateCommand = errors.New("command already recorded")
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+// Commit applies a write atomically and returns the events it produced, in order.
+func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC()
+	var commandID *string
+	if w.Receipt != nil {
+		commandID = &w.Receipt.CommandID
+		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO receipts (command_id, session_id, op, result_seq, accepted_at) VALUES (?,?,?,0,?)`,
+			w.Receipt.CommandID, w.Receipt.SessionID, w.Receipt.Op, ts(now))
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, ErrDuplicateCommand
+		}
+	}
+	events := make([]Event, 0, len(w.Changes))
+	for _, c := range w.Changes {
+		var typ, sessionID string
+		var payload []byte
+		switch v := c.(type) {
+		case *Session:
+			typ, sessionID = EventSessionUpdated, v.ID
+			payload, _ = json.Marshal(v)
+			_, err = tx.ExecContext(ctx, `INSERT INTO sessions (id, harness, status, payload) VALUES (?,?,?,?)
+				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.Harness, v.Status, payload)
+		case *Turn:
+			typ, sessionID = EventTurnUpdated, v.SessionID
+			payload, _ = json.Marshal(v)
+			_, err = tx.ExecContext(ctx, `INSERT INTO turns (id, session_id, ordinal, status, payload) VALUES (?,?,?,?,?)
+				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.Ordinal, v.Status, payload)
+		case *Item:
+			typ, sessionID = EventItemUpdated, v.SessionID
+			payload, _ = json.Marshal(v)
+			_, err = tx.ExecContext(ctx, `INSERT INTO items (id, session_id, turn_id, ordinal, native_id, status, payload) VALUES (?,?,?,?,?,?,?)
+				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.TurnID, v.Ordinal, v.NativeID, v.Status, payload)
+		case *Request:
+			typ, sessionID = EventRequestUpdated, v.SessionID
+			payload, _ = json.Marshal(v)
+			_, err = tx.ExecContext(ctx, `INSERT INTO requests (id, session_id, native_id, status, payload) VALUES (?,?,?,?,?)
+				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.NativeID, v.Status, payload)
+		case Removed:
+			typ, sessionID = EventSessionRemoved, v.SessionID
+			payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
+			for _, table := range []string{"turns", "items", "requests", "outbox"} {
+				if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
+					return nil, err
+				}
+			}
+			_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, v.SessionID)
+		default:
+			return nil, fmt.Errorf("session store: cannot write %T", c)
+		}
+		if err != nil {
+			return nil, err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO events (at, session_id, type, command_id, payload) VALUES (?,?,?,?,?)`,
+			ts(now), sessionID, typ, commandID, payload)
+		if err != nil {
+			return nil, err
+		}
+		seq, _ := res.LastInsertId()
+		events = append(events, Event{Seq: seq, At: now, CommandID: commandID, Type: typ, SessionID: sessionID, Entity: payload})
+	}
+	for _, e := range w.Effects {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, session_id, kind, process_bound, status, payload, created_at) VALUES (?,?,?,?,'pending',?,?)`,
+			e.ID, e.SessionID, e.Kind, e.ProcessBound, string(e.Payload), ts(now)); err != nil {
+			return nil, err
+		}
+	}
+	if w.Receipt != nil {
+		seq, err := headTx(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE receipts SET result_seq = ? WHERE command_id = ?`, seq, w.Receipt.CommandID); err != nil {
+			return nil, err
+		}
+	}
+	return events, tx.Commit()
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func headTx(ctx context.Context, q querier) (int64, error) {
+	var seq sql.NullInt64
+	// sqlite_sequence holds the highest sequence ever issued, even after old events are pruned.
+	err := q.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name = 'events'`).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq.Int64, err
+}
+
+// Head is the sequence of the latest event ever committed.
+func (s *Store) Head(ctx context.Context) (int64, error) { return headTx(ctx, s.db) }
+
+// Tail is the oldest sequence still in the log (0 when the log is empty).
+func (s *Store) Tail(ctx context.Context) (int64, error) {
+	var seq sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT MIN(seq) FROM events`).Scan(&seq)
+	return seq.Int64, err
+}
+
+// GetReceipt returns the receipt for a command id, or nil.
+func (s *Store) GetReceipt(ctx context.Context, commandID string) (*Receipt, error) {
+	r := Receipt{CommandID: commandID}
+	err := s.db.QueryRowContext(ctx, `SELECT session_id, op, result_seq FROM receipts WHERE command_id = ?`, commandID).Scan(&r.SessionID, &r.Op, &r.ResultSeq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &r, err
+}
+
+func queryPayloads[T any](ctx context.Context, db *sql.DB, query string, args ...any) ([]*T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*T
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		v := new(T)
+		if err := json.Unmarshal([]byte(payload), v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func one[T any](list []*T, err error) (*T, error) {
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return list[0], nil
+}
+
+func (s *Store) Session(ctx context.Context, id string) (*Session, error) {
+	return one(queryPayloads[Session](ctx, s.db, `SELECT payload FROM sessions WHERE id = ?`, id))
+}
+
+func (s *Store) Sessions(ctx context.Context) ([]*Session, error) {
+	return queryPayloads[Session](ctx, s.db, `SELECT payload FROM sessions ORDER BY id`)
+}
+
+func (s *Store) Turn(ctx context.Context, id string) (*Turn, error) {
+	return one(queryPayloads[Turn](ctx, s.db, `SELECT payload FROM turns WHERE id = ?`, id))
+}
+
+func (s *Store) Turns(ctx context.Context, sessionID string) ([]*Turn, error) {
+	return queryPayloads[Turn](ctx, s.db, `SELECT payload FROM turns WHERE session_id = ? ORDER BY ordinal`, sessionID)
+}
+
+// Items returns up to limit items with ordinal below before (0: the newest), oldest first.
+func (s *Store) Items(ctx context.Context, sessionID string, before, limit int) ([]*Item, error) {
+	if before <= 0 {
+		before = 1 << 60
+	}
+	items, err := queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE session_id = ? AND ordinal < ? ORDER BY ordinal DESC LIMIT ?`, sessionID, before, limit)
+	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
+		items[i], items[j] = items[j], items[i]
+	}
+	return items, err
+}
+
+func (s *Store) Item(ctx context.Context, id string) (*Item, error) {
+	return one(queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE id = ?`, id))
+}
+
+func (s *Store) ItemByNative(ctx context.Context, sessionID, nativeID string) (*Item, error) {
+	return one(queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE session_id = ? AND native_id = ?`, sessionID, nativeID))
+}
+
+func (s *Store) OpenItems(ctx context.Context, sessionID string) ([]*Item, error) {
+	return queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE session_id = ? AND status IN ('running','waiting') ORDER BY ordinal`, sessionID)
+}
+
+func (s *Store) Request(ctx context.Context, id string) (*Request, error) {
+	r, err := one(queryPayloads[Request](ctx, s.db, `SELECT payload FROM requests WHERE id = ?`, id))
+	if r != nil {
+		err = s.db.QueryRowContext(ctx, `SELECT native_id FROM requests WHERE id = ?`, id).Scan(&r.NativeID)
+	}
+	return r, err
+}
+
+func (s *Store) RequestByNative(ctx context.Context, sessionID, nativeID string) (*Request, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM requests WHERE session_id = ? AND native_id = ? ORDER BY id DESC LIMIT 1`, sessionID, nativeID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.Request(ctx, id)
+}
+
+func (s *Store) Requests(ctx context.Context, sessionID string, onlyPending bool) ([]*Request, error) {
+	q := `SELECT id FROM requests WHERE session_id = ?`
+	if onlyPending {
+		q += ` AND status = 'pending'`
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY id`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	out := make([]*Request, 0, len(ids))
+	for _, id := range ids {
+		r, err := s.Request(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// MaxOrdinals returns the highest turn and item ordinals in a session.
+func (s *Store) MaxOrdinals(ctx context.Context, sessionID string) (turn, item int, err error) {
+	var t, i sql.NullInt64
+	if err = s.db.QueryRowContext(ctx, `SELECT MAX(ordinal) FROM turns WHERE session_id = ?`, sessionID).Scan(&t); err != nil {
+		return
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT MAX(ordinal) FROM items WHERE session_id = ?`, sessionID).Scan(&i)
+	return int(t.Int64), int(i.Int64), err
+}
+
+// EventsAfter returns events with seq above after, for one session ("" for all), oldest first.
+func (s *Store) EventsAfter(ctx context.Context, sessionID string, after int64, limit int) ([]Event, error) {
+	q, args := `SELECT seq, at, session_id, type, command_id, payload FROM events WHERE seq > ?`, []any{after}
+	if sessionID != "" {
+		q += ` AND session_id = ?`
+		args = append(args, sessionID)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY seq LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		var at, payload string
+		var cmd sql.NullString
+		if err := rows.Scan(&e.Seq, &at, &e.SessionID, &e.Type, &cmd, &payload); err != nil {
+			return nil, err
+		}
+		e.At, _ = time.Parse(time.RFC3339Nano, at)
+		if cmd.Valid {
+			e.CommandID = &cmd.String
+		}
+		e.Entity = json.RawMessage(payload)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// PruneEvents drops events older than keep, always leaving the newest one so Head stays known.
+func (s *Store) PruneEvents(ctx context.Context, keep time.Duration) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE at < ? AND seq < (SELECT MAX(seq) FROM events)`, ts(time.Now().Add(-keep)))
+	return err
+}
+
+// PendingEffects returns the outbox rows not yet carried out.
+func (s *Store) PendingEffects(ctx context.Context) ([]Effect, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, session_id, kind, process_bound, payload FROM outbox WHERE status = 'pending' ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Effect
+	for rows.Next() {
+		var e Effect
+		var payload string
+		if err := rows.Scan(&e.ID, &e.SessionID, &e.Kind, &e.ProcessBound, &payload); err != nil {
+			return nil, err
+		}
+		e.Payload = json.RawMessage(payload)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// FinishEffect marks an outbox row done, failed or cancelled.
+func (s *Store) FinishEffect(ctx context.Context, id, status string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET status = ? WHERE id = ?`, status, id)
+	return err
+}

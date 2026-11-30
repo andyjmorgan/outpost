@@ -1,0 +1,539 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fake is a harness that does what the test tells it and records what it was asked.
+type fake struct {
+	steer bool
+	mu    sync.Mutex
+	rts   []*fakeRuntime
+}
+
+func (f *fake) Harness() string            { return "fake" }
+func (f *fake) Capabilities() Capabilities { return Capabilities{Steer: f.steer} }
+func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
+	rt := &fakeRuntime{events: make(chan AdapterEvent, 64), session: s}
+	f.mu.Lock()
+	f.rts = append(f.rts, rt)
+	f.mu.Unlock()
+	return rt, nil
+}
+
+func (f *fake) last() *fakeRuntime {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.rts) == 0 {
+		return nil
+	}
+	return f.rts[len(f.rts)-1]
+}
+
+type fakeRuntime struct {
+	events  chan AdapterEvent
+	session Session
+	mu      sync.Mutex
+	calls   []string
+	answers []Answer
+}
+
+func (r *fakeRuntime) record(call string) {
+	r.mu.Lock()
+	r.calls = append(r.calls, call)
+	r.mu.Unlock()
+}
+func (r *fakeRuntime) Calls() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.calls...)
+}
+func (r *fakeRuntime) Events() <-chan AdapterEvent  { return r.events }
+func (r *fakeRuntime) StartTurn(in TurnInput) error { r.record("start:" + in.Text); return nil }
+func (r *fakeRuntime) Steer(in TurnInput) error     { r.record("steer:" + in.Text); return nil }
+func (r *fakeRuntime) Interrupt() error             { r.record("interrupt"); return nil }
+func (r *fakeRuntime) Answer(id string, a Answer) error {
+	r.mu.Lock()
+	r.answers = append(r.answers, a)
+	r.mu.Unlock()
+	r.record("answer:" + id + ":" + a.Decision)
+	return nil
+}
+func (r *fakeRuntime) Configure(c Config) error { r.record("configure:" + c.Mode); return nil }
+func (r *fakeRuntime) StopTask(id string) error { r.record("stop:" + id); return nil }
+func (r *fakeRuntime) Close() error             { r.record("close"); return nil }
+
+type rig struct {
+	t     *testing.T
+	ctx   context.Context
+	store *Store
+	svc   *Service
+	fake  *fake
+	n     int
+}
+
+func newRig(t *testing.T, steer bool) *rig {
+	t.Helper()
+	store, err := Open(filepath.Join(t.TempDir(), "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	f := &fake{steer: steer}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	return &rig{t: t, ctx: ctx, store: store, svc: New(store, f), fake: f}
+}
+
+func (r *rig) cmd(session, op string, args any) (int64, error) {
+	r.n++
+	raw, _ := json.Marshal(args)
+	return r.svc.Execute(r.ctx, Command{ID: "cmd-" + op + "-" + string(rune('a'+r.n)), SessionID: session, Op: op, Args: raw})
+}
+
+func (r *rig) must(seq int64, err error) int64 {
+	r.t.Helper()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return seq
+}
+
+// until waits for the session to satisfy pred. It follows committed events, never a sleep.
+func (r *rig) until(id string, what string, pred func(*Session) bool) *Session {
+	r.t.Helper()
+	sub, _, _, err := r.svc.Watch(r.ctx)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer sub.Close()
+	for {
+		s, err := r.store.Session(r.ctx, id)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if s != nil && pred(s) {
+			return s
+		}
+		select {
+		case <-sub.C:
+		case <-r.ctx.Done():
+			r.t.Fatalf("timed out waiting for %s; session is %+v", what, s)
+		}
+	}
+}
+
+func (r *rig) untilCalls(n int) *fakeRuntime {
+	r.t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		if rt := r.fake.last(); rt != nil && len(rt.Calls()) >= n {
+			return rt
+		}
+		select {
+		case <-deadline:
+			r.t.Fatalf("the harness was never called %d times", n)
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+}
+
+func (r *rig) start(prompt string) string {
+	r.t.Helper()
+	id := newID("ses")
+	r.must(r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "fake", "cwd": "/work", "prompt": prompt, "messageId": "msg-" + id}))
+	return id
+}
+
+func code(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
+}
+
+func TestATurnFromPromptToAnswerToEnd(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("list the files")
+	rt := r.untilCalls(1)
+	if got := rt.Calls()[0]; got != "start:list the files" {
+		t.Fatalf("the harness got %q", got)
+	}
+	if rt.session.Mode != ModeFullAccess {
+		t.Fatalf("default mode is %q, want full access", rt.session.Mode)
+	}
+
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-1"), Model: ptr("m-1")}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	// Streaming text is the same item again with more of it.
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a1", Type: "assistant_message", Status: ItemRunning, Body: body(map[string]any{"text": "I will", "streaming": true})}}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a1", Type: "assistant_message", Status: ItemCompleted, Body: body(map[string]any{"text": "I will look.", "streaming": false})}}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "c1", Type: "command", Status: ItemRunning, Body: body(map[string]any{"command": "ls"})}}
+	rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "n-req-1", Kind: "command", Title: "Run ls",
+		Options: []Option{{Decision: "accept", Label: "Allow"}, {Decision: "decline", Label: "Deny"}}}}
+
+	s := r.until(id, "the session to wait on the user", func(s *Session) bool { return s.Status == StatusWaiting })
+	if s.PendingRequest == nil || s.PendingRequest.Kind != "command" || s.NativeID == nil || *s.NativeID != "native-1" {
+		t.Fatalf("waiting session: %+v", s)
+	}
+	reqID := s.PendingRequest.ID
+
+	// A decision the request does not offer is refused, and so is anything for another session.
+	if _, err := r.cmd(id, "request.answer", map[string]any{"requestId": reqID, "decision": "accept_session"}); code(err) != "invalid" {
+		t.Fatalf("an option the harness did not offer: %v", err)
+	}
+	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": reqID, "decision": "accept"}))
+	rt = r.untilCalls(2)
+	if got := rt.Calls()[1]; got != "answer:n-req-1:accept" {
+		t.Fatalf("the harness got %q", got)
+	}
+	// First answer wins; the second is told what was decided.
+	_, err := r.cmd(id, "request.answer", map[string]any{"requestId": reqID, "decision": "decline"})
+	var conflict *Error
+	if !errors.As(err, &conflict) || conflict.Code != "conflict" || conflict.Resolution == nil || conflict.Resolution.Decision != "accept" {
+		t.Fatalf("a second answer: %v", err)
+	}
+	r.until(id, "the session to run again", func(s *Session) bool { return s.Status == StatusRunning && s.PendingRequest == nil })
+
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted, Usage: &Usage{Input: 10, Output: 5}}
+	s = r.until(id, "the turn to end", func(s *Session) bool { return s.Status == StatusIdle })
+	if s.ActiveTurnID != nil {
+		t.Fatalf("idle session still has an active turn")
+	}
+
+	items, _ := r.store.Items(r.ctx, id, 0, 50)
+	var types []string
+	for _, it := range items {
+		types = append(types, it.Type+":"+it.Status)
+	}
+	want := []string{"user_message:completed", "assistant_message:completed", "command:completed", "request:completed"}
+	if len(types) != len(want) {
+		t.Fatalf("items: %v", types)
+	}
+	for i := range want {
+		if types[i] != want[i] {
+			t.Fatalf("items: %v, want %v", types, want)
+		}
+	}
+	// The prompt is the item the client named, so its optimistic bubble and the record are one.
+	if items[0].ID != "msg-"+id {
+		t.Fatalf("the prompt's id is %q", items[0].ID)
+	}
+	turns, _ := r.store.Turns(r.ctx, id)
+	if len(turns) != 1 || turns[0].Status != TurnCompleted || turns[0].Usage == nil || turns[0].Usage.Input != 10 {
+		t.Fatalf("turns: %+v", turns[0])
+	}
+}
+
+func TestARetriedCommandDoesNothingTwice(t *testing.T) {
+	r := newRig(t, false)
+	id := newID("ses")
+	args, _ := json.Marshal(map[string]any{"sessionId": id, "harness": "fake", "cwd": "/work", "prompt": "hello"})
+	cmd := Command{ID: "one-command", Op: "session.start", Args: args}
+	first, err := r.svc.Execute(r.ctx, cmd)
+	r.must(first, err)
+	second, err := r.svc.Execute(r.ctx, cmd)
+	r.must(second, err)
+	if first != second {
+		t.Fatalf("a retry returned sequence %d, the original %d", second, first)
+	}
+	r.untilCalls(1)
+	send, _ := json.Marshal(map[string]any{"text": "again", "messageId": "m-2"})
+	rt := r.fake.last()
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	for range 3 {
+		r.must(r.svc.Execute(r.ctx, Command{ID: "send-once", SessionID: id, Op: "turn.send", Args: send}))
+	}
+	r.untilCalls(2)
+	time.Sleep(20 * time.Millisecond) // give a wrongly repeated start time to show up
+	if calls := r.fake.last().Calls(); len(calls) != 2 {
+		t.Fatalf("the harness was called %v", calls)
+	}
+	if _, err := r.svc.Execute(r.ctx, Command{ID: "send-once", SessionID: "another", Op: "turn.send", Args: send}); code(err) != "conflict" {
+		t.Fatalf("a command id reused for another session: %v", err)
+	}
+}
+
+func TestAMessageDuringATurnQueuesOrSteers(t *testing.T) {
+	// A harness that cannot take a message mid-turn: it waits its turn.
+	r := newRig(t, false)
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "second"}))
+	if calls := rt.Calls(); len(calls) != 1 {
+		t.Fatalf("a queued message reached the harness early: %v", calls)
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	rt = r.untilCalls(2)
+	if got := rt.Calls()[1]; got != "start:second" {
+		t.Fatalf("the queued message went as %q", got)
+	}
+	turns, _ := r.store.Turns(r.ctx, id)
+	if len(turns) != 2 || turns[0].Status != TurnCompleted || turns[1].Status != TurnStarting {
+		t.Fatalf("turns: %s %s", turns[0].Status, turns[1].Status)
+	}
+
+	// A harness that can: it goes straight in.
+	r = newRig(t, true)
+	id = r.start("first")
+	rt = r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "also this"}))
+	rt = r.untilCalls(2)
+	if got := rt.Calls()[1]; got != "steer:also this" {
+		t.Fatalf("the steer went as %q", got)
+	}
+	if turns, _ := r.store.Turns(r.ctx, id); len(turns) != 1 {
+		t.Fatalf("a steer made a new turn")
+	}
+}
+
+func TestSubscribeGivesASnapshotOrAReplay(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("hello")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a1", Type: "assistant_message", Status: ItemRunning, Body: body(map[string]any{"text": "hi"})}}
+	r.until(id, "the first item", func(s *Session) bool {
+		items, _ := r.store.Items(r.ctx, id, 0, 10)
+		return s.Status == StatusRunning && len(items) == 2
+	})
+
+	// A new client: a snapshot, then live events from there.
+	sub, snap, replay, err := r.svc.Subscribe(r.ctx, id, 0)
+	if err != nil || snap == nil || replay != nil {
+		t.Fatalf("first subscribe: %v %v %v", snap, replay, err)
+	}
+	if snap.Session.Status != StatusRunning || len(snap.Items) < 2 || len(snap.Turns) != 1 {
+		t.Fatalf("snapshot: %+v with %d items", snap.Session, len(snap.Items))
+	}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a1", Type: "assistant_message", Status: ItemCompleted, Body: body(map[string]any{"text": "hi there"})}}
+	var live Event
+	for live = range sub.C {
+		if live.Seq > snap.Seq {
+			break
+		}
+	}
+	var item Item
+	json.Unmarshal(live.Entity, &item)
+	if live.Type != EventItemUpdated || item.Status != ItemCompleted {
+		t.Fatalf("live event: %s %+v", live.Type, item)
+	}
+	sub.Close()
+
+	// A client that was away briefly: just what it missed.
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	sub, snap, replay, err = r.svc.Subscribe(r.ctx, id, live.Seq)
+	if err != nil || snap != nil || len(replay) == 0 {
+		t.Fatalf("resume: %v %d %v", snap, len(replay), err)
+	}
+	for _, e := range replay {
+		if e.Seq <= live.Seq || e.SessionID != id {
+			t.Fatalf("replayed an event it already had or another session's: %+v", e)
+		}
+	}
+	sub.Close()
+
+	// A cursor from another database, or too far behind: a snapshot.
+	for _, after := range []int64{1 << 40} {
+		sub, snap, _, err = r.svc.Subscribe(r.ctx, id, after)
+		if err != nil || snap == nil {
+			t.Fatalf("subscribe after %d: %v %v", after, snap, err)
+		}
+		sub.Close()
+	}
+	if _, _, _, err := r.svc.Subscribe(r.ctx, "missing", 0); code(err) != "not_found" {
+		t.Fatalf("subscribing to a session that does not exist: %v", err)
+	}
+}
+
+func TestASlowSubscriberIsCutOffNotWaitedFor(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("go")
+	rt := r.untilCalls(1)
+	slow, _, _, err := r.svc.Subscribe(r.ctx, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	for i := 0; i < SubscriberBudget+50; i++ {
+		rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a1", Type: "assistant_message", Status: ItemRunning, Body: body(map[string]int{"n": i})}}
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	// The session finished although nobody read the slow subscriber.
+	r.until(id, "the turn to end", func(s *Session) bool { return s.Status == StatusIdle })
+	if !slow.Lost() {
+		t.Fatal("a subscriber that never read was not cut off")
+	}
+}
+
+func TestTheHarnessStartsWorkByItselfAndExits(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("run it in the background")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTasks, Tasks: []BackgroundTask{{ID: "t1", Kind: "command", Title: "sleep 60"}}}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	s := r.until(id, "idle with a task", func(s *Session) bool { return s.Status == StatusIdle && len(s.BackgroundTasks) == 1 })
+	if s.ActiveTurnID != nil {
+		t.Fatal("still has a turn")
+	}
+	// The task finishes and the harness picks the conversation up without a prompt.
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a9", Type: "assistant_message", Status: ItemRunning, Body: body(map[string]string{"text": "it finished"})}}
+	r.until(id, "a turn the harness started", func(s *Session) bool { return s.Status == StatusRunning })
+	turns, _ := r.store.Turns(r.ctx, id)
+	if len(turns) != 2 || turns[1].Trigger != "background" {
+		t.Fatalf("turns: %+v", turns)
+	}
+	// The process dies mid-turn: nothing is left running or pending.
+	rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "q", Kind: "command", Title: "x"}}
+	r.until(id, "waiting", func(s *Session) bool { return s.Status == StatusWaiting })
+	close(rt.events)
+	s = r.until(id, "settled after the exit", func(s *Session) bool { return s.Status == StatusIdle })
+	if s.PendingRequest != nil || len(s.BackgroundTasks) != 0 {
+		t.Fatalf("after exit: %+v", s)
+	}
+	open, _ := r.store.OpenItems(r.ctx, id)
+	pending, _ := r.store.Requests(r.ctx, id, true)
+	if len(open) != 0 || len(pending) != 0 {
+		t.Fatalf("left open: %d items, %d requests", len(open), len(pending))
+	}
+	// The next message opens a new process.
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "still there?"}))
+	deadline := time.After(5 * time.Second)
+	for r.fake.last() == rt {
+		select {
+		case <-deadline:
+			t.Fatal("no new process was opened")
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+}
+
+func TestRecoverAfterARestart(t *testing.T) {
+	r := newRig(t, false)
+	// One session waiting on an approval, one on a question.
+	approval := r.start("needs approval")
+	rt1 := r.untilCalls(1)
+	rt1.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt1.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "c", Type: "command", Status: ItemRunning, Body: body(map[string]string{"command": "make"})}}
+	rt1.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "r1", Kind: "command", Title: "Run make"}}
+	r.until(approval, "waiting", func(s *Session) bool { return s.Status == StatusWaiting })
+
+	question := r.start("needs an answer")
+	deadline := time.After(5 * time.Second)
+	for r.fake.last() == rt1 || len(r.fake.last().Calls()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("second session never started")
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+	rt2 := r.fake.last()
+	rt2.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt2.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "r2", Kind: "question", Title: "Which?",
+		Questions: []Question{{ID: "q1", Text: "Which database?", Options: []QuestionOption{{Label: "Postgres"}, {Label: "SQLite"}}}}}}
+	q := r.until(question, "waiting", func(s *Session) bool { return s.Status == StatusWaiting })
+	questionID := q.PendingRequest.ID
+
+	// The agent restarts: a new service over the same database, and no processes.
+	f2 := &fake{}
+	svc := New(r.store, f2)
+	if err := svc.Recover(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.svc, r.fake = svc, f2
+
+	a, _ := r.store.Session(r.ctx, approval)
+	if a.Status != StatusIdle || a.ActiveTurnID != nil || a.PendingRequest != nil {
+		t.Fatalf("the approval session after restart: %+v", a)
+	}
+	reqs, _ := r.store.Requests(r.ctx, approval, false)
+	if len(reqs) != 1 || reqs[0].Status != RequestExpired || reqs[0].Answer != AnswerNone {
+		t.Fatalf("the approval after restart: %+v", reqs[0])
+	}
+	if open, _ := r.store.OpenItems(r.ctx, approval); len(open) != 0 {
+		t.Fatalf("%d items still open", len(open))
+	}
+	if _, err := r.cmd(approval, "request.answer", map[string]any{"requestId": reqs[0].ID, "decision": "accept"}); code(err) != "conflict" {
+		t.Fatalf("answering an expired approval: %v", err)
+	}
+	if effects, _ := r.store.PendingEffects(r.ctx); len(effects) != 0 {
+		t.Fatalf("%d effects would be sent again", len(effects))
+	}
+
+	// The question is still there, and answering it sends a message to a new process.
+	qs, _ := r.store.Session(r.ctx, question)
+	if qs.Status != StatusIdle || qs.PendingRequest == nil || qs.PendingRequest.ID != questionID {
+		t.Fatalf("the question session after restart: %+v", qs)
+	}
+	r.must(r.cmd(question, "request.answer", map[string]any{"requestId": questionID, "answers": map[string][]string{"q1": {"SQLite"}}}))
+	rt := r.untilCalls(1)
+	if got := rt.Calls()[0]; got != "start:Which database? SQLite" {
+		t.Fatalf("the answer went as %q", got)
+	}
+	qs = r.until(question, "a new turn", func(s *Session) bool { return s.Status == StatusStarting })
+	if qs.PendingRequest != nil {
+		t.Fatal("the answered question is still pending")
+	}
+}
+
+func TestSessionCommands(t *testing.T) {
+	r := newRig(t, false)
+	if _, err := r.cmd("", "session.start", map[string]any{"harness": "nope", "cwd": "/w"}); code(err) != "unavailable" {
+		t.Fatalf("a harness that is not installed: %v", err)
+	}
+	if _, err := r.cmd("", "session.start", map[string]any{"harness": "fake", "cwd": "relative"}); code(err) != "invalid" {
+		t.Fatalf("a relative folder: %v", err)
+	}
+	id := newID("ses")
+	r.must(r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "fake", "cwd": "/w", "mode": ModeAsk}))
+	s, _ := r.store.Session(r.ctx, id)
+	if s.Status != StatusIdle || s.Mode != ModeAsk || r.fake.last() != nil {
+		t.Fatalf("a session started without a prompt: %+v", s)
+	}
+	r.must(r.cmd(id, "session.rename", map[string]any{"title": "  Fix the build "}))
+	r.must(r.cmd(id, "session.configure", map[string]any{"mode": ModeAcceptEdits, "model": "m-2"}))
+	if _, err := r.cmd(id, "session.configure", map[string]any{"mode": "anything"}); code(err) != "invalid" {
+		t.Fatalf("an unknown mode: %v", err)
+	}
+	if _, err := r.cmd(id, "turn.interrupt", nil); code(err) != "conflict" {
+		t.Fatalf("interrupting nothing: %v", err)
+	}
+	s, _ = r.store.Session(r.ctx, id)
+	if *s.Title != "Fix the build" || s.Mode != ModeAcceptEdits || *s.Model != "m-2" {
+		t.Fatalf("after rename and configure: %+v", s)
+	}
+	r.must(r.cmd(id, "session.archive", nil))
+	if s, _ = r.store.Session(r.ctx, id); s.ArchivedAt == nil {
+		t.Fatal("not archived")
+	}
+	sub, _, sessions, err := r.svc.Watch(r.ctx)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("watch: %d %v", len(sessions), err)
+	}
+	r.must(r.cmd(id, "session.delete", nil))
+	if e := <-sub.C; e.Type != EventSessionRemoved || e.SessionID != id {
+		t.Fatalf("watchers were told %s", e.Type)
+	}
+	sub.Close()
+	if s, _ = r.store.Session(r.ctx, id); s != nil {
+		t.Fatal("still there after delete")
+	}
+	if _, err := r.cmd(id, "turn.send", map[string]any{"text": "hi"}); code(err) != "not_found" {
+		t.Fatalf("a message to a deleted session: %v", err)
+	}
+}
