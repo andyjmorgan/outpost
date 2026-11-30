@@ -11,7 +11,7 @@ import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { listRelayHosts, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
-import { relativeTime, absoluteTime } from '../lib'
+import { cn, relativeTime, absoluteTime } from '../lib'
 
 const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px'
 
@@ -101,8 +101,28 @@ export function MachinesPage() {
               }
             />
           )}
-          {rows?.map((row) => (
-            <ListRow key={row.hostId} cols={COLS} onClick={() => navigate(`/machines/${encodeURIComponent(row.hostId)}`)}>
+          {rows?.map((row) => [
+            // Phone: one compact line per machine.
+            <button
+              key={row.hostId + 'm'}
+              type="button"
+              onClick={() => navigate(`/machines/${encodeURIComponent(row.hostId)}`)}
+              className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left active:bg-elevated md:hidden"
+            >
+              <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', row.online ? 'bg-accent/10 text-accent' : 'bg-elevated text-muted-foreground')}>
+                <Server className="size-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold leading-5">{row.label}</span>
+                <span className="block truncate text-xs leading-4 text-muted-foreground">{[system(row), row.agentVersion ? `agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ')}</span>
+              </span>
+              <span className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold', row.online ? 'text-success' : 'text-muted-foreground')}>
+                <span className="size-1.5 rounded-full bg-current" />
+                {row.online ? 'Online' : 'Offline'}
+              </span>
+            </button>,
+            <div key={row.hostId} className="hidden md:block">
+            <ListRow cols={COLS} onClick={() => navigate(`/machines/${encodeURIComponent(row.hostId)}`)}>
               <div className="flex min-w-0 items-center gap-3">
                 <IconTile icon={Server} tone={row.online ? 'accent' : 'muted'} />
                 <Primary title={row.label} subtitle={row.agentVersion ? `Agent ${row.agentVersion}` : undefined} />
@@ -119,7 +139,8 @@ export function MachinesPage() {
                 </span>
               </Cell>
             </ListRow>
-          ))}
+            </div>,
+          ])}
         </ListRows>
       </ListCard>
       {adding && <AddMachineDialog onClose={() => setAdding(false)} />}

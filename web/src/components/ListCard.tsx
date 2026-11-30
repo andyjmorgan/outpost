@@ -25,7 +25,7 @@ export function ListCard({ className, ...props }: HTMLAttributes<HTMLDivElement>
 export function ListBar({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3 text-xs text-muted-foreground', className)}
+      className={cn('flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2 text-xs text-muted-foreground md:px-5 md:py-3', className)}
       {...props}
     />
   )
