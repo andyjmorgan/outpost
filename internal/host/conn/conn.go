@@ -4,6 +4,11 @@
 // re-authenticates, 4403 (revoked) and 4409 (replaced by another connection of this device)
 // stop. Processes and terminals live in the agent, not the connection, so they survive all of
 // this; their channels end with the socket and are re-opened by process.reattach.
+//
+// Text frames on this socket are the control plane's JSON-RPC, in the clear. Binary frames are
+// opaque: they belong to clients' encrypted channels and go to Config.Peers untouched. In
+// production the control plane gets an empty Router, so it can route to this machine but can
+// neither read nor run anything on it.
 package conn
 
 import (
@@ -20,7 +25,6 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/andyjmorgan/outpost/internal/host/channel"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -62,8 +66,12 @@ type Config struct {
 	// Tokens is nil only for the dev hub (--insecure-no-auth).
 	Tokens TokenSource
 	// Fatal reports a token error that retrying cannot fix (a revoked refresh token).
-	Fatal  func(error) bool
+	Fatal func(error) bool
+	// Router answers the control plane's own JSON-RPC calls. Leave it nil outside tests: the
+	// agent's methods belong to paired clients (Peers), not to the control plane.
 	Router *rpc.Router
+	// Peers receives the binary frames of clients' encrypted channels (nil: refused).
+	Peers PeerFrames
 	// Hello builds host.hello for each connection.
 	Hello     func() wire.HostHelloParams
 	UserAgent string
@@ -80,6 +88,16 @@ type Config struct {
 
 	Logf    func(format string, args ...any)
 	OnState func(state string, err error)
+}
+
+// PeerFrames is the far side of the clients' encrypted channels (peer.Table).
+type PeerFrames interface {
+	// Attach is called when a socket opens; send writes one binary frame on it.
+	Attach(send func([]byte) error)
+	// HandleFrame takes one binary frame. It must not block.
+	HandleFrame(frame []byte)
+	// Detach is called when the socket ends: every channel on it is gone.
+	Detach()
 }
 
 // Client is the reconnecting connection.
@@ -232,22 +250,29 @@ func (c *Client) once(ctx context.Context) (connected bool, err error) {
 	c.cfg.OnState(StateConnected, nil)
 
 	sctx, scancel := context.WithCancel(ctx)
-	s := &session{c: c, ws: ws, ctx: sctx, cancel: scancel, pending: map[string]chan *wire.Message{},
-		ordered: make(chan func(), 4096)}
-	s.mux = channel.NewMux(s)
+	s := &session{c: c, ws: ws, ctx: sctx, cancel: scancel}
+	s.ep = rpc.NewEndpoint(sctx, c.cfg.Router, s.write)
+	s.ep.Logf = c.cfg.Logf
+	s.ep.Local = s.local
 	s.lastRecv.Store(time.Now().UnixNano())
 	c.current.Store(s)
+	if c.cfg.Peers != nil {
+		c.cfg.Peers.Attach(s.writeBinary)
+	}
 	defer func() {
 		c.current.CompareAndSwap(s, nil)
 		scancel()
-		s.mux.Close()
+		if c.cfg.Peers != nil {
+			c.cfg.Peers.Detach()
+		}
+		s.ep.Mux.Close()
 		ws.CloseNow()
 	}()
 
 	if err := s.Notify(wire.MethodHostHello, c.cfg.Hello()); err != nil {
 		return true, err
 	}
-	go s.orderedWorker()
+	go s.ep.Run()
 	go s.pingLoop()
 	if c.cfg.Tokens != nil {
 		go s.authLoop()
@@ -271,13 +296,10 @@ type session struct {
 	ws     *websocket.Conn
 	ctx    context.Context
 	cancel context.CancelFunc
-	mux    *channel.Mux
+	ep     *rpc.Endpoint
 
 	wmu      sync.Mutex
-	pmu      sync.Mutex
-	pending  map[string]chan *wire.Message
 	lastRecv atomic.Int64
-	ordered  chan func()
 	fatal    atomic.Pointer[error]
 }
 
@@ -297,42 +319,24 @@ func (s *session) write(msg *wire.Message) error {
 	return nil
 }
 
-// Notify sends a notification (channel.Sender).
-func (s *session) Notify(method string, params any) error {
-	msg, err := wire.NewNotification(method, params)
-	if err != nil {
+// writeBinary sends one opaque frame of a client's encrypted channel.
+func (s *session) writeBinary(frame []byte) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
+	defer cancel()
+	if err := s.ws.Write(ctx, websocket.MessageBinary, frame); err != nil {
+		s.cancel()
 		return err
 	}
-	return s.write(msg)
+	return nil
 }
 
-// call sends a request and waits for its answer.
+// Notify sends a notification.
+func (s *session) Notify(method string, params any) error { return s.ep.Notify(method, params) }
+
 func (s *session) call(ctx context.Context, method string, params any) (*wire.Message, error) {
-	msg, id, err := wire.NewRequest(method, params)
-	if err != nil {
-		return nil, err
-	}
-	ch := make(chan *wire.Message, 1)
-	s.pmu.Lock()
-	s.pending[id] = ch
-	s.pmu.Unlock()
-	defer func() {
-		s.pmu.Lock()
-		delete(s.pending, id)
-		s.pmu.Unlock()
-	}()
-	if err := s.write(msg); err != nil {
-		return nil, err
-	}
-	select {
-	case resp := <-ch:
-		if resp.Error != nil {
-			return resp, resp.Error
-		}
-		return resp, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return s.ep.Call(ctx, method, params)
 }
 
 func (s *session) readLoop() error {
@@ -343,7 +347,11 @@ func (s *session) readLoop() error {
 		}
 		s.lastRecv.Store(time.Now().UnixNano())
 		if typ != websocket.MessageText {
-			_ = s.write(wire.NewError(nil, wire.Errorf(wire.CodeInvalidRequest, "binary frames are not part of the protocol")))
+			if s.c.cfg.Peers != nil {
+				s.c.cfg.Peers.HandleFrame(data)
+			} else {
+				_ = s.write(wire.NewError(nil, wire.Errorf(wire.CodeInvalidRequest, "binary frames are not part of the protocol")))
+			}
 			continue
 		}
 		var msg wire.Message
@@ -357,115 +365,17 @@ func (s *session) readLoop() error {
 			}
 			continue
 		}
-		s.dispatch(&msg)
+		s.ep.Dispatch(&msg)
 	}
 }
 
-func (s *session) dispatch(msg *wire.Message) {
-	if msg.IsResponse() {
-		s.pmu.Lock()
-		ch := s.pending[msg.IDString()]
-		s.pmu.Unlock()
-		if ch != nil {
-			ch <- msg
-		}
-		return
+// local answers the control plane's host.ping; everything else goes to the router.
+func (s *session) local(msg *wire.Message) bool {
+	if msg.Method != wire.MethodHostPing {
+		return false
 	}
-	switch msg.Method {
-	case wire.MethodStreamData:
-		var p wire.StreamDataParams
-		if json.Unmarshal(msg.Params, &p) == nil {
-			s.mux.HandleData(p)
-		}
-		return
-	case wire.MethodStreamEof:
-		var p wire.StreamEOFParams
-		if json.Unmarshal(msg.Params, &p) == nil {
-			s.mux.HandleEOF(p)
-		}
-		return
-	case wire.MethodStreamError:
-		var p wire.StreamErrorParams
-		if json.Unmarshal(msg.Params, &p) == nil {
-			s.mux.HandleError(p)
-		}
-		return
-	case wire.MethodStreamAck:
-		var p wire.StreamACKParams
-		if json.Unmarshal(msg.Params, &p) == nil {
-			s.mux.HandleAck(p)
-		}
-		return
-	case wire.MethodHostPing:
-		if msg.IsRequest() {
-			s.answer(msg, wire.HostPingResult{At: now()}, nil)
-		}
-		return
-	}
-	h, inline, ok := s.c.cfg.Router.Lookup(msg.Method)
-	if !ok {
-		if msg.IsRequest() {
-			text := "method not found: " + msg.Method
-			for _, r := range wire.Reserved {
-				if r == msg.Method {
-					text = msg.Method + " is not implemented by this agent version"
-				}
-			}
-			_ = s.write(wire.NewError(msg.ID, wire.Errorf(wire.CodeMethodNotFound, "%s", text)))
-		}
-		return
-	}
-	call := &rpc.Call{Ctx: s.ctx, Method: msg.Method, Params: msg.Params, Mux: s.mux}
-	run := func() {
-		defer func() {
-			if r := recover(); r != nil {
-				s.c.cfg.Logf("%s panicked: %v", msg.Method, r)
-				s.answer(msg, nil, fmt.Errorf("internal error in %s", msg.Method))
-			}
-		}()
-		res, err := h(call)
-		s.answer(msg, res, err)
-		if err == nil {
-			call.RunAfter()
-		}
-	}
-	if inline {
-		select {
-		case s.ordered <- run:
-		case <-s.ctx.Done():
-		}
-		return
-	}
-	go run()
-}
-
-// orderedWorker runs inline methods one at a time in arrival order, off the read loop, so a
-// child that stops reading stdin cannot stall acks and pings.
-func (s *session) orderedWorker() {
-	for {
-		select {
-		case f := <-s.ordered:
-			f()
-		case <-s.ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *session) answer(msg *wire.Message, result any, err error) {
-	if !msg.IsRequest() {
-		return
-	}
-	if err != nil {
-		_ = s.write(wire.NewError(msg.ID, rpc.AsWireError(err)))
-		return
-	}
-	resp, merr := wire.NewResult(msg.ID, result)
-	if merr != nil {
-		_ = s.write(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "marshal result: %v", merr)))
-		return
-	}
-	_ = s.write(resp)
+	s.ep.Answer(msg, wire.HostPingResult{At: now()}, nil)
+	return true
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }

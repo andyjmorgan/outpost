@@ -28,6 +28,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/install"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
+	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/process"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -41,6 +42,8 @@ Usage:
   outpost-host enrol      sign this machine in (device code) and register it
   outpost-host install    run the agent as a user service (systemd --user / launchd)
   outpost-host run        run the agent in the foreground
+  outpost-host pair       print a single-use link that pairs one browser with this machine
+  outpost-host peers      list paired browsers; "peers approve <id>" and "peers revoke <id>"
   outpost-host status     enrolment, service and connection state
   outpost-host logs       the service's log (-f to follow)
   outpost-host unenrol    revoke the sign-in, remove the service and local state
@@ -68,6 +71,10 @@ func main() {
 		err = cmdInstall(args)
 	case "uninstall":
 		err = cmdUninstall(args)
+	case "pair":
+		err = cmdPair(args)
+	case "peers":
+		err = cmdPeers(args)
 	case "status":
 		err = cmdStatus(args)
 	case "logs":
@@ -255,7 +262,11 @@ func cmdRun(args []string) error {
 		}
 		target = *hub
 		if dev == nil {
-			dev = &config.Device{DeviceID: "dev-" + wire.NewUUID()}
+			id, err := devDeviceID(dir, true)
+			if err != nil {
+				return err
+			}
+			dev = &config.Device{DeviceID: id}
 		}
 		log.Printf("dev mode: no authentication, hub %s", target)
 	default:
@@ -288,8 +299,17 @@ func cmdRun(args []string) error {
 	a := agent.New(agent.Options{DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin})
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
+	// The agent's methods are served to paired clients over their encrypted channels. The
+	// control plane's socket gets no router: it can relay to this machine, not run things on it.
+	store := &peer.Store{Dir: dir}
+	static, err := store.Identity()
+	if err != nil {
+		return err
+	}
+	peers := &peer.Table{HostID: dev.DeviceID, Static: static, Store: store, Router: a.Router,
+		Info: func() any { return a.Hello() }, Logf: log.Printf}
 	client := conn.New(conn.Config{
-		URL: target, DeviceID: dev.DeviceID, Tokens: tokens, Router: a.Router, Hello: a.Hello, UserAgent: userAgent(),
+		URL: target, DeviceID: dev.DeviceID, Tokens: tokens, Peers: peers, Hello: a.SafeHello, UserAgent: userAgent(),
 		Fatal: func(err error) bool { return errors.Is(err, enrol.ErrRevoked) || errors.Is(err, config.ErrNoToken) },
 		Logf:  log.Printf,
 		OnState: func(state string, err error) {
@@ -305,7 +325,8 @@ func cmdRun(args []string) error {
 			_ = config.SaveStatus(dir, status)
 		},
 	})
-	a.SetNotifier(client.Notify)
+	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
+	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	log.Printf("outpost-host %s: device %s, connecting to %s", version, dev.DeviceID, target)
@@ -459,4 +480,128 @@ func cmdUnenrol(_ []string) error {
 	}
 	fmt.Printf("unenrolled device %s; delete it in the web app to remove it there too\n", dev.DeviceID)
 	return nil
+}
+
+// devDeviceID is the device id of a machine that is not enrolled (dev mode): kept in the state
+// directory so pairings survive a restart. create makes one when there is none.
+func devDeviceID(dir string, create bool) (string, error) {
+	path := filepath.Join(dir, "dev-device-id")
+	if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) != "" {
+		return strings.TrimSpace(string(data)), nil
+	}
+	if !create {
+		return "", errors.New("this machine is not enrolled: run `outpost-host enrol` first")
+	}
+	id := "dev-" + wire.NewUUID()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return id, os.WriteFile(path, []byte(id+"\n"), 0o600)
+}
+
+// localDevice is this machine's device id and control plane, enrolled or dev.
+func localDevice(dir string) (id, controlPlane string, err error) {
+	if dev, derr := config.LoadDevice(dir); derr == nil {
+		return dev.DeviceID, pick(os.Getenv("OUTPOST_CONTROL_PLANE"), dev.ControlPlane, config.DefaultControlPlane), nil
+	}
+	id, err = devDeviceID(dir, false)
+	return id, pick(os.Getenv("OUTPOST_CONTROL_PLANE"), config.DefaultControlPlane), err
+}
+
+func parseScopes(s string) ([]string, error) {
+	if s == "" || s == "all" {
+		return peer.AllScopes, nil
+	}
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		ok := false
+		for _, known := range peer.AllScopes {
+			ok = ok || part == known
+		}
+		if !ok {
+			return nil, fmt.Errorf("unknown scope %q (have: %s)", part, strings.Join(peer.AllScopes, ", "))
+		}
+		out = append(out, part)
+	}
+	return out, nil
+}
+
+func cmdPair(args []string) error {
+	fs := flag.NewFlagSet("pair", flag.ExitOnError)
+	scopes := fs.String("scopes", "all", "what the paired browser may do: a comma list of "+strings.Join(peer.AllScopes, ", "))
+	ttl := fs.Duration("ttl", 10*time.Minute, "how long the link stays valid")
+	web := fs.String("web", "", "base URL of the web client (default: the control plane)")
+	_ = fs.Parse(args)
+	dir, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	id, controlPlane, err := localDevice(dir)
+	if err != nil {
+		return err
+	}
+	granted, err := parseScopes(*scopes)
+	if err != nil {
+		return err
+	}
+	store := &peer.Store{Dir: dir}
+	static, err := store.Identity()
+	if err != nil {
+		return err
+	}
+	token, err := store.NewToken(granted, *ttl)
+	if err != nil {
+		return err
+	}
+	// The link's fragment carries the host key and the token. Browsers never send a fragment
+	// to the server, so the control plane sees neither.
+	fmt.Printf("Open this link in the browser you want to pair. It works once and expires in %s.\n\n  %s\n\n",
+		ttl.String(), peer.PairingLink(pick(*web, controlPlane), id, static.Public, token))
+	fmt.Printf("It grants: %s\n", strings.Join(granted, ", "))
+	return nil
+}
+
+func cmdPeers(args []string) error {
+	dir, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	store := &peer.Store{Dir: dir}
+	if len(args) == 0 || args[0] == "list" {
+		peers, pending := store.List()
+		if len(peers) == 0 && len(pending) == 0 {
+			fmt.Println("No paired browsers. Run `outpost-host pair` to add one.")
+			return nil
+		}
+		for _, p := range peers {
+			fmt.Printf("paired   %s  %-24s %s  (%s)\n", p.ClientID, p.Name, strings.Join(p.Scopes, ","), p.AddedAt.Format("2006-01-02"))
+		}
+		for _, p := range pending {
+			fmt.Printf("pending  %s  asked %s\n", p.ClientID, p.SeenAt.Local().Format("2006-01-02 15:04"))
+		}
+		return nil
+	}
+	fs := flag.NewFlagSet("peers "+args[0], flag.ExitOnError)
+	scopes := fs.String("scopes", "all", "scopes to grant")
+	name := fs.String("name", "", "a label for this browser")
+	_ = fs.Parse(args[1:])
+	if fs.NArg() != 1 {
+		return errors.New("usage: outpost-host peers approve|revoke <client id>")
+	}
+	switch args[0] {
+	case "approve":
+		granted, err := parseScopes(*scopes)
+		if err != nil {
+			return err
+		}
+		return store.Approve(fs.Arg(0), *name, granted)
+	case "revoke":
+		found, err := store.Revoke(fs.Arg(0))
+		if err == nil && !found {
+			err = errors.New("no paired browser with that id")
+		}
+		return err
+	}
+	return errors.New("usage: outpost-host peers [list] | approve <client id> | revoke <client id>")
 }

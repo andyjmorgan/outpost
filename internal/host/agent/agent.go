@@ -159,6 +159,16 @@ func (a *Agent) Hello() wire.HostHelloParams {
 	return h
 }
 
+// SafeHello is the host.hello the control plane gets: enough to route and to show a version,
+// and nothing that names the machine or its user. A paired client reads the full Hello from
+// host.info, inside its encrypted channel.
+func (a *Agent) SafeHello() wire.HostHelloParams {
+	return wire.HostHelloParams{
+		DeviceID: a.opts.DeviceID, InstanceID: a.instanceID, StartedAt: a.startedAt.Format(time.RFC3339Nano),
+		OS: runtime.GOOS, Arch: runtime.GOARCH, AgentVersion: a.opts.Version, Protocol: wire.Protocol,
+	}
+}
+
 // SetNotifier gives the login-link service the device socket to send host.openUrl on.
 func (a *Agent) SetNotifier(notify func(method string, params any) error) {
 	if a.OpenURL != nil {

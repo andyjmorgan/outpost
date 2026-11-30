@@ -1,0 +1,70 @@
+package peer
+
+import "github.com/andyjmorgan/outpost/internal/host/wire"
+
+// methodScope is the scope a client key needs for each routed method. A method missing from
+// this table needs ScopeAdmin, and TestEveryMethodHasAScope fails until it is listed.
+//
+// Known gap: process.stdin, process.kill and process.reattach are steer methods because a
+// Claude session is a process, but they also reach a terminal someone else opened. Scoping
+// them by the kind of process they address is still to do.
+var methodScope = map[string]string{
+	wire.MethodClaudeSessionsList:     ScopeView,
+	wire.MethodClaudeSessionsGet:      ScopeView,
+	wire.MethodClaudeSessionsHostList: ScopeView,
+	wire.MethodClaudeSessionsHistory:  ScopeView,
+	wire.MethodProcessList:            ScopeView,
+	wire.MethodTmuxList:               ScopeView,
+	wire.MethodFilesList:              ScopeView,
+	wire.MethodFilesStat:              ScopeView,
+	wire.MethodFilesRead:              ScopeView,
+	wire.MethodFilesRealpath:          ScopeView,
+	wire.MethodFilesPull:              ScopeView,
+	wire.MethodGitInfo:                ScopeView,
+	wire.MethodGitStatus:              ScopeView,
+	wire.MethodGitDiff:                ScopeView,
+	wire.MethodGitRevs:                ScopeView,
+	wire.MethodGitBranches:            ScopeView,
+	wire.MethodHostMetricsSubscribe:   ScopeView,
+	wire.MethodHostMetricsUnsubscribe: ScopeView,
+	wire.MethodHostMetricsSnapshot:    ScopeView,
+
+	wire.MethodClaudeSpawn:          ScopeSteer,
+	wire.MethodClaudeSessionsUpdate: ScopeSteer,
+	wire.MethodClaudeSessionsImport: ScopeSteer,
+	wire.MethodClaudeSessionsRemove: ScopeSteer,
+	wire.MethodCodexAttach:          ScopeSteer,
+	wire.MethodCodexDetach:          ScopeSteer,
+	wire.MethodCodexStep:            ScopeSteer,
+	wire.MethodProcessStdin:         ScopeSteer,
+	wire.MethodProcessStdinClose:    ScopeSteer,
+	wire.MethodProcessResize:        ScopeSteer,
+	wire.MethodProcessKill:          ScopeSteer,
+	wire.MethodProcessReattach:      ScopeSteer,
+	wire.MethodHttpLoopbackGet:      ScopeSteer,
+
+	wire.MethodFilesWrite:        ScopeFiles,
+	wire.MethodFilesMkdir:        ScopeFiles,
+	wire.MethodFilesRemove:       ScopeFiles,
+	wire.MethodFilesPush:         ScopeFiles,
+	wire.MethodFilesPushDone:     ScopeFiles,
+	wire.MethodGitWorktreeCreate: ScopeFiles,
+	wire.MethodGitWorktreeRemove: ScopeFiles,
+
+	wire.MethodProcessSpawn: ScopeTerminal,
+	wire.MethodTerminalOpen: ScopeTerminal,
+}
+
+// ScopeFor is the scope method needs.
+func ScopeFor(method string) string {
+	if s, ok := methodScope[method]; ok {
+		return s
+	}
+	return ScopeAdmin
+}
+
+// Listed reports whether method has an explicit scope.
+func Listed(method string) bool {
+	_, ok := methodScope[method]
+	return ok
+}
