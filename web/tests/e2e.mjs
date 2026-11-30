@@ -1,5 +1,5 @@
 // Drives the built web client in real browsers against the real server and host agent, with a
-// fake `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox]
+// stand-in `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import * as pw from 'playwright'
 
-const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox']
+const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
 const shots = process.env.SHOTS
 const port = await new Promise((res) => {
@@ -28,7 +28,7 @@ const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '
 git('init', '-q', '-b', 'main')
 git('add', '.')
 git('commit', '-q', '-m', 'first')
-const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), PATH: `${join(root, 'web/tests/fakebin')}:/usr/bin:/bin` }
+const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:/usr/bin:/bin` }
 const procs = [
   spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: 'ignore' }),
 ]
@@ -44,7 +44,16 @@ for (const engine of engines) {
     if (!pass) failed++
     console.log(`${pass ? '  ok  ' : '  FAIL'} ${engine.padEnd(9)} ${name} ${pass ? '' : detail}`)
   }
-  const browser = await pw[engine].launch()
+  let browser
+  try {
+    browser = await pw[engine].launch()
+  } catch (e) {
+    // Not run is not passed: say so loudly and fail, unless this engine was explicitly allowed to be absent.
+    const allowed = (process.env.ALLOW_MISSING ?? '').split(',').includes(engine)
+    if (!allowed) failed++
+    console.log(`  ${allowed ? 'SKIP' : 'FAIL'} ${engine.padEnd(9)} could not start: ${e.message.split('\n').find((l) => l.includes('error while loading')) ?? e.message.split('\n')[0]}`)
+    continue
+  }
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
@@ -80,32 +89,44 @@ for (const engine of engines) {
       await page.getByText(/Starts in/).filter({ hasText: '/' + name }).waitFor()
     }
     await pick('work')
-    await page.getByLabel('Permissions').selectOption('acceptEdits')
+    ok('full access is the default permission mode', (await page.getByLabel('Permissions').inputValue()) === 'full-access')
+    await page.getByLabel('Permissions').selectOption('ask')
     await page.getByLabel('First prompt').fill('what is in this folder?')
     await shot('3b-new-session')
     await page.getByRole('button', { name: 'Create' }).click()
-    await page.getByText('I will check that: what is in this folder?').waitFor()
-    await page.getByText('Claude wants to use').waitFor()
+    await page.getByText('Looking at what is in this folder?').waitFor()
+    await page.getByText('Run a command').waitFor()
     await page.getByText('Needs you').waitFor()
-    ok('prompt streamed and the tool call waits for approval', true)
+    ok('the machine started the session, streamed, and waits for approval', true)
     await shot('4-approval')
-    await page.getByRole('button', { name: 'Allow' }).click()
-    await page.getByText('Done: two files.').waitFor()
+    await page.getByRole('button', { name: 'Allow', exact: true }).click()
+    await page.getByText('Allowed', { exact: true }).waitFor()
     await page.getByText('Idle').waitFor()
-    ok('approval reached the host and the turn finished', true)
+    ok('approval reached the machine and the turn finished', true)
     await shot('5-done')
 
     // A second turn, denied this time.
     await page.getByPlaceholder('Message Claude…').fill('again')
     await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Deny' }).click()
-    await page.getByText('Understood, I will not run it.').waitFor()
-    ok('a denied tool call is not run', true)
+    await page.getByRole('button', { name: 'Deny', exact: true }).click()
+    await page.getByText('Denied', { exact: true }).first().waitFor()
+    await page.getByText('Idle').waitFor()
+    ok('a denied command is not run', (await page.locator('[data-shape="command"][data-status="failed"], [data-shape="command"][data-status="declined"]').count()) > 0)
+
+    // A second device opens the same session and sees the same conversation.
+    const other = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage()
+    await other.goto(page.url())
+    await other.getByText('Looking at what is in this folder?').waitFor()
+    await other.getByText('Looking at again').waitFor()
+    ok('a second device sees the same session', (await other.locator('[data-shape="user_message"]').count()) === 2)
+    ok('the session fits a phone', await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    if (shots) await other.screenshot({ path: join(shots, `${engine}-5c-session-phone.png`) })
+    await other.context().close()
 
     // A session in a new git worktree: the branch and folder are made on the machine.
     await page.goto(base + '/sessions')
-    await page.getByText(/[1-9]\d* running · \d+ in all/).waitFor()
-    ok('the running session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
+    await page.getByText(/\d+ running · \d+ in all/).waitFor()
+    ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
     await page.getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
@@ -124,16 +145,49 @@ for (const engine of engines) {
     // Reload: the key survives, and the session is rejoined.
     await page.reload()
     await page.getByPlaceholder('Message Claude…').waitFor()
-    await page.getByText('Idle').or(page.getByText('Working')).first().waitFor()
+    await page.getByText('Idle').waitFor()
     ok('reload reconnects with the stored key', true)
     await page.goto(base + '/sessions')
-    await page.getByText(/running/).waitFor()
+    await page.getByText(/\d+ in all/).waitFor()
     ok('no id is shown anywhere on the home screen', !(await page.locator('main').innerText()).includes('dev-'))
+
+    // The gallery: a control for every shape, and none of them the fallback.
+    await page.goto(base + '/gallery')
+    await page.getByRole('heading', { name: 'Recorded sessions' }).waitFor()
+    const drawn = await page.evaluate(() => ({
+      shapes: [...new Set([...document.querySelectorAll('[data-shape]')].map((e) => e.getAttribute('data-shape')))],
+      kinds: [...new Set([...document.querySelectorAll('[data-shape="request"]')].map((e) => e.getAttribute('data-kind')))],
+      unknown: document.querySelectorAll('[data-shape="unknown"]').length,
+      recordings: document.querySelectorAll('[data-recording]').length,
+    }))
+    const wantShapes = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'failure', 'turn', 'session-status']
+    const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
+    ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
+    ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
+    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 19, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    await page.getByRole('button', { name: 'Allow for this session' }).first().click()
+    ok('a request control answers with its decision', (await page.getByTestId('gallery-answer').innerText()).includes('accept_session'))
+    await page.getByRole('radio', { name: /SQLite on the machine/ }).first().click()
+    await page.getByRole('checkbox', { name: 'Codex' }).first().click()
+    await page.getByRole('button', { name: 'Answer', exact: true }).first().click()
+    ok('a question is answered with what was picked', (await page.getByTestId('gallery-answer').innerText()).includes('"q1":["Codex"]'))
+    await page.setViewportSize({ width: 390, height: 844 })
+    ok('the gallery fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
+    if (shots) {
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((t) => localStorage.setItem('outpost-theme', t), theme)
+        await page.reload()
+        await page.getByRole('heading', { name: 'Recorded sessions' }).waitFor()
+        await page.screenshot({ path: join(shots, `${engine}-gallery-phone-${theme}.png`), fullPage: true })
+      }
+      await page.evaluate(() => localStorage.setItem('outpost-theme', 'dark'))
+    }
+    await page.setViewportSize({ width: 1280, height: 800 })
 
     if (shots) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'light'))
       await page.goto(base + '/sessions')
-      await page.getByText(/running/).waitFor()
+      await page.getByText(/\d+ in all/).waitFor()
       await shot('6-sessions-light')
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('7-sessions-phone')
@@ -149,7 +203,10 @@ for (const engine of engines) {
       await shot('9-folder-panel-phone')
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'dark'))
     }
-    ok('no page errors', errors.length === 0, errors.join(' | '))
+    // WebKit logs the refusal to store a non-extractable key even though the keystore catches
+    // it and falls back to a raw key (the reload check above proves the fallback holds).
+    const real = errors.filter((e) => !(engine === 'webkit' && e.startsWith('DataCloneError')))
+    ok('no page errors', real.length === 0, real.join(' | '))
   } catch (e) {
     ok('suite completed', false, e.message.split('\n')[0] + (errors.length ? ' | page: ' + errors.join(' | ') : ''))
     await shot('failure')

@@ -1,0 +1,356 @@
+// The session contract (docs/contract.md) as the browser uses it. The machine owns every
+// session; this file watches the list, opens one at its newest end, follows its events, reads
+// older items a page at a time, and sends commands. It never speaks a CLI's own protocol.
+
+import { ChannelClosed, RpcError, type HostConnection } from './connection'
+import { connect } from './hosts'
+
+export type Harness = 'claude' | 'codex'
+export type Mode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
+export type SessionStatus = 'idle' | 'starting' | 'running' | 'waiting' | 'failed'
+export type TurnStatus = 'queued' | 'starting' | 'running' | 'waiting' | 'completed' | 'interrupted' | 'failed'
+export type ItemStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined'
+
+export interface Failure {
+  class: 'usage_limit' | 'provider' | 'transport' | 'permission' | 'unknown' | string
+  message: string
+  resetAt?: string
+}
+
+export interface Session {
+  id: string
+  harness: Harness
+  title: string | null
+  cwd: string
+  git: { repo: string; branch: string | null; worktree: string | null } | null
+  model: string | null
+  effort: string | null
+  mode: Mode
+  plan: boolean
+  status: SessionStatus
+  activeTurnId: string | null
+  pendingRequest: { id: string; kind: string; createdAt: string } | null
+  backgroundTasks: { id: string; kind: string; title: string }[] | null
+  lastError: Failure | null
+  contextUsage: { used: number; window: number } | null
+  external: boolean
+  createdAt: string
+  updatedAt: string
+  archivedAt: string | null
+}
+
+export interface Turn {
+  id: string
+  sessionId: string
+  ordinal: number
+  status: TurnStatus
+  trigger: 'user' | 'steer' | 'background' | 'continuation' | string
+  startedAt: string
+  endedAt: string | null
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number } | null
+  failure: Failure | null
+}
+
+export interface Item {
+  id: string
+  sessionId?: string
+  turnId?: string
+  parentItemId: string | null
+  ordinal?: number
+  type: string
+  status: ItemStatus
+  startedAt?: string
+  endedAt?: string | null
+  body: any
+}
+
+export interface RequestOption {
+  decision: 'accept' | 'accept_session' | 'decline' | 'cancel' | string
+  label: string
+  warning?: string
+}
+
+export interface Question {
+  id: string
+  text: string
+  header?: string
+  options: { label: string; description?: string }[] | null
+  multi: boolean
+  freeText: boolean
+}
+
+export interface Request {
+  id: string
+  sessionId?: string
+  turnId?: string
+  itemId?: string
+  kind: 'command' | 'file_change' | 'tool' | 'question' | 'elicitation' | 'plan' | string
+  status: 'pending' | 'resolved' | 'expired' | 'cancelled'
+  title: string
+  detail: any
+  options: RequestOption[]
+  questions: Question[]
+  answer: 'live' | 'message' | 'none'
+  resolution: { decision?: string; answers?: Record<string, string[]>; feedback?: string; by: string; at: string } | null
+  createdAt?: string
+}
+
+export interface SessionEvent {
+  seq: number
+  type: 'session.updated' | 'session.removed' | 'turn.updated' | 'item.updated' | 'request.updated'
+  sessionId: string
+  entity: any
+}
+
+interface Snapshot {
+  seq: number
+  session: Session
+  turns: Turn[]
+  items: Item[]
+  requests: Request[]
+  hasMore: boolean
+}
+
+export interface Answer {
+  decision: string
+  answers?: Record<string, string[]>
+  feedback?: string
+}
+
+/** Sends a command. The id makes a retry after a dropped connection safe: it happens once. */
+export async function command(hostId: string, op: string, sessionId: string | undefined, args: unknown): Promise<void> {
+  const cmd = { id: crypto.randomUUID(), sessionId, op, args }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await (await connect(hostId)).call('command', cmd)
+      return
+    } catch (e) {
+      if (!(e instanceof ChannelClosed) || attempt >= 2) throw e
+      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)))
+    }
+  }
+}
+
+/** What to say when a command is refused. */
+export const refusal = (e: unknown) => (e instanceof RpcError ? e.message : e instanceof ChannelClosed ? 'The machine is not reachable right now.' : ((e as Error)?.message ?? String(e)))
+
+// ---- the list of sessions on one machine ----
+
+/** Follows a machine's sessions. Calls back with the whole list on every change. */
+export function watchSessions(conn: HostConnection, onChange: (sessions: Session[]) => void): () => void {
+  const byId = new Map<string, Session>()
+  let sub = ''
+  let live = true
+  let seq = 0
+  const publish = () => live && onChange([...byId.values()])
+  const start = async () => {
+    try {
+      const res = await conn.call<{ sub: string; seq: number; sessions: Session[] }>('sessions.watch')
+      if (!live) return void conn.call('subscription.cancel', { sub: res.sub }).catch(() => {})
+      sub = res.sub
+      seq = res.seq
+      byId.clear()
+      for (const s of res.sessions) byId.set(s.id, s)
+      publish()
+    } catch {
+      // The connection closing is reported to whoever owns it.
+    }
+  }
+  const offEvents = conn.on('sessions.events', (p: { sub: string; events: SessionEvent[] }) => {
+    if (p.sub !== sub) return
+    for (const e of p.events) {
+      if (e.seq <= seq) continue
+      seq = e.seq
+      if (e.type === 'session.updated') byId.set(e.entity.id, e.entity)
+      else if (e.type === 'session.removed') byId.delete(e.sessionId)
+    }
+    publish()
+  })
+  const offClosed = conn.on('subscription.closed', (p: { sub: string }) => {
+    if (p.sub === sub) void start()
+  })
+  void start()
+  return () => {
+    live = false
+    offEvents()
+    offClosed()
+    if (sub) conn.call('subscription.cancel', { sub }).catch(() => {})
+  }
+}
+
+// ---- one open session ----
+
+export interface SessionSnapshot {
+  phase: 'loading' | 'live' | 'missing' | 'error'
+  error?: string
+  session: Session | null
+  /** In conversation order, oldest first. */
+  items: Item[]
+  turns: Map<string, Turn>
+  requests: Map<string, Request>
+  /** There are older items on the machine that have not been read. */
+  hasMore: boolean
+  loadingOlder: boolean
+}
+
+const PAGE = 100
+
+/**
+ * One session, opened at its newest end. It survives the connection dropping: on a new
+ * connection it asks only for what it missed.
+ */
+export class SessionView {
+  private session: Session | null = null
+  private items = new Map<string, Item>()
+  private turns = new Map<string, Turn>()
+  private requests = new Map<string, Request>()
+  private seq = 0
+  private hasMore = false
+  private loadingOlder = false
+  private phase: SessionSnapshot['phase'] = 'loading'
+  private error?: string
+  private listeners = new Set<() => void>()
+  private snapshot: SessionSnapshot
+  private conn?: HostConnection
+  private sub = ''
+  private detach: (() => void)[] = []
+
+  constructor(readonly sessionId: string) {
+    this.snapshot = this.build()
+  }
+
+  subscribe = (fn: () => void) => (this.listeners.add(fn), () => this.listeners.delete(fn))
+  getSnapshot = () => this.snapshot
+
+  private build(): SessionSnapshot {
+    const items = [...this.items.values()].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+    return {
+      phase: this.phase,
+      error: this.error,
+      session: this.session,
+      items,
+      turns: this.turns,
+      requests: this.requests,
+      hasMore: this.hasMore,
+      loadingOlder: this.loadingOlder,
+    }
+  }
+
+  private emit() {
+    this.snapshot = this.build()
+    this.listeners.forEach((l) => l())
+  }
+
+  /** Follows the session on this connection, from where the last one left off. */
+  attach(conn: HostConnection) {
+    this.release()
+    this.conn = conn
+    this.detach = [
+      conn.on('session.events', (p: { sub: string; events: SessionEvent[] }) => {
+        if (p.sub !== this.sub) return
+        for (const e of p.events) this.apply(e)
+        this.emit()
+      }),
+      conn.on('subscription.closed', (p: { sub: string }) => {
+        // This browser fell too far behind; pick up from the last event it has.
+        if (p.sub === this.sub) void this.open(conn)
+      }),
+    ]
+    void this.open(conn)
+  }
+
+  private async open(conn: HostConnection) {
+    try {
+      const res = await conn.call<{ sub: string; mode: 'snapshot' | 'replay'; snapshot?: Snapshot; events?: SessionEvent[] }>('session.subscribe', {
+        sessionId: this.sessionId,
+        after: this.seq,
+      })
+      if (this.conn !== conn) return void conn.call('subscription.cancel', { sub: res.sub }).catch(() => {})
+      this.sub = res.sub
+      if (res.mode === 'snapshot' && res.snapshot) {
+        const s = res.snapshot
+        this.session = s.session
+        this.items = new Map(s.items.map((i) => [i.id, i]))
+        this.turns = new Map(s.turns.map((t) => [t.id, t]))
+        this.requests = new Map(s.requests.map((r) => [r.id, r]))
+        this.seq = s.seq
+        this.hasMore = s.hasMore
+      } else {
+        for (const e of res.events ?? []) this.apply(e)
+      }
+      this.phase = 'live'
+      this.error = undefined
+    } catch (e) {
+      if (this.conn !== conn || e instanceof ChannelClosed) return
+      if (e instanceof RpcError && e.code === 404) this.phase = 'missing'
+      else {
+        this.phase = this.session ? 'live' : 'error'
+        this.error = refusal(e)
+      }
+    }
+    this.emit()
+  }
+
+  private apply(e: SessionEvent) {
+    if (e.seq <= this.seq) return
+    this.seq = e.seq
+    switch (e.type) {
+      case 'session.updated':
+        this.session = e.entity
+        break
+      case 'session.removed':
+        this.session = null
+        this.phase = 'missing'
+        break
+      case 'turn.updated':
+        this.turns = new Map(this.turns).set(e.entity.id, e.entity)
+        break
+      case 'item.updated':
+        this.items.set(e.entity.id, e.entity)
+        break
+      case 'request.updated':
+        this.requests = new Map(this.requests).set(e.entity.id, e.entity)
+        break
+    }
+  }
+
+  /** Reads the page of items before the oldest one held. */
+  async older() {
+    if (!this.conn || !this.hasMore || this.loadingOlder) return
+    const first = Math.min(...[...this.items.values()].map((i) => i.ordinal ?? Infinity))
+    if (!Number.isFinite(first)) return
+    this.loadingOlder = true
+    this.emit()
+    try {
+      const page = await this.conn.call<{ items: Item[]; turns: Turn[]; requests: Request[]; hasMore: boolean }>('session.page', {
+        sessionId: this.sessionId,
+        before: first,
+        limit: PAGE,
+      })
+      for (const i of page.items) if (!this.items.has(i.id)) this.items.set(i.id, i)
+      const turns = new Map(this.turns)
+      for (const t of page.turns) if (!turns.has(t.id)) turns.set(t.id, t)
+      const requests = new Map(this.requests)
+      for (const r of page.requests) if (!requests.has(r.id)) requests.set(r.id, r)
+      this.turns = turns
+      this.requests = requests
+      this.hasMore = page.hasMore
+    } catch {
+      // Left as it was; scrolling up again retries.
+    }
+    this.loadingOlder = false
+    this.emit()
+  }
+
+  private release() {
+    this.detach.forEach((f) => f())
+    this.detach = []
+    if (this.conn && this.sub) this.conn.call('subscription.cancel', { sub: this.sub }).catch(() => {})
+    this.sub = ''
+    this.conn = undefined
+  }
+
+  dispose() {
+    this.release()
+  }
+}

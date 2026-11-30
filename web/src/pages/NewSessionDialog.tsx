@@ -17,7 +17,7 @@ import { FolderPanel } from "./FolderPanel";
 import { HarnessIcon } from "../components/HarnessIcon";
 import { FormSection } from "../components/FormField";
 import type { HostConnection } from "../outpost/connection";
-import type { FreshSession } from "../outpost/claude";
+import { command } from "../outpost/sessions";
 import {
   connect,
   explain,
@@ -36,30 +36,45 @@ interface Mode {
   id: string;
   label: string;
   hint: string;
+  mode: "ask" | "accept-edits" | "auto" | "full-access";
+  plan?: boolean;
   yolo?: boolean;
 }
 
-const CLAUDE_MODES: Mode[] = [
+// The same choices for every agent (docs/contract.md, section 6). Full access comes first: it
+// is the default, and will follow the account's preference once preferences exist.
+const MODES: Mode[] = [
   {
-    id: "default",
-    label: "Ask",
-    hint: "Asks before the first use of each tool that can change things.",
+    id: "full-access",
+    mode: "full-access",
+    label: "Full access",
+    hint: "Never asks. Every tool call runs without approval.",
+    yolo: true,
   },
   {
-    id: "acceptEdits",
+    id: "auto",
+    mode: "auto",
+    label: "Auto",
+    hint: "Decides for itself what is safe to run, and asks about the rest.",
+  },
+  {
+    id: "accept-edits",
+    mode: "accept-edits",
     label: "Accept edits",
     hint: "File edits go through on their own. Other tools still ask.",
   },
   {
-    id: "plan",
-    label: "Plan",
-    hint: "Reads and plans. Changes nothing until you say so.",
+    id: "ask",
+    mode: "ask",
+    label: "Ask",
+    hint: "Asks before the first use of each tool that can change things.",
   },
   {
-    id: "bypassPermissions",
-    label: "YOLO",
-    hint: "Never asks. Every tool call runs without approval.",
-    yolo: true,
+    id: "plan",
+    mode: "ask",
+    plan: true,
+    label: "Plan",
+    hint: "Reads and plans. Changes nothing until you say so.",
   },
 ];
 
@@ -82,7 +97,7 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       version: clean(info?.host.claude?.version),
       installed: !!info?.host.claude?.version,
       supported: true,
-      modes: CLAUDE_MODES,
+      modes: MODES,
     },
     {
       id: "codex",
@@ -137,7 +152,7 @@ export function NewSessionDialog({
     error?: string;
   }>();
   const [harnessId, setHarnessId] = useState<"claude" | "codex">("claude");
-  const [modeId, setModeId] = useState("default");
+  const [modeId, setModeId] = useState("full-access");
   const [path, setPath] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [repo, setRepo] = useState<{
@@ -307,18 +322,25 @@ export function NewSessionDialog({
         if (!made.success)
           throw new Error(made.error || "git could not create the worktree.");
       }
-      const fresh: FreshSession = {
+      // The machine starts the session; this browser only asks for it. The id is chosen here
+      // so the page for it can open at once, and so asking twice cannot start two.
+      const sessionId = "ses_" + crypto.randomUUID();
+      const first = prompt.trim();
+      await command(hostId, "session.start", undefined, {
+        sessionId,
+        harness: harness.id,
         cwd,
-        permissionMode: mode?.id,
-        skipPermissions: mode?.yolo,
-        name: name.trim() || undefined,
+        mode: mode?.mode ?? "full-access",
+        plan: !!mode?.plan,
+        title: name.trim() || undefined,
         model: model.trim() || undefined,
-        prompt: prompt.trim() || undefined,
-      };
+        git: worktreeOn ? { repo: repoHere!.root, branch, worktree: cwd } : undefined,
+        prompt: first || undefined,
+        messageId: first ? "msg_" + crypto.randomUUID() : undefined,
+      });
       onClose();
       navigate(
-        `/machines/${encodeURIComponent(hostId)}/sessions/${crypto.randomUUID()}`,
-        { state: { fresh } },
+        `/machines/${encodeURIComponent(hostId)}/sessions/${sessionId}`,
       );
     } catch (e) {
       setError((e as Error).message || "The session could not be started.");

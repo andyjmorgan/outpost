@@ -1,0 +1,558 @@
+// A control for every shape the session contract can send (docs/contract.md, docs/ux.md).
+// Each item type and request kind has one here; anything else falls to <Unknown>, which the
+// gallery's test treats as a failure, so a shape cannot be added without a control.
+
+import { Children, useState, type ReactNode } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import {
+  Bot,
+  Check,
+  ChevronRight,
+  Circle,
+  CircleDashed,
+  CircleDot,
+  FilePen,
+  Globe,
+  Brain,
+  ListChecks,
+  LoaderCircle,
+  MessageCircleQuestion,
+  Scissors,
+  ShieldQuestion,
+  SquareTerminal,
+  TriangleAlert,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react'
+import { Button } from '../ui/components/button'
+import { cn } from '../lib'
+import type { Answer, Failure, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
+
+export const ITEM_TYPES = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction'] as const
+export const REQUEST_KINDS = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan'] as const
+
+export interface Ctx {
+  /** Items nested under another (a sub-agent's own steps). */
+  children: (parentId: string) => Item[]
+  request: (id: string) => Request | undefined
+  canSteer: boolean
+  onAnswer: (requestId: string, answer: Answer) => void
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2))
+const firstLine = (s: string) => s.trim().split('\n')[0] ?? ''
+
+/** Markdown as the assistant writes it. Nothing here runs HTML from the text. */
+export function Prose({ text, className }: { text: string; className?: string }) {
+  return (
+    <div className={cn('prose-outpost min-w-0 text-sm leading-6', className)}>
+      <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+    </div>
+  )
+}
+
+function Code({ children, className }: { children: ReactNode; className?: string }) {
+  return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-code p-3 font-mono text-xs leading-5 text-code-foreground', className)}>{children}</pre>
+}
+
+/** How an item's state reads at the end of its row. Running is the spinner; done says nothing. */
+function State({ status }: { status: ItemStatus }) {
+  switch (status) {
+    case 'running':
+      return <LoaderCircle className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label="Running" />
+    case 'waiting':
+      return <span className="shrink-0 text-xs font-semibold text-warning">Waiting</span>
+    case 'failed':
+      return <span className="shrink-0 text-xs font-semibold text-danger">Failed</span>
+    case 'interrupted':
+      return <span className="shrink-0 text-xs font-semibold text-muted-foreground">Stopped</span>
+    case 'declined':
+      return <span className="shrink-0 text-xs font-semibold text-muted-foreground">Denied</span>
+    default:
+      return null
+  }
+}
+
+/** One step of a turn: an icon, what it is, a one-line summary, and the detail on demand. */
+function Step({
+  shape,
+  status,
+  icon: Icon,
+  label,
+  summary,
+  mono = true,
+  open: startOpen = false,
+  children,
+}: {
+  shape: string
+  status: ItemStatus
+  icon: LucideIcon
+  label: string
+  summary?: string
+  mono?: boolean
+  open?: boolean
+  children?: ReactNode
+}) {
+  const [open, setOpen] = useState(startOpen)
+  const has = Children.toArray(children).length > 0
+  return (
+    <div data-shape={shape} data-status={status} className="max-w-3xl rounded-xl border border-border bg-card text-sm">
+      <button
+        type="button"
+        disabled={!has}
+        aria-expanded={has ? open : undefined}
+        onClick={() => setOpen((o) => !o)}
+        className={cn('flex w-full items-center gap-2.5 px-3 py-2.5 text-left', has && 'cursor-pointer')}
+      >
+        <Icon className={cn('size-4 shrink-0', status === 'failed' ? 'text-danger' : 'text-muted-foreground')} />
+        <span className="shrink-0 text-xs font-semibold">{label}</span>
+        <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', mono && 'font-mono')}>{summary}</span>
+        <State status={status} />
+        {has && <ChevronRight className={cn('size-3.5 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
+      </button>
+      {has && open && <div className="space-y-2 border-t border-border p-3">{children}</div>}
+    </div>
+  )
+}
+
+function Diff({ text }: { text: string }) {
+  return (
+    <pre className="max-h-80 overflow-auto rounded-lg bg-code py-2 font-mono text-xs leading-5 text-code-foreground">
+      {text.split('\n').map((line, i) => (
+        <div
+          key={i}
+          className={cn(
+            'px-3 whitespace-pre-wrap break-words',
+            line.startsWith('@@') && 'text-info',
+            line.startsWith('+') && 'bg-success/10 text-success-strong',
+            line.startsWith('-') && 'bg-danger/10 text-danger-strong',
+          )}
+        >
+          {line || ' '}
+        </div>
+      ))}
+    </pre>
+  )
+}
+
+const CHANGE: Record<string, string> = { add: 'New', update: 'Edited', delete: 'Deleted', move: 'Moved' }
+
+export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
+  const b = item.body ?? {}
+  switch (item.type) {
+    case 'user_message':
+      return (
+        <div data-shape="user_message" data-status={item.status} className="flex flex-col items-end gap-1">
+          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-elevated px-4 py-2.5 text-sm leading-6">{str(b.text)}</div>
+          {(b.intent === 'queued' || b.intent === 'steer' || b.images?.length > 0) && (
+            <span className="text-[11px] text-faint-foreground">
+              {[b.images?.length ? `${b.images.length} image${b.images.length > 1 ? 's' : ''}` : '', b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : '']
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          )}
+        </div>
+      )
+    case 'assistant_message':
+      return (
+        <div data-shape="assistant_message" data-status={item.status} className="max-w-3xl">
+          <Prose text={str(b.text)} />
+          {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle" aria-label="Writing" />}
+          {item.status === 'interrupted' && <p className="mt-1 text-xs text-faint-foreground">Stopped before it finished.</p>}
+        </div>
+      )
+    case 'reasoning':
+      return (
+        <Step shape="reasoning" status={item.status} icon={Brain} label={item.status === 'running' ? 'Thinking' : 'Thought'} summary={firstLine(str(b.text))} mono={false}>
+          {str(b.text).trim() ? <div className="whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{str(b.text)}</div> : null}
+        </Step>
+      )
+    case 'command':
+      return (
+        <Step shape="command" status={item.status} icon={SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
+          <Code>
+            <span className="select-none text-faint-foreground">$ </span>
+            {str(b.command)}
+          </Code>
+          {b.description && <p className="text-xs text-muted-foreground">{str(b.description)}</p>}
+          {str(b.output) ? <Code>{str(b.output)}</Code> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
+          {(b.outputTruncated || (b.exitCode != null && b.exitCode !== 0)) && (
+            <p className="text-xs text-muted-foreground">
+              {[b.exitCode != null && b.exitCode !== 0 ? `Exit code ${b.exitCode}` : '', b.outputTruncated ? 'Only the end of the output is kept.' : ''].filter(Boolean).join(' · ')}
+            </p>
+          )}
+        </Step>
+      )
+    case 'file_change': {
+      const changes: { path: string; kind: string; diff: string }[] = Array.isArray(b.changes) ? b.changes : []
+      const summary = changes.length === 1 ? changes[0].path : `${changes.length} files`
+      return (
+        // Never folded away: what changed on disk is what you came to check.
+        <Step shape="file_change" status={item.status} icon={FilePen} label={changes.length === 1 ? (CHANGE[changes[0].kind] ?? 'Changed') : 'Changed'} summary={summary} open>
+          {(changes.length > 1 || changes.some((c) => c.diff) || b.error || item.status === 'completed') && changes.map((c, i) => (
+            <div key={i} className="space-y-1.5">
+              {changes.length > 1 && (
+                <p className="truncate font-mono text-xs">
+                  <span className="mr-2 font-sans font-semibold text-muted-foreground">{CHANGE[c.kind] ?? 'Changed'}</span>
+                  {c.path}
+                </p>
+              )}
+              {c.diff ? <Diff text={c.diff.replace(/\n$/, '')} /> : item.status === 'completed' && <p className="text-xs text-faint-foreground">No diff was recorded.</p>}
+            </div>
+          ))}
+          {b.error && <p className="whitespace-pre-wrap text-xs text-danger">{str(b.error)}</p>}
+        </Step>
+      )
+    }
+    case 'web_search': {
+      const results: { title?: string; url?: string }[] = Array.isArray(b.results) ? b.results : []
+      return (
+        <Step shape="web_search" status={item.status} icon={Globe} label="Web search" summary={str(b.query)} mono={false}>
+          {results.length > 0 ? (
+            <ul className="space-y-1.5">
+              {results.map((r, i) => (
+                <li key={i} className="min-w-0 text-xs">
+                  <span className="block truncate font-semibold">{r.title || r.url}</span>
+                  {r.url && <span className="block truncate font-mono text-faint-foreground">{r.url}</span>}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Step>
+      )
+    }
+    case 'tool': {
+      const name = str(b.name)
+      const short = b.server ? name.split('__').slice(2).join('__') || name : name
+      const input = b.input && typeof b.input === 'object' ? b.input : {}
+      const hint = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description
+      return (
+        <Step shape="tool" status={item.status} icon={Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
+          {Object.keys(input).length > 0 && <Code>{str(input)}</Code>}
+          {str(b.output) ? <Code className={cn(b.isError && 'text-danger')}>{str(b.output)}</Code> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
+        </Step>
+      )
+    }
+    case 'plan': {
+      const steps: { text: string; status: string }[] = Array.isArray(b.steps) ? b.steps : []
+      const done = steps.filter((s) => s.status === 'completed').length
+      return (
+        <Step shape="plan" status={item.status} icon={ListChecks} label="Plan" summary={`${done} of ${steps.length} done`} mono={false} open>
+          <ul className="space-y-1.5">
+            {steps.map((s, i) => (
+              <li key={i} className="flex items-start gap-2 text-sm leading-5">
+                {s.status === 'completed' ? (
+                  <Check className="mt-0.5 size-4 shrink-0 text-success" aria-label="Done" />
+                ) : s.status === 'in_progress' ? (
+                  <CircleDot className="mt-0.5 size-4 shrink-0 text-accent" aria-label="In progress" />
+                ) : (
+                  <CircleDashed className="mt-0.5 size-4 shrink-0 text-faint-foreground" aria-label="To do" />
+                )}
+                <span className={cn(s.status === 'completed' && 'text-muted-foreground line-through decoration-border-strong')}>{s.text}</span>
+              </li>
+            ))}
+          </ul>
+        </Step>
+      )
+    }
+    case 'subagent':
+      return <Subagent item={item} ctx={ctx} />
+    case 'request': {
+      const req = ctx.request(str(b.requestId))
+      // The request itself arrives in its own event; until it has, there is nothing to draw.
+      return req ? <RequestControl request={req} canSteer={ctx.canSteer} onAnswer={(a) => ctx.onAnswer(req.id, a)} /> : <div data-shape="request" data-status={item.status} />
+    }
+    case 'notice':
+      return (
+        <p data-shape="notice" data-status={item.status} className={cn('max-w-3xl text-xs', b.tone === 'danger' ? 'text-danger' : 'text-muted-foreground')}>
+          {str(b.text)}
+        </p>
+      )
+    case 'compaction':
+      return (
+        <div data-shape="compaction" data-status={item.status} className="flex max-w-3xl items-center gap-3 text-xs text-faint-foreground">
+          <span className="h-px flex-1 bg-border" />
+          <Scissors className="size-3.5" />
+          Earlier conversation was summarised to save space
+          <span className="h-px flex-1 bg-border" />
+        </div>
+      )
+    default:
+      return <Unknown what={`item type "${item.type}"`} value={item} />
+  }
+}
+
+function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
+  const b = item.body ?? {}
+  const kids = ctx.children(item.id)
+  const [open, setOpen] = useState(false)
+  const now = [...kids].reverse().find((k) => k.status === 'running')
+  const state = { running: 'Working', waiting: 'Waiting', completed: 'Completed', failed: 'Failed', interrupted: 'Stopped', declined: 'Denied' }[item.status]
+  const line = item.status === 'running' ? (now ? describe(now) : 'Starting…') : firstLine(str(b.result))
+  return (
+    <div data-shape="subagent" data-status={item.status} className="max-w-3xl rounded-xl border border-border bg-card text-sm">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer items-start gap-3 px-3 py-3 text-left">
+        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-plum/10 text-plum">
+          <Bot className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <Circle
+              className={cn('size-1.5 shrink-0 fill-current', item.status === 'running' ? 'animate-pulse text-info' : item.status === 'completed' ? 'text-success' : item.status === 'failed' ? 'text-danger' : 'text-faint-foreground')}
+            />
+            <span className="truncate font-semibold">{str(b.title) || 'Sub-agent'}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{state}</span>
+          </span>
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[str(b.agentType), line].filter(Boolean).join(' · ')}</span>
+        </span>
+        <ChevronRight className={cn('mt-1.5 size-3.5 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
+      </button>
+      {open && (
+        <div className="space-y-3 border-t border-border p-3">
+          {b.prompt && (
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-faint-foreground">Asked to</p>
+              <p className="whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{str(b.prompt)}</p>
+            </div>
+          )}
+          {kids.length > 0 && (
+            <div className="space-y-2">
+              {kids.map((k) => (
+                <ItemControl key={k.id} item={k} ctx={ctx} />
+              ))}
+            </div>
+          )}
+          {str(b.result) && (
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-faint-foreground">Result</p>
+              <Prose text={str(b.result)} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** One line for what an item is doing, for a sub-agent card. */
+function describe(item: Item): string {
+  const b = item.body ?? {}
+  switch (item.type) {
+    case 'command':
+      return 'Running ' + firstLine(str(b.command))
+    case 'file_change':
+      return 'Editing ' + (b.changes?.[0]?.path ?? 'a file')
+    case 'web_search':
+      return 'Searching for ' + str(b.query)
+    case 'tool':
+      return 'Using ' + str(b.name)
+    case 'reasoning':
+      return 'Thinking'
+    default:
+      return 'Working'
+  }
+}
+
+// ---- requests: something is waiting on you ----
+
+const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
+
+export function RequestControl({ request: r, canSteer, onAnswer }: { request: Request; canSteer: boolean; onAnswer: (a: Answer) => void }) {
+  const d = r.detail ?? {}
+  const [picked, setPicked] = useState<Record<string, string[]>>({})
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  const [sent, setSent] = useState(false)
+  const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
+  const isQuestion = r.kind === 'question'
+  const Icon = isQuestion ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion
+
+  if (r.status !== 'pending') {
+    const what =
+      r.status === 'expired'
+        ? 'Expired before it was answered'
+        : r.status === 'cancelled'
+          ? 'No longer needed'
+          : isQuestion
+            ? r.resolution?.decision === 'accept'
+              ? 'Answered'
+              : 'Skipped'
+            : r.kind === 'plan'
+              ? r.resolution?.decision === 'accept'
+                ? 'Plan approved'
+                : 'Kept planning'
+              : (RESOLVED[r.resolution?.decision ?? ''] ?? 'Answered')
+    const answers = Object.values(r.resolution?.answers ?? {})
+      .flat()
+      .join(', ')
+    return (
+      <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex max-w-3xl items-center gap-2.5 rounded-xl border border-border px-3 py-2.5 text-xs">
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 font-semibold">{what}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || d.command || d.paths?.[0] || r.title}</span>
+        {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
+      </div>
+    )
+  }
+
+  const answerQuestions = (): Record<string, string[]> =>
+    Object.fromEntries(r.questions.map((q) => [q.id, [...(picked[q.id] ?? []), ...(typed[q.id]?.trim() ? [typed[q.id].trim()] : [])]]))
+  const complete = !isQuestion || r.questions.every((q) => (picked[q.id]?.length ?? 0) > 0 || !!typed[q.id]?.trim())
+  const click = (decision: string) => {
+    setSent(true)
+    onAnswer(isQuestion && decision === 'accept' ? { decision, answers: answerQuestions() } : { decision })
+  }
+
+  return (
+    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-2xl border border-warning/25 bg-warning/5 p-4 [overflow-wrap:anywhere]">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <Icon className="size-4 shrink-0 text-warning" />
+        {r.title}
+      </div>
+
+      {r.kind === 'command' && <Code className="mt-3">{<><span className="select-none text-faint-foreground">$ </span>{str(d.command)}</>}</Code>}
+      {r.kind === 'file_change' && (
+        <ul className="mt-3 space-y-1">
+          {(d.paths ?? []).map((p: string) => (
+            <li key={p} className="truncate rounded-lg bg-code px-3 py-2 font-mono text-xs text-code-foreground">
+              {p}
+            </li>
+          ))}
+        </ul>
+      )}
+      {r.kind === 'plan' && (
+        <div className="mt-3 rounded-lg border border-border bg-card p-3">
+          <Prose text={str(d.plan)} />
+        </div>
+      )}
+      {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
+        <>
+          {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
+          {d.tool && <p className="mt-2 font-mono text-xs text-muted-foreground">{str(d.tool)}</p>}
+          {d.input && Object.keys(d.input).length > 0 && <Code className="mt-2">{str(d.input)}</Code>}
+        </>
+      )}
+      {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Outside the session’s folder: {str(d.blockedPath)}</p>}
+
+      {isQuestion &&
+        r.questions.map((q) => (
+          <fieldset key={q.id} className="mt-4 space-y-2">
+            <legend className="text-sm leading-6">
+              {q.header && <span className="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{q.header}</span>}
+              {q.text}
+            </legend>
+            <div className="flex flex-col gap-1.5">
+              {(q.options ?? []).map((o) => {
+                const on = picked[q.id]?.includes(o.label) ?? false
+                return (
+                  <button
+                    key={o.label}
+                    type="button"
+                    role={q.multi ? 'checkbox' : 'radio'}
+                    aria-checked={on}
+                    disabled={!canSteer || sent}
+                    onClick={() =>
+                      setPicked((p) => ({
+                        ...p,
+                        [q.id]: q.multi ? (on ? p[q.id].filter((l) => l !== o.label) : [...(p[q.id] ?? []), o.label]) : on ? [] : [o.label],
+                      }))
+                    }
+                    className={cn(
+                      'cursor-pointer rounded-xl border px-3 py-2 text-left text-sm transition-colors disabled:opacity-50',
+                      on ? 'border-accent bg-accent-subtle' : 'border-border bg-card hover:bg-elevated',
+                    )}
+                  >
+                    <span className="font-semibold">{o.label}</span>
+                    {o.description && <span className="block text-xs text-muted-foreground">{o.description}</span>}
+                  </button>
+                )
+              })}
+              {q.freeText && (
+                <input
+                  aria-label={`Your own answer: ${q.text}`}
+                  placeholder="Or type your own answer"
+                  disabled={!canSteer || sent}
+                  value={typed[q.id] ?? ''}
+                  onChange={(e) => setTyped((t) => ({ ...t, [q.id]: e.target.value }))}
+                  className="h-10 rounded-xl border border-border bg-card px-3 text-sm outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"
+                />
+              )}
+            </div>
+          </fieldset>
+        ))}
+
+      {r.answer === 'live' ? (
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
+          {[...r.options].reverse().map((o) => {
+            const positive = o.decision === 'accept'
+            return (
+              <Button
+                key={o.decision}
+                size="sm"
+                variant={positive ? 'primary' : o.decision === 'accept_session' ? 'secondary' : 'outline'}
+                className="max-sm:h-10 max-sm:flex-1"
+                title={o.warning}
+                disabled={!canSteer || sent || (positive && !complete)}
+                onClick={() => click(o.decision)}
+              >
+                {o.label}
+              </Button>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="mt-3 text-xs text-muted-foreground">{r.answer === 'message' ? 'Reply with a message below to answer.' : 'This can only be answered on the machine.'}</p>
+      )}
+    </div>
+  )
+}
+
+// ---- turns and failures ----
+
+export function FailureNote({ failure }: { failure: Failure }) {
+  const reset = failure.resetAt ? new Date(failure.resetAt) : null
+  const title = { usage_limit: 'You have reached your usage limit', provider: 'The provider returned an error', transport: 'The connection to the provider failed', permission: 'Not permitted' }[failure.class] ?? 'The turn failed'
+  return (
+    <div data-shape="failure" data-kind={failure.class} className="flex max-w-3xl gap-3 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" />
+      <div className="min-w-0">
+        <p className="font-semibold">{title}</p>
+        {failure.message && <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">{failure.message}</p>}
+        {reset && !Number.isNaN(+reset) && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Resets {reset.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** What to say after a turn's last item, when how it ended is not already plain. */
+export function TurnNote({ turn }: { turn: Turn }) {
+  if (turn.status === 'failed') return <FailureNote failure={turn.failure ?? { class: 'unknown', message: '' }} />
+  if (turn.status === 'interrupted')
+    return (
+      <p data-shape="turn" data-status="interrupted" className="text-xs text-faint-foreground">
+        You stopped this turn.
+      </p>
+    )
+  if (turn.status === 'queued')
+    return (
+      <p data-shape="turn" data-status="queued" className="text-right text-xs text-faint-foreground">
+        Queued. It starts when the current turn ends.
+      </p>
+    )
+  return null
+}
+
+/** The fallback for a shape with no control yet: it shows what arrived instead of hiding it. */
+export function Unknown({ what, value, demo = false }: { what: string; value: unknown; demo?: boolean }) {
+  return (
+    <details data-shape={demo ? 'unknown-demo' : 'unknown'} className="max-w-3xl rounded-xl border border-dashed border-border-strong text-xs">
+      <summary className="cursor-pointer px-3 py-2.5 text-muted-foreground">Outpost does not know how to show this yet ({what}).</summary>
+      <Code className="m-3 mt-0">{str(value)}</Code>
+    </details>
+  )
+}

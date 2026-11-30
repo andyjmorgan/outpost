@@ -18,8 +18,14 @@ session view is the reference for polish. None of this is built yet.
   ("1/5"). Tapping it lists the sub-agents and jumps to one.
 - **"Waiting on a subagent"** as the session's own status line while it is blocked on one.
 
+- **The Agents sheet** (asked for on 2026-11-30, from T3 Code on a phone). The pill opens a bottom
+  sheet titled "Agents" with a grab handle and a round close button. One row per sub-agent: a status
+  dot, the task title, the state as coloured text ("Working"), the elapsed time, a chevron into its
+  conversation, and a second line with the harness mark and model ("Claude · Fable 5.2"). Each running
+  row has its own large round stop button at the right edge, reachable with a thumb.
+
 Contract support: `subagent` items with `parentItemId` nesting, `childSessionId`, and status per item.
-The "doing now" line is the latest running child item's title.
+The "doing now" line is the latest running child item's title. The per-row stop is `task.stop`.
 
 ## Quiet mode
 

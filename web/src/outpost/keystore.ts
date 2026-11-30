@@ -26,7 +26,14 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
     return await new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('browser storage did not answer')), TIMEOUT_MS)
       const t = d.transaction(STORE, mode)
-      const req = fn(t.objectStore(STORE))
+      let req: IDBRequest<T>
+      try {
+        req = fn(t.objectStore(STORE))
+      } catch (e) {
+        // WebKit throws here for a value it cannot store (a non-extractable key).
+        clearTimeout(timer)
+        return reject(e)
+      }
       req.onsuccess = () => (clearTimeout(timer), resolve(req.result))
       req.onerror = () => (clearTimeout(timer), reject(req.error))
       t.onabort = () => (clearTimeout(timer), reject(t.error))

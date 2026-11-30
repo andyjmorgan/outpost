@@ -1,0 +1,340 @@
+// Every control the session view can draw, from fixed data, with no machine needed
+// (docs/ux.md). The first half is one example of each shape in each state it can have; the
+// second half is real recordings run through the adapter (see gallery_test.go). The browser
+// tests open this page and fail if any shape falls through to the "unknown" control.
+
+import { useState, type ReactNode } from 'react'
+import { PageHeader } from '../components/PageHeader'
+import { StatusPill } from '../components/StatusPill'
+import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
+import { Conversation } from '../session/Conversation'
+import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
+import recorded from '../session/recorded.json'
+import { SESSION_STATUS } from './SessionPage'
+
+const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {} }
+
+let n = 0
+const item = (type: string, status: ItemStatus, body: unknown, parentItemId: string | null = null): Item => ({ id: `g${n++}`, type, status, body, parentItemId })
+
+const DIFF = `@@ -12,7 +12,9 @@
+ func (s *Service) Close() error {
+-	return s.store.Close()
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	return s.store.Close()
+ }`
+
+const MARKDOWN = `The handshake fails because the **prologue** differs on the two sides.
+
+1. The browser builds it from \`hostId\` and \`clientId\`.
+2. The agent used the pattern name as well.
+
+\`\`\`go
+prologue := securechannel.Prologue(pattern, hostID, clientID)
+\`\`\`
+
+| Side | Pattern in prologue |
+| --- | --- |
+| Browser | no |
+| Agent | yes |
+
+See [the contract](https://example.invalid/contract) for the agreed form.`
+
+const SHAPES: { title: string; note: string; items: Item[] }[] = [
+  {
+    title: 'Your messages',
+    note: 'user_message: sent, sent while a turn was running, queued behind one, and with images.',
+    items: [
+      item('user_message', 'completed', { text: 'Why does the handshake fail on Safari?', images: [], intent: 'turn' }),
+      item('user_message', 'completed', { text: 'Also check the keystore while you are in there.', images: [], intent: 'steer' }),
+      item('user_message', 'completed', { text: 'Then run the tests.', images: [], intent: 'queued' }),
+      item('user_message', 'completed', { text: 'This is what I see.', images: ['a', 'b'], intent: 'turn' }),
+    ],
+  },
+  {
+    title: 'The agent’s messages',
+    note: 'assistant_message: markdown, still being written, and cut off by a stop.',
+    items: [
+      item('assistant_message', 'completed', { text: MARKDOWN, streaming: false }),
+      item('assistant_message', 'running', { text: 'Looking at the keystore now. The key is generated as non-extractable, which', streaming: true }),
+      item('assistant_message', 'interrupted', { text: 'I will start by reading', streaming: false }),
+    ],
+  },
+  {
+    title: 'Thinking',
+    note: 'reasoning: under way and finished.',
+    items: [
+      item('reasoning', 'running', { text: 'The user wants the Safari path fixed first.', streaming: true }),
+      item('reasoning', 'completed', { text: 'WebKit cannot store a non-extractable X25519 key in IndexedDB.\nSo every load makes a new key, and the machine sees a stranger each time.', streaming: false }),
+    ],
+  },
+  {
+    title: 'Commands',
+    note: 'command: running, done, failed with an exit code, stopped, denied, in the background, and with cut output.',
+    items: [
+      item('command', 'running', { command: 'go test ./...', description: 'Run the whole suite', background: false, output: '', outputTruncated: false, exitCode: null }),
+      item('command', 'completed', { command: 'ls -la', description: '', background: false, output: 'total 8\n-rw-r--r-- 1 a a 120 go.mod\n-rw-r--r-- 1 a a 911 main.go', outputTruncated: false, exitCode: 0 }),
+      item('command', 'failed', { command: 'go vet ./internal/host/...', description: '', background: false, output: 'internal/host/conn/conn.go:41:2: unreachable code', outputTruncated: false, exitCode: 1 }),
+      item('command', 'interrupted', { command: 'sleep 600', description: '', background: false, output: '', outputTruncated: false, exitCode: null }),
+      item('command', 'declined', { command: 'rm -rf build', description: '', background: false, output: '', outputTruncated: false, exitCode: null }),
+      item('command', 'running', { command: 'npm run dev', description: 'Start the dev server', background: true, output: '', outputTruncated: false, exitCode: null }),
+      item('command', 'completed', { command: 'cat big.log', description: '', background: false, output: '…\nline 99998\nline 99999\nline 100000', outputTruncated: true, exitCode: 0 }),
+    ],
+  },
+  {
+    title: 'File changes',
+    note: 'file_change: being written, a new file, an edit with its diff, several files, failed, and denied.',
+    items: [
+      item('file_change', 'running', { changes: [{ path: 'internal/host/session/rpc.go', kind: 'update', diff: '' }] }),
+      item('file_change', 'completed', { changes: [{ path: 'docs/backlog.md', kind: 'add', diff: '@@ -0,0 +1,2 @@\n+# Backlog\n+- GitHub integration' }] }),
+      item('file_change', 'completed', { changes: [{ path: 'internal/host/session/rpc.go', kind: 'update', diff: DIFF }] }),
+      item('file_change', 'completed', {
+        changes: [
+          { path: 'web/src/outpost/sessions.ts', kind: 'update', diff: '@@ -1,1 +1,1 @@\n-const PAGE = 50\n+const PAGE = 100' },
+          { path: 'web/src/outpost/claude.ts', kind: 'delete', diff: '' },
+        ],
+      }),
+      item('file_change', 'failed', { changes: [{ path: '/etc/hosts', kind: 'update', diff: '' }], error: 'EACCES: permission denied, open \'/etc/hosts\'' }),
+      item('file_change', 'declined', { changes: [{ path: 'go.mod', kind: 'update', diff: '' }] }),
+    ],
+  },
+  {
+    title: 'Web searches',
+    note: 'web_search: searching, with results, and failed.',
+    items: [
+      item('web_search', 'running', { query: 'webkit indexeddb non-extractable cryptokey x25519', results: [] }),
+      item('web_search', 'completed', {
+        query: 'noise protocol IK vs KK',
+        results: [
+          { title: 'The Noise Protocol Framework', url: 'https://noiseprotocol.org/noise.html' },
+          { title: 'Noise Explorer: IK', url: 'https://noiseexplorer.com/patterns/IK/' },
+        ],
+      }),
+      item('web_search', 'failed', { query: 'something the provider refused', results: [] }),
+    ],
+  },
+  {
+    title: 'Other tools',
+    note: 'tool: a built-in tool, a tool from an MCP server, one that failed, and one still running.',
+    items: [
+      item('tool', 'running', { name: 'Grep', server: null, input: { pattern: 'Prologue\\(', path: 'internal' }, output: '', isError: false }),
+      item('tool', 'completed', { name: 'Read', server: null, input: { file_path: '/home/a/outpost/go.mod' }, output: 'module github.com/example/outpost\n\ngo 1.26', isError: false }),
+      item('tool', 'completed', { name: 'mcp__github__list_issues', server: 'github', input: { repo: 'outpost', state: 'open' }, output: '[{"number":12,"title":"Codex adapter"}]', isError: false }),
+      item('tool', 'failed', { name: 'WebFetch', server: null, input: { url: 'https://example.invalid/' }, output: 'getaddrinfo ENOTFOUND example.invalid', isError: true }),
+    ],
+  },
+  {
+    title: 'Plans',
+    note: 'plan: a to-do list with steps to do, in progress and done.',
+    items: [
+      item('plan', 'completed', {
+        steps: [
+          { text: 'Read the keystore', status: 'completed' },
+          { text: 'Add the raw-key fallback', status: 'in_progress' },
+          { text: 'Run the browser tests in WebKit', status: 'pending' },
+        ],
+      }),
+    ],
+  },
+  {
+    title: 'Notices and compaction',
+    note: 'notice (plain and an error) and compaction.',
+    items: [
+      item('notice', 'completed', { text: 'The model was changed to Opus.', tone: 'muted' }),
+      item('notice', 'completed', { text: 'The agent process exited unexpectedly and was restarted.', tone: 'danger' }),
+      item('compaction', 'completed', {}),
+    ],
+  },
+]
+
+const sub = (status: ItemStatus, body: object) => item('subagent', status, { title: 'Outline the event sink', agentType: 'Explore', prompt: 'Find every caller of EventSink and list what each one sends.', result: '', childSessionId: null, ...body })
+const SUBAGENTS: { parent: Item; kids: Item[] }[] = (() => {
+  const running = sub('running', {})
+  const done = sub('completed', { title: 'Audit the scope table', result: 'All 41 methods have a scope. Two are view-only that should need steer:\n\n- `files.write`\n- `git.worktree.add`' })
+  return [
+    {
+      parent: running,
+      kids: [
+        item('tool', 'completed', { name: 'Grep', server: null, input: { pattern: 'EventSink' }, output: '12 matches', isError: false }, running.id),
+        item('command', 'running', { command: 'go doc ./internal/host/session EventSink', description: '', background: false, output: '', outputTruncated: false, exitCode: null }, running.id),
+      ],
+    },
+    { parent: done, kids: [item('tool', 'completed', { name: 'Read', server: null, input: { file_path: 'internal/host/peer/scopes.go' }, output: '…', isError: false }, done.id)] },
+    { parent: sub('failed', { title: 'Check the installer on macOS', result: 'The sub-agent ran out of turns before it finished.' }), kids: [] },
+    { parent: sub('interrupted', { title: 'Survey the Codex protocol' }), kids: [] },
+  ]
+})()
+
+const options = {
+  ask: [
+    { decision: 'accept', label: 'Allow' },
+    { decision: 'accept_session', label: 'Allow for this session' },
+    { decision: 'decline', label: 'Deny' },
+    { decision: 'cancel', label: 'Deny and stop' },
+  ],
+}
+const req = (kind: string, title: string, detail: unknown, more: Partial<Request> = {}): Request => ({
+  id: `r${n++}`,
+  kind,
+  title,
+  detail,
+  status: 'pending',
+  options: options.ask,
+  questions: [],
+  answer: 'live',
+  resolution: null,
+  ...more,
+})
+const resolved = (r: Request, decision: string, by = 'user', answers?: Record<string, string[]>): Request => ({ ...r, id: `r${n++}`, status: 'resolved', resolution: { decision, by, at: '2026-11-30T12:00:00Z', answers } })
+
+const QUESTIONS = [
+  {
+    id: 'q0',
+    header: 'Storage',
+    text: 'Where should sessions be kept?',
+    multi: false,
+    freeText: true,
+    options: [
+      { label: 'SQLite on the machine', description: 'Survives a restart; nothing leaves the machine.' },
+      { label: 'Postgres on the server', description: 'One place for every machine, but the server sees it.' },
+    ],
+  },
+  { id: 'q1', header: 'Agents', text: 'Which agents should the first release support?', multi: true, freeText: false, options: [{ label: 'Claude Code' }, { label: 'Codex' }, { label: 'Gemini CLI' }] },
+]
+
+const REQUESTS: { title: string; note: string; requests: Request[] }[] = (() => {
+  const cmd = req('command', 'Run a command', { tool: 'Bash', command: 'git push origin main', input: { command: 'git push origin main' } })
+  const file = req('file_change', 'Change a file', { tool: 'Edit', paths: ['/home/a/outpost/internal/server/auth.go'], input: {}, blockedPath: '/home/a/outpost/internal/server/auth.go' }, { options: options.ask.filter((o) => o.decision !== 'accept_session') })
+  const tool = req('tool', 'Use mcp__github__create_issue', { tool: 'mcp__github__create_issue', input: { title: 'Codex adapter', body: 'Track the app-server protocol.' } })
+  const question = req('question', 'Claude has a question', { tool: 'AskUserQuestion', input: {} }, { questions: QUESTIONS, options: [{ decision: 'accept', label: 'Answer' }, { decision: 'decline', label: 'Skip' }] })
+  const elicit = req('elicitation', 'The GitHub server needs something', { message: 'Sign in to GitHub in the window that opened on the machine, then come back here.' }, { options: [{ decision: 'accept', label: 'Done' }, { decision: 'decline', label: 'Cancel' }] })
+  const plan = req('plan', 'Approve the plan', { tool: 'ExitPlanMode', plan: '## Plan\n\n1. Move the token exchange behind the server.\n2. Pin the machine key on first contact.\n3. Add the WebKit run to the browser tests.' }, { options: [{ decision: 'accept', label: 'Approve' }, { decision: 'decline', label: 'Keep planning' }] })
+  return [
+    { title: 'Waiting on you', note: 'Each request kind while it is pending: command, file_change, tool, question, elicitation, plan.', requests: [cmd, file, tool, question, elicit, plan] },
+    {
+      title: 'Answered',
+      note: 'The same kinds once resolved, by you, by the machine and by the agent; plus expired and cancelled.',
+      requests: [
+        resolved(cmd, 'accept'),
+        resolved(cmd, 'accept_session'),
+        resolved(file, 'decline'),
+        resolved(tool, 'cancel'),
+        resolved(question, 'accept', 'user', { q0: ['SQLite on the machine'], q1: ['Claude Code', 'Codex'] }),
+        resolved(question, 'decline'),
+        resolved(elicit, 'accept'),
+        resolved(plan, 'accept'),
+        resolved(plan, 'decline'),
+        resolved(cmd, 'accept', 'host'),
+        resolved(cmd, 'decline', 'harness'),
+        { ...cmd, id: 'r-expired', status: 'expired' },
+        { ...cmd, id: 'r-cancelled', status: 'cancelled' },
+      ],
+    },
+    {
+      title: 'Other ways to answer',
+      note: 'A request that is answered with a message, one that cannot be answered from here, and how a view-only browser sees one.',
+      requests: [{ ...question, id: 'r-message', answer: 'message', questions: [] , title: 'Codex is asking which branch to use'}, { ...tool, id: 'r-none', answer: 'none' }],
+    },
+  ]
+})()
+
+const turn = (status: Turn['status'], failure: Turn['failure'] = null): Turn => ({ id: `t${n++}`, sessionId: 's', ordinal: 1, status, trigger: 'user', startedAt: '2026-11-30T12:00:00Z', endedAt: null, usage: null, failure })
+const TURNS = [
+  turn('queued'),
+  turn('interrupted'),
+  turn('failed', { class: 'usage_limit', message: 'You have used all of your 5-hour allowance.', resetAt: '2026-12-01T03:00:00Z' }),
+  turn('failed', { class: 'provider', message: 'API Error: 529 {"type":"overloaded_error"}' }),
+  turn('failed', { class: 'transport', message: 'The agent process exited (signal: killed).' }),
+  turn('failed', { class: 'permission', message: 'The folder is outside what this machine allows.' }),
+  turn('failed', { class: 'unknown', message: '' }),
+]
+
+function Section({ title, note, children }: { title: string; note: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-base font-semibold">{title}</h2>
+        <p className="font-mono text-xs text-muted-foreground">{note}</p>
+      </div>
+      <div className="space-y-3">{children}</div>
+    </section>
+  )
+}
+
+export function GalleryPage() {
+  const [last, setLast] = useState('')
+  const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
+  return (
+    <>
+      <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
+      <div className="space-y-10 pb-16">
+        <Section title="Session status" note="Each status a session can have, as it reads in the list and at the top of a session.">
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(SESSION_STATUS).map(([k, s]) => (
+              <span key={k} data-shape="session-status" data-status={k}>
+                <StatusPill tone={s.tone}>{s.label}</StatusPill>
+              </span>
+            ))}
+          </div>
+        </Section>
+
+        {SHAPES.map((s) => (
+          <Section key={s.title} title={s.title} note={s.note}>
+            {s.items.map((i) => (
+              <ItemControl key={i.id} item={i} ctx={noCtx} />
+            ))}
+          </Section>
+        ))}
+
+        <Section title="Sub-agents" note="subagent: working (with what it is doing now), completed, failed and stopped. Open one for its own steps.">
+          {SUBAGENTS.map(({ parent, kids }) => (
+            <ItemControl key={parent.id} item={parent} ctx={{ ...noCtx, children: (id) => (id === parent.id ? kids : []) }} />
+          ))}
+        </Section>
+
+        {REQUESTS.map((s) => (
+          <Section key={s.title} title={s.title} note={s.note}>
+            {s.requests.map((r) => (
+              <RequestControl key={r.id} request={r} canSteer onAnswer={(a) => say(r.id, a)} />
+            ))}
+            {s.title === 'Other ways to answer' && <RequestControl request={{ ...REQUESTS_VIEW_ONLY }} canSteer={false} onAnswer={() => {}} />}
+          </Section>
+        ))}
+        {last && (
+          <p data-testid="gallery-answer" className="font-mono text-xs text-muted-foreground">
+            Last answer: {last}
+          </p>
+        )}
+
+        <Section title="How a turn ended" note="Queued, stopped, and each class of failure: usage_limit (with its reset time), provider, transport, permission, unknown.">
+          {TURNS.map((t) => (
+            <TurnNote key={t.id} turn={t} />
+          ))}
+          <FailureNote failure={{ class: 'usage_limit', message: 'Weekly limit reached.' }} />
+        </Section>
+
+        <Section title="A shape with no control" note="The fallback. A real session showing this is a bug, and is reported by the shape flywheel.">
+          <Unknown demo what={'item type "hologram"'} value={{ type: 'hologram', body: { depth: 3 } }} />
+        </Section>
+
+        <div className="border-t border-border pt-8">
+          <h2 className="text-lg font-semibold">Recorded sessions</h2>
+          <p className="text-sm text-muted-foreground">Real transcripts run through the Claude Code adapter. This is what the controls above look like with what the CLI really sends.</p>
+        </div>
+        {(recorded as unknown as { name: string; items: Item[]; requests: Request[] }[]).map((rec) => (
+          <Section key={rec.name} title={rec.name.replace(/_/g, ' ')} note={`${rec.items.length} items · ${rec.requests.length} requests`}>
+            <div data-recording={rec.name} className="space-y-4 rounded-2xl border border-border p-4">
+              <Conversation items={rec.items.map((i, k) => ({ ...i, ordinal: k }))} turns={new Map()} requests={new Map()} canSteer onAnswer={() => {}} />
+              {rec.requests.map((r) => (
+                <RequestControl key={r.id} request={{ ...r, status: 'pending', answer: 'live', resolution: null, questions: r.questions ?? [] }} canSteer onAnswer={() => {}} />
+              ))}
+            </div>
+          </Section>
+        ))}
+      </div>
+    </>
+  )
+}
+
+const REQUESTS_VIEW_ONLY: Request = req('command', 'Run a command', { tool: 'Bash', command: 'make deploy', input: {} })

@@ -190,3 +190,27 @@ pre {
     translate: 0 0;
   }
 }
+
+/* Markdown the assistant writes (session/controls.tsx: Prose). */
+.prose-outpost { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.prose-outpost > :first-child { margin-top: 0; }
+.prose-outpost > :last-child { margin-bottom: 0; }
+.prose-outpost p, .prose-outpost ul, .prose-outpost ol, .prose-outpost pre, .prose-outpost table, .prose-outpost blockquote { margin: 0.625rem 0; }
+.prose-outpost h1, .prose-outpost h2, .prose-outpost h3, .prose-outpost h4 { margin: 1rem 0 0.375rem; font-weight: 600; line-height: 1.35; }
+.prose-outpost h1 { font-size: 1.125rem; }
+.prose-outpost h2 { font-size: 1rem; }
+.prose-outpost h3, .prose-outpost h4 { font-size: 0.875rem; }
+.prose-outpost ul { list-style: disc; padding-left: 1.25rem; }
+.prose-outpost ol { list-style: decimal; padding-left: 1.25rem; }
+.prose-outpost li { margin: 0.125rem 0; }
+.prose-outpost li > p { margin: 0; }
+.prose-outpost a { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.prose-outpost a:hover { color: var(--accent); }
+.prose-outpost code { font-family: var(--font-mono); font-size: 0.8125em; background: var(--code); color: var(--code-foreground); border-radius: 0.375rem; padding: 0.1em 0.35em; overflow-wrap: anywhere; }
+.prose-outpost pre { background: var(--code); color: var(--code-foreground); border-radius: 0.5rem; padding: 0.75rem; overflow-x: auto; font-size: 0.75rem; line-height: 1.25rem; }
+.prose-outpost pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+.prose-outpost blockquote { border-left: 2px solid var(--border-strong); padding-left: 0.75rem; color: var(--muted-foreground); }
+.prose-outpost hr { border-color: var(--border); margin: 1rem 0; }
+.prose-outpost table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.8125rem; }
+.prose-outpost th, .prose-outpost td { border: 1px solid var(--border); padding: 0.375rem 0.625rem; text-align: left; }
+.prose-outpost th { background: var(--elevated); font-weight: 600; }

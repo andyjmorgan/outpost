@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MessageSquare, MessageSquarePlus, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
@@ -14,12 +14,23 @@ import {
 } from "../components/ListCard";
 import { IconTile } from "../components/IconTile";
 import { HarnessIcon } from "../components/HarnessIcon";
-import { StatusPill } from "../components/StatusPill";
+import { StatusPill, type Tone } from "../components/StatusPill";
 import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
 import { connect, listRelayHosts, type HostInfo } from "../outpost/hosts";
 import { absoluteTime, cn, relativeTime } from "../lib";
+import { watchSessions, type Session } from "../outpost/sessions";
 import { NewSessionDialog } from "./NewSessionDialog";
+import { SESSION_STATUS, sessionTitle } from "./SessionPage";
+
+const TEXT_TONE: Record<Tone, string> = {
+  success: "text-success",
+  warning: "text-warning",
+  danger: "text-danger",
+  info: "text-info",
+  accent: "text-accent",
+  muted: "text-muted-foreground",
+};
 
 // Sessions are what you come here for; machines are where they happen to run. This page asks
 // every online machine for its sessions and shows them as one list, live ones first.
@@ -29,101 +40,126 @@ const COLS = "minmax(0,1.5fr) minmax(0,1.2fr) 120px 140px";
 interface Row {
   hostId: string;
   machine: string;
-  sessionId: string;
+  session: Session;
   title: string;
   folder: string;
-  running: boolean;
-  updatedAt?: string;
 }
 
 const tilde = (path: string, home?: string) =>
   home && (path === home || path.startsWith(home + "/"))
     ? "~" + path.slice(home.length)
     : path;
-const leaf = (path?: string) =>
-  path?.replace(/\/+$/, "").split("/").pop() || "";
+
+// What needs you comes first, then what is working, then the rest by when it last moved.
+const RANK: Record<string, number> = { waiting: 0, running: 1, starting: 1, failed: 2, idle: 3 };
 
 export function SessionsPage() {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [byHost, setByHost] = useState<Record<string, Row[]>>({});
   const [machines, setMachines] = useState<{
     total: number;
     online: number;
     unreachable: number;
   } | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
-  const homes = useRef(new Map<string, { home?: string; name?: string }>());
   const navigate = useNavigate();
 
+  // One live watch per online machine. The server is asked which machines are online; each
+  // machine then pushes its own sessions as they change.
   useEffect(() => {
     let live = true;
+    const watches = new Map<string, () => void>();
+    const failed = new Set<string>();
+    const drop = (hostId: string) => {
+      watches.get(hostId)?.();
+      watches.delete(hostId);
+    };
+    const watch = async (hostId: string, name?: string) => {
+      watches.set(hostId, () => {});
+      try {
+        const conn = await connect(hostId);
+        const info = await conn.call<HostInfo>("host.info");
+        if (!live || !watches.has(hostId)) return;
+        failed.delete(hostId);
+        const machine = info.host.hostname || name || "Unnamed machine";
+        const off = watchSessions(conn, (sessions) => {
+          if (!live) return;
+          setByHost((all) => ({
+            ...all,
+            [hostId]: sessions
+              .filter((s) => !s.archivedAt)
+              .map((s) => ({
+                hostId,
+                machine,
+                session: s,
+                title: sessionTitle(s),
+                folder: tilde(s.cwd, info.host.home),
+              })),
+          }));
+        });
+        const offClose = conn.onClose(() => drop(hostId));
+        watches.set(hostId, () => {
+          off();
+          offClose();
+        });
+      } catch {
+        failed.add(hostId);
+        watches.delete(hostId);
+      }
+    };
     const load = async () => {
       try {
         const hosts = await listRelayHosts();
+        if (!live) return;
         const online = hosts.filter((h) => h.online);
-        let unreachable = 0;
-        const lists = await Promise.all(
-          online.map(async (h) => {
-            try {
-              const conn = await connect(h.hostId);
-              let facts = homes.current.get(h.hostId);
-              if (!facts) {
-                const info = await conn.call<HostInfo>("host.info");
-                facts = { home: info.host.home, name: info.host.hostname };
-                homes.current.set(h.hostId, facts);
-              }
-              const { sessions } = await conn.call<{
-                sessions: {
-                  sessionId: string;
-                  name?: string;
-                  cwd?: string;
-                  status: string;
-                  updatedAt?: string;
-                }[];
-              }>("claude.sessions.list");
-              const machine = facts.name || h.name || "Unnamed machine";
-              return sessions.map((s): Row => ({
-                hostId: h.hostId,
-                machine,
-                sessionId: s.sessionId,
-                title: s.name || leaf(s.cwd) || "Untitled session",
-                folder: s.cwd ? tilde(s.cwd, facts!.home) : "",
-                running: s.status === "busy",
-                updatedAt: s.updatedAt,
-              }));
-            } catch {
-              unreachable++;
-              return [];
-            }
-          }),
+        for (const id of [...watches.keys()])
+          if (!online.some((h) => h.hostId === id)) drop(id);
+        await Promise.all(
+          online
+            .filter((h) => !watches.has(h.hostId))
+            .map((h) => watch(h.hostId, h.name)),
         );
         if (!live) return;
+        setByHost((all) =>
+          Object.fromEntries(
+            Object.entries(all).filter(([id]) => watches.has(id)),
+          ),
+        );
         setMachines({
           total: hosts.length,
           online: online.length,
-          unreachable,
+          unreachable: failed.size,
         });
-        setRows(
-          lists
-            .flat()
-            .sort(
-              (a, b) =>
-                Number(b.running) - Number(a.running) ||
-                (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
-            ),
-        );
       } catch {
-        if (live) setRows((r) => r ?? []);
+        // The server could not be asked; what is on screen stays.
       }
+      if (live) setLoaded(true);
     };
     void load();
     const timer = setInterval(load, 5000);
     return () => {
       live = false;
       clearInterval(timer);
+      watches.forEach((off) => off());
     };
   }, []);
 
-  const running = rows?.filter((r) => r.running).length ?? 0;
+  const rows = useMemo(
+    () =>
+      loaded
+        ? Object.values(byHost)
+            .flat()
+            .sort(
+              (a, b) =>
+                (RANK[a.session.status] ?? 9) - (RANK[b.session.status] ?? 9) ||
+                b.session.updatedAt.localeCompare(a.session.updatedAt),
+            )
+        : null,
+    [byHost, loaded],
+  );
+  const running =
+    rows?.filter((r) => r.session.status !== "idle" && r.session.status !== "failed").length ?? 0;
+  const waiting = rows?.filter((r) => r.session.status === "waiting").length ?? 0;
   const noMachines = machines?.total === 0;
   return (
     <>
@@ -165,7 +201,7 @@ export function SessionsPage() {
             {rows
               ? rows.length === 0
                 ? "No sessions"
-                : `${running} running · ${rows.length} in all`
+                : `${waiting ? `${waiting} need${waiting === 1 ? "s" : ""} you · ` : ""}${running} running · ${rows.length} in all`
               : "Loading…"}
           </span>
         </ListBar>
@@ -200,19 +236,22 @@ export function SessionsPage() {
               />
             ))}
           {rows?.map((r) => {
+            const s = r.session;
+            const st = SESSION_STATUS[s.status];
+            const quiet = s.status === "idle";
             const open = () =>
               navigate(
-                `/machines/${encodeURIComponent(r.hostId)}/sessions/${r.sessionId}`,
+                `/machines/${encodeURIComponent(r.hostId)}/sessions/${s.id}`,
               );
             return [
               // Phone: one compact line per session, the way a messages list reads.
               <button
-                key={r.hostId + r.sessionId + "m"}
+                key={r.hostId + s.id + "m"}
                 type="button"
                 onClick={open}
                 className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left active:bg-elevated md:hidden"
               >
-                <HarnessIcon harness="claude" dim={!r.running} />
+                <HarnessIcon harness={s.harness} dim={quiet} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">
                     {r.title}
@@ -226,14 +265,14 @@ export function SessionsPage() {
                   <span
                     className={cn(
                       "inline-flex items-center gap-1.5 text-xs font-semibold",
-                      r.running ? "text-success" : "text-muted-foreground",
+                      TEXT_TONE[st.tone],
                     )}
                   >
                     <span className="size-1.5 rounded-full bg-current" />
-                    {r.running ? "Running" : "Idle"}
+                    {st.label}
                   </span>
                   <span className="font-mono text-[11px] text-faint-foreground">
-                    {relativeTime(r.updatedAt)
+                    {relativeTime(s.updatedAt)
                       .replace(" ago", "")
                       .replace(/ seconds?/, "s")
                       .replace(/ minutes?/, "m")
@@ -242,10 +281,10 @@ export function SessionsPage() {
                   </span>
                 </span>
               </button>,
-              <div key={r.hostId + r.sessionId} className="hidden md:block">
+              <div key={r.hostId + s.id} className="hidden md:block">
                 <ListRow cols={COLS} onClick={open}>
                   <div className="flex min-w-0 items-center gap-3">
-                    <HarnessIcon harness="claude" dim={!r.running} />
+                    <HarnessIcon harness={s.harness} dim={quiet} />
                     <Primary title={r.title} subtitle={r.machine} />
                   </div>
                   <Cell label="Where">
@@ -257,16 +296,14 @@ export function SessionsPage() {
                     </span>
                   </Cell>
                   <Cell label="Status">
-                    <StatusPill tone={r.running ? "success" : "muted"}>
-                      {r.running ? "Running" : "Idle"}
-                    </StatusPill>
+                    <StatusPill tone={st.tone}>{st.label}</StatusPill>
                   </Cell>
                   <Cell label="Last active">
                     <span
                       className="font-mono text-xs text-muted-foreground"
-                      title={absoluteTime(r.updatedAt)}
+                      title={absoluteTime(s.updatedAt)}
                     >
-                      {relativeTime(r.updatedAt)}
+                      {relativeTime(s.updatedAt)}
                     </span>
                   </Cell>
                 </ListRow>
