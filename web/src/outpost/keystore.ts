@@ -59,8 +59,6 @@ function wrap(st: Stored): Identity {
   return { pub: st.pub, storage: 'raw-fallback', dh: async (peer) => x25519.getSharedSecret(st.priv, peer) }
 }
 
-let cached: Promise<Identity> | null = null
-
 function rawKey(): Stored {
   const priv = x25519.utils.randomSecretKey()
   return { kind: 'raw', priv, pub: x25519.getPublicKey(priv) }
