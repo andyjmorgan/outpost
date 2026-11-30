@@ -53,9 +53,14 @@ type Config struct {
 
 // Identity is what a verified token says about the caller.
 type Identity struct {
-	Subject, Client, Session, Name, Email, Username string
-	Scopes                                          []string
-	Expiry                                          time.Time
+	Subject  string
+	Client   string // azp
+	Session  string // sid
+	Name     string
+	Email    string
+	Username string
+	Scopes   []string
+	Expiry   time.Time
 }
 
 // Server is the MCP service.
