@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -162,6 +163,9 @@ func (s *Service) commit(ctx context.Context, w Write) (int64, error) {
 	s.lane.Lock()
 	defer s.lane.Unlock()
 	events, err := s.store.Commit(ctx, w)
+	if errors.Is(err, ErrSessionExists) {
+		return 0, errf("conflict", "that session already exists")
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -401,7 +405,7 @@ func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
 	} else {
 		sess.Title = nil
 	}
-	w := Write{Receipt: &Receipt{CommandID: cmd.ID, SessionID: sess.ID, Op: cmd.Op}, Changes: []any{sess}}
+	w := Write{Receipt: &Receipt{CommandID: cmd.ID, SessionID: sess.ID, Op: cmd.Op}, Creates: []string{sess.ID}, Changes: []any{sess}}
 	var after []func()
 	if strings.TrimSpace(a.Prompt) != "" || len(a.Images) > 0 {
 		var err error

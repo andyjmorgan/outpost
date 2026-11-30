@@ -94,13 +94,14 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 		return nil, errf("conflict", "this conversation can only be forked from its latest reply")
 	}
 
+	// The new session's lock is not taken: the caller holds the source's, and a fork the other
+	// way round would take the two in the opposite order. Nothing can use the new id before it
+	// exists, and the write makes it only if it still does not (Write.Creates), so a session
+	// started under the same id meanwhile wins and this fork is refused.
 	id := pick(a.SessionID, newID("ses"))
 	if id == src.ID {
 		return nil, errf("conflict", "that session already exists")
 	}
-	nl := s.session(id)
-	nl.mu.Lock()
-	defer nl.mu.Unlock()
 	if existing, err := s.store.Session(ctx, id); err != nil {
 		return nil, err
 	} else if existing != nil {
@@ -204,8 +205,10 @@ read:
 		}
 		w.Copies = append(w.Copies, &c)
 	}
+	w.Creates = append(w.Creates, id)
 	w.Changes = append(w.Changes, fork)
 
+	nl := s.session(id)
 	open := func() {
 		if s.closing.Load() {
 			return

@@ -73,6 +73,10 @@ type Effect struct {
 // yet, which a client reads as a snapshot.
 type Write struct {
 	Receipt *Receipt
+	// Creates names sessions this write makes. Each must not exist yet, checked in the same
+	// transaction, so two commands that make the same id never mix two conversations under it:
+	// the second gets ErrSessionExists.
+	Creates []string
 	Changes []any
 	Copies  []any
 	Effects []Effect
@@ -83,6 +87,9 @@ type Removed struct{ SessionID string }
 
 // ErrDuplicateCommand: the command id already has a receipt.
 var ErrDuplicateCommand = errors.New("command already recorded")
+
+// ErrSessionExists: a write meant to make a session that is already there.
+var ErrSessionExists = errors.New("that session already exists")
 
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
@@ -104,6 +111,15 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return nil, ErrDuplicateCommand
+		}
+	}
+	for _, id := range w.Creates {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE id = ?`, id).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			return nil, ErrSessionExists
 		}
 	}
 	for _, c := range w.Copies {

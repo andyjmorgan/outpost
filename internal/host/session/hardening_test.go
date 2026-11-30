@@ -97,3 +97,68 @@ func TestAFailedDeleteKeepsTheProcess(t *testing.T) {
 		t.Fatalf("after the delete the process got %q", got)
 	}
 }
+
+// finished starts a session and plays one whole turn, so it can be forked.
+func finished(r *rig, prompt string) string {
+	r.t.Helper()
+	id := r.start(prompt)
+	rt := r.runtimeOf(r.fake, id)
+	for len(rt.Calls()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-" + id)}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "the turn to end", func(s *Session) bool { return s.Status == StatusIdle && s.NativeID != nil })
+	return id
+}
+
+// Two forks that name each other's session are both refused; neither waits on the other.
+func TestForksThatCrossNeverDeadlock(t *testing.T) {
+	r := newRig(t, false)
+	r.fake.fork = ForkLatest
+	a, b := finished(r, "one"), finished(r, "two")
+	within(t, "crossing forks", 10*time.Second, func() {
+		fork := func(from, to string, errs chan<- error) {
+			_, err := r.svc.Execute(r.ctx, Command{ID: newID("cmd"), SessionID: from, Op: "session.fork", Args: body(map[string]any{"sessionId": to})})
+			errs <- err
+		}
+		for range 50 {
+			errs := make(chan error, 2)
+			go fork(a, b, errs)
+			go fork(b, a, errs)
+			for range 2 {
+				if err := <-errs; code(err) != "conflict" {
+					t.Errorf("a fork onto a session that exists: %v", err)
+				}
+			}
+		}
+	})
+}
+
+// A session started under an id while a fork to that id is being decided keeps its own
+// conversation; the fork is refused.
+func TestAForkNeverOverwritesASessionStartedMeanwhile(t *testing.T) {
+	r := newRig(t, false)
+	r.fake.fork = ForkLatest
+	src := finished(r, "the source")
+	sess, _ := r.store.Session(r.ctx, src)
+	var w Write
+	l := r.svc.session(src)
+	l.mu.Lock()
+	_, err := r.svc.planFork(r.ctx, sess, &w, body(map[string]any{"sessionId": "ses-contested"}))
+	l.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.must(r.cmd("", "session.start", map[string]any{"sessionId": "ses-contested", "harness": "fake", "cwd": "/other", "prompt": "mine"}))
+	if _, err := r.svc.commit(r.ctx, w); code(err) != "conflict" {
+		t.Fatalf("the fork was written over a session that exists: %v", err)
+	}
+	got, _ := r.store.Session(r.ctx, "ses-contested")
+	turns, _ := r.store.Turns(r.ctx, "ses-contested")
+	items, _ := r.store.Items(r.ctx, "ses-contested", 0, 50)
+	if got.Cwd != "/other" || got.ForkedFrom != nil || len(turns) != 1 || len(items) != 1 {
+		t.Fatalf("the started session after a fork to its id: %+v, %d turns, %s", got, len(turns), shapes(items))
+	}
+}
