@@ -1,33 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, MessageSquare, Plus } from 'lucide-react'
+import { ChevronLeft, MessageSquare } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
-import { Cell, ListBar, ListCard, ListEmpty, ListHead, ListRow, ListRows, Primary } from '../components/ListCard'
-import { HarnessIcon } from '../components/HarnessIcon'
-import { StatusPill, type Tone } from '../components/StatusPill'
+import { ListBar, ListCard, ListEmpty, ListHead, ListRows } from '../components/ListCard'
 import { Callout } from '../components/Callout'
 import { Button } from '../ui/components/button'
-import { absoluteTime, relativeTime } from '../lib'
 import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
 import { MachineDetails, PerformanceSection } from '../machine/Performance'
 import { useHostMetrics } from '../machine/useHostMetrics'
-import { NewSessionDialog } from './NewSessionDialog'
+import { watchSessions, type Session } from '../outpost/sessions'
+import { SessionRow } from '../session/SessionRow'
+import { sessionTitle } from './SessionPage'
 import { useHost } from './useHost'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
 
-interface Session {
-  sessionId: string
-  name?: string
-  cwd?: string
-  status: string
-  updatedAt?: string
-}
-
-const tones: Record<string, { tone: Tone; label: string }> = {
-  busy: { tone: 'info', label: 'Running' },
-  idle: { tone: 'muted', label: 'Idle' },
-}
+const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 
 export function BackLink({ to, children }: { to: string; children: string }) {
   return (
@@ -42,7 +30,6 @@ export function MachinePage() {
   const host = useHost(hostId)
   const navigate = useNavigate()
   const [sessions, setSessions] = useState<Session[] | null>(null)
-  const [creating, setCreating] = useState(false)
   const [label, setLabel] = useState('')
   useEffect(() => {
     // The name to show while the secure connection is still being set up.
@@ -54,21 +41,11 @@ export function MachinePage() {
   const conn = host.status === 'ready' ? host.conn : null
   const metrics = useHostMetrics(conn)
 
-  const load = useCallback(async () => {
-    if (!conn) return
-    try {
-      const res = await conn.call<{ sessions: Session[] }>('claude.sessions.list')
-      setSessions([...res.sessions].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')))
-    } catch {
-      // The connection dropped; useHost reports it and this runs again when it is back.
-    }
-  }, [conn])
-
+  // This machine's sessions, pushed by the machine as they change.
   useEffect(() => {
-    void load()
-    const timer = setInterval(load, 5000)
-    return () => clearInterval(timer)
-  }, [load])
+    if (!conn) return
+    return watchSessions(conn, (all) => setSessions(all.filter((x) => !x.archivedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))))
+  }, [conn])
 
   const info = host.status === 'ready' ? host.info : null
   const canSteer = info?.scopes.includes('steer') ?? false
@@ -84,11 +61,6 @@ export function MachinePage() {
             : host.status === 'connecting'
               ? 'Setting up a secure connection…'
               : ' '
-        }
-        actions={
-          <Button variant="primary" disabled={!canSteer} onClick={() => setCreating(true)}>
-            <Plus /> New session
-          </Button>
         }
       />
       {host.status === 'error' && host.reason === 'host_key_changed' && (
@@ -131,40 +103,18 @@ export function MachinePage() {
         </ListBar>
         <ListHead cols={COLS}>
           <span>Session</span>
-          <span>Folder</span>
+          <span>Where</span>
           <span>Status</span>
           <span>Last active</span>
         </ListHead>
         <ListRows>
-          {sessions?.length === 0 && <ListEmpty icon={MessageSquare} title="No sessions yet" hint="Start one to work in a folder on this machine." />}
-          {sessions?.map((s) => {
-            const t = tones[s.status] ?? { tone: 'muted' as Tone, label: s.status }
-            return (
-              <ListRow key={s.sessionId} cols={COLS} onClick={() => navigate(`sessions/${s.sessionId}`)}>
-                <div className="flex min-w-0 items-center gap-3">
-                  <HarnessIcon harness="claude" dim={s.status !== 'busy'} />
-                  <Primary title={s.name || 'Untitled session'} subtitle={s.sessionId.slice(0, 8)} />
-                </div>
-                <Cell label="Folder">
-                  <span className="block truncate font-mono text-xs text-muted-foreground" title={s.cwd}>
-                    {s.cwd ?? '—'}
-                  </span>
-                </Cell>
-                <Cell label="Status">
-                  <StatusPill tone={t.tone}>{t.label}</StatusPill>
-                </Cell>
-                <Cell label="Last active">
-                  <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(s.updatedAt)}>
-                    {relativeTime(s.updatedAt)}
-                  </span>
-                </Cell>
-              </ListRow>
-            )
-          })}
+          {sessions?.length === 0 && <ListEmpty icon={MessageSquare} title="No sessions yet" hint="Sessions you start on this machine show up here." />}
+          {sessions?.map((s) => (
+            <SessionRow key={s.id} cols={COLS} session={s} title={sessionTitle(s)} folder={tilde(s.cwd, h?.home)} onOpen={() => navigate(`sessions/${s.id}`)} />
+          ))}
         </ListRows>
       </ListCard>
       <MachineDetails metrics={metrics} />
-      {creating && <NewSessionDialog initialHostId={hostId} onClose={() => setCreating(false)} />}
     </>
   )
 }

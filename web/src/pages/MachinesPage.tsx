@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, Copy, MessageSquarePlus, Plus, Server } from 'lucide-react'
+import { Check, Copy, Plus, Server } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '../components/PageHeader'
 import { Cell, ListBar, ListCard, ListEmpty, ListHead, ListRow, ListRows, Primary } from '../components/ListCard'
@@ -12,7 +12,6 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { listRelayHosts, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
 import { relativeTime, absoluteTime } from '../lib'
-import { NewSessionDialog } from './NewSessionDialog'
 
 const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px'
 
@@ -27,7 +26,6 @@ export function MachinesPage() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [creating, setCreating] = useState(false)
   const seen = useRef<Set<string> | null>(null)
   const navigate = useNavigate()
 
@@ -74,14 +72,9 @@ export function MachinesPage() {
         title="Machines"
         description="The computers your sessions run on. Add one with a single command; it stays connected by itself."
         actions={
-          <>
-            <Button variant="outline" onClick={() => setAdding(true)}>
-              <Plus /> Add a machine
-            </Button>
-            <Button variant="primary" disabled={!rows?.some((r) => r.online)} onClick={() => setCreating(true)}>
-              <MessageSquarePlus /> New session
-            </Button>
-          </>
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            <Plus /> <span>Add a machine</span>
+          </Button>
         }
       />
       {error && <Callout tone="danger">Your machines could not be loaded. Trying again.</Callout>}
@@ -130,7 +123,6 @@ export function MachinesPage() {
         </ListRows>
       </ListCard>
       {adding && <AddMachineDialog onClose={() => setAdding(false)} />}
-      {creating && <NewSessionDialog onClose={() => setCreating(false)} />}
     </>
   )
 }

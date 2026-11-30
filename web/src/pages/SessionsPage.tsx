@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MessageSquare, MessageSquarePlus, Server } from "lucide-react";
+import { MessageSquare, Plus, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import {
   Cell,
@@ -21,16 +21,9 @@ import { connect, listRelayHosts, type HostInfo } from "../outpost/hosts";
 import { absoluteTime, cn, relativeTime } from "../lib";
 import { watchSessions, type Session } from "../outpost/sessions";
 import { NewSessionDialog } from "./NewSessionDialog";
-import { SESSION_STATUS, sessionTitle } from "./SessionPage";
+import { sessionTitle } from "./SessionPage";
+import { SessionRow } from "../session/SessionRow";
 
-const TEXT_TONE: Record<Tone, string> = {
-  success: "text-success",
-  warning: "text-warning",
-  danger: "text-danger",
-  info: "text-info",
-  accent: "text-accent",
-  muted: "text-muted-foreground",
-};
 
 // Sessions are what you come here for; machines are where they happen to run. This page asks
 // every online machine for its sessions and shows them as one list, live ones first.
@@ -172,7 +165,7 @@ export function SessionsPage() {
             disabled={!machines?.online}
             onClick={() => setCreating(true)}
           >
-            <MessageSquarePlus /> New session
+            <Plus /> <span>New session</span>
           </Button>
         }
       />
@@ -235,81 +228,21 @@ export function SessionsPage() {
                 hint="Start one and it appears here, on every device you sign in on."
               />
             ))}
-          {rows?.map((r) => {
-            const s = r.session;
-            const st = SESSION_STATUS[s.status];
-            const quiet = s.status === "idle";
-            const open = () =>
-              navigate(
-                `/machines/${encodeURIComponent(r.hostId)}/sessions/${s.id}`,
-              );
-            return [
-              // Phone: one compact line per session, the way a messages list reads.
-              <button
-                key={r.hostId + s.id + "m"}
-                type="button"
-                onClick={open}
-                className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left active:bg-elevated md:hidden"
-              >
-                <HarnessIcon harness={s.harness} dim={quiet} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">
-                    {r.title}
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {r.machine}
-                    {r.folder ? ` · ${r.folder}` : ""}
-                  </span>
-                </span>
-                <span className="flex shrink-0 flex-col items-end gap-1">
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 text-xs font-semibold",
-                      TEXT_TONE[st.tone],
-                    )}
-                  >
-                    <span className="size-1.5 rounded-full bg-current" />
-                    {st.label}
-                  </span>
-                  <span className="font-mono text-[11px] text-faint-foreground">
-                    {relativeTime(s.updatedAt)
-                      .replace(" ago", "")
-                      .replace(/ seconds?/, "s")
-                      .replace(/ minutes?/, "m")
-                      .replace(/ hours?/, "h")
-                      .replace(/ days?/, "d")}
-                  </span>
-                </span>
-              </button>,
-              <div key={r.hostId + s.id} className="hidden md:block">
-                <ListRow cols={COLS} onClick={open}>
-                  <div className="flex min-w-0 items-center gap-3">
-                    <HarnessIcon harness={s.harness} dim={quiet} />
-                    <Primary title={r.title} subtitle={r.machine} />
-                  </div>
-                  <Cell label="Where">
-                    <span
-                      className="block truncate font-mono text-xs text-muted-foreground"
-                      title={r.folder}
-                    >
-                      {r.folder || "—"}
-                    </span>
-                  </Cell>
-                  <Cell label="Status">
-                    <StatusPill tone={st.tone}>{st.label}</StatusPill>
-                  </Cell>
-                  <Cell label="Last active">
-                    <span
-                      className="font-mono text-xs text-muted-foreground"
-                      title={absoluteTime(s.updatedAt)}
-                    >
-                      {relativeTime(s.updatedAt)}
-                    </span>
-                  </Cell>
-                </ListRow>
-              </div>,
-            ];
-          })}
+          {rows?.map((r) => (
+            <SessionRow
+              key={r.hostId + r.session.id}
+              cols={COLS}
+              session={r.session}
+              title={r.title}
+              machine={r.machine}
+              folder={r.folder}
+              onOpen={() =>
+                navigate(
+                  `/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`,
+                )
+              }
+            />
+          ))}
         </ListRows>
       </ListCard>
       {creating && <NewSessionDialog onClose={() => setCreating(false)} />}

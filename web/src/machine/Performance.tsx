@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Activity, ArrowDown, ArrowUp, Cpu, HardDrive, ListTree, MemoryStick, Network, type LucideIcon } from 'lucide-react'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { cn } from '../lib'
@@ -16,16 +16,23 @@ const states: Record<MetricsStatus, { tone: Tone; label: string; note: string }>
   unavailable: { tone: 'muted', label: 'Not reported', note: 'The Outpost agent on this machine is too old to report performance. Update it to see charts here.' },
 }
 
-function Tile({ icon: Icon, title, head, children, stats }: { icon: LucideIcon; title: string; head: ReactNode; children: ReactNode; stats: [string, string][] }) {
+/**
+ * One reading as a sparkline tile: its name and value on one line, the last five minutes as a
+ * thin line under it. Tapping it opens every tile to the full chart and the finer numbers.
+ */
+function Tile({ icon: Icon, title, head, children, stats, open, onToggle }: { icon: LucideIcon; title: string; head: ReactNode; children: ReactNode; stats: [string, string][]; open: boolean; onToggle: () => void }) {
   return (
-    <section aria-label={title} className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-4 sm:p-5">
-      <h3 className={cn(eyebrow, 'flex items-center gap-1.5')}>
-        <Icon className="size-3.5 shrink-0" aria-hidden />
-        <span className="truncate">{title}</span>
-      </h3>
-      <div className="mt-3 flex min-h-12 flex-col justify-between gap-1.5">{head}</div>
-      <div className="mt-3">{children}</div>
-      <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] leading-4">
+    <section aria-label={title} className="min-w-0 rounded-xl border border-border bg-card px-3 py-2.5">
+      {/* Opening one opens them all: the tiles are read together. */}
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full cursor-pointer items-center justify-between gap-2 text-left">
+        <h3 className={cn(eyebrow, 'm-0 flex min-w-0 items-center gap-1.5')}>
+          <Icon className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{title}</span>
+        </h3>
+        <span className="flex min-w-0 shrink-0 items-baseline gap-2">{head}</span>
+      </button>
+      <div className="mt-1.5">{children}</div>
+      <dl className={cn('mt-1.5 flex-wrap gap-x-3 gap-y-0.5 text-[11px] leading-4', open ? 'flex' : 'hidden')}>
         {stats.map(([name, value]) => (
           <div key={name} className="flex min-w-0 items-baseline gap-1.5">
             <dt className="text-muted-foreground">{name}</dt>
@@ -37,15 +44,15 @@ function Tile({ icon: Icon, title, head, children, stats }: { icon: LucideIcon; 
   )
 }
 
-/** The number a tile leads with, and one quiet line under it. */
+/** The number a tile leads with. The caption is read out, and shown where there is room. */
 function Figure({ value, unit, caption }: { value: string; unit?: string; caption: string }) {
   return (
     <>
-      <p className="m-0 truncate font-mono text-2xl font-medium leading-none tracking-tight">
+      <span className="sr-only">{caption}</span>
+      <span className="font-mono text-sm font-semibold leading-5">
         {value}
-        {unit && <span className="ml-0.5 text-sm text-muted-foreground">{unit}</span>}
-      </p>
-      <p className="m-0 truncate text-xs text-muted-foreground">{caption}</p>
+        {unit && <span className="ml-px text-[11px] font-normal text-muted-foreground">{unit}</span>}
+      </span>
     </>
   )
 }
@@ -53,14 +60,14 @@ function Figure({ value, unit, caption }: { value: string; unit?: string; captio
 /** A network direction: the line's own style, an arrow, and the rate. */
 function Direction({ icon: Icon, name, value, className, dashed }: { icon: LucideIcon; name: string; value: string; className: string; dashed?: boolean }) {
   return (
-    <p className="m-0 flex min-w-0 items-center gap-1.5">
-      <svg viewBox="0 0 14 4" className={cn('h-1 w-3.5 shrink-0', className)} aria-hidden>
+    <span className="flex min-w-0 items-center gap-1">
+      <svg viewBox="0 0 14 4" className={cn('hidden h-1 w-3.5 shrink-0 sm:block', className)} aria-hidden>
         <line x1={1} x2={13} y1={2} y2={2} stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeDasharray={dashed ? '3 3' : undefined} />
       </svg>
-      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <Icon className={cn('size-3 shrink-0', className)} aria-hidden />
       <span className="sr-only">{name}</span>
-      <span className="min-w-0 truncate font-mono text-[13px] font-medium leading-5">{value}</span>
-    </p>
+      <span className="min-w-0 truncate font-mono text-[11px] font-medium leading-[14px]">{value}</span>
+    </span>
   )
 }
 
@@ -74,6 +81,24 @@ const share = (part: number | null, total: number | null) => (part !== null && t
  */
 export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
   const { readings, status } = metrics
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem('outpost-perf-open') === '1'
+    } catch {
+      return false
+    }
+  })
+  const tile = {
+    open,
+    onToggle: () => {
+      try {
+        localStorage.setItem('outpost-perf-open', open ? '0' : '1')
+      } catch {
+        // Not remembered; it still opens.
+      }
+      setOpen(!open)
+    },
+  }
   const state = states[status]
   const r: Reading | undefined = readings.at(-1)
   const times = readings.map((x) => x.t)
@@ -84,22 +109,22 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
   const coreCount = r?.cores.length ? `${r.cores.length} ${r.cores.length === 1 ? 'core' : 'cores'}` : null
 
   return (
-    <section aria-label="Performance" className="space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="m-0 text-sm font-semibold">Performance</h2>
-          <p className="m-0 mt-0.5 text-xs leading-5 text-muted-foreground" role="status">
-            {state.note}
-            {status === 'live' && r?.uptimeSeconds != null && `, up ${formatUptime(r.uptimeSeconds)}`}
-          </p>
-        </div>
-        <StatusPill tone={state.tone} className="shrink-0">
-          {state.label}
-        </StatusPill>
+    <section aria-label="Performance" className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <p className="m-0 min-w-0 truncate text-xs text-muted-foreground" role="status">
+          <span className="font-semibold text-foreground">Performance</span> · {state.note}
+          {status === 'live' && r?.uptimeSeconds != null && `, up ${formatUptime(r.uptimeSeconds)}`}
+        </p>
+        {status !== 'live' && (
+          <StatusPill tone={state.tone} className="shrink-0">
+            {state.label}
+          </StatusPill>
+        )}
       </div>
       {status !== 'unavailable' && (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
           <Tile
+            {...tile}
             icon={Cpu}
             title="Processor"
             head={
@@ -115,9 +140,10 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
               ['Disk wait', opt(r?.iowait, formatPercent)],
             ]}
           >
-            <AreaChart times={times} series={[{ name: 'Processor', values: readings.map((x) => x.cpu), className: 'text-accent' }]} max={100} format={formatPercent} label="Processor in use" />
+            <AreaChart times={times} series={[{ name: 'Processor', values: readings.map((x) => x.cpu), className: 'text-accent' }]} max={100} format={formatPercent} label="Processor in use" spark={!open} />
           </Tile>
           <Tile
+            {...tile}
             icon={MemoryStick}
             title="Memory"
             head={
@@ -138,9 +164,11 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
               max={100}
               format={formatPercent}
               label="Memory in use"
+              spark={!open}
             />
           </Tile>
           <Tile
+            {...tile}
             icon={Activity}
             title="Load"
             head={<Figure value={opt(r?.load[0], (v) => v.toFixed(2))} caption="1 minute average" />}
@@ -149,16 +177,17 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
               ['15 min', opt(r?.load[2], (v) => v.toFixed(2))],
             ]}
           >
-            <AreaChart times={times} series={[{ name: 'Load', values: readings.map((x) => x.load[0] ?? null), className: 'text-accent' }]} format={(v) => v.toFixed(2)} label="Load average" />
+            <AreaChart times={times} series={[{ name: 'Load', values: readings.map((x) => x.load[0] ?? null), className: 'text-accent' }]} format={(v) => v.toFixed(2)} label="Load average" spark={!open} />
           </Tile>
           <Tile
+            {...tile}
             icon={Network}
             title="Network"
             head={
-              <>
+              <span className="flex flex-col items-end">
                 <Direction icon={ArrowDown} name="Download" value={opt(net.down.at(-1), formatRate)} className="text-accent" />
                 <Direction icon={ArrowUp} name="Upload" value={opt(net.up.at(-1), formatRate)} className="text-info" dashed />
-              </>
+              </span>
             }
             stats={[
               ['Peak down', opt(peakOf(net.down), formatRate)],
@@ -173,6 +202,7 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
               ]}
               format={formatRate}
               label="Network traffic"
+              spark={!open}
             />
           </Tile>
         </div>

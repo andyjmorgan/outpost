@@ -1,0 +1,74 @@
+import { Cell, ListRow, Primary } from '../components/ListCard'
+import { HarnessIcon } from '../components/HarnessIcon'
+import { StatusPill, type Tone } from '../components/StatusPill'
+import { absoluteTime, cn, relativeTime } from '../lib'
+import type { Session } from '../outpost/sessions'
+import { SESSION_STATUS } from '../pages/SessionPage'
+
+const TEXT_TONE: Record<Tone, string> = {
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  info: 'text-info',
+  accent: 'text-accent',
+  muted: 'text-muted-foreground',
+}
+
+const short = (ago: string) =>
+  ago
+    .replace(' ago', '')
+    .replace(/ seconds?/, 's')
+    .replace(/ minutes?/, 'm')
+    .replace(/ hours?/, 'h')
+    .replace(/ days?/, 'd')
+    .replace(/ months?/, 'mo')
+    .replace(/ years?/, 'y')
+
+/**
+ * One session in a list. On a phone it is a single compact line, the way a messages list
+ * reads; from a tablet up it is a table row. `machine` is left out where the list is already
+ * one machine's.
+ */
+export function SessionRow({ cols, session: s, title, machine, folder, onOpen }: { cols: string; session: Session; title: string; machine?: string; folder: string; onOpen: () => void }) {
+  const st = SESSION_STATUS[s.status] ?? { tone: 'muted' as Tone, label: s.status }
+  const quiet = s.status === 'idle'
+  return (
+    <>
+      <button type="button" onClick={onOpen} className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left active:bg-elevated md:hidden">
+        <HarnessIcon harness={s.harness} size="xs" dim={quiet} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold leading-5">{title}</span>
+          <span className="block truncate text-xs leading-4 text-muted-foreground">{[machine, folder].filter(Boolean).join(' · ')}</span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5">
+          <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold', TEXT_TONE[st.tone])}>
+            <span className="size-1.5 rounded-full bg-current" />
+            {st.label}
+          </span>
+          <span className="font-mono text-[11px] text-faint-foreground">{short(relativeTime(s.updatedAt))}</span>
+        </span>
+      </button>
+      <div className="hidden md:block">
+        <ListRow cols={cols} onClick={onOpen}>
+          <div className="flex min-w-0 items-center gap-3">
+            <HarnessIcon harness={s.harness} dim={quiet} />
+            <Primary title={title} subtitle={machine ?? (s.git?.branch || undefined)} />
+          </div>
+          <Cell label="Where">
+            <span className="block truncate font-mono text-xs text-muted-foreground" title={folder}>
+              {folder || '—'}
+            </span>
+          </Cell>
+          <Cell label="Status">
+            <StatusPill tone={st.tone}>{st.label}</StatusPill>
+          </Cell>
+          <Cell label="Last active">
+            <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(s.updatedAt)}>
+              {relativeTime(s.updatedAt)}
+            </span>
+          </Cell>
+        </ListRow>
+      </div>
+    </>
+  )
+}

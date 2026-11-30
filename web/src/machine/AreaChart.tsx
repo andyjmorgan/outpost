@@ -28,7 +28,10 @@ export function AreaChart({
   format,
   label,
   className,
+  spark = false,
 }: {
+  /** A sparkline: a third of the height and no guide line. */
+  spark?: boolean
   times: number[]
   series: Series[]
   /** Fixes the scale (100 for a percentage); otherwise it follows the data. */
@@ -86,7 +89,7 @@ export function AreaChart({
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        className="block h-16 w-full touch-pan-y"
+        className={cn('block w-full touch-pan-y overflow-hidden', spark ? 'h-6' : 'h-16')}
         role="img"
         aria-label={
           hasData
@@ -104,7 +107,7 @@ export function AreaChart({
             <stop offset="1" stopColor="currentColor" stopOpacity={0} />
           </linearGradient>
         </defs>
-        <line x1={0} x2={W} y1={H / 2} y2={H / 2} className="stroke-border" strokeWidth={1} strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
+        {!spark && <line x1={0} x2={W} y1={H / 2} y2={H / 2} className="stroke-border" strokeWidth={1} strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />}
         <line x1={0} x2={W} y1={H - 0.5} y2={H - 0.5} className="stroke-border" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         {series.map((s) => {
           const runs = runsOf(s.values)

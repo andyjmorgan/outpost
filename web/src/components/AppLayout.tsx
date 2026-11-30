@@ -95,13 +95,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   onClick={() => setOpen(false)}
                   title={collapsed ? item.name : undefined}
                   aria-label={item.name}
-                  className={({ isActive }) =>
-                    cn(
+                  className={({ isActive: here }) => {
+                    // A session's address is under its machine, but it belongs to Sessions.
+                    const isActive = fill ? item.href === '/sessions' : here
+                    return cn(
                       'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
                       collapsed && 'md:justify-center md:px-0',
                       isActive ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:bg-elevated hover:text-foreground',
                     )
-                  }
+                  }}
                 >
                   <item.icon className={cn('size-4 shrink-0', item.color)} />
                   <span className={cn('truncate', collapsed && 'md:hidden')}>{item.name}</span>
@@ -168,7 +170,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
         ) : (
           <main className="flex-1 overflow-y-auto overscroll-contain">
-            <div className="mx-auto w-full max-w-[1400px] space-y-6 p-4 md:p-6 lg:p-8">{children}</div>
+            <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 md:space-y-6 md:p-6 lg:p-8">{children}</div>
           </main>
         )}
       </div>
