@@ -106,7 +106,7 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
   const coreCount = r?.cores.length ? `${r.cores.length} ${r.cores.length === 1 ? 'core' : 'cores'}` : null
 
   return (
-    <section aria-label="Performance" className="space-y-2">
+    <section aria-label="Performance" data-readings={readings.length} className="space-y-2">
       {/* The tiles speak for themselves; only say something when there is nothing in them. */}
       {status !== 'live' && (
         <p className="m-0 text-xs text-muted-foreground" role="status">

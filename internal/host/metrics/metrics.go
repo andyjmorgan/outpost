@@ -126,6 +126,16 @@ func (s *Sampler) username(p *process.Process) string {
 
 // Sample takes one sample. warmup is how long the first CPU measurement runs.
 func (s *Sampler) Sample(ctx context.Context, warmup time.Duration) wire.HostMetrics {
+	return s.sample(ctx, warmup, true)
+}
+
+// Light takes a sample without the disks and the process list, which cost the most to read.
+// It is what the machine keeps as history while nobody is watching.
+func (s *Sampler) Light(ctx context.Context, warmup time.Duration) wire.HostMetrics {
+	return s.sample(ctx, warmup, false)
+}
+
+func (s *Sampler) sample(ctx context.Context, warmup time.Duration, full bool) wire.HostMetrics {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := wire.HostMetrics{
@@ -156,6 +166,9 @@ func (s *Sampler) Sample(ctx context.Context, warmup time.Duration) wire.HostMet
 			m.Net = append(m.Net, wire.HostMetricsNet{Iface: i.Name, RxBytes: int64(i.BytesRecv), TxBytes: int64(i.BytesSent)})
 		}
 		sort.Slice(m.Net, func(a, b int) bool { return m.Net[a].Iface < m.Net[b].Iface })
+	}
+	if !full {
+		return m
 	}
 	if parts, err := disk.PartitionsWithContext(ctx, false); err == nil {
 		seen := map[string]bool{}

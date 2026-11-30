@@ -23,10 +23,53 @@ const Capability = "host.metrics"
 // Warmup is how long the first CPU measurement of a snapshot or subscription runs.
 var Warmup = 250 * time.Millisecond
 
-// Service holds the subscriptions.
+// History is how far back the machine remembers, and how often it looks.
+const (
+	HistoryWindow   = 5 * time.Minute
+	HistoryInterval = 5 * time.Second
+)
+
+// MethodHistory returns what the machine remembers, oldest first.
+const MethodHistory = "host.metrics.history"
+
+// Service holds the subscriptions, and the last few minutes of samples so that a page opened
+// now starts with a chart rather than an empty one.
 type Service struct {
-	mu   sync.Mutex
-	subs map[string]context.CancelFunc
+	mu      sync.Mutex
+	subs    map[string]context.CancelFunc
+	history []wire.HostMetrics
+}
+
+// Keep samples lightly until ctx ends, remembering the last HistoryWindow.
+func (s *Service) Keep(ctx context.Context) {
+	sampler := NewSampler()
+	ticker := time.NewTicker(HistoryInterval)
+	defer ticker.Stop()
+	keep := int(HistoryWindow / HistoryInterval)
+	for {
+		sample := sampler.Light(ctx, Warmup)
+		if ctx.Err() != nil {
+			return
+		}
+		s.mu.Lock()
+		s.history = append(s.history, sample)
+		if len(s.history) > keep {
+			s.history = append([]wire.HostMetrics(nil), s.history[len(s.history)-keep:]...)
+		}
+		s.mu.Unlock()
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// History is what is remembered, oldest first.
+func (s *Service) History() []wire.HostMetrics {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]wire.HostMetrics{}, s.history...)
 }
 
 // Register adds host.metrics.* to r.
@@ -34,6 +77,9 @@ func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodHostMetricsSubscribe, rpc.Typed(s.Subscribe), false)
 	r.Handle(wire.MethodHostMetricsUnsubscribe, rpc.Typed(s.Unsubscribe), false)
 	r.Handle(wire.MethodHostMetricsSnapshot, rpc.Typed(s.Snapshot), false)
+	r.Handle(MethodHistory, func(*rpc.Call) (any, error) {
+		return map[string]any{"samples": s.History()}, nil
+	}, false)
 }
 
 // Active is the number of live subscriptions.

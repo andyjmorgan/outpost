@@ -117,6 +117,7 @@ func New(opts Options) *Agent {
 	f := fence.New(opts.Home)
 	a.Metrics = &metrics.Service{}
 	a.Metrics.Register(a.Router)
+	go a.Metrics.Keep(ctx)
 	if a.OpenURL != nil {
 		// A spawned process's login-link token dies with it.
 		links := a.OpenURL

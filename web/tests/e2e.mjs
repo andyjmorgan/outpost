@@ -405,6 +405,8 @@ for (const engine of engines) {
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
     await page.locator('main').getByText(/^Agent /).last().click()
+    await page.waitForFunction(() => Number(document.querySelector('[aria-label="Performance"]')?.getAttribute('data-readings')) >= 4, null, { timeout: 4000 })
+    ok('performance opens with what the machine remembers', true)
     // A terminal on the machine, over the same encrypted channel. It opens docked in the main area.
     await page.getByRole('button', { name: 'Terminal' }).click()
     const term = page.getByTestId('floating-terminal')

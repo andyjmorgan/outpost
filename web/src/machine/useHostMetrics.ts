@@ -127,8 +127,7 @@ function append(readings: Reading[], next: Reading): Reading[] {
 /**
  * Live samples from one machine: `host.metrics.subscribe` on its connection, then a
  * `host.metrics` notification every few seconds, kept for the last five minutes. The machine
- * samples only while someone is subscribed, so the subscription ends with the page or the
- * connection, whichever goes first.
+ * also keeps five minutes of its own, lighter, so the charts are full from the start.
  */
 export function useHostMetrics(conn: HostConnection | null): HostMetricsState {
   const [state, setState] = useState<HostMetricsState>({ status: 'offline', readings: [] })
@@ -148,6 +147,20 @@ export function useHostMetrics(conn: HostConnection | null): HostMetricsState {
     const stop = (id: unknown) => {
       if (typeof id === 'string') conn.call('host.metrics.unsubscribe', { subscriptionId: id }).catch(() => {})
     }
+    // What the machine remembers from before this page opened, put ahead of the live samples.
+    conn.call<{ samples?: unknown[] }>('host.metrics.history').then(
+      (res) => {
+        if (!live) return
+        const past = list(res?.samples).map(toReading)
+        setState((prev) => {
+          if (prev.status === 'unavailable' || past.length === 0) return prev
+          const first = prev.readings[0]?.t ?? Infinity
+          const from = (prev.readings.at(-1)?.t ?? past[past.length - 1].t) - WINDOW_MS
+          return { ...prev, readings: [...past.filter((r) => r.t < first && r.t >= from), ...prev.readings] }
+        })
+      },
+      () => {}, // an agent from before it kept any: the chart fills as samples arrive
+    )
     let subscription: string | undefined
     conn.call<{ subscriptionId?: string }>('host.metrics.subscribe', { intervalSeconds: INTERVAL_SECONDS }).then(
       (res) => {

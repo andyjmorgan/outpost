@@ -30,15 +30,16 @@ var methodScope = map[string]string{
 	wire.MethodHostMetricsSnapshot:    ScopeView,
 
 	// The session contract (docs/contract.md, section 5).
-	"sessions.watch":      ScopeView,
-	"shapes.list":         ScopeView,
-	"tools.check":         ScopeView,
-	"tools.update":        ScopeSteer,
-	"session.subscribe":   ScopeView,
-	"session.page":        ScopeView,
-	"session.inspect":     ScopeView,
-	"subscription.cancel": ScopeView,
-	"command":             ScopeSteer,
+	"sessions.watch":       ScopeView,
+	"shapes.list":          ScopeView,
+	"tools.check":          ScopeView,
+	"host.metrics.history": ScopeView,
+	"tools.update":         ScopeSteer,
+	"session.subscribe":    ScopeView,
+	"session.page":         ScopeView,
+	"session.inspect":      ScopeView,
+	"subscription.cancel":  ScopeView,
+	"command":              ScopeSteer,
 
 	// Models and usage limits (internal/host/catalog).
 	"models.list": ScopeView,
