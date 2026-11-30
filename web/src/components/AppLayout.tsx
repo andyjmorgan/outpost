@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Code2 as Github, LogOut, Menu, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
+import { Code2 as Github, LogOut, Menu, SlidersHorizontal, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -14,6 +14,8 @@ import {
 import { cn, initials } from '../lib'
 import { isDev, logout, me } from '../auth'
 import { toggleTheme, useTheme } from '../theme'
+import { loadPreferences } from '../preferences'
+import { PreferencesDialog } from './PreferencesDialog'
 
 export const REPO = 'https://github.com/andyjmorgan/outpost'
 
@@ -52,6 +54,10 @@ function useCollapsed() {
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const fill = /\/sessions\/[^/]+$/.test(useLocation().pathname)
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  useEffect(() => {
+    void loadPreferences()
+  }, [])
   const [open, setOpen] = useState(false)
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
   const [collapsed, toggleCollapsed] = useCollapsed()
@@ -149,6 +155,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <p className="mt-1 truncate text-xs text-muted-foreground">{isDev() ? 'Development server, no sign-in' : me()?.email}</p>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setPrefsOpen(true)}>
+                <SlidersHorizontal /> Preferences
+              </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <a href={REPO} target="_blank" rel="noreferrer">
                   <Github /> GitHub
@@ -174,6 +183,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </main>
         )}
       </div>
+      {prefsOpen && <PreferencesDialog onClose={() => setPrefsOpen(false)} />}
     </div>
   )
 }

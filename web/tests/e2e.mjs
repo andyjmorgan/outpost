@@ -203,6 +203,22 @@ for (const engine of engines) {
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
 
+    // Preferences belong to the account: what new sessions start with.
+    const prefs = async (mode, agent) => {
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('menuitem', { name: 'Preferences' }).click()
+      await page.getByLabel('Default permissions').selectOption(mode)
+      await page.getByLabel('Default agent').selectOption(agent)
+      await page.getByRole('button', { name: 'Done' }).click()
+    }
+    await prefs('ask', 'codex')
+    await page.reload()
+    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('radio', { name: /Codex/ }).getByText('0.172.0').waitFor()
+    ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await page.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await prefs('full-access', 'claude')
+
     // The machine page: its files can be browsed and read.
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()

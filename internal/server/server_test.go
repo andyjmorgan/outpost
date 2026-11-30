@@ -312,3 +312,38 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		t.Fatalf("config: %+v", cfg)
 	}
 }
+
+func TestPreferencesBelongToTheAccount(t *testing.T) {
+	h := newHarness(t)
+	if code, _ := h.do("GET", "/api/v1/preferences", "", ""); code != 401 {
+		t.Fatalf("no sign-in: %d", code)
+	}
+	// Nothing saved: the defaults, with full access as the mode.
+	code, body := h.do("GET", "/api/v1/preferences", "web:alice", "")
+	if code != 200 || !strings.Contains(body, `"defaultMode":"full-access"`) || !strings.Contains(body, `"shapeTelemetry":false`) {
+		t.Fatalf("defaults: %d %s", code, body)
+	}
+	// A change merges; a key this server does not know is kept for the client that does.
+	code, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":"ask","somethingNewer":{"a":1}}`)
+	if code != 200 || !strings.Contains(body, `"defaultMode":"ask"`) || !strings.Contains(body, `"somethingNewer":{"a":1}`) || !strings.Contains(body, `"quiet":true`) {
+		t.Fatalf("after a change: %d %s", code, body)
+	}
+	_, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"codex"}`)
+	if !strings.Contains(body, `"defaultMode":"ask"`) || !strings.Contains(body, `"defaultHarness":"codex"`) {
+		t.Fatalf("a second change lost the first: %s", body)
+	}
+	// Another account sees none of it.
+	if _, body := h.do("GET", "/api/v1/preferences", "web:bob", ""); !strings.Contains(body, `"defaultMode":"full-access"`) || strings.Contains(body, "codex") {
+		t.Fatalf("bob sees: %s", body)
+	}
+	// A value a known key cannot have is refused, and null puts a key back to its default.
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":"everything"}`); code != 422 {
+		t.Fatalf("a bad mode: %d", code)
+	}
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `[1]`); code != 400 {
+		t.Fatalf("not an object: %d", code)
+	}
+	if _, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":null}`); !strings.Contains(body, `"defaultMode":"full-access"`) {
+		t.Fatalf("after a reset: %s", body)
+	}
+}

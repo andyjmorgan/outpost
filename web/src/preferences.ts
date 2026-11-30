@@ -1,0 +1,55 @@
+// Account preferences (docs/contract.md, section 10a): kept on the server so they follow you to
+// every device. Loaded once, read synchronously after that, and changed one key at a time.
+
+import { useSyncExternalStore } from 'react'
+import { api } from './auth'
+import type { Harness, Mode } from './outpost/sessions'
+
+export interface Preferences {
+  defaultMode: Mode
+  defaultHarness?: Harness
+  [key: string]: unknown
+}
+
+let current: Preferences = { defaultMode: 'full-access' }
+let loading: Promise<void> | null = null
+const listeners = new Set<() => void>()
+
+const set = (p: Preferences) => {
+  current = p
+  listeners.forEach((l) => l())
+}
+
+/** Reads the account's preferences. Until it answers, the defaults stand. */
+export function loadPreferences(): Promise<void> {
+  return (loading ??= api('/api/v1/preferences')
+    .then(async (res) => {
+      if (res.ok) set({ ...current, ...(await res.json()) })
+    })
+    .catch(() => {
+      loading = null // try again next time something asks
+    }))
+}
+
+export const getPreferences = () => current
+
+/** Changes preferences here at once and on the server; a refusal puts them back. */
+export async function savePreferences(patch: Partial<Preferences>): Promise<void> {
+  const before = current
+  set({ ...current, ...patch })
+  try {
+    const res = await api('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
+    if (!res.ok) throw new Error(`the server answered ${res.status}`)
+    set({ ...current, ...(await res.json()) })
+  } catch (e) {
+    set(before)
+    throw e
+  }
+}
+
+export function usePreferences(): Preferences {
+  return useSyncExternalStore(
+    (fn) => (listeners.add(fn), () => listeners.delete(fn)),
+    getPreferences,
+  )
+}

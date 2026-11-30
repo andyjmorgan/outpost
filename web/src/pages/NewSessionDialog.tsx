@@ -28,6 +28,7 @@ import {
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn } from "../lib";
+import { getPreferences } from "../preferences";
 
 // Starting a session: which machine, which agent, how much it may do on its own, and where it
 // works. Everything below the machine comes from that machine over the encrypted channel.
@@ -42,7 +43,7 @@ interface Mode {
 }
 
 // The same choices for every agent (docs/contract.md, section 6). Full access comes first: it
-// is the default, and will follow the account's preference once preferences exist.
+// is the default unless the account's preferences say otherwise.
 const MODES: Mode[] = [
   {
     id: "full-access",
@@ -152,8 +153,10 @@ export function NewSessionDialog({
     info?: HostInfo;
     error?: string;
   }>();
-  const [harnessId, setHarnessId] = useState<"claude" | "codex">("claude");
-  const [modeId, setModeId] = useState("full-access");
+  const [harnessId, setHarnessId] = useState<"claude" | "codex">(
+    () => getPreferences().defaultHarness ?? "claude",
+  );
+  const [modeId, setModeId] = useState<string>(() => getPreferences().defaultMode);
   const [path, setPath] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [repo, setRepo] = useState<{
@@ -450,7 +453,9 @@ export function NewSessionDialog({
                     disabled={!info || !h.installed || !h.supported}
                     onClick={() => {
                       setHarnessId(h.id);
-                      setModeId(h.modes[0]?.id ?? "");
+                      // Keep the chosen mode where the other agent has it.
+                      if (!h.modes.some((m) => m.id === modeId))
+                        setModeId(getPreferences().defaultMode);
                     }}
                     className={cn(
                       card,

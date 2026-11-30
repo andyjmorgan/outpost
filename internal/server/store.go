@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -37,6 +38,7 @@ type DeviceStore interface {
 type MemoryStore struct {
 	mu      sync.Mutex
 	devices map[string]Device
+	prefs   map[string]json.RawMessage
 }
 
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {

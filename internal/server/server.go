@@ -130,6 +130,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
+	mux.HandleFunc("GET /api/v1/preferences", s.getPreferences)
+	mux.HandleFunc("PUT /api/v1/preferences", s.putPreferences)
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)

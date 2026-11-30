@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PostgresStore keeps enrolments in PostgreSQL. It holds account-to-device ownership and
-// nothing from inside a session.
+// PostgresStore keeps enrolments and account preferences in PostgreSQL. It holds
+// account-to-device ownership and settings, and nothing from inside a session.
 type PostgresStore struct{ pool *pgxpool.Pool }
 
 const schema = `
@@ -22,7 +22,12 @@ CREATE TABLE IF NOT EXISTS devices (
 	enrolled_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS devices_owner ON devices (owner);
-ALTER TABLE devices ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';`
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS preferences (
+	owner      text PRIMARY KEY,
+	doc        jsonb NOT NULL,
+	updated_at timestamptz NOT NULL DEFAULT now()
+);`
 
 // OpenPostgres connects and applies the schema (idempotent).
 func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
@@ -84,3 +89,5 @@ func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, err
 	tag, err := p.pool.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND owner = $2`, id, owner)
 	return tag.RowsAffected() > 0, err
 }
+
+func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

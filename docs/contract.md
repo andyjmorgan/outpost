@@ -173,7 +173,7 @@ All of this runs inside the Noise channel as JSON-RPC.
 | `output.subscribe { itemId }` | Live output of a running command. |
 | `harness.list` | Installed harnesses, versions, account, capabilities. |
 | `models.list { harness }` | Section 10. |
-| `usage.get { harness }` | Section 10. |
+| `usage.read { harness }` | Section 10. |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
 
 **Snapshot or replay** is the host's decision from one cursor (T3). It replays when the gap is within
