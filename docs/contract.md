@@ -253,6 +253,42 @@ Rules every adapter obeys (T3's hard-won list):
 - Never emulate a missing permission mode by auto-answering approvals. Fall back to `ask`.
 - Adapters are proven against fixtures recorded from the real CLI, not hand-written fakes.
 
+## 6a. How each harness is driven
+
+Both are the CLI's own machine interface, the same one the vendors' desktop apps use.
+
+**Claude Code** is one `claude` process per open session, JSON lines on stdin and stdout. This is how
+Claude Desktop's SSH remote works too: a thin Go agent on the machine with the CLI as its child (the
+9 November capture). Launch flags, taking what Desktop does that Fabric did not:
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose
+       --include-partial-messages --replay-user-messages
+       --permission-prompt-tool stdio --permission-mode <mode> --allow-dangerously-skip-permissions
+       --setting-sources project  (--session-id <uuid> | --resume <uuid>)  [--model <m>] [--effort <e>]
+```
+
+- `--allow-dangerously-skip-permissions` lets the mode be switched into bypass later, so full access
+  should not need a restart. To verify; Fabric restarted the CLI for it.
+- `--replay-user-messages` echoes each prompt back with its id (`isReplay: true`), so the logged item
+  and the transcript line carry the same id.
+- The machine's own `claude login` is the identity. API keys are stripped from the environment. No
+  token is forwarded from a client (Desktop forwards the user's OAuth token; Outpost does not).
+- Frames Desktop's capture shows that Fabric did not use: `system/session_state_changed`
+  (`running` / `idle`), `system/session_title_changed`, `system/post_turn_summary` (`needs_action`),
+  `command_lifecycle {command_uuid, state}` per prompt, a `user` message with `priority: "next"`
+  (queue-jump, the candidate for steering), and the control requests `rename_session`,
+  `apply_flag_settings`, `mcp_status` and `list_permission_rules`.
+- A Claude process has one attached client. Outpost runs its own processes and never joins a session
+  that is live in a terminal or in Claude Desktop (a second writer silently corrupts the first).
+
+**Codex** is the `codex app-server` JSON-RPC protocol. The adapter joins Codex Desktop's shared daemon
+through `codex app-server proxy` (a WebSocket over stdio), so a thread is live in Outpost, Codex
+Desktop and the ChatGPT app at once.
+
+Anthropic's Agent SDK wraps the same Claude protocol for Node and Python. Outpost does not use it,
+because the agent is one Go binary; the SDK's type definitions are the reference for the protocol.
+
 ## 7. Permission modes
 
 Four modes for both harnesses, plus a separate plan toggle.
@@ -365,6 +401,7 @@ erase a newer one's settings.
 Preferences {
   defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
   quiet: boolean                                                 // default: true; see docs/ux.md
+  shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex'
   defaultModel?: { claude?: string, codex?: string }
 }
@@ -397,26 +434,28 @@ handoff, checkpoints and rollback, the twelve-group capability matrix, wire-slim
 shell snapshots, and auto-settle. These exist for eleven providers and thousands of threads. Checkpoint
 and rollback is the one worth revisiting later.
 
-## 13. To verify against live CLIs before building on it
+## 13. Unknown shapes
 
-Fabric's knowledge here comes partly from hand-written fakes. These must be captured first.
+The adapters are written from what Fabric's workspaces already handle, T3 Code's recorded transcripts
+and Codex schema (MIT licensed), and the Claude SDK's type definitions. They will meet shapes none of
+those cover. That is expected, and handled as a flywheel, not by trying to capture everything first:
 
-**Codex** (settle with `codex app-server generate-json-schema`, which emits the exact types):
+- An adapter never drops or guesses at a shape it does not know. It emits a `tool` or `notice` item so
+  the session carries on, and records the shape locally.
+- **Shape telemetry is an account preference, off by default.** When on, the host sends the server a
+  redacted outline of each new shape: the harness and its version, where it appeared, and the key
+  paths with value types. Never values. `{"command":"rm -rf x","cwd":"/home/a"}` is reported as
+  `{command: string, cwd: string}`.
+- Each distinct outline is reported once per harness version. The server stores them in a table that
+  is reviewed and turned into fixtures and adapter fixes.
+- With telemetry off, `outpost-host shapes` prints the same outlines locally.
 
-- The approval decision words. Fabric's three clients disagree: the web sends `accept` / `cancel`, the
-  Python runtime `accept` / `decline`, and the relay falls back to `approved` / `denied`.
-- Whether a pending server request is delivered again to a client that attaches later.
-- `turn/steer`, `thread/fork` and `account/*`, which Fabric never called.
-- `item/permissions/requestApproval` and the `plan` item shape.
+Known open points, to settle as they come up:
 
-**Claude:**
-
-- The real `initialize` response body (models, commands, account).
-- The raw control request behind the SDK's usage call, and the fields of `rate_limit_event`.
-- `permission_suggestions` and `updatedPermissions`, which "accept for session" depends on. Fabric
-  never implemented it.
-- How `ExitPlanMode` arrives, and the `result` subtype after an interrupt.
-- What the CLI does on stdin EOF.
-
-Method: a small capture tool that drives each real CLI through scripted scenarios and records the
-frames as fixtures. The adapters are then tested by replaying those fixtures.
+- Codex approval decisions are `accept`, `acceptForSession`, `decline`, `cancel` (settled by the
+  generated schema; Fabric's relay fallback of `approved` / `denied` is wrong).
+- Whether Codex delivers a pending request again to a client that attaches later.
+- Claude: the `initialize` response body, the raw usage control request, `permission_suggestions` and
+  `updatedPermissions` (which "accept for session" needs), how `ExitPlanMode` arrives, and what the
+  CLI does on stdin EOF. T3 drives Claude through the SDK, so its recordings hold none of these control
+  frames; the SDK's type definitions and the 9 November capture note are the sources.
