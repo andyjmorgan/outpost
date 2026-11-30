@@ -16,6 +16,7 @@ const (
 	MethodSessionPage        = "session.page"
 	MethodCommand            = "command"
 	MethodSubscriptionCancel = "subscription.cancel"
+	MethodSessionInspect     = "session.inspect"
 
 	// Notifications to a client.
 	NotifySessionsEvents     = "sessions.events"     // {sub, events}: changes to the list of sessions
@@ -126,6 +127,13 @@ func (s *Service) Register(r *rpc.Router) {
 	}) (any, error) {
 		page, err := s.Page(c.Ctx, p.SessionID, p.Before, p.Limit)
 		return page, wireErr(err)
+	}), false)
+
+	r.Handle(MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *struct {
+		SessionID string `json:"sessionId"`
+	}) (any, error) {
+		d, err := s.Inspect(c.Ctx, p.SessionID)
+		return d, wireErr(err)
 	}), false)
 
 	r.Handle(MethodCommand, rpc.Typed(func(_ *rpc.Call, cmd *Command) (any, error) {

@@ -219,3 +219,22 @@ func TestTheCatalog(t *testing.T) {
 		t.Fatal("the catalog started a conversation")
 	}
 }
+
+func TestInspectingASession(t *testing.T) {
+	r := newCLIRig(t)
+	rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	d, err := rt.(session.Inspector).Inspect(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.MCPServers) != 2 || d.MCPServers[0] != (session.MCPServer{Name: "github", Status: "connected", Tools: 3}) || d.MCPServers[1].Status != "needs_auth" {
+		t.Fatalf("servers: %+v", d.MCPServers)
+	}
+	if asked := r.sent("mcpServerStatus/list"); len(asked) != 1 || asked[0]["threadId"] != "thr-1" {
+		t.Fatalf("asked: %v", asked)
+	}
+}

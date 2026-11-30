@@ -95,6 +95,33 @@ export interface Request {
   createdAt?: string
 }
 
+/** What a session is running with, asked of its agent on demand (`session.inspect`). */
+export interface SessionDetails {
+  fetchedAt: string
+  context: {
+    used: number
+    window: number
+    autoCompactAt?: number
+    /** used counts against the window; reserved is held back; deferred is loaded only when needed. */
+    parts: { name: string; tokens: number; kind: 'used' | 'reserved' | 'deferred' | string }[]
+    memoryFiles: { path: string; tokens: number }[]
+    mcpTools: number
+    skills: number
+    commands: number
+  } | null
+  mcpServers: { name: string; status: string; tools: number; scope?: string; error?: string }[]
+  total: Usage | null
+  lastTurn: Usage | null
+}
+
+export interface Usage {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  reasoning: number
+}
+
 export interface SessionEvent {
   seq: number
   type: 'session.updated' | 'session.removed' | 'turn.updated' | 'item.updated' | 'request.updated'

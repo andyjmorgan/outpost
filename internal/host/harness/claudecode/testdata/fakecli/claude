@@ -33,6 +33,21 @@ for line in sys.stdin:
             body = {'subscription_type': 'max', 'rate_limits_available': True, 'rate_limits': {
                 'five_hour': {'utilization': 42, 'resets_at': '2026-12-01T10:00:00.5+00:00'}, 'seven_day': None,
                 'model_scoped': [{'display_name': 'Model One', 'utilization': 7, 'resets_at': None}]}}
+        elif sub == 'get_context_usage':
+            body = {'categories': [{'id': 'system_prompt', 'name': 'System prompt', 'tokens': 2800, 'kind': 'used'},
+                                   {'id': 'system_tools', 'name': 'System tools', 'tokens': 21000, 'kind': 'used'},
+                                   {'id': 'mcp_tools_deferred', 'name': 'MCP tools (deferred)', 'tokens': 83000, 'kind': 'deferred'},
+                                   {'id': 'memory_files', 'name': 'Memory files', 'tokens': 700, 'kind': 'used'},
+                                   {'id': 'autocompact_buffer', 'name': 'Autocompact buffer', 'tokens': 33000, 'kind': 'buffer'},
+                                   {'id': 'free_space', 'name': 'Free space', 'tokens': 140000, 'kind': 'free'}],
+                    'totalTokens': 30000, 'maxTokens': 200000, 'autoCompactThreshold': 167000, 'isAutoCompactEnabled': True,
+                    'memoryFiles': [{'path': '/work/CLAUDE.md', 'type': 'Project', 'tokens': 700}],
+                    'mcpTools': [{'name': 'a'}, {'name': 'b'}], 'skills': {'totalSkills': 4}, 'slashCommands': {'totalCommands': 6}}
+        elif sub == 'mcp_status':
+            body = {'mcpServers': [{'name': 'github', 'status': 'connected', 'scope': 'user', 'tools': [{'name': 'x'}, {'name': 'y'}],
+                                    'config': {'type': 'http', 'url': 'https://secret.example.invalid/mcp'}},
+                                   {'name': 'drive', 'status': 'needs-auth', 'scope': 'user'},
+                                   {'name': 'local', 'status': 'failed', 'scope': 'project', 'error': 'spawn ENOENT'}]}
         elif sub == 'set_permission_mode' and m['request']['mode'] == 'refused':
             out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'nope'}}); continue
         else:

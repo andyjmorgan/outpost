@@ -205,6 +205,14 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message Codex…').waitFor()
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
 
+    // The session's sheet: what fills its context and which tool servers it has, asked of the
+    // machine when the sheet opens.
+    await page.getByRole('button', { name: 'Session menu' }).click()
+    await page.getByTestId('mcp-servers').waitFor()
+    const sheet = await page.getByTestId('session-sheet').innerText()
+    ok('the session sheet lists the tool servers and their state', /github[\s\S]*3 tools/.test(sheet) && /drive[\s\S]*Needs sign-in/.test(sheet), sheet.slice(0, 300))
+    await page.getByTestId('session-sheet').getByRole('button', { name: 'Close' }).click()
+
     // The composer: what the session runs with is read above it and changed behind the cog, and
     // an image goes to the machine as it is attached.
     ok('the status line says the model and the mode', /GPT Fake.*Ask/.test(await page.getByTestId('session-status-line').innerText()) && (await page.getByLabel('Context used').innerText()).endsWith('%'))
@@ -252,8 +260,21 @@ for (const engine of engines) {
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
-    // A session can be renamed, archived and brought back, and deleted.
-    const menu = (item) => page.getByRole('button', { name: 'Session menu' }).click().then(() => page.getByRole('menuitem', { name: item }).click())
+    // For Claude the sheet also says what the context window holds.
+    await page.goto(base + '/activity')
+    await page.locator('[data-group]').first().waitFor()
+    await page.locator('main').getByText('Listing the files', { exact: true }).locator('visible=true').first().click()
+    await page.getByPlaceholder('Message Claude…').waitFor()
+    await page.getByRole('button', { name: 'Session menu' }).click()
+    await page.getByTestId('context-parts').waitFor()
+    const claudeSheet = await page.getByTestId('session-sheet').innerText()
+    ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
+    await page.getByTestId('session-sheet').getByRole('button', { name: 'Close' }).click()
+    await page.goto(base + '/activity')
+    await page.locator('[data-group]').first().waitFor()
+
+    // A session can be renamed, marked complete and reopened, and deleted.
+    const menu = (item) => page.getByRole('button', { name: 'Session menu' }).click().then(() => page.getByTestId('session-sheet').getByRole('button', { name: item, exact: true }).click())
     await page.locator('main').getByText('e2e-' + engine, { exact: true }).locator('visible=true').first().click()
     await page.getByPlaceholder('Message Claude…').waitFor()
     await menu('Rename')
@@ -261,13 +282,13 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Rename', exact: true }).click()
     await page.getByRole('heading', { name: 'Tidy the worktree ' + engine }).waitFor()
     ok('a session can be renamed', true)
-    await menu('Archive')
+    await menu('Mark complete')
     await page.getByRole('heading', { name: 'Activity' }).waitFor()
-    await page.getByRole('button', { name: /^Archived/ }).waitFor()
-    ok('an archived session leaves the list', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    await page.getByRole('button', { name: /^Archived/ }).click()
+    await page.getByRole('button', { name: /^Complete/ }).waitFor()
+    ok('a completed session leaves the list', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
+    await page.getByRole('button', { name: /^Complete/ }).click()
     await page.locator('main').getByText('Tidy the worktree ' + engine).locator('visible=true').first().click()
-    await menu('Unarchive')
+    await menu('Reopen')
     await page.goto(base + '/activity')
     await page.locator('main').getByText('Tidy the worktree ' + engine).first().waitFor({ state: 'attached' })
     ok('and can be brought back', true)
@@ -279,18 +300,18 @@ for (const engine of engines) {
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
 
-    // A session can be put away straight from the list, and brought back from the Archived group.
+    // A session can be marked complete straight from the list, and reopened from the Complete group.
     await page.goto(base + '/activity')
     await page.locator('[data-group="idle"]').waitFor()
-    const idleBefore = await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').count()
-    await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').first().click()
-    await page.getByRole('button', { name: /^Archived/ }).waitFor()
-    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Archive"]').length < n * 2, idleBefore)
-    ok('a session is archived from the list', (await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').count()) === idleBefore - 1)
-    await page.getByRole('button', { name: /^Archived/ }).click()
-    await page.locator('[data-group="archived"] [aria-label="Unarchive"]:visible').first().click()
-    await page.waitForFunction(() => !document.querySelector('[data-group="archived"]'))
-    ok('and brought back from the Archived group', (await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').count()) === idleBefore)
+    const idleBefore = await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()
+    await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').first().click()
+    await page.getByRole('button', { name: /^Complete/ }).waitFor()
+    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Mark complete"]').length < n * 2, idleBefore)
+    ok('a session is marked complete from the list', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore - 1)
+    await page.getByRole('button', { name: /^Complete/ }).click()
+    await page.locator('[data-group="complete"] [aria-label="Reopen"]:visible').first().click()
+    await page.waitForFunction(() => !document.querySelector('[data-group="complete"]'))
+    ok('and reopened from the Complete group', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore)
 
     // Preferences belong to the account: what new sessions start with.
     const prefs = async (mode, agent) => {

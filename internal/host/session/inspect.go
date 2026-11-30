@@ -1,0 +1,123 @@
+package session
+
+import (
+	"context"
+	"time"
+)
+
+// Details is what a session is running with right now, asked of its harness on demand: what
+// fills the context window, and which tool servers are connected. It is read for a person to
+// look at; nothing in the session depends on it.
+type Details struct {
+	FetchedAt  time.Time      `json:"fetchedAt"`
+	Context    *ContextDetail `json:"context"`
+	MCPServers []MCPServer    `json:"mcpServers"`
+	// Tokens across the session's turns, and in the latest one.
+	Total    *Usage `json:"total"`
+	LastTurn *Usage `json:"lastTurn"`
+}
+
+// ContextDetail is the context window and what is in it.
+type ContextDetail struct {
+	Used   int64 `json:"used"`
+	Window int64 `json:"window"`
+	// AutoCompactAt is where the harness will summarise the conversation by itself (0: never).
+	AutoCompactAt int64         `json:"autoCompactAt,omitempty"`
+	Parts         []ContextPart `json:"parts"`
+	MemoryFiles   []ContextFile `json:"memoryFiles"`
+	// Counts of what is on offer, whether or not it is loaded into the window.
+	MCPTools int `json:"mcpTools"`
+	Skills   int `json:"skills"`
+	Commands int `json:"commands"`
+}
+
+// ContextPart is one slice of the window. Kind says whether it counts against it: "used" does;
+// "deferred" is on offer and loaded only when needed; "reserved" is held back by the harness.
+type ContextPart struct {
+	Name   string `json:"name"`
+	Tokens int64  `json:"tokens"`
+	Kind   string `json:"kind"`
+}
+
+type ContextFile struct {
+	Path   string `json:"path"`
+	Tokens int64  `json:"tokens"`
+}
+
+// MCPServer is a tool server the harness knows about. Status is connected | connecting |
+// needs_auth | failed | disabled, or whatever else the harness says.
+type MCPServer struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Tools  int    `json:"tools"`
+	Scope  string `json:"scope,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Inspector is a runtime that can say what it is running with.
+type Inspector interface {
+	Inspect(ctx context.Context) (*Details, error)
+}
+
+// Inspect asks a session's harness for its details, starting its process if it is not running
+// (which sends nothing to the model), and adds the token counts the store already has.
+func (s *Service) Inspect(ctx context.Context, sessionID string) (*Details, error) {
+	sess, err := s.store.Session(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if sess == nil {
+		return nil, errf("not_found", "no such session")
+	}
+	l := s.session(sessionID)
+	l.mu.Lock()
+	rt, err := s.runtime(ctx, l, sessionID)
+	l.mu.Unlock()
+	d := &Details{}
+	if err == nil {
+		if insp, ok := rt.(Inspector); ok {
+			if got, ierr := insp.Inspect(ctx); ierr == nil && got != nil {
+				d = got
+			} else if ierr != nil {
+				s.Logf("session %s: inspecting: %v", sessionID, ierr)
+			}
+		}
+	} else {
+		// The harness would not start; what the store knows is still worth showing.
+		s.Logf("session %s: inspecting: %v", sessionID, err)
+	}
+	if d.Context == nil && sess.ContextUsage != nil {
+		d.Context = &ContextDetail{Used: sess.ContextUsage.Used, Window: sess.ContextUsage.Window}
+	}
+	if d.Context != nil {
+		if d.Context.Parts == nil {
+			d.Context.Parts = []ContextPart{}
+		}
+		if d.Context.MemoryFiles == nil {
+			d.Context.MemoryFiles = []ContextFile{}
+		}
+	}
+	if d.MCPServers == nil {
+		d.MCPServers = []MCPServer{}
+	}
+	turns, err := s.store.Turns(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range turns {
+		if t.Usage == nil {
+			continue
+		}
+		if d.Total == nil {
+			d.Total = &Usage{}
+		}
+		d.Total.Input += t.Usage.Input
+		d.Total.Output += t.Usage.Output
+		d.Total.CacheRead += t.Usage.CacheRead
+		d.Total.CacheWrite += t.Usage.CacheWrite
+		d.Total.Reasoning += t.Usage.Reasoning
+		d.LastTurn = t.Usage
+	}
+	d.FetchedAt = time.Now().UTC()
+	return d, nil
+}

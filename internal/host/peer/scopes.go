@@ -34,6 +34,7 @@ var methodScope = map[string]string{
 	"shapes.list":         ScopeView,
 	"session.subscribe":   ScopeView,
 	"session.page":        ScopeView,
+	"session.inspect":     ScopeView,
 	"subscription.cancel": ScopeView,
 	"command":             ScopeSteer,
 

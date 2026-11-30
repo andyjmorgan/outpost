@@ -61,7 +61,7 @@ export function SessionsPage() {
   } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
-  // Which groups are folded. Archived starts folded; the rest start open.
+  // Which groups are folded. Complete starts folded; the rest start open.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
 
@@ -144,7 +144,7 @@ export function SessionsPage() {
   }, []);
 
   // Three groups, each a section that folds: what is going on now, what is at rest, and what
-  // has been put away. The group says the state, so a row only repeats it where it differs.
+  // is finished with (complete; stored as archived). The group says the state, so a row only repeats it where it differs.
   const groups = useMemo(() => {
     if (!loaded) return null;
     const all = Object.values(byHost)
@@ -162,7 +162,7 @@ export function SessionsPage() {
     return [
       { id: "active", label: "Active", rows: all.filter((r) => live(r) && active(r)) },
       { id: "idle", label: "Idle", rows: all.filter((r) => live(r) && !active(r)) },
-      { id: "archived", label: "Archived", rows: all.filter((r) => !live(r)) },
+      { id: "complete", label: "Complete", rows: all.filter((r) => !live(r)) },
     ];
   }, [byHost, loaded]);
   const total = groups?.reduce((n, g) => n + g.rows.length, 0) ?? 0;
@@ -232,7 +232,7 @@ export function SessionsPage() {
       {groups
         ?.filter((g) => g.rows.length > 0)
         .map((g) => {
-          const open = !(folded[g.id] ?? g.id === "archived");
+          const open = !(folded[g.id] ?? g.id === "complete");
           return (
             <section key={g.id} aria-label={g.label} data-group={g.id}>
               <button

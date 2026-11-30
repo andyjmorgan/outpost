@@ -34,6 +34,10 @@ for line in sys.stdin:
             {'id': 'gpt-fake', 'model': 'gpt-fake', 'displayName': 'GPT Fake', 'description': 'A stand-in.', 'isDefault': True, 'hidden': False,
              'supportedReasoningEfforts': [{'reasoningEffort': 'low', 'description': ''}, {'reasoningEffort': 'high', 'description': ''}], 'defaultReasoningEffort': 'low'},
             {'id': 'gpt-hidden', 'model': 'gpt-hidden', 'displayName': 'Hidden', 'description': '', 'isDefault': False, 'hidden': True, 'supportedReasoningEfforts': []}], 'nextCursor': None}})
+    elif method == 'mcpServerStatus/list':
+        out({'id': m['id'], 'result': {'data': [
+            {'name': 'github', 'runtimeStatus': 'connected', 'tools': {'a': {}, 'b': {}, 'c': {}}, 'toolsError': None, 'authStatus': 'oAuth'},
+            {'name': 'drive', 'runtimeStatus': 'authenticationRequired', 'tools': {}, 'toolsError': None, 'authStatus': 'notLoggedIn'}], 'nextCursor': None}})
     elif method == 'account/rateLimits/read':
         out({'id': m['id'], 'result': {'rateLimits': {'limitId': 'codex', 'primary': {'usedPercent': 39, 'windowDurationMins': 300, 'resetsAt': 1796079836},
                                                        'secondary': {'usedPercent': 12, 'windowDurationMins': 10080, 'resetsAt': 1796579836}, 'planType': 'pro'}}})

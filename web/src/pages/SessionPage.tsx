@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, Settings, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, Ellipsis, FilePen, FolderGit2, GitBranch, LoaderCircle, Plus, Settings, Square, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
@@ -19,6 +18,7 @@ import { ChangesPanel } from '../session/ChangesPanel'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
+import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote } from '../session/controls'
 import { cn } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
@@ -59,6 +59,7 @@ export function SessionPage() {
   const [files, setFiles] = useState(false)
   // Read again whenever the session moves: a turn ending, a step finishing.
   const git = useGit(conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}`)
+  const [sheet, setSheet] = useState(false)
   // Images sent with messages are on the machine; each is read once and kept for the page.
   const loopback = useCallback(
     async (port: number, pathAndQuery: string) => (await (await connect(hostId)).call<{ status: number }>('http.loopbackGet', { port, pathAndQuery }, 30000)).status,
@@ -257,38 +258,10 @@ export function SessionPage() {
             )}
           </div>
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
-          {session && canSteer && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="iconSm" className="-mr-1.5 shrink-0" aria-label="Session menu">
-                  <Ellipsis />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
-                  {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => setFiles(true)}>
-                  <FolderOpen /> Files
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
-                  <Pencil /> Rename
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    run('session.archive', { archived: !session.archivedAt })
-                    if (!session.archivedAt) navigate('/activity')
-                  }}
-                >
-                  {session.archivedAt ? <ArchiveRestore /> : <Archive />} {session.archivedAt ? 'Unarchive' : 'Archive'}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-danger" onSelect={() => setDeleting(true)}>
-                  <Trash2 /> Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+          {session && (
+            <Button variant="ghost" size="iconSm" className="-mr-1.5 shrink-0" aria-label="Session menu" onClick={() => setSheet(true)}>
+              <Ellipsis />
+            </Button>
           )}
         </div>
       </div>
@@ -458,6 +431,23 @@ export function SessionPage() {
       {changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
       {files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
+      {sheet && session && (
+        <SessionSheet
+          conn={conn}
+          session={session}
+          quiet={prefs.quiet !== false}
+          canSteer={canSteer}
+          onQuiet={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}
+          onFiles={() => setFiles(true)}
+          onRename={() => setRenaming(sessionTitle(session))}
+          onComplete={() => {
+            run('session.archive', { archived: !session.archivedAt })
+            if (!session.archivedAt) navigate('/activity')
+          }}
+          onDelete={() => setDeleting(true)}
+          onClose={() => setSheet(false)}
+        />
+      )}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>

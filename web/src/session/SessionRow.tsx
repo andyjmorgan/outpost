@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore } from 'lucide-react'
+import { CircleCheck, RotateCcw } from 'lucide-react'
 import { Cell, ListRow, Primary } from '../components/ListCard'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
@@ -46,7 +46,7 @@ export function SessionRow({
   machine?: string
   folder: string
   onOpen: () => void
-  /** Puts the session away, or brings an archived one back. Left out, the row has no such button. */
+  /** Marks the session complete, or reopens a completed one. Left out, the row has no such button. */
   onArchive?: () => void
   /** Off where the list the row is in already says the state. */
   showStatus?: boolean
@@ -56,15 +56,15 @@ export function SessionRow({
   const archive = onArchive && (
     <button
       type="button"
-      aria-label={s.archivedAt ? 'Unarchive' : 'Archive'}
-      title={s.archivedAt ? 'Unarchive' : 'Archive'}
+      aria-label={s.archivedAt ? 'Reopen' : 'Mark complete'}
+      title={s.archivedAt ? 'Reopen' : 'Mark complete'}
       onClick={(e) => {
         e.stopPropagation()
         onArchive()
       }}
       className="mr-2 grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-faint-foreground hover:bg-elevated hover:text-foreground"
     >
-      {s.archivedAt ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />}
+      {s.archivedAt ? <RotateCcw className="size-3.5" /> : <CircleCheck className="size-3.5" />}
     </button>
   )
   return (

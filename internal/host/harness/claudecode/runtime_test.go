@@ -237,3 +237,51 @@ func TestChangingTheEffortRestartsTheCLI(t *testing.T) {
 		}
 	}
 }
+
+// What a session is running with, asked of the CLI without sending the model anything.
+func TestInspectingASession(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_inspect"
+	cwd := filepath.Join(filepath.Dir(r.log), "work")
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": cwd, "mode": session.ModeAsk, "prompt": "one"})
+	s := r.until(id, "an approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "idle", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+
+	d, err := r.svc.Inspect(r.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.Context
+	if c == nil || c.Used != 30000 || c.Window != 200000 || c.AutoCompactAt != 167000 || c.MCPTools != 2 || c.Skills != 4 || c.Commands != 6 {
+		t.Fatalf("context: %+v", c)
+	}
+	var parts []string
+	for _, p := range c.Parts {
+		parts = append(parts, p.Name+":"+p.Kind)
+	}
+	// Free space is not a part; what the named parts do not account for is the conversation.
+	if got := strings.Join(parts, ","); got != "System prompt:used,System tools:used,MCP tools:deferred,Memory files:used,Autocompact buffer:reserved,Messages:used" {
+		t.Fatalf("parts: %s", got)
+	}
+	if last := c.Parts[len(c.Parts)-1]; last.Tokens != 30000-2800-21000-700 {
+		t.Fatalf("the conversation's share: %+v", last)
+	}
+	if len(c.MemoryFiles) != 1 || c.MemoryFiles[0].Path != "/work/CLAUDE.md" {
+		t.Fatalf("memory files: %+v", c.MemoryFiles)
+	}
+	if len(d.MCPServers) != 3 || d.MCPServers[0] != (session.MCPServer{Name: "github", Status: "connected", Tools: 2, Scope: "user"}) ||
+		d.MCPServers[1].Status != "needs_auth" || d.MCPServers[2].Error != "spawn ENOENT" {
+		t.Fatalf("servers: %+v", d.MCPServers)
+	}
+	// A server's address stays on the machine.
+	if raw, _ := json.Marshal(d); strings.Contains(string(raw), "secret.example.invalid") {
+		t.Fatal("a server's address was passed on")
+	}
+	if d.Total == nil || d.Total.Input != 7 || d.LastTurn == nil {
+		t.Fatalf("tokens: %+v %+v", d.Total, d.LastTurn)
+	}
+	if n := len(r.launches()); n != 1 {
+		t.Fatalf("inspecting started the CLI again (%d launches)", n)
+	}
+}

@@ -213,6 +213,29 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, work
 - `delivery: 'auto'` is resolved by the host from what the harness can do: steer if it can, else queue.
 - Acknowledged means "recorded", not "done".
 
+### Session details
+
+`session.inspect { sessionId }` asks the session's agent what it is running with, for a person to
+look at. It starts the agent's process if it is not running and sends the model nothing.
+
+```ts
+SessionDetails {
+  fetchedAt
+  context: {
+    used, window, autoCompactAt?,
+    parts: [{ name, tokens, kind: 'used' | 'reserved' | 'deferred' }],   // free space is not a part
+    memoryFiles: [{ path, tokens }],
+    mcpTools, skills, commands                                          // counts on offer
+  } | null
+  mcpServers: [{ name, status: 'connected' | 'connecting' | 'needs_auth' | 'failed' | 'disabled', tools, scope?, error? }]
+  total: Usage | null, lastTurn: Usage | null
+}
+```
+
+Claude Code answers from `get_context_usage` and `mcp_status`. Codex answers the servers from
+`mcpServerStatus/list` and has no breakdown of its context, so `parts` is empty for it. A server's
+address and configuration are never passed on.
+
 ## 6. Harness adapter
 
 One Go interface, two implementations. Calls return nothing; results arrive as events. That is what
