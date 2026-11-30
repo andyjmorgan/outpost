@@ -113,6 +113,7 @@ export function MachinePage() {
       {host.status === 'error' && host.reason !== 'host_key_changed' && (
         <Callout tone={host.retrying ? 'warning' : 'danger'}>
           {host.message} {host.retrying && 'Trying again.'}
+          <span className="mt-1 block font-mono text-xs text-muted-foreground">{host.reason}</span>
         </Callout>
       )}
       {info && !canSteer && <Callout tone="info">This browser can view this machine but not start or steer sessions.</Callout>}

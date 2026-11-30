@@ -28,6 +28,7 @@ export function SessionPage() {
       {host.status === 'error' && (
         <Callout tone={host.retrying ? 'warning' : 'danger'}>
           {host.message} {host.retrying && 'Trying again.'}
+          <span className="mt-1 block font-mono text-xs text-muted-foreground">{host.reason}</span>
         </Callout>
       )}
       {host.status === 'ready' && <Transcript key={sessionId} conn={host.conn} sessionId={sessionId} canSteer={host.info.scopes.includes('steer')} />}

@@ -112,8 +112,27 @@ export async function identityToken(): Promise<string> {
     return !!u?.id_token && c.nonce === nonce && (c.exp ?? 0) * 1000 > Date.now() + 20_000
   }
   if (good(user)) return user!.id_token!
+  // Signing in again fixes an expired token. It cannot fix a browser whose key changes on
+  // every load, or a clock that is wrong, so it is tried once and never in a loop.
+  const last = Number(sessionStorage.getItem(REAUTH_AT) ?? 0)
+  if (Date.now() - last < 120_000) {
+    const c = user?.id_token ? claims(user.id_token) : {}
+    if (!user?.id_token) throw new IdentityError('no_identity_token')
+    if (c.nonce !== nonce) throw new IdentityError('browser_key_changed')
+    throw new IdentityError('clock_skew')
+  }
+  sessionStorage.setItem(REAUTH_AT, String(Date.now()))
   await login()
   return new Promise<string>(() => {})
+}
+
+const REAUTH_AT = 'outpost-reauth-at'
+
+/** Signing in again did not produce a token this browser can use. `code` says why. */
+export class IdentityError extends Error {
+  constructor(public code: 'no_identity_token' | 'browser_key_changed' | 'clock_skew') {
+    super(code)
+  }
 }
 
 export function logout() {

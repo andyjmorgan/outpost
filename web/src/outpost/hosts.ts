@@ -4,7 +4,7 @@
 // browser pins that key the first time it connects and refuses a different one afterwards. The
 // machine trusts this browser when it is shown your identity token for this browser's key.
 
-import { api, identityToken } from '../auth'
+import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
 import { loadIdentity, pinHost, pinnedHosts, unpinHost, type PinnedHost } from './keystore'
 
@@ -100,6 +100,12 @@ export function explain(reason: string): string {
   switch (reason) {
     case 'signed_out':
       return 'Your sign-in has expired. Reload the page to sign in again.'
+    case 'browser_key_changed':
+      return 'This browser is not keeping its security key between page loads, so the machine cannot recognise it. This happens in private windows and when site storage is blocked or cleared automatically.'
+    case 'clock_skew':
+      return 'This device’s clock looks wrong, so your sign-in appears expired. Check the date and time, then reload.'
+    case 'no_identity_token':
+      return 'Your sign-in did not include the proof a machine needs. Sign out and in again.'
     case 'host_offline':
       return 'This machine is offline. It will reconnect by itself when it is back on the network.'
     case 'not_yours':
@@ -125,4 +131,5 @@ export function explain(reason: string): string {
   }
 }
 
-export const reasonOf = (e: unknown) => (e instanceof ChannelClosed ? e.reason : (e as Error)?.message ?? String(e))
+export const reasonOf = (e: unknown) =>
+  e instanceof ChannelClosed ? e.reason : e instanceof IdentityError ? e.code : 'error: ' + ((e as Error)?.message ?? String(e))
