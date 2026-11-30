@@ -1,0 +1,483 @@
+package codex
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
+)
+
+// Adapter runs Codex for the session service: one `codex app-server` per session, spoken to on
+// its stdio.
+type Adapter struct {
+	// Binary is the CLI (default "codex", found on the environment's PATH).
+	Binary string
+	// Env is the environment sessions run in (the user's login environment).
+	Env       func() []string
+	Version   string // this agent's version, told to the app-server
+	Logf      func(format string, args ...any)
+	OnUnknown func(where string, raw json.RawMessage)
+	// OnRateLimits is given the account's limits whenever a session's app-server reports them.
+	OnRateLimits func(raw json.RawMessage)
+}
+
+func (a *Adapter) Harness() string { return session.HarnessCodex }
+
+// Capabilities: a message sent while Codex is working is delivered into the turn.
+func (a *Adapter) Capabilities() session.Capabilities { return session.Capabilities{Steer: true} }
+
+func (a *Adapter) environment() []string {
+	if a.Env != nil {
+		return a.Env()
+	}
+	return os.Environ()
+}
+
+func lookup(env []string, name string) string {
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+			return v
+		}
+	}
+	return ""
+}
+
+// Policy is how a permission mode is asked of Codex (docs/contract.md, section 7): who approves
+// what, and the sandbox it runs in.
+type Policy struct {
+	Approval any
+	Reviewer string // "" leaves it to the user
+	Sandbox  string // read-only | workspace-write | danger-full-access
+}
+
+func PolicyFor(mode string) Policy {
+	switch mode {
+	case session.ModeAsk:
+		return Policy{Approval: "untrusted", Sandbox: "read-only"}
+	case session.ModeAcceptEdits:
+		return Policy{Approval: "on-request", Sandbox: "workspace-write"}
+	case session.ModeAuto:
+		return Policy{Approval: "on-request", Reviewer: "auto_review", Sandbox: "workspace-write"}
+	}
+	// Full access. Not "never": that would also refuse the prompts a person should still see
+	// (a tool server asking them to sign in). T3 Code's choice, kept.
+	return Policy{Approval: map[string]any{"granular": map[string]bool{
+		"mcp_elicitations": true, "request_permissions": false, "rules": false, "sandbox_approval": false, "skill_approval": false}},
+		Sandbox: "danger-full-access"}
+}
+
+// sandboxPolicy is the same sandbox in the form turn/start takes.
+func (p Policy) sandboxPolicy(cwd string) map[string]any {
+	switch p.Sandbox {
+	case "read-only":
+		return map[string]any{"type": "readOnly", "networkAccess": false}
+	case "workspace-write":
+		return map[string]any{"type": "workspaceWrite", "writableRoots": []string{cwd}, "networkAccess": false, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false}
+	}
+	return map[string]any{"type": "dangerFullAccess"}
+}
+
+// start runs an app-server in dir and initialises it. Nothing is opened in it yet.
+func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
+	env := a.environment()
+	binary := pick(a.Binary, "codex")
+	if !strings.Contains(binary, "/") {
+		for _, d := range filepath.SplitList(lookup(env, "PATH")) {
+			if st, err := os.Stat(filepath.Join(d, binary)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+				binary = filepath.Join(d, binary)
+				break
+			}
+		}
+	}
+	cmd := exec.Command(binary, "app-server")
+	cmd.Dir, cmd.Env = dir, env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	rt := &runtime{a: a, cmd: cmd, stdin: stdin, tr: NewTranslator(), conf: s,
+		events: make(chan session.AdapterEvent, 256), waiters: map[string]chan *Response{}, held: map[string]session.AdapterEvent{}, done: make(chan struct{})}
+	rt.tr.OnUnknown, rt.tr.OnRateLimits = a.OnUnknown, a.OnRateLimits
+	cmd.Stderr = &rt.stderr
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("could not start Codex: %w", err)
+	}
+	go rt.read(stdout)
+	go rt.flusher()
+	if _, err := rt.call("initialize", map[string]any{
+		"clientInfo":   map[string]any{"name": "outpost", "title": "Outpost", "version": pick(a.Version, "dev")},
+		"capabilities": nil}, 60*time.Second); err != nil {
+		_ = rt.Close()
+		return nil, fmt.Errorf("Codex did not start: %w", err)
+	}
+	if err := rt.write(map[string]any{"method": "initialized"}); err != nil {
+		_ = rt.Close()
+		return nil, fmt.Errorf("Codex did not start: %w", err)
+	}
+	return rt, nil
+}
+
+// Open starts an app-server for a session and starts or resumes its thread.
+func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, error) {
+	rt, err := a.start(s.Cwd, s)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(what string, err error) (session.Runtime, error) {
+		_ = rt.Close()
+		return nil, fmt.Errorf("Codex %s: %w", what, err)
+	}
+	policy := PolicyFor(s.Mode)
+	params := map[string]any{"cwd": s.Cwd, "approvalPolicy": policy.Approval, "sandbox": policy.Sandbox}
+	if policy.Reviewer != "" {
+		params["approvalsReviewer"] = policy.Reviewer
+	}
+	if s.Model != nil && *s.Model != "" {
+		params["model"] = *s.Model
+	}
+	method := "thread/start"
+	if s.NativeID != nil && *s.NativeID != "" {
+		method, params["threadId"], params["excludeTurns"] = "thread/resume", *s.NativeID, true
+	}
+	res, err := rt.call(method, params, 90*time.Second)
+	if err != nil {
+		return fail("could not open the conversation", err)
+	}
+	var opened struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(res.Result, &opened) != nil || opened.Thread.ID == "" {
+		return fail("could not open the conversation", errors.New("it did not say which conversation it opened"))
+	}
+	rt.mu.Lock()
+	rt.tr.SetThread(opened.Thread.ID)
+	rt.mu.Unlock()
+	meta := session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &opened.Thread.ID}
+	if opened.Model != "" {
+		meta.Model = &opened.Model
+	}
+	rt.send(meta)
+	return rt, nil
+}
+
+type tailBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > 4096 {
+		t.buf = t.buf[len(t.buf)-4096:]
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
+}
+
+type runtime struct {
+	a      *Adapter
+	cmd    *exec.Cmd
+	stderr tailBuffer
+	events chan session.AdapterEvent
+	done   chan struct{}
+
+	wmu   sync.Mutex // one line at a time on stdin
+	stdin io.WriteCloser
+
+	mu      sync.Mutex // the translator, the waiters, the held updates and the configuration
+	tr      *Translator
+	conf    session.Session // mode, model and effort as last configured
+	waiters map[string]chan *Response
+	nextID  int
+	held    map[string]session.AdapterEvent
+	order   []string
+	closed  bool
+}
+
+func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.events }
+
+func (rt *runtime) write(v any) error {
+	line, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	rt.wmu.Lock()
+	defer rt.wmu.Unlock()
+	_, err = rt.stdin.Write(append(line, '\n'))
+	return err
+}
+
+// send delivers an event. Streaming text is a flood of small updates to one item, so those are
+// held and only the latest is sent, every 50 ms.
+func (rt *runtime) send(e session.AdapterEvent) {
+	rt.mu.Lock()
+	if e.Kind == session.EventItem && e.Item.Status == session.ItemRunning && bytes.Contains(e.Item.Body, []byte(`"streaming":true`)) {
+		if _, ok := rt.held[e.Item.Key]; !ok {
+			rt.order = append(rt.order, e.Item.Key)
+		}
+		rt.held[e.Item.Key] = e
+		rt.mu.Unlock()
+		return
+	}
+	if e.Kind == session.EventItem {
+		delete(rt.held, e.Item.Key)
+	}
+	out := append(rt.takeHeld(), e)
+	rt.mu.Unlock()
+	for _, ev := range out {
+		rt.events <- ev
+	}
+}
+
+func (rt *runtime) takeHeld() []session.AdapterEvent {
+	var out []session.AdapterEvent
+	for _, key := range rt.order {
+		if e, ok := rt.held[key]; ok {
+			out = append(out, e)
+			delete(rt.held, key)
+		}
+	}
+	rt.order = rt.order[:0]
+	return out
+}
+
+func (rt *runtime) flusher() {
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-rt.done:
+			return
+		case <-tick.C:
+			rt.mu.Lock()
+			out := rt.takeHeld()
+			rt.mu.Unlock()
+			for _, e := range out {
+				rt.events <- e
+			}
+		}
+	}
+}
+
+func (rt *runtime) read(stdout io.Reader) {
+	reader := bufio.NewReaderSize(stdout, 1<<20)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if line = bytes.TrimSpace(line); len(line) > 0 {
+			rt.mu.Lock()
+			res := rt.tr.Frame(line)
+			var waiter chan *Response
+			if res.Response != nil {
+				waiter = rt.waiters[res.Response.ID]
+				delete(rt.waiters, res.Response.ID)
+			}
+			rt.mu.Unlock()
+			if waiter != nil {
+				waiter <- res.Response
+			}
+			for _, reply := range res.Replies {
+				_ = rt.write(reply)
+			}
+			for _, e := range res.Events {
+				rt.send(e)
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	waitErr := rt.cmd.Wait()
+	rt.mu.Lock()
+	out := rt.takeHeld()
+	inTurn, closed := rt.tr.InTurn(), rt.closed
+	for id, w := range rt.waiters {
+		close(w)
+		delete(rt.waiters, id)
+	}
+	rt.mu.Unlock()
+	exit := session.AdapterEvent{Kind: session.EventExit, Status: session.TurnInterrupted}
+	if inTurn && !closed && waitErr != nil {
+		exit.Status = session.TurnFailed
+		exit.Failure = &session.Failure{Class: "provider", Message: pick(rt.stderr.String(), "Codex stopped unexpectedly.")}
+	}
+	for _, e := range append(out, exit) {
+		rt.events <- e
+	}
+	close(rt.done)
+	close(rt.events)
+}
+
+// call sends a request and waits for the app-server's answer.
+func (rt *runtime) call(method string, params any, timeout time.Duration) (*Response, error) {
+	rt.mu.Lock()
+	rt.nextID++
+	id := fmt.Sprintf("op-%d", rt.nextID)
+	ch := make(chan *Response, 1)
+	rt.waiters[id] = ch
+	rt.mu.Unlock()
+	if err := rt.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+		return nil, err
+	}
+	select {
+	case res, ok := <-ch:
+		if !ok || res == nil {
+			return nil, errors.New(pick(rt.stderr.String(), "the process exited"))
+		}
+		if res.Error != "" {
+			return res, errors.New(res.Error)
+		}
+		return res, nil
+	case <-time.After(timeout):
+		rt.mu.Lock()
+		delete(rt.waiters, id)
+		rt.mu.Unlock()
+		return nil, errors.New("no answer from Codex")
+	}
+}
+
+func input(in session.TurnInput) []map[string]any {
+	out := []map[string]any{{"type": "text", "text": in.Text, "text_elements": []any{}}}
+	for _, path := range in.Images {
+		out = append(out, map[string]any{"type": "localImage", "path": path})
+	}
+	return out
+}
+
+// StartTurn hands Codex a prompt. The permission mode, model and effort ride along, so a change
+// made between turns takes effect without restarting anything.
+func (rt *runtime) StartTurn(in session.TurnInput) error {
+	rt.mu.Lock()
+	thread, conf := rt.tr.ThreadID(), rt.conf
+	rt.mu.Unlock()
+	policy := PolicyFor(conf.Mode)
+	params := map[string]any{"threadId": thread, "input": input(in), "approvalPolicy": policy.Approval, "sandboxPolicy": policy.sandboxPolicy(conf.Cwd)}
+	if policy.Reviewer != "" {
+		params["approvalsReviewer"] = policy.Reviewer
+	} else {
+		params["approvalsReviewer"] = "user"
+	}
+	if in.MessageID != "" {
+		params["clientUserMessageId"] = in.MessageID
+	}
+	if conf.Model != nil && *conf.Model != "" {
+		params["model"] = *conf.Model
+	}
+	if conf.Effort != nil && *conf.Effort != "" {
+		params["effort"] = *conf.Effort
+	}
+	_, err := rt.call("turn/start", params, 60*time.Second)
+	return err
+}
+
+// Steer adds a message to the turn in progress.
+func (rt *runtime) Steer(in session.TurnInput) error {
+	rt.mu.Lock()
+	thread, turn := rt.tr.ThreadID(), rt.tr.TurnID()
+	rt.mu.Unlock()
+	if turn == "" {
+		return rt.StartTurn(in)
+	}
+	params := map[string]any{"threadId": thread, "expectedTurnId": turn, "input": input(in)}
+	if in.MessageID != "" {
+		params["clientUserMessageId"] = in.MessageID
+	}
+	_, err := rt.call("turn/steer", params, 60*time.Second)
+	return err
+}
+
+func (rt *runtime) Interrupt() error {
+	rt.mu.Lock()
+	thread, turn := rt.tr.ThreadID(), rt.tr.TurnID()
+	rt.mu.Unlock()
+	if turn == "" {
+		return nil
+	}
+	_, err := rt.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, 30*time.Second)
+	return err
+}
+
+func (rt *runtime) Answer(key string, a session.Answer) error {
+	rt.mu.Lock()
+	reply, ok := rt.tr.Answer(key, a)
+	rt.mu.Unlock()
+	if !ok {
+		return errors.New("that request is no longer open")
+	}
+	return rt.write(reply)
+}
+
+// Configure records the new mode, model and effort. They are sent with the next turn.
+func (rt *runtime) Configure(c session.Config) error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if c.Mode != "" {
+		rt.conf.Mode = c.Mode
+	}
+	rt.conf.Plan = c.Plan
+	if c.Model != nil {
+		rt.conf.Model = c.Model
+	}
+	if c.Effort != nil {
+		rt.conf.Effort = c.Effort
+	}
+	return nil
+}
+
+func (rt *runtime) StopTask(string) error {
+	return errors.New("Codex has no background tasks to stop")
+}
+
+// Close ends the app-server and everything it started.
+func (rt *runtime) Close() error {
+	rt.mu.Lock()
+	already := rt.closed
+	rt.closed = true
+	rt.mu.Unlock()
+	if already {
+		return nil
+	}
+	_ = rt.stdin.Close()
+	select {
+	case <-rt.done:
+		return nil
+	case <-time.After(2 * time.Second):
+	}
+	if rt.cmd.Process != nil {
+		_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGTERM)
+		select {
+		case <-rt.done:
+			return nil
+		case <-time.After(3 * time.Second):
+			_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}
+	<-rt.done
+	return nil
+}

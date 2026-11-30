@@ -28,7 +28,7 @@ const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '
 git('init', '-q', '-b', 'main')
 git('add', '.')
 git('commit', '-q', '-m', 'first')
-const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CODEX_LOG: join(home, 'codex.log'), PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
 const procs = [
   spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: 'ignore' }),
 ]
@@ -78,7 +78,7 @@ for (const engine of engines) {
     // picked by browsing the machine, not by typing a path.
     await page.getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
-    ok('the dialog shows the machine and the agent installed on it', (await page.getByRole('radio', { name: /Codex/ }).isDisabled()))
+    ok('the dialog shows the machine and both agents installed on it', await page.getByRole('radio', { name: /Codex/ }).isEnabled())
     // The folder is chosen in its own panel, by browsing the machine.
     const pick = async (name) => {
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
@@ -152,6 +152,30 @@ for (const engine of engines) {
     await page.getByText(/\d+ in all/).waitFor()
     ok('no id is shown anywhere on the home screen', !(await page.locator('main').innerText()).includes('dev-'))
 
+    // The same again with Codex: one contract, a different agent underneath.
+    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('radio', { name: /Codex/ }).click()
+    await page.getByRole('button', { name: 'Folder', exact: true }).click()
+    await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
+    await page.getByLabel('Folder path').fill(home)
+    await page.getByRole('treeitem', { name: 'work', exact: true }).click()
+    await page.getByRole('button', { name: 'Use this folder' }).click()
+    await page.getByLabel('Model').locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
+    ok('the models come from the agent on the machine', (await page.getByLabel('Model').locator('option').count()) === 2)
+    ok('Codex has no plan mode', !(await page.getByLabel('Permissions').innerText()).includes('Plan'))
+    await page.getByLabel('Permissions').selectOption('ask')
+    await page.getByLabel('First prompt').fill('the codex files')
+    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByText('Looking at the codex files').waitFor()
+    await page.getByRole('button', { name: 'Allow', exact: true }).click()
+    await page.getByText('Allowed', { exact: true }).waitFor()
+    await page.getByText('Idle').waitFor()
+    await page.getByPlaceholder('Message Codex…').waitFor()
+    ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
+    await shot('5d-codex')
+    await page.goto(base + '/sessions')
+    await page.getByText(/\d+ in all/).waitFor()
+
     // A session can be renamed, archived and brought back, and deleted.
     const menu = (item) => page.getByRole('button', { name: 'Session menu' }).click().then(() => page.getByRole('menuitem', { name: item }).click())
     await page.locator('main').getByText('e2e-' + engine, { exact: true }).locator('visible=true').first().click()
@@ -183,6 +207,8 @@ for (const engine of engines) {
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
     await page.locator('main').getByText(/^Agent /).last().click()
+    await page.getByTestId('usage-card').nth(1).waitFor()
+    ok('the machine page shows each agent\'s usage limits', (await page.getByTestId('usage-card').count()) === 2 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
     await page.getByRole('button', { name: 'Files' }).click()
     await page.getByLabel('Folder path').fill(repo)
     await page.getByRole('treeitem', { name: 'README.md', exact: true }).click()
@@ -202,7 +228,7 @@ for (const engine of engines) {
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
-    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 19, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 22, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
     await page.getByRole('button', { name: 'Allow for this session' }).first().click()
     ok('a request control answers with its decision', (await page.getByTestId('gallery-answer').innerText()).includes('accept_session'))
     // Several questions are a wizard: one at a time, then a review before anything is sent.

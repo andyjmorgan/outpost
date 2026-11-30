@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/claude"
 	"github.com/andyjmorgan/outpost/internal/host/codex"
+	codexcli "github.com/andyjmorgan/outpost/internal/host/harness/codex"
 	"github.com/andyjmorgan/outpost/internal/host/registry"
 
 	"github.com/andyjmorgan/outpost/internal/host/catalog"
@@ -168,8 +170,9 @@ func (a *Agent) startSessions(opts Options) {
 	}
 	shapes := &shapeLog{path: filepath.Join(dir, "shapes.jsonl"), seen: map[string]bool{}}
 	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record}
-	a.startCatalog(claudeAdapter)
-	svc := session.New(store, claudeAdapter)
+	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record}
+	a.startCatalog(claudeAdapter, codexAdapter)
+	svc := session.New(store, claudeAdapter, codexAdapter)
 	svc.Logf = log.Printf
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
@@ -180,12 +183,14 @@ func (a *Agent) startSessions(opts Options) {
 
 // startCatalog serves models.list and usage.read. Limits a running Claude session reports go
 // into what usage.read returns.
-func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter) {
+func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter, codexAdapter *codexcli.Adapter) {
 	claudeCatalog := &claudecode.Catalog{Adapter: claudeAdapter}
 	a.Catalog = catalog.New(claudeCatalog)
 	a.Catalog.Logf = log.Printf
 	claudeCatalog.OnLimits = func(limits []catalog.Limit) { a.Catalog.Observe(claudeCatalog.Harness(), limits) }
 	claudeAdapter.OnRateLimit = claudeCatalog.RateLimitEvent
+	a.Catalog.Add(&codexcli.Catalog{Adapter: codexAdapter})
+	codexAdapter.OnRateLimits = func(raw json.RawMessage) { a.Catalog.Observe(session.HarnessCodex, codexcli.Limits(raw)) }
 	a.Catalog.Register(a.Router)
 }
 

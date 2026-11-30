@@ -10,7 +10,8 @@ import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/session
 import { Conversation } from '../session/Conversation'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
 import { LimitMeters } from '../session/Limits'
-import recorded from '../session/recorded.json'
+import recordedClaude from '../session/recorded.json'
+import recordedCodex from '../session/recorded-codex.json'
 import { SESSION_STATUS } from './SessionPage'
 
 const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {} }
@@ -327,9 +328,9 @@ export function GalleryPage() {
 
         <div className="border-t border-border pt-8">
           <h2 className="text-lg font-semibold">Recorded sessions</h2>
-          <p className="text-sm text-muted-foreground">Real transcripts run through the Claude Code adapter. This is what the controls above look like with what the CLI really sends.</p>
+          <p className="text-sm text-muted-foreground">Real sessions run through the Claude Code and Codex adapters. This is what the controls above look like with what the CLI really sends.</p>
         </div>
-        {(recorded as unknown as { name: string; items: Item[]; requests: Request[] }[]).map((rec) => (
+        {([...recordedCodex, ...recordedClaude] as unknown as { name: string; items: Item[]; requests: Request[] }[]).map((rec) => (
           <Section key={rec.name} title={rec.name.replace(/_/g, ' ')} note={`${rec.items.length} items · ${rec.requests.length} requests`}>
             <div data-recording={rec.name} className="space-y-4 rounded-2xl border border-border p-4">
               <Conversation items={rec.items.map((i, k) => ({ ...i, ordinal: k }))} turns={new Map()} requests={new Map()} canSteer onAnswer={() => {}} />

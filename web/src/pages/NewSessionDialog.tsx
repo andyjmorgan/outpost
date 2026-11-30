@@ -104,8 +104,9 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       name: "Codex",
       version: clean(info?.host.codex?.version),
       installed: !!info?.host.codex?.version,
-      supported: false,
-      modes: [],
+      supported: true,
+      // Codex has no separate planning mode.
+      modes: MODES.filter((m) => !m.plan),
     },
   ];
 }

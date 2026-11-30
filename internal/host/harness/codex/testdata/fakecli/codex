@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""A stand-in for `codex app-server` on stdio, for the runtime's tests. It records what it is
+asked, and for each prompt streams a reply, asks to run a command, and finishes the turn
+according to the answer. A prompt of "hang" never finishes until it is interrupted."""
+import json, os, sys
+
+if sys.argv[1:] == ['--version']:
+    print('codex-cli 0.172.0'); sys.exit(0)
+if sys.argv[1:2] != ['app-server']:
+    sys.exit(2)
+
+log = open(os.environ['FAKE_CODEX_LOG'], 'a')
+def out(o):
+    print(json.dumps(o), flush=True)
+def note(method, params=None, **more):
+    out({'method': method, 'params': params or more})
+
+thread, turn, n, pending = 'thr-1', None, 0, None
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    m = json.loads(line)
+    log.write(json.dumps(m) + '\n'); log.flush()
+    method = m.get('method')
+    if method == 'initialize':
+        out({'id': m['id'], 'result': {'userAgent': 'fake', 'codexHome': '/nowhere'}})
+    elif method in ('thread/start', 'thread/resume'):
+        if method == 'thread/resume':
+            thread = m['params']['threadId']
+        out({'id': m['id'], 'result': {'thread': {'id': thread}, 'model': m['params'].get('model') or 'gpt-fake'}})
+        note('thread/started', thread={'id': thread})
+    elif method == 'model/list':
+        out({'id': m['id'], 'result': {'data': [
+            {'id': 'gpt-fake', 'model': 'gpt-fake', 'displayName': 'GPT Fake', 'description': 'A stand-in.', 'isDefault': True, 'hidden': False,
+             'supportedReasoningEfforts': [{'reasoningEffort': 'low', 'description': ''}, {'reasoningEffort': 'high', 'description': ''}], 'defaultReasoningEffort': 'low'},
+            {'id': 'gpt-hidden', 'model': 'gpt-hidden', 'displayName': 'Hidden', 'description': '', 'isDefault': False, 'hidden': True, 'supportedReasoningEfforts': []}], 'nextCursor': None}})
+    elif method == 'account/rateLimits/read':
+        out({'id': m['id'], 'result': {'rateLimits': {'limitId': 'codex', 'primary': {'usedPercent': 39, 'windowDurationMins': 300, 'resetsAt': 1796079836},
+                                                       'secondary': {'usedPercent': 12, 'windowDurationMins': 10080, 'resetsAt': 1796579836}, 'planType': 'pro'}}})
+    elif method == 'account/read':
+        out({'id': m['id'], 'result': {'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': False}})
+    elif method == 'turn/start':
+        n += 1
+        turn = 'turn-%d' % n
+        text = m['params']['input'][0]['text']
+        out({'id': m['id'], 'result': {'turn': {'id': turn, 'status': 'inProgress', 'items': []}}})
+        note('turn/started', threadId=thread, turn={'id': turn, 'status': 'inProgress'})
+        note('item/started', threadId=thread, turnId=turn, item={'type': 'userMessage', 'id': 'u%d' % n, 'content': m['params']['input']})
+        note('item/started', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a%d' % n, 'text': ''})
+        for word in ('Looking ', 'at ', text):
+            note('item/agentMessage/delta', threadId=thread, turnId=turn, itemId='a%d' % n, delta=word)
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a%d' % n, 'text': 'Looking at ' + text})
+        if text == 'hang':
+            continue
+        note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c%d' % n, 'command': "/bin/bash -lc ls", 'commandActions': [{'type': 'unknown', 'command': 'ls'}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
+        pending = 100 + n
+        out({'id': pending, 'method': 'item/commandExecution/requestApproval', 'params': {'threadId': thread, 'turnId': turn, 'itemId': 'c%d' % n, 'command': '/bin/bash -lc ls', 'cwd': os.getcwd(), 'commandActions': [{'type': 'unknown', 'command': 'ls'}]}})
+    elif method == 'turn/steer':
+        out({'id': m['id'], 'result': {'turnId': turn}})
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 's%d' % n, 'text': 'Noted: ' + m['params']['input'][0]['text']})
+    elif method == 'turn/interrupt':
+        out({'id': m['id'], 'result': {}})
+        note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'interrupted', 'error': None})
+        turn = None
+    elif method is None and m.get('id') == pending:
+        decision = m['result']['decision']
+        ok = decision in ('accept', 'acceptForSession')
+        note('serverRequest/resolved', threadId=thread, requestId=pending)
+        note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId='c%d' % n, delta='a.txt\nb.txt\n' if ok else '')
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c%d' % n, 'command': '/bin/bash -lc ls', 'commandActions': [{'type': 'unknown', 'command': 'ls'}],
+                                                                   'status': 'completed' if ok else 'declined', 'aggregatedOutput': None, 'exitCode': 0 if ok else None})
+        note('thread/tokenUsage/updated', threadId=thread, turnId=turn, tokenUsage={'total': {'totalTokens': 10, 'inputTokens': 7, 'cachedInputTokens': 0, 'cacheWriteInputTokens': 0, 'outputTokens': 3, 'reasoningOutputTokens': 0},
+                                                                                     'last': {'totalTokens': 10, 'inputTokens': 7, 'cachedInputTokens': 0, 'cacheWriteInputTokens': 0, 'outputTokens': 3, 'reasoningOutputTokens': 0}, 'modelContextWindow': 1000})
+        note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed', 'error': None})
+        pending, turn = None, None

@@ -9,6 +9,7 @@ import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
 import { MachineDetails, PerformanceSection } from '../machine/Performance'
 import { useHostMetrics } from '../machine/useHostMetrics'
 import { watchSessions, type Session } from '../outpost/sessions'
+import { UsageCard } from '../session/Limits'
 import { SessionRow } from '../session/SessionRow'
 import { sessionTitle } from './SessionPage'
 import { FolderPanel } from './FolderPanel'
@@ -98,6 +99,12 @@ export function MachinePage() {
       )}
       {info && !canSteer && <Callout tone="info">This browser can view this machine but not start or steer sessions.</Callout>}
       <PerformanceSection metrics={metrics} />
+      {conn && h && (h.claude?.version || h.codex?.version) && (
+        <div className="grid gap-2 md:grid-cols-2 md:gap-3">
+          {h.claude?.version && <UsageCard hostId={hostId} harness="claude" />}
+          {h.codex?.version && <UsageCard hostId={hostId} harness="codex" />}
+        </div>
+      )}
       <ListCard>
         <ListBar>
           <span>

@@ -1,7 +1,8 @@
 // The account's usage limits for one agent on one machine: a thin meter per limit.
 
 import { useEffect, useState } from 'react'
-import { readUsage, type Limit } from '../outpost/catalog'
+import { readUsage, type Limit, type Usage } from '../outpost/catalog'
+import { HarnessIcon } from '../components/HarnessIcon'
 import type { Harness } from '../outpost/sessions'
 import { cn } from '../lib'
 
@@ -72,4 +73,37 @@ export function UsageLimits({ hostId, harness, className }: { hostId: string; ha
     }
   }, [hostId, harness])
   return <LimitMeters limits={limits} className={className} />
+}
+
+const NAME: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex' }
+
+/** One agent's limits as a card: whose they are, the plan, and the meters. Nothing without any. */
+export function UsageCard({ hostId, harness }: { hostId: string; harness: Harness }) {
+  const [usage, setUsage] = useState<Usage | null>(null)
+  useEffect(() => {
+    let live = true
+    setUsage(null)
+    const load = () =>
+      readUsage(hostId, harness).then(
+        (u) => live && setUsage(u),
+        () => {},
+      )
+    void load()
+    const t = setInterval(load, REFRESH_MS)
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+  }, [hostId, harness])
+  if (!usage || usage.limits.length === 0) return null
+  return (
+    <section aria-label={`${NAME[harness]} usage`} data-testid="usage-card" className="min-w-0 rounded-xl border border-border bg-card px-3 py-2.5">
+      <div className="mb-2 flex items-center gap-2">
+        <HarnessIcon harness={harness} size="xs" />
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold">{NAME[harness]}</span>
+        {usage.plan && <span className="shrink-0 text-[11px] text-muted-foreground">{usage.plan}</span>}
+      </div>
+      <LimitMeters limits={usage.limits} className="space-y-2" />
+    </section>
+  )
 }

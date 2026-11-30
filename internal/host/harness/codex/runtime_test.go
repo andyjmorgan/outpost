@@ -1,0 +1,221 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
+)
+
+type cliRig struct {
+	t     *testing.T
+	ctx   context.Context
+	store *session.Store
+	svc   *session.Service
+	a     *Adapter
+	log   string
+	cwd   string
+	n     int
+}
+
+func newCLIRig(t *testing.T) *cliRig {
+	t.Helper()
+	dir := t.TempDir()
+	fake, _ := filepath.Abs("testdata/fakecli")
+	store, err := session.Open(filepath.Join(dir, "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	log := filepath.Join(dir, "cli.log")
+	env := []string{"HOME=" + dir, "PATH=" + fake + ":/usr/bin:/bin", "FAKE_CODEX_LOG=" + log}
+	a := &Adapter{Env: func() []string { return env }, Logf: t.Logf,
+		OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown shape from the stand-in: %s", where) }}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	cwd := filepath.Join(dir, "work")
+	if err := os.Mkdir(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	svc := session.New(store, a)
+	t.Cleanup(func() { _ = svc.Close() })
+	return &cliRig{t: t, ctx: ctx, store: store, svc: svc, a: a, log: log, cwd: cwd}
+}
+
+func (r *cliRig) cmd(sessionID, op string, args any) {
+	r.t.Helper()
+	r.n++
+	raw, _ := json.Marshal(args)
+	if _, err := r.svc.Execute(r.ctx, session.Command{ID: op + string(rune('a'+r.n)), SessionID: sessionID, Op: op, Args: raw}); err != nil {
+		r.t.Fatalf("%s: %v", op, err)
+	}
+}
+
+func (r *cliRig) until(id, what string, pred func(*session.Session) bool) *session.Session {
+	r.t.Helper()
+	sub, _, _, err := r.svc.Watch(r.ctx)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer sub.Close()
+	for {
+		s, _ := r.store.Session(r.ctx, id)
+		if s != nil && pred(s) {
+			return s
+		}
+		select {
+		case <-sub.C:
+		case <-r.ctx.Done():
+			r.t.Fatalf("timed out waiting for %s; session is %+v", what, s)
+		}
+	}
+}
+
+// sent is what the stand-in was asked, by method.
+func (r *cliRig) sent(method string) []map[string]any {
+	data, _ := os.ReadFile(r.log)
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var m struct {
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		if json.Unmarshal([]byte(line), &m) == nil && m.Method == method {
+			out = append(out, m.Params)
+		}
+	}
+	return out
+}
+
+func (r *cliRig) items(id string) (types []string, bodies []map[string]any) {
+	items, _ := r.store.Items(r.ctx, id, 0, 50)
+	for _, it := range items {
+		var b map[string]any
+		_ = json.Unmarshal(it.Body, &b)
+		types, bodies = append(types, it.Type+":"+it.Status), append(bodies, b)
+	}
+	return
+}
+
+// The real adapter, a real process, and the session service on top.
+func TestASessionThroughTheAppServer(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_codex_1"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "mode": session.ModeAsk, "model": "gpt-9", "prompt": "the files", "messageId": "msg-1"})
+	s := r.until(id, "an approval to be needed", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	if s.NativeID == nil || *s.NativeID != "thr-1" || s.PendingRequest == nil || s.PendingRequest.Kind != "command" || s.Model == nil || *s.Model != "gpt-9" {
+		t.Fatalf("waiting session: %+v", s)
+	}
+	// Ask mode is a read-only sandbox that asks first, on the thread and again on the turn.
+	start := r.sent("thread/start")[0]
+	if start["approvalPolicy"] != "untrusted" || start["sandbox"] != "read-only" || start["cwd"] != r.cwd || start["model"] != "gpt-9" {
+		t.Fatalf("thread/start: %v", start)
+	}
+	turn := r.sent("turn/start")[0]
+	if turn["approvalPolicy"] != "untrusted" || turn["sandboxPolicy"].(map[string]any)["type"] != "readOnly" || turn["clientUserMessageId"] != "msg-1" || turn["threadId"] != "thr-1" {
+		t.Fatalf("turn/start: %v", turn)
+	}
+
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	types, bodies := r.items(id)
+	if strings.Join(types, " ") != "user_message:completed assistant_message:completed command:completed request:completed" {
+		t.Fatalf("items: %v", types)
+	}
+	if bodies[1]["text"] != "Looking at the files" || bodies[1]["streaming"] != false || bodies[2]["command"] != "ls" || bodies[2]["output"] != "a.txt\nb.txt\n" {
+		t.Fatalf("reply %v, command %v", bodies[1], bodies[2])
+	}
+	turns, _ := r.store.Turns(r.ctx, id)
+	if len(turns) != 1 || turns[0].Status != session.TurnCompleted || turns[0].Usage == nil || turns[0].Usage.Input != 7 {
+		t.Fatalf("turn: %+v", turns[0])
+	}
+	if s, _ := r.store.Session(r.ctx, id); s.ContextUsage == nil || s.ContextUsage.Window != 1000 {
+		t.Fatalf("context usage: %+v", s.ContextUsage)
+	}
+
+	// The mode is changed between turns: the next turn carries it, with no new process.
+	r.cmd(id, "session.configure", map[string]any{"mode": session.ModeFullAccess})
+	r.cmd(id, "turn.send", map[string]any{"text": "again"})
+	s = r.until(id, "the second approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	second := r.sent("turn/start")[1]
+	if _, granular := second["approvalPolicy"].(map[string]any)["granular"]; !granular || second["sandboxPolicy"].(map[string]any)["type"] != "dangerFullAccess" {
+		t.Fatalf("the second turn's policy: %v", second)
+	}
+	if len(r.sent("initialize")) != 1 {
+		t.Fatal("a second process was started")
+	}
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "decline"})
+	r.until(id, "the second turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	types, _ = r.items(id)
+	if got := strings.Join(types[4:], " "); got != "user_message:completed assistant_message:completed command:declined request:declined" {
+		t.Fatalf("the second turn's items: %v", got)
+	}
+
+	// A message sent while it works is delivered into the turn, and a stop ends it.
+	r.cmd(id, "turn.send", map[string]any{"text": "hang"})
+	r.until(id, "running", func(s *session.Session) bool { return s.Status == session.StatusRunning })
+	r.cmd(id, "turn.send", map[string]any{"text": "and the tests"})
+	deadline := time.After(10 * time.Second)
+	for len(r.sent("turn/steer")) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the message was not steered into the turn")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if steer := r.sent("turn/steer")[0]; steer["expectedTurnId"] != "turn-3" {
+		t.Fatalf("turn/steer: %v", steer)
+	}
+	r.cmd(id, "turn.interrupt", map[string]any{})
+	r.until(id, "stopped", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	turns, _ = r.store.Turns(r.ctx, id)
+	if last := turns[len(turns)-1]; last.Status != session.TurnInterrupted {
+		t.Fatalf("the stopped turn: %+v", last)
+	}
+}
+
+// After the agent restarts, the conversation is resumed by its id, not started over.
+func TestResumingAThread(t *testing.T) {
+	r := newCLIRig(t)
+	native := "thr-from-before"
+	rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAcceptEdits, NativeID: &native})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	resume := r.sent("thread/resume")
+	if len(resume) != 1 || resume[0]["threadId"] != native || resume[0]["approvalPolicy"] != "on-request" || resume[0]["sandbox"] != "workspace-write" || len(r.sent("thread/start")) != 0 {
+		t.Fatalf("resume: %v", resume)
+	}
+	if e := <-rt.Events(); e.Kind != session.EventMeta || *e.NativeSessionID != native {
+		t.Fatalf("first event: %+v", e)
+	}
+}
+
+func TestTheCatalog(t *testing.T) {
+	r := newCLIRig(t)
+	c := &Catalog{Adapter: r.a, Dir: r.cwd}
+	models, err := c.Models(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 1 || models[0].ID != "gpt-fake" || models[0].Label != "GPT Fake" || !models[0].Default || strings.Join(models[0].Efforts, ",") != "low,high" {
+		t.Fatalf("models: %+v", models)
+	}
+	usage, err := c.Usage(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(usage.Limits) != 2 || usage.Limits[0].Label != "Session" || usage.Limits[0].UsedPercent != 39 || usage.Limits[0].WindowSeconds != 18000 ||
+		usage.Limits[1].Label != "Weekly" || usage.Limits[1].ResetsAt == "" || usage.Plan != "ChatGPT Pro" {
+		t.Fatalf("usage: %+v", usage)
+	}
+	if len(r.sent("thread/start")) != 0 || len(r.sent("turn/start")) != 0 {
+		t.Fatal("the catalog started a conversation")
+	}
+}
