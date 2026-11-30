@@ -122,8 +122,9 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	go rt.read(stdout)
 	go rt.flusher()
 	if _, err := rt.call("initialize", map[string]any{
-		"clientInfo":   map[string]any{"name": "outpost", "title": "Outpost", "version": pick(a.Version, "dev")},
-		"capabilities": nil}, 60*time.Second); err != nil {
+		"clientInfo": map[string]any{"name": "outpost", "title": "Outpost", "version": pick(a.Version, "dev")},
+		// The granular approval policy that full access uses is behind this flag.
+		"capabilities": map[string]any{"experimentalApi": true, "requestAttestation": false}}, 60*time.Second); err != nil {
 		_ = rt.Close()
 		return nil, fmt.Errorf("Codex did not start: %w", err)
 	}

@@ -178,7 +178,8 @@ export function SessionPage() {
           {snap.phase === 'loading' && online && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
           {snap.phase === 'live' && items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
           <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} />
-          {session?.status === 'failed' && session.lastError && !items.some((i) => i.turnId === session.activeTurnId) && <FailureNote failure={session.lastError} />}
+          {/* Only when the failed turn's own note is not already on screen. */}
+          {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
               <LoaderCircle className="size-3.5 animate-spin" />

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Code2 as Github, LogOut, Menu, SlidersHorizontal, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
+import { Code2 as Github, Gauge, LogOut, Menu, SlidersHorizontal, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -25,6 +25,7 @@ const navigation: { label?: string; items: { name: string; href: string; icon: t
     items: [
       { name: 'Sessions', href: '/sessions', icon: MessageSquare, color: 'text-accent' },
       { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
+      { name: 'Usage', href: '/usage', icon: Gauge, color: 'text-plum' },
     ],
   },
 ]

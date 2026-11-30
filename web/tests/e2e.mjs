@@ -223,13 +223,17 @@ for (const engine of engines) {
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
     await page.locator('main').getByText(/^Agent /).last().click()
-    await page.getByTestId('usage-card').nth(1).waitFor()
-    ok('the machine page shows each agent\'s usage limits', (await page.getByTestId('usage-card').count()) === 2 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
     await page.getByRole('button', { name: 'Files' }).click()
     await page.getByLabel('Folder path').fill(repo)
     await page.getByRole('treeitem', { name: 'README.md', exact: true }).click()
     ok('a file on the machine can be read from its page', (await page.getByTestId('file-preview').innerText()).includes('hello'))
     await page.getByRole('button', { name: 'Close' }).first().click()
+
+    // Usage is its own page: each agent's limits, whichever machine they were read from.
+    await page.getByRole('link', { name: 'Usage' }).click()
+    await page.getByTestId('usage-card').nth(1).waitFor()
+    ok('usage shows each agent\'s limits once', (await page.getByTestId('usage-card').count()) === 2 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
+    await shot('5e-usage')
 
     // The gallery: a control for every shape, and none of them the fallback.
     await page.goto(base + '/gallery')
