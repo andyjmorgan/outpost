@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -455,5 +456,43 @@ func TestShapesAreSharedOnlyByChoiceAndOnlyAsOutlines(t *testing.T) {
 	}
 	if _, body := h.do("GET", "/api/v1/shapes", "web:bob", ""); strings.Contains(body, "hologram") {
 		t.Fatalf("bob sees alice's shapes: %s", body)
+	}
+}
+
+// removeAfterAdmission is a store where the owner's removal lands just after the first look at
+// the device: the moment between admitting a reconnecting machine and registering its socket,
+// when the removal finds no socket to close.
+type removeAfterAdmission struct {
+	*MemoryStore
+	once sync.Once
+}
+
+func (s *removeAfterAdmission) Get(ctx context.Context, id string) (*Device, error) {
+	d, err := s.MemoryStore.Get(ctx, id)
+	if d != nil {
+		s.once.Do(func() { s.MemoryStore.Remove(ctx, d.Owner, id) })
+	}
+	return d, err
+}
+
+func TestARemovalDuringAdmissionStillDropsTheSocket(t *testing.T) {
+	store := &removeAfterAdmission{MemoryStore: &MemoryStore{}}
+	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store}).Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1"}`); code != 200 {
+		t.Fatalf("enrol: %d", code)
+	}
+	ws, code := h.host("host:alice", "box1")
+	if code != 101 {
+		t.Fatalf("connect: %d", code)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := ws.Read(ctx); websocket.CloseStatus(err) != closeRevoked {
+		t.Fatalf("the removed machine's socket was not closed as revoked: %v", err)
+	}
+	if code := h.client(h.ticket("web:alice"), "box1"); code != 404 {
+		t.Fatalf("a browser reaching the removed machine: %d", code)
 	}
 }

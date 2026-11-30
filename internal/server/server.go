@@ -220,7 +220,6 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	if old != nil {
 		old.ws.Close(closeReplaced, "replaced by a newer connection")
 	}
-	s.logf("host %s connected", id)
 	defer func() {
 		s.mu.Lock()
 		if s.hosts[id] == h {
@@ -236,6 +235,22 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		}
 		s.logf("host %s disconnected", id)
 	}()
+	// Look again now that the socket is registered. A removal that landed between the first
+	// look and the registration found nothing to close, so without this the machine would
+	// stay reachable after its owner was told it was gone. removeDevice deletes the row before
+	// it looks in the map, and this looks at the row after the socket is in the map, so one of
+	// the two always sees the other.
+	dev, err = s.Devices.Get(r.Context(), id)
+	switch {
+	case err != nil:
+		// Not a removal: a storage hiccup must not tell the agent to stop for good.
+		ws.Close(websocket.StatusTryAgainLater, "storage error")
+		return
+	case dev == nil || dev.Owner != owner:
+		ws.Close(closeRevoked, "device removed")
+		return
+	}
+	s.logf("host %s connected", id)
 	for {
 		typ, data, err := ws.Read(r.Context())
 		if err != nil {
