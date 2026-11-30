@@ -129,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
+	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)
 	if s.Web != nil {
@@ -275,6 +276,30 @@ func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
 	s.tickets[t] = ticket{owner: owner, expires: now.Add(ticketTTL)}
 	s.mu.Unlock()
 	writeJSON(w, map[string]string{"ticket": t})
+}
+
+// exchangeToken is the web client's token endpoint (see TokenExchanger).
+func (s *Server) exchangeToken(w http.ResponseWriter, r *http.Request) {
+	ex, ok := s.Auth.(TokenExchanger)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	status, body, err := ex.ExchangeToken(r.Context(), r.PostForm)
+	if err != nil {
+		s.logf("token exchange: %v", err)
+		http.Error(w, "the sign-in service is unreachable", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	w.Write(body)
 }
 
 // spend redeems a ticket once.

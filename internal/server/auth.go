@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 )
@@ -27,6 +30,18 @@ type PublicConfig struct {
 	Dev      bool   `json:"dev"`
 	Issuer   string `json:"issuer,omitempty"`
 	ClientID string `json:"clientId,omitempty"`
+	// The browser navigates to these two; it never fetches from the identity provider.
+	AuthorizationEndpoint string `json:"authorizationEndpoint,omitempty"`
+	EndSessionEndpoint    string `json:"endSessionEndpoint,omitempty"`
+}
+
+// TokenExchanger is an Authenticator whose identity provider the browser should not call
+// directly. The provider may sit on a private address while this server is public, and
+// browsers block a public page from making background requests to a private one. So the web
+// client posts its code and refresh exchanges here, and the server forwards them unchanged.
+// The server learns nothing new: the same tokens arrive as bearers on every API call.
+type TokenExchanger interface {
+	ExchangeToken(ctx context.Context, form url.Values) (status int, body []byte, err error)
 }
 
 // DevAuth accepts everyone as one owner. cmd/outpost only allows it on a loopback listener.
@@ -46,7 +61,11 @@ type OIDCAuth struct {
 	WebClientID  string
 	HostClientID string
 
-	verifier *oidc.IDTokenVerifier
+	verifier   *oidc.IDTokenVerifier
+	authURL    string
+	tokenURL   string
+	endSession string
+	http       *http.Client
 }
 
 // NewOIDCAuth discovers the issuer's keys. The context is kept for key refreshes, so pass one
@@ -56,8 +75,14 @@ func NewOIDCAuth(ctx context.Context, issuer, audience, webClientID, hostClientI
 	if err != nil {
 		return nil, fmt.Errorf("discovering %s: %w", issuer, err)
 	}
+	var extra struct {
+		EndSession string `json:"end_session_endpoint"`
+	}
+	_ = provider.Claims(&extra)
 	return &OIDCAuth{Issuer: issuer, Audience: audience, WebClientID: webClientID, HostClientID: hostClientID,
-		verifier: provider.Verifier(&oidc.Config{ClientID: audience})}, nil
+		verifier: provider.Verifier(&oidc.Config{ClientID: audience}),
+		authURL:  provider.Endpoint().AuthURL, tokenURL: provider.Endpoint().TokenURL, endSession: extra.EndSession,
+		http: &http.Client{Timeout: 15 * time.Second}}, nil
 }
 
 func (a *OIDCAuth) verify(ctx context.Context, token, client string) (string, error) {
@@ -92,7 +117,28 @@ func (a *OIDCAuth) ClientToken(ctx context.Context, token string) (string, error
 }
 
 func (a *OIDCAuth) Public() PublicConfig {
-	return PublicConfig{Issuer: a.Issuer, ClientID: a.WebClientID}
+	return PublicConfig{Issuer: a.Issuer, ClientID: a.WebClientID, AuthorizationEndpoint: a.authURL, EndSessionEndpoint: a.endSession}
+}
+
+// ExchangeToken forwards the web client's code or refresh exchange to the issuer's token
+// endpoint. Only the public web client's own two grants pass; this is not a general proxy.
+func (a *OIDCAuth) ExchangeToken(ctx context.Context, form url.Values) (int, []byte, error) {
+	grant := form.Get("grant_type")
+	if form.Get("client_id") != a.WebClientID || (grant != "authorization_code" && grant != "refresh_token") {
+		return http.StatusBadRequest, []byte(`{"error":"unsupported_grant_type"}`), nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := a.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, body, err
 }
 
 func bearer(r *http.Request) string {

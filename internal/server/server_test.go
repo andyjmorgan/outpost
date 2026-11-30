@@ -217,6 +217,11 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
 		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
 	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"access_token": "at-for-" + r.PostForm.Get("code") + r.PostForm.Get("refresh_token")})
+	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	issuer = srv.URL
@@ -263,5 +268,42 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	}
 	if _, err := auth.HostToken(ctx, mint(key, issuer, "outpost", "outpost", "alice", soon)); err == nil {
 		t.Error("a browser token was accepted as a host")
+	}
+
+	// The web client's exchanges go through this server, and only its own two grants do.
+	api := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}}).Handler())
+	defer api.Close()
+	post := func(form string) (int, string) {
+		resp, err := http.Post(api.URL+"/api/v1/auth/token", "application/x-www-form-urlencoded", strings.NewReader(form))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b := make([]byte, 512)
+		n, _ := resp.Body.Read(b)
+		return resp.StatusCode, string(b[:n])
+	}
+	if code, body := post("grant_type=authorization_code&client_id=outpost&code=c0de&code_verifier=v"); code != 200 || !strings.Contains(body, "at-for-c0de") {
+		t.Fatalf("code exchange: %d %s", code, body)
+	}
+	if code, body := post("grant_type=refresh_token&client_id=outpost&refresh_token=rt1"); code != 200 || !strings.Contains(body, "at-for-rt1") {
+		t.Fatalf("refresh: %d %s", code, body)
+	}
+	for _, form := range []string{
+		"grant_type=password&client_id=outpost&username=a&password=b",
+		"grant_type=authorization_code&client_id=chalk&code=x",
+		"grant_type=client_credentials&client_id=outpost",
+		"grant_type=urn:ietf:params:oauth:grant-type:device_code&client_id=outpost-host&device_code=x",
+	} {
+		if code, _ := post(form); code != 400 {
+			t.Errorf("%q was forwarded: %d", form, code)
+		}
+	}
+	var cfg PublicConfig
+	resp, _ := http.Get(api.URL + "/api/v1/config")
+	json.NewDecoder(resp.Body).Decode(&cfg)
+	resp.Body.Close()
+	if cfg.AuthorizationEndpoint != issuer+"/auth" || cfg.ClientID != "outpost" {
+		t.Fatalf("config: %+v", cfg)
 	}
 }

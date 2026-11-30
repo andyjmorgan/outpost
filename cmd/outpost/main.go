@@ -64,7 +64,7 @@ func main() {
 		s.Auth, s.Devices, ready = auth, store, store.Ping
 	}
 	if *web != "" {
-		s.Web = server.WebApp(*web, *issuer)
+		s.Web = server.WebApp(*web)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {

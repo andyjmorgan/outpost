@@ -21,7 +21,7 @@ const CALLBACK = '/auth/callback'
 export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string }> {
   const res = await fetch('/api/v1/config')
   if (!res.ok) throw new Error(`the server answered ${res.status}`)
-  const cfg = (await res.json()) as { dev: boolean; issuer?: string; clientId?: string }
+  const cfg = (await res.json()) as { dev: boolean; issuer?: string; clientId?: string; authorizationEndpoint?: string; endSessionEndpoint?: string }
   if (cfg.dev) {
     dev = true
     return { signedIn: true }
@@ -29,6 +29,16 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
   manager = new UserManager({
     authority: cfg.issuer!,
     client_id: cfg.clientId!,
+    // The browser only ever navigates to the identity provider. It may be on a private address
+    // while this page is public, and browsers block background requests in that direction, so
+    // the token exchange goes through this server and there is no discovery or userinfo fetch.
+    metadata: {
+      issuer: cfg.issuer!,
+      authorization_endpoint: cfg.authorizationEndpoint!,
+      token_endpoint: location.origin + '/api/v1/auth/token',
+      end_session_endpoint: cfg.endSessionEndpoint,
+    },
+    loadUserInfo: false,
     redirect_uri: location.origin + CALLBACK,
     post_logout_redirect_uri: location.origin + '/',
     response_type: 'code',
