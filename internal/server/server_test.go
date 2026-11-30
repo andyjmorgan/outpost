@@ -53,6 +53,9 @@ func (h *harness) do(method, path, token, body string) (int, string) {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		h.t.Fatal(err)
@@ -499,5 +502,80 @@ func TestARemovalDuringAdmissionStillDropsTheSocket(t *testing.T) {
 	}
 	if code := h.client(h.ticket("web:alice"), "box1"); code != 404 {
 		t.Fatalf("a browser reaching the removed machine: %d", code)
+	}
+}
+
+func send(t *testing.T, method, url string, header map[string]string, body string) int {
+	t.Helper()
+	req, _ := http.NewRequest(method, url, strings.NewReader(body))
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// Every endpoint that changes state from a JSON body refuses a body not declared as JSON: a
+// browser sends another page's form or text/plain post without asking first.
+func TestJSONEndpointsRefuseOtherContentTypes(t *testing.T) {
+	h := newHarness(t)
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"shapeTelemetry":true}`)
+	for _, c := range []struct{ method, path, token, body string }{
+		{"POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1"}`},
+		{"PUT", "/api/v1/preferences", "web:alice", `{"quiet":false}`},
+		{"POST", "/api/v1/shapes", "web:alice", `{"shapes":[{"where":"x","shape":{"a":"string"}}]}`},
+	} {
+		for _, ct := range []string{"", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"} {
+			hdr := map[string]string{"Authorization": "Bearer " + c.token}
+			if ct != "" {
+				hdr["Content-Type"] = ct
+			}
+			if code := send(t, c.method, h.srv.URL+c.path, hdr, c.body); code != http.StatusUnsupportedMediaType {
+				t.Errorf("%s %s as %q: %d", c.method, c.path, ct, code)
+			}
+		}
+		hdr := map[string]string{"Authorization": "Bearer " + c.token, "Content-Type": "application/json; charset=utf-8"}
+		if code := send(t, c.method, h.srv.URL+c.path, hdr, c.body); code != 200 {
+			t.Errorf("%s %s as JSON: %d", c.method, c.path, code)
+		}
+	}
+	if _, body := h.do("GET", "/api/v1/preferences", "web:alice", ""); !strings.Contains(body, `"quiet":false`) {
+		t.Fatalf("preferences: %s", body)
+	}
+}
+
+// Without sign-in every request acts for the one account, so the development server refuses
+// what a page from another origin sends, and still serves its own page and plain clients.
+func TestDevModeRefusesOtherOrigins(t *testing.T) {
+	srv := httptest.NewServer((&Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true}).Handler())
+	t.Cleanup(srv.Close)
+	own := srv.URL
+	asJSON := map[string]string{"Content-Type": "application/json"}
+	with := func(origin string) map[string]string {
+		return map[string]string{"Content-Type": "application/json", "Origin": origin}
+	}
+	for _, origin := range []string{"https://evil.example", "http://localhost:1", "null", "file://"} {
+		if code := send(t, "PUT", srv.URL+"/api/v1/preferences", with(origin), `{"quiet":false}`); code != 403 {
+			t.Errorf("preferences from %q: %d", origin, code)
+		}
+		if code := send(t, "POST", srv.URL+"/api/v1/devices/enrol", with(origin), `{"deviceId":"box1"}`); code != 403 {
+			t.Errorf("enrol from %q: %d", origin, code)
+		}
+		if code := send(t, "DELETE", srv.URL+"/api/v1/devices/box1", with(origin), ""); code != 403 {
+			t.Errorf("remove from %q: %d", origin, code)
+		}
+	}
+	if code := send(t, "PUT", srv.URL+"/api/v1/preferences", with(own), `{"quiet":false}`); code != 200 {
+		t.Errorf("preferences from the server's own page: %d", code)
+	}
+	if code := send(t, "PUT", srv.URL+"/api/v1/preferences", asJSON, `{"quiet":true}`); code != 200 {
+		t.Errorf("preferences with no Origin: %d", code)
+	}
+	if code := send(t, "PUT", srv.URL+"/api/v1/preferences", nil, `{"quiet":true}`); code != http.StatusUnsupportedMediaType {
+		t.Errorf("preferences without a JSON content type: %d", code)
 	}
 }

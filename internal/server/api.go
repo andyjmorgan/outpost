@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"mime"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -30,7 +32,39 @@ func (s *Server) Handler() http.Handler {
 	if s.Web != nil {
 		mux.Handle("/", s.Web)
 	}
+	if s.Auth.Public().Dev {
+		return sameOrigin(mux)
+	}
 	return mux
+}
+
+// sameOrigin refuses a request a page from another origin sent. Without sign-in every request
+// acts for the one account, so any web page open on the same computer could otherwise write
+// to the loopback listener. A request without an Origin header is not from a browser's
+// cross-origin fetch (or is a same-origin GET), and passes.
+func sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if o := r.Header.Get("Origin"); o != "" {
+			u, err := url.Parse(o)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !strings.EqualFold(u.Host, r.Host) {
+				http.Error(w, "cross-origin request refused", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// jsonRequest refuses a body that is not declared as JSON. A browser sends another page's form
+// or text/plain post without asking first, but must ask before sending application/json, and
+// this server never says yes. So a page elsewhere cannot write through a browser, even where
+// no sign-in is needed (development) or a browser one day attaches credentials on its own.
+func jsonRequest(w http.ResponseWriter, r *http.Request) bool {
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -125,6 +159,9 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		OS           string `json:"os"`
 		Arch         string `json:"arch"`
 		AgentVersion string `json:"agentVersion"`
+	}
+	if !jsonRequest(w, r) {
+		return
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil || !validDeviceID(body.DeviceID) {
 		http.Error(w, "bad request", http.StatusBadRequest)

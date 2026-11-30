@@ -109,6 +109,9 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "preferences are not stored on this server", http.StatusNotImplemented)
 		return
 	}
+	if !jsonRequest(w, r) {
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPreferences))
 	patch := make(map[string]any)
 	if err != nil || decodePreferences(body, patch) != nil {

@@ -42,7 +42,7 @@ const (
 
 func (s *Server) reportShapes(w http.ResponseWriter, r *http.Request) {
 	owner, ok := s.client(w, r)
-	if !ok {
+	if !ok || !jsonRequest(w, r) {
 		return
 	}
 	store, ok := s.Devices.(ShapeStore)
