@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -78,14 +77,20 @@ func TestApprovalIsAnElicitationOnlyForClientsThatTakeLinks(t *testing.T) {
 			if err != nil {
 				return nil, nil, err
 			}
-			return nil, nil, s.approval(u, req)
+			ask, err := s.approval(u, req)
+			if ask == nil && err == nil {
+				ask = &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "the link is in the answer"}}}
+			}
+			return ask, nil, err
 		})
 	}
 	web := httptest.NewServer(s.Handler())
 	defer web.Close()
 
-	// The current protocol: what the client can do travels with each request.
-	call := func(azp string, opts *mcp.ClientOptions) error {
+	// The current protocol: what the client can do travels with each request, the question
+	// comes back in the answer, and the client calls again once the person has been.
+	var asked *mcp.ElicitParams
+	call := func(azp string, opts *mcp.ClientOptions) string {
 		t.Helper()
 		c := mcp.NewClient(&mcp.Implementation{Name: azp, Version: "1"}, opts)
 		cs, err := c.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: web.URL + Path, HTTPClient: &http.Client{Transport: bearer{azp}}}, nil)
@@ -93,32 +98,35 @@ func TestApprovalIsAnElicitationOnlyForClientsThatTakeLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer cs.Close()
-		_, err = cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "ask"})
-		return err
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "ask"})
+		if err != nil {
+			t.Fatalf("%s: %v", azp, err)
+		}
+		if len(res.Content) == 0 {
+			t.Fatalf("%s: an answer with nothing in it: %+v", azp, res)
+		}
+		return res.Content[0].(*mcp.TextContent).Text
 	}
-	err = call("takes-links", &mcp.ClientOptions{
+	got := call("takes-links", &mcp.ClientOptions{
 		Capabilities: &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}},
-		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			asked = r.Params
 			return &mcp.ElicitResult{Action: "accept"}, nil
 		},
 	})
-	var je *jsonrpc.Error
-	if !errors.As(err, &je) || je.Code != mcp.CodeURLElicitationRequired {
-		t.Fatalf("a client that takes links: %v", err)
-	}
-	var data struct {
-		Elicitations []mcp.ElicitParams `json:"elicitations"`
-	}
-	if err := json.Unmarshal(je.Data, &data); err != nil || len(data.Elicitations) != 1 {
-		t.Fatalf("elicitations: %s %v", je.Data, err)
-	}
 	u := user{Subject: "user-1", Client: "takes-links", Session: "sid-1"}
 	key, _ := s.key(u)
-	if e := data.Elicitations[0]; e.Mode != "url" || e.URL != s.approveURL(u, key) || e.ElicitationID == "" || !strings.HasPrefix(e.URL, "https://outpost.test/grant#") {
-		t.Fatalf("elicitation = %+v", e)
+	if asked == nil || asked.Mode != "url" || asked.URL != s.approveURL(u, key) || asked.ElicitationID == "" || !strings.HasPrefix(asked.URL, "https://outpost.test/grant#") {
+		t.Fatalf("a client that takes links was asked %+v", asked)
 	}
-	if err := call("plain", nil); err != nil {
-		t.Fatalf("a client that does not take links: %v", err)
+	// Still unapproved when the person comes back: the answer carries the link, and nobody is
+	// sent round again.
+	if got != "the link is in the answer" {
+		t.Fatalf("the call asked again answered %q", got)
+	}
+	asked = nil
+	if got := call("plain", nil); got != "the link is in the answer" || asked != nil {
+		t.Fatalf("a client that does not take links: %q, asked %+v", got, asked)
 	}
 
 	// The older protocol: the client says what it can do once, when it opens.

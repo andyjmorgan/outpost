@@ -111,17 +111,33 @@ func (s *Server) remember(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
-// approval is what a tool answers with when no machine it asked has approved this connection.
-// A client that can send the user to a link itself is told to (URL-mode elicitation: the link
-// goes to the person, not through the model). For any other it is nil, and the tool puts the
-// link in its answer.
-func (s *Server) approval(u user, req *mcp.CallToolRequest) error {
+// approvalKey names the question in a call that is asked again with its answer.
+const approvalKey = "approve"
+
+// currentProtocol is the first protocol version on which a server asks by answering with the
+// question (input_required), and the client asks the call again with the answer.
+const currentProtocol = "2026-07-28"
+
+// approval is what a tool does when no machine it asked has approved this connection. A client
+// that can send the person to a link itself is told to (URL-mode elicitation: the link goes to
+// the person, not through the model). On the current protocol that is a question in the answer,
+// and the client calls again once the person is back; on an older one it is the error made for
+// it. For any other client both are nil, and the tool puts the link in its answer. The same
+// when the call is already the one asked again: a person who came back without approving is
+// not sent round a second time.
+func (s *Server) approval(u user, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	// A newer client states what it can do with each request; an older one said so once, when
 	// it opened.
-	takes := false
+	takes, current := false, false
 	if req != nil {
 		if caps := req.ClientCapabilities(); caps != nil && caps.Elicitation != nil && caps.Elicitation.URL != nil {
 			takes = true
+		}
+		current = req.ProtocolVersion() >= currentProtocol
+		if req.Params != nil {
+			if _, again := req.Params.InputResponses[approvalKey]; again {
+				return nil, nil
+			}
 		}
 	}
 	if !takes {
@@ -130,18 +146,22 @@ func (s *Server) approval(u user, req *mcp.CallToolRequest) error {
 		s.mu.Unlock()
 	}
 	if !takes {
-		return nil
+		return nil, nil
 	}
 	key, err := s.key(u)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return mcp.URLElicitationRequiredError([]*mcp.ElicitParams{{
+	ask := &mcp.ElicitParams{
 		Mode:          "url",
 		Message:       "Choose which of your machines " + s.cfg.GrantName + " may reach, and for how long.",
 		URL:           s.approveURL(u, key),
 		ElicitationID: "outpost-grant-" + ClientID(key),
-	}})
+	}
+	if current {
+		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{approvalKey: ask}}, nil
+	}
+	return nil, mcp.URLElicitationRequiredError([]*mcp.ElicitParams{ask})
 }
 
 // New discovers the issuer's keys.
@@ -484,8 +504,8 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 	if slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessNeedsApproval }) {
 		// Nothing has approved it yet: ask, rather than list machines that will not answer.
 		if !slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessGranted }) {
-			if err := s.approval(u, req); err != nil {
-				return nil, Machines{}, err
+			if ask, err := s.approval(u, req); ask != nil || err != nil {
+				return ask, Machines{}, err
 			}
 		}
 		key, _ := s.key(u)
@@ -641,8 +661,8 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 	// Every machine asked is waiting on approval, or none answered and one is: ask for it.
 	answered := slices.ContainsFunc(results, func(r result) bool { return r.skipped == nil })
 	if !answered && slices.ContainsFunc(results, func(r result) bool { return r.skipped != nil && r.skipped.Access == AccessNeedsApproval }) {
-		if err := s.approval(u, req); err != nil {
-			return nil, Sessions{}, err
+		if ask, err := s.approval(u, req); ask != nil || err != nil {
+			return ask, Sessions{}, err
 		}
 	}
 	for _, r := range results {
