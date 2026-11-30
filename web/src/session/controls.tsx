@@ -188,10 +188,18 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
       )
     case 'file_change': {
       const changes: { path: string; kind: string; diff: string }[] = Array.isArray(b.changes) ? b.changes : []
-      const summary = changes.length === 1 ? changes[0].path : `${changes.length} files`
+      // How much changed, counted from the diff, so the row says it without being opened.
+      let added = 0
+      let removed = 0
+      for (const c of changes)
+        for (const line of (c.diff ?? '').split('\n')) {
+          if (line.startsWith('+') && !line.startsWith('+++')) added++
+          else if (line.startsWith('-') && !line.startsWith('---')) removed++
+        }
+      const size = added || removed ? `  +${added} −${removed}` : ''
+      const summary = (changes.length === 1 ? changes[0].path : `${changes.length} files`) + size
       return (
-        // Never folded away: what changed on disk is what you came to check.
-        <Step shape="file_change" status={item.status} icon={FilePen} label={changes.length === 1 ? (CHANGE[changes[0].kind] ?? 'Changed') : 'Changed'} summary={summary} open>
+        <Step shape="file_change" status={item.status} icon={FilePen} label={changes.length === 1 ? (CHANGE[changes[0].kind] ?? 'Changed') : 'Changed'} summary={summary}>
           {(changes.length > 1 || changes.some((c) => c.diff) || b.error || item.status === 'completed') && changes.map((c, i) => (
             <div key={i} className="space-y-1.5">
               {changes.length > 1 && (

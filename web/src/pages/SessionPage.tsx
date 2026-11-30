@@ -115,7 +115,7 @@ export function SessionPage() {
     <>
       <div className="shrink-0 border-b border-border" data-session-status={session?.status}>
         <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
-          <Link to="/sessions" aria-label="Sessions" className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
+          <Link to="/activity" aria-label="Activity" className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
             <ChevronLeft className="size-4" />
           </Link>
           {session && <HarnessIcon harness={session.harness} size="xs" />}
@@ -146,7 +146,7 @@ export function SessionPage() {
                 <DropdownMenuItem
                   onSelect={() => {
                     run('session.archive', { archived: !session.archivedAt })
-                    if (!session.archivedAt) navigate('/sessions')
+                    if (!session.archivedAt) navigate('/activity')
                   }}
                 >
                   {session.archivedAt ? <ArchiveRestore /> : <Archive />} {session.archivedAt ? 'Unarchive' : 'Archive'}
@@ -279,7 +279,7 @@ export function SessionPage() {
         onConfirm={() => {
           setDeleting(false)
           run('session.delete', {})
-          navigate('/sessions')
+          navigate('/activity')
         }}
       />
     </>

@@ -19,7 +19,13 @@ import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
 import { connect, listRelayHosts, type HostInfo } from "../outpost/hosts";
 import { absoluteTime, cn, relativeTime } from "../lib";
-import { watchSessions, type Session } from "../outpost/sessions";
+import { toast } from "sonner";
+import {
+  command,
+  refusal,
+  watchSessions,
+  type Session,
+} from "../outpost/sessions";
 import { NewSessionDialog } from "./NewSessionDialog";
 import { sessionTitle } from "./SessionPage";
 import { SessionRow } from "../session/SessionRow";
@@ -164,7 +170,7 @@ export function SessionsPage() {
   return (
     <>
       <PageHeader
-        title="Sessions"
+        title="Activity"
         actions={
           <Button
             variant="primary"
@@ -258,6 +264,11 @@ export function SessionsPage() {
                         machine={r.machine}
                         folder={r.folder}
                         showStatus={g.id === "active" || r.session.status === "failed"}
+                        onArchive={() =>
+                          void command(r.hostId, "session.archive", r.session.id, {
+                            archived: !r.session.archivedAt,
+                          }).catch((e) => toast.error(refusal(e)))
+                        }
                         onOpen={() =>
                           navigate(
                             `/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`,

@@ -1,3 +1,4 @@
+import { Archive, ArchiveRestore } from 'lucide-react'
 import { Cell, ListRow, Primary } from '../components/ListCard'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
@@ -36,6 +37,7 @@ export function SessionRow({
   machine,
   folder,
   onOpen,
+  onArchive,
   showStatus = true,
 }: {
   cols: string
@@ -44,14 +46,31 @@ export function SessionRow({
   machine?: string
   folder: string
   onOpen: () => void
+  /** Puts the session away, or brings an archived one back. Left out, the row has no such button. */
+  onArchive?: () => void
   /** Off where the list the row is in already says the state. */
   showStatus?: boolean
 }) {
   const st = SESSION_STATUS[s.status] ?? { tone: 'muted' as Tone, label: s.status }
   const quiet = s.status === 'idle'
+  const archive = onArchive && (
+    <button
+      type="button"
+      aria-label={s.archivedAt ? 'Unarchive' : 'Archive'}
+      title={s.archivedAt ? 'Unarchive' : 'Archive'}
+      onClick={(e) => {
+        e.stopPropagation()
+        onArchive()
+      }}
+      className="mr-2 grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-faint-foreground hover:bg-elevated hover:text-foreground"
+    >
+      {s.archivedAt ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />}
+    </button>
+  )
   return (
     <>
-      <button type="button" onClick={onOpen} className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left active:bg-elevated md:hidden">
+      <div className="flex items-center md:hidden">
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 pl-4 pr-2 text-left active:bg-elevated">
         <HarnessIcon harness={s.harness} size="xs" dim={quiet} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold leading-5">{title}</span>
@@ -67,6 +86,8 @@ export function SessionRow({
           <span className="font-mono text-[11px] text-faint-foreground">{short(relativeTime(s.updatedAt))}</span>
         </span>
       </button>
+        {archive}
+      </div>
       <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>
           <div className="flex min-w-0 items-center gap-3">
@@ -82,8 +103,11 @@ export function SessionRow({
             {showStatus ? <StatusPill tone={st.tone}>{st.label}</StatusPill> : <span className="text-xs text-faint-foreground">—</span>}
           </Cell>
           <Cell label="Last active">
-            <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(s.updatedAt)}>
-              {relativeTime(s.updatedAt)}
+            <span className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(s.updatedAt)}>
+                {relativeTime(s.updatedAt)}
+              </span>
+              {archive}
             </span>
           </Cell>
         </ListRow>

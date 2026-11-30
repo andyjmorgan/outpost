@@ -61,14 +61,14 @@ for (const engine of engines) {
   try {
     // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
-    await page.getByRole('heading', { name: 'Sessions' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity' }).waitFor()
     // Every step is shown for most of this run; quiet mode, the default, has its own check.
     const quiet = (on) => page.evaluate((q) => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quiet: q }) }).then((r) => r.status), on)
     ok('preferences can be saved', (await quiet(false)) === 200)
     await page.reload()
-    await page.getByRole('heading', { name: 'Sessions' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity' }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
-    ok('sessions are the home screen', page.url().endsWith('/sessions'))
+    ok('activity is the home screen', page.url().endsWith('/activity'))
     await shot('1-sessions-empty')
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.getByText('1 of 1 online').waitFor()
@@ -76,7 +76,7 @@ for (const engine of engines) {
     await page.getByText(`curl -fsSL ${base}/install.sh | sh`).waitFor()
     ok('adding a machine is one command', true)
     await page.getByRole('button', { name: 'Done' }).click()
-    await page.getByRole('link', { name: 'Sessions' }).click()
+    await page.getByRole('link', { name: 'Activity' }).click()
 
     // New session: the machine is already chosen, the agent is detected, and the folder is
     // picked by browsing the machine, not by typing a path.
@@ -142,7 +142,7 @@ for (const engine of engines) {
     await other.context().close()
 
     // A session in a new git worktree: the branch and folder are made on the machine.
-    await page.goto(base + '/sessions')
+    await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
@@ -165,7 +165,7 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message Claude…').waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('reload reconnects with the stored key', true)
-    await page.goto(base + '/sessions')
+    await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('no id is shown anywhere on the home screen', !(await page.locator('main').innerText()).includes('dev-'))
 
@@ -191,7 +191,7 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message Codex…').waitFor()
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
     await shot('5d-codex')
-    await page.goto(base + '/sessions')
+    await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
     // A session can be renamed, archived and brought back, and deleted.
@@ -204,22 +204,35 @@ for (const engine of engines) {
     await page.getByRole('heading', { name: 'Tidy the worktree ' + engine }).waitFor()
     ok('a session can be renamed', true)
     await menu('Archive')
-    await page.getByRole('heading', { name: 'Sessions' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity' }).waitFor()
     await page.getByRole('button', { name: /^Archived/ }).waitFor()
     ok('an archived session leaves the list', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
     await page.getByRole('button', { name: /^Archived/ }).click()
     await page.locator('main').getByText('Tidy the worktree ' + engine).locator('visible=true').first().click()
     await menu('Unarchive')
-    await page.goto(base + '/sessions')
+    await page.goto(base + '/activity')
     await page.locator('main').getByText('Tidy the worktree ' + engine).first().waitFor({ state: 'attached' })
     ok('and can be brought back', true)
     await page.locator('main').getByText('Tidy the worktree ' + engine).locator('visible=true').first().click()
     await menu('Delete')
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
-    await page.getByRole('heading', { name: 'Sessions' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity' }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
+
+    // A session can be put away straight from the list, and brought back from the Archived group.
+    await page.goto(base + '/activity')
+    await page.locator('[data-group="idle"]').waitFor()
+    const idleBefore = await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').count()
+    await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').first().click()
+    await page.getByRole('button', { name: /^Archived/ }).waitFor()
+    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Archive"]').length < n * 2, idleBefore)
+    ok('a session is archived from the list', (await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').count()) === idleBefore - 1)
+    await page.getByRole('button', { name: /^Archived/ }).click()
+    await page.locator('[data-group="archived"] [aria-label="Unarchive"]:visible').first().click()
+    await page.waitForFunction(() => !document.querySelector('[data-group="archived"]'))
+    ok('and brought back from the Archived group', (await page.locator('[data-group="idle"] [aria-label="Archive"]:visible').count()) === idleBefore)
 
     // Preferences belong to the account: what new sessions start with.
     const prefs = async (mode, agent) => {
@@ -261,7 +274,7 @@ for (const engine of engines) {
     ok('the unknown shape was reported as an outline only', reported.includes('notification something/new') && reported.includes('"secret":"string"') && !reported.includes('do-not-leak'), reported.slice(0, 300))
     await page.getByRole('switch', { name: /Report messages/ }).click()
     await page.getByRole('button', { name: 'Done' }).click()
-    await page.goto(base + '/sessions')
+    await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
     // The machine page: its files can be browsed and read.
@@ -321,7 +334,7 @@ for (const engine of engines) {
 
     if (shots) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'light'))
-      await page.goto(base + '/sessions')
+      await page.goto(base + '/activity')
       await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
       await shot('6-sessions-light')
       await page.setViewportSize({ width: 390, height: 844 })
@@ -339,7 +352,7 @@ for (const engine of engines) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'dark'))
     }
     // The connection drops (the agent restarts): a toast says so, and it comes back by itself.
-    await page.goto(base + '/sessions')
+    await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     agent.kill()
     await page.getByText(/^Reconnecting to /).waitFor()
@@ -360,7 +373,8 @@ for (const engine of engines) {
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).
-    const real = errors.filter((e) => !(engine === 'webkit' && e.startsWith('DataCloneError')))
+    // WebKit also reports a request the page itself abandoned by navigating away as a failure.
+    const real = errors.filter((e) => !(engine === 'webkit' && (e.startsWith('DataCloneError') || e.includes('due to access control checks'))))
     ok('no page errors', real.length === 0, real.join(' | '))
   } catch (e) {
     ok('suite completed', false, e.message.split('\n')[0] + (errors.length ? ' | page: ' + errors.join(' | ') : ''))

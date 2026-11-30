@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Code2 as Github, Gauge, LogOut, Menu, SlidersHorizontal, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
+import { Activity, Code2 as Github, Gauge, LogOut, Menu, SlidersHorizontal, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -23,7 +23,7 @@ export const REPO = 'https://github.com/andyjmorgan/outpost'
 const navigation: { label?: string; items: { name: string; href: string; icon: typeof Server; color: string }[] }[] = [
   {
     items: [
-      { name: 'Sessions', href: '/sessions', icon: MessageSquare, color: 'text-accent' },
+      { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' },
       { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
       { name: 'Usage', href: '/usage', icon: Gauge, color: 'text-plum' },
     ],
@@ -103,8 +103,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   title={collapsed ? item.name : undefined}
                   aria-label={item.name}
                   className={({ isActive: here }) => {
-                    // A session's address is under its machine, but it belongs to Sessions.
-                    const isActive = fill ? item.href === '/sessions' : here
+                    // A session's address is under its machine, but it belongs to Activity.
+                    const isActive = fill ? item.href === '/activity' : here
                     return cn(
                       'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
                       collapsed && 'md:justify-center md:px-0',

@@ -11,13 +11,15 @@ export function App() {
   return (
     <AppLayout>
       <Routes>
-        <Route path="/sessions" element={<SessionsPage />} />
+        <Route path="/activity" element={<SessionsPage />} />
+        {/* The view was called Sessions; old links still land on it. */}
+        <Route path="/sessions" element={<Navigate to="/activity" replace />} />
         <Route path="/machines" element={<MachinesPage />} />
         <Route path="/machines/:hostId" element={<MachinePage />} />
         <Route path="/machines/:hostId/sessions/:sessionId" element={<SessionPage />} />
         <Route path="/usage" element={<UsagePage />} />
         <Route path="/gallery" element={<GalleryPage />} />
-        <Route path="*" element={<Navigate to="/sessions" replace />} />
+        <Route path="*" element={<Navigate to="/activity" replace />} />
       </Routes>
     </AppLayout>
   )

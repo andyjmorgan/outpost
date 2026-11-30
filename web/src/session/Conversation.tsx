@@ -6,7 +6,7 @@ import { describe, ItemControl, TurnNote, type Ctx } from './controls'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
 // run down a rule, and in quiet mode each run is a single line until it is opened.
-const MECHANICS = new Set(['reasoning', 'command', 'tool', 'web_search', 'plan'])
+const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_search', 'plan'])
 
 /** A run of work is folded unless something in it needs to be seen: a failure always shows. */
 const isWork = (i: Item, requests: Map<string, Request>) =>
@@ -44,7 +44,8 @@ function Work({ items, quiet, ctx }: { items: Item[]; quiet: boolean; ctx: Ctx }
   const start = Date.parse(items[0].startedAt ?? '')
   const last = items[items.length - 1]
   const end = live ? now : Date.parse(last.endedAt ?? last.startedAt ?? '')
-  const took = Number.isFinite(start) && Number.isFinite(end) ? clock(end - start) : ''
+  // Under a second is not worth a number.
+  const took = Number.isFinite(start) && Number.isFinite(end) && end - start >= 1000 ? clock(end - start) : ''
   const doing = [...items].reverse().find((i) => i.status === 'running')
   const steps = items.filter((i) => i.type !== 'request').length || items.length
   return (

@@ -41,8 +41,9 @@ A user preference (`quiet`, default on). T3 hides the mechanics of a turn until 
   terminal for a command) and a one-line summary truncated with an ellipsis. Each row has its own
   chevron for the full input and output.
 - **Thinking** is folded into the same group, not shown as its own blocks.
-- **Always shown, never folded:** the assistant's messages, anything waiting for you, errors, and
-  file changes.
+- **Always shown, never folded:** the assistant's messages, anything waiting for you, and errors.
+  File changes fold with the rest (changed 2026-11-30: an edit is a step like any other; its row
+  says the file and how many lines went in and out).
 - **Quiet off:** every tool call and reasoning block is shown as it happens.
 
 Contract support: nothing extra. Grouping is a rendering choice over `item.updated` events; the host
