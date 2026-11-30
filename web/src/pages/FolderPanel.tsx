@@ -7,6 +7,7 @@ import { DirectoryTree } from "../fabric/DirectoryTree";
 import { parentPath, type DirEntry, type DirNode } from "../fabric/host";
 import type { HostConnection } from "../outpost/connection";
 import { cn } from "../lib";
+import { FileView } from "../session/FileView";
 
 // Choosing a folder on a machine. It takes the whole screen on a phone and slides in from the
 // right on a desktop, because a folder tree needs room. The tree itself is Fabric's.
@@ -127,7 +128,8 @@ export function FolderPanel({
       ? home
       : parentPath(initial),
   );
-  const [showHidden, setShowHidden] = useState(false);
+  // Dot-files are shown from the start: on a development machine they are half of what matters.
+  const [showHidden, setShowHidden] = useState(true);
   const chosen = path.trim();
   const parent = parentPath(base);
   const jump = (to: string) => {
@@ -281,12 +283,7 @@ export function FolderPanel({
                 </p>
               )}
               {file.text !== undefined && (
-                <pre
-                  data-testid="file-preview"
-                  className="min-h-0 flex-1 overflow-auto bg-code p-4 font-mono text-xs leading-5 text-code-foreground sm:px-6"
-                >
-                  {file.text || "(empty)"}
-                </pre>
+                <FileView path={file.path} text={file.text} />
               )}
             </div>
           )}
