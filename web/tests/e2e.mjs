@@ -208,6 +208,7 @@ for (const engine of engines) {
     // The session's sheet: what fills its context and which tool servers it has, asked of the
     // machine when the sheet opens.
     await page.getByRole('button', { name: 'Session menu' }).click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
     await page.getByTestId('mcp-servers').waitFor()
     const sheet = await page.getByTestId('session-sheet').innerText()
     ok('the session sheet lists the tool servers and their state', /github[\s\S]*3 tools/.test(sheet) && /drive[\s\S]*Needs sign-in/.test(sheet), sheet.slice(0, 300))
@@ -266,6 +267,7 @@ for (const engine of engines) {
     await page.locator('main').getByText('Listing the files', { exact: true }).locator('visible=true').first().click()
     await page.getByPlaceholder('Message Claude…').waitFor()
     await page.getByRole('button', { name: 'Session menu' }).click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
     await page.getByTestId('context-parts').waitFor()
     const claudeSheet = await page.getByTestId('session-sheet').innerText()
     ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
@@ -274,7 +276,7 @@ for (const engine of engines) {
     await page.locator('[data-group]').first().waitFor()
 
     // A session can be renamed, marked complete and reopened, and deleted.
-    const menu = (item) => page.getByRole('button', { name: 'Session menu' }).click().then(() => page.getByTestId('session-sheet').getByRole('button', { name: item, exact: true }).click())
+    const menu = (item) => page.getByRole('button', { name: 'Session menu' }).click().then(() => page.getByRole('menuitem', { name: item }).click())
     await page.locator('main').getByText('e2e-' + engine, { exact: true }).locator('visible=true').first().click()
     await page.getByPlaceholder('Message Claude…').waitFor()
     await menu('Rename')

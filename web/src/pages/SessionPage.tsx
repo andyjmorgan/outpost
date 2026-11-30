@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ChevronLeft, Ellipsis, FilePen, FolderGit2, GitBranch, LoaderCircle, Plus, Settings, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Settings, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
@@ -259,9 +260,44 @@ export function SessionPage() {
           </div>
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
           {session && (
-            <Button variant="ghost" size="iconSm" className="-mr-1.5 shrink-0" aria-label="Session menu" onClick={() => setSheet(true)}>
-              <Ellipsis />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="iconSm" className="-mr-1.5 shrink-0" aria-label="Session menu">
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setSheet(true)}>
+                  <Info /> Details
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setFiles(true)}>
+                  <FolderOpen /> Files
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
+                  {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
+                </DropdownMenuItem>
+                {canSteer && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
+                      <Pencil /> Rename
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        run('session.archive', { archived: !session.archivedAt })
+                        if (!session.archivedAt) navigate('/activity')
+                      }}
+                    >
+                      {session.archivedAt ? <RotateCcw /> : <CircleCheck />} {session.archivedAt ? 'Reopen' : 'Mark complete'}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-danger" onSelect={() => setDeleting(true)}>
+                      <Trash2 /> Delete
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </div>
@@ -431,23 +467,7 @@ export function SessionPage() {
       {changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
       {files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
-      {sheet && session && (
-        <SessionSheet
-          conn={conn}
-          session={session}
-          quiet={prefs.quiet !== false}
-          canSteer={canSteer}
-          onQuiet={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}
-          onFiles={() => setFiles(true)}
-          onRename={() => setRenaming(sessionTitle(session))}
-          onComplete={() => {
-            run('session.archive', { archived: !session.archivedAt })
-            if (!session.archivedAt) navigate('/activity')
-          }}
-          onDelete={() => setDeleting(true)}
-          onClose={() => setSheet(false)}
-        />
-      )}
+      {sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>

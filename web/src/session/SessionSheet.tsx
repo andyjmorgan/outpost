@@ -1,13 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { CircleCheck, FolderOpen, ListCollapse, ListTree, Pencil, RotateCcw, Trash2, type LucideIcon } from 'lucide-react'
 import { cn } from '../lib'
 import type { HostConnection } from '../outpost/connection'
 import type { Session, SessionDetails } from '../outpost/sessions'
 
-// The session's sheet: what it is running with (what fills its context, which tool servers it
-// has, what it has used) and what can be done to it. It flies up from the bottom like the
-// settings do. The details are asked of the machine when it opens; nothing here reaches the
+// A session's details: what fills its context, which tool servers it has, and what it has used.
+// The panel flies up from the bottom like the settings do, opened from the session's menu. The details are asked of the machine when it opens; nothing here reaches the
 // model.
 
 const k = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
@@ -35,38 +33,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   )
 }
 
-function Action({ icon: Icon, danger, onClick, children }: { icon: LucideIcon; danger?: boolean; onClick: () => void; children: string }) {
-  return (
-    <button type="button" onClick={onClick} className={cn('flex w-full cursor-pointer items-center gap-2.5 px-4 py-2 text-left text-[13px] hover:bg-elevated', danger && 'text-danger')}>
-      <Icon className={cn('size-3.5 shrink-0', !danger && 'text-muted-foreground')} />
-      {children}
-    </button>
-  )
-}
-
-export function SessionSheet({
-  conn,
-  session,
-  quiet,
-  canSteer,
-  onQuiet,
-  onFiles,
-  onRename,
-  onComplete,
-  onDelete,
-  onClose,
-}: {
-  conn: HostConnection | undefined
-  session: Session
-  quiet: boolean
-  canSteer: boolean
-  onQuiet: () => void
-  onFiles: () => void
-  onRename: () => void
-  onComplete: () => void
-  onDelete: () => void
-  onClose: () => void
-}) {
+export function SessionSheet({ conn, session, onClose }: { conn: HostConnection | undefined; session: Session; onClose: () => void }) {
   const [details, setDetails] = useState<SessionDetails | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -86,10 +53,6 @@ export function SessionSheet({
   const reserved = c?.parts.filter((p) => p.kind === 'reserved') ?? []
   const deferred = c?.parts.filter((p) => p.kind === 'deferred') ?? []
   const percent = c && c.window > 0 ? Math.min(100, Math.round((100 * c.used) / c.window)) : null
-  const act = (fn: () => void) => () => {
-    onClose()
-    fn()
-  }
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
@@ -212,27 +175,6 @@ export function SessionSheet({
               </Section>
             )}
 
-            <div className="py-1">
-              <Action icon={quiet ? ListTree : ListCollapse} onClick={act(onQuiet)}>
-                {quiet ? 'Show every step' : 'Fold the steps'}
-              </Action>
-              <Action icon={FolderOpen} onClick={act(onFiles)}>
-                Files
-              </Action>
-              {canSteer && (
-                <>
-                  <Action icon={Pencil} onClick={act(onRename)}>
-                    Rename
-                  </Action>
-                  <Action icon={session.archivedAt ? RotateCcw : CircleCheck} onClick={act(onComplete)}>
-                    {session.archivedAt ? 'Reopen' : 'Mark complete'}
-                  </Action>
-                  <Action icon={Trash2} danger onClick={act(onDelete)}>
-                    Delete
-                  </Action>
-                </>
-              )}
-            </div>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
