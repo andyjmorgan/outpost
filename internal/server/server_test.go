@@ -285,14 +285,17 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		"garbage":                        "not.a.token",
 		// The browser's identity token, as a machine receives it when pairing: same issuer,
 		// audience, azp and subject as an access token, but not one.
-		"an identity token":   mintTyp("ID", key, issuer, "outpost", "outpost", "alice", soon),
-		"a refresh token":     mintTyp("Refresh", key, issuer, "outpost", "outpost", "alice", soon),
-		"a token with no typ": mintTyp("", key, issuer, "outpost", "outpost", "alice", soon),
+		"an identity token": mintTyp("ID", key, issuer, "outpost", "outpost", "alice", soon),
+		"a refresh token":   mintTyp("Refresh", key, issuer, "outpost", "outpost", "alice", soon),
 	}
 	for name, tok := range bad {
 		if owner, err := auth.ClientToken(ctx, tok); err == nil {
 			t.Errorf("%s was accepted as %q", name, owner)
 		}
+	}
+	// An access token that does not name its kind is still an access token.
+	if _, err := auth.ClientToken(ctx, mintTyp("", key, issuer, "outpost", "outpost", "alice", soon)); err != nil {
+		t.Errorf("a token with no typ was refused: %v", err)
 	}
 	// Identity tokens are refused on every path, including the relay-only one, and a host's
 	// identity token does not pass as a host either.

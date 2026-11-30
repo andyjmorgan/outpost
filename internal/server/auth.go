@@ -121,8 +121,10 @@ func (a *OIDCAuth) verifyAny(ctx context.Context, token string, ok func(azp stri
 	// machine when pairing, and that token carries the web client's id as both audience and
 	// azp, so without this check a machine could replay it here as the user. Keycloak names
 	// the kind in typ: "Bearer" for access tokens, "ID" and "Refresh" for the others. A token
-	// that does not say is refused too, since an access token from Keycloak always does.
-	if claims.Typ != accessTokenType {
+	// that names another kind is refused. One that names none is let through: an identity or
+	// refresh token always says what it is, while some Keycloak settings trim typ from access
+	// tokens, and refusing those would lock every browser and machine out at once.
+	if claims.Typ != "" && claims.Typ != accessTokenType {
 		return "", fmt.Errorf("token is of type %q, not an access token", claims.Typ)
 	}
 	if !ok(claims.Azp) {
