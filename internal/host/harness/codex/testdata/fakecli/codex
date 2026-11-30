@@ -6,6 +6,8 @@ import json, os, sys
 
 if sys.argv[1:] == ['--version']:
     print('codex-cli 0.172.0'); sys.exit(0)
+if sys.argv[1:] == ['update']:
+    print('Codex is up to date (0.172.0)'); sys.exit(0)
 if sys.argv[1:2] != ['app-server']:
     sys.exit(2)
 

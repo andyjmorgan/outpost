@@ -366,6 +366,10 @@ for (const engine of engines) {
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
     await page.locator('main').getByText(/^Agent /).last().click()
+    // The agents on the machine can be updated from here: the machine runs each one's own updater.
+    await page.getByRole('button', { name: 'Update Codex' }).click()
+    await page.getByText('Codex is up to date').waitFor()
+    ok('an agent on the machine is updated from its page', (await page.getByTestId('version-codex').innerText()) === '0.172.0')
     await page.getByRole('button', { name: 'Files', exact: true }).click()
     await page.getByLabel('Folder path').fill(repo)
     await page.getByRole('treeitem', { name: 'NOTES.md', exact: true }).click()

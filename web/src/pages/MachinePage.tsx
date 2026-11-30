@@ -7,6 +7,7 @@ import { Callout } from '../components/Callout'
 import { Button } from '../ui/components/button'
 import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
 import { MachineDetails, PerformanceSection } from '../machine/Performance'
+import { Software } from '../machine/Software'
 import { useHostMetrics } from '../machine/useHostMetrics'
 import { watchSessions, type Session } from '../outpost/sessions'
 import { SessionRow } from '../session/SessionRow'
@@ -114,6 +115,7 @@ export function MachinePage() {
           ))}
         </ListRows>
       </ListCard>
+      {conn && info && <Software conn={conn} info={info} canSteer={canSteer} />}
       <MachineDetails metrics={metrics} />
       {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h?.hostname ?? 'this machine'}`} onClose={() => setBrowsing(false)} />}
     </>

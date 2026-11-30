@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/claude"
@@ -30,6 +31,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/terminal"
 	"github.com/andyjmorgan/outpost/internal/host/tmux"
+	"github.com/andyjmorgan/outpost/internal/host/tools"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
@@ -67,6 +69,7 @@ type Agent struct {
 	codex      *codex.Service
 	Metrics    *metrics.Service
 	Router     *rpc.Router
+	toolsMu    sync.Mutex // tools changes when a CLI is updated from a client
 	tools      map[string]string
 	tempDir    string
 	stop       context.CancelFunc
@@ -138,6 +141,12 @@ func New(opts Options) *Agent {
 	a.Sessions = registry.Open(stateDir, claudeHome, "")
 	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
 	a.startSessions(opts)
+	// A client can ask for a CLI to be updated; host.info then reports the new version.
+	(&tools.Service{Env: opts.Env, Refresh: func(tool, version string) {
+		a.toolsMu.Lock()
+		a.tools[tool] = version
+		a.toolsMu.Unlock()
+	}}).Register(a.Router)
 	if opts.DetectTools {
 		env := opts.Env()
 		a.tools["codex"] = hostenv.Version(env, "codex")
@@ -225,6 +234,8 @@ func (a *Agent) Hello() wire.HostHelloParams {
 		Hostname: a.facts.Hostname, OS: runtime.GOOS, Arch: runtime.GOARCH, User: a.facts.User, Home: a.opts.Home,
 		AgentVersion: a.opts.Version, Protocol: wire.Protocol, Capabilities: a.Capabilities(),
 	}
+	a.toolsMu.Lock()
+	defer a.toolsMu.Unlock()
 	if v := a.tools["codex"]; v != "" {
 		h.Codex = &wire.ToolVersion{Version: v}
 	}
