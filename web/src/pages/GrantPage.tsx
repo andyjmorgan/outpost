@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { KeyRound, Server } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
@@ -86,8 +86,13 @@ export function GrantPage() {
     setGrants(out)
   }
 
-  // An approval is for the request and settings it was made with: any change asks again.
-  useEffect(() => setResults({}), [ask, steer, idle, limit, picked])
+  // An approval is for the request and settings it was made with: any change asks again, and an
+  // approval still in flight for the old ones is not reported against the new.
+  const generation = useRef(0)
+  useEffect(() => {
+    generation.current++
+    setResults({})
+  }, [ask, steer, idle, limit, picked])
 
   useEffect(() => {
     setKeyId('')
@@ -104,6 +109,7 @@ export function GrantPage() {
   const approve = async () => {
     if (!ask || !hosts) return
     setBusy(true)
+    const gen = generation.current
     const expiresAt = new Date(Date.now() + Number(limit) * 1000).toISOString()
     const next: Record<string, string> = {}
     await Promise.all(
@@ -124,7 +130,7 @@ export function GrantPage() {
         }
       }),
     )
-    setResults(next)
+    if (gen === generation.current) setResults(next)
     setBusy(false)
     void loadGrants(hosts)
   }
@@ -133,6 +139,13 @@ export function GrantPage() {
     try {
       const conn = await connect(hostId)
       await conn.call('grants.revoke', { clientId })
+      // Revoking the key this page approved undoes that approval here too.
+      if (clientId === keyId)
+        setResults((r) => {
+          const next = { ...r }
+          delete next[hostId]
+          return next
+        })
     } catch (e) {
       setResults((r) => ({ ...r, [hostId]: refusal(e) }))
     }
@@ -160,13 +173,13 @@ export function GrantPage() {
               </span>
             </Row>
             <Row label="Can">
-              <Pick label="Access" value={steer ? 'steer' : 'view'} onChange={(v) => setSteer(v === 'steer')} options={[['view', 'View sessions'], ['steer', 'View and steer sessions']]} />
+              <Pick label="Access" disabled={busy} value={steer ? 'steer' : 'view'} onChange={(v) => setSteer(v === 'steer')} options={[['view', 'View sessions'], ['steer', 'View and steer sessions']]} />
             </Row>
             <Row label="Ends when idle for">
-              <Pick label="Idle limit" value={idle} onChange={setIdle} options={idleOptions} />
+              <Pick label="Idle limit" disabled={busy} value={idle} onChange={setIdle} options={idleOptions} />
             </Row>
             <Row label="Ends at the latest after">
-              <Pick label="Hard limit" value={limit} onChange={setLimit} options={limitOptions} />
+              <Pick label="Hard limit" disabled={busy} value={limit} onChange={setLimit} options={limitOptions} />
             </Row>
           </div>
           <div className="divide-y divide-border rounded-xl border border-border bg-card">

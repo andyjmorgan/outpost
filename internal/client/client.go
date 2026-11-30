@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/flynn/noise"
@@ -354,7 +355,10 @@ func (c *Conn) Write(id, offset int64, data []byte, eof bool) error {
 
 // Close ends the channel.
 func (c *Conn) Close() {
-	_ = c.frame(context.Background(), sc.KindClose, nil)
+	// Bounded: a peer that stopped reading must not hold the caller up.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = c.frame(ctx, sc.KindClose, nil)
 	c.fail(&CloseError{"local_close"})
 }
 

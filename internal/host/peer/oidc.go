@@ -41,8 +41,19 @@ func (v *OIDCVerifier) Verify(ctx context.Context, idToken string) (Identity, er
 	var claims struct {
 		Name     string `json:"name"`
 		Username string `json:"preferred_username"`
+		Azp      string `json:"azp"`
+		Typ      string `json:"typ"`
 	}
 	_ = t.Claims(&claims)
+	// Only the web client's own identity token trusts a browser. Another OAuth client can hold a
+	// token whose audience includes the web client's id (an audience mapper) and whose nonce it
+	// chose; its azp names it. An access token (Keycloak's typ "Bearer") is not an identity token.
+	if claims.Azp != "" && claims.Azp != v.clientID {
+		return Identity{}, errors.New("token was issued to another client")
+	}
+	if claims.Typ != "" && claims.Typ != "ID" {
+		return Identity{}, errors.New("not an identity token")
+	}
 	name := claims.Name
 	if name == "" {
 		name = claims.Username

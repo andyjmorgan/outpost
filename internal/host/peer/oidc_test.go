@@ -31,6 +31,7 @@ func TestOIDCVerifier(t *testing.T) {
 	defer srv.Close()
 	issuer = srv.URL
 
+	var extra map[string]any
 	mint := func(signWith *rsa.PrivateKey, iss, aud, sub, nonce string, exp time.Time) string {
 		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: signWith}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
 		if err != nil {
@@ -39,6 +40,9 @@ func TestOIDCVerifier(t *testing.T) {
 		claims := map[string]any{"iss": iss, "aud": aud, "sub": sub, "exp": exp.Unix(), "iat": time.Now().Unix(), "name": "Ann"}
 		if nonce != "" {
 			claims["nonce"] = nonce
+		}
+		for k, v := range extra {
+			claims[k] = v
 		}
 		tok, err := jwt.Signed(signer).Claims(claims).Serialize()
 		if err != nil {
@@ -50,6 +54,11 @@ func TestOIDCVerifier(t *testing.T) {
 	v := NewOIDCVerifier(ctx, issuer, "outpost")
 	soon := time.Now().Add(time.Minute)
 
+	extra = map[string]any{"azp": "outpost", "typ": "ID"}
+	if _, err := v.Verify(ctx, mint(key, issuer, "outpost", "alice", "n-1", soon)); err != nil {
+		t.Fatalf("the web client's identity token: %v", err)
+	}
+	extra = nil
 	id, err := v.Verify(ctx, mint(key, issuer, "outpost", "alice", "n-1", soon))
 	if err != nil || id.Subject != "alice" || id.Nonce != "n-1" || id.Name != "Ann" {
 		t.Fatalf("a good token: %+v %v", id, err)
@@ -62,7 +71,17 @@ func TestOIDCVerifier(t *testing.T) {
 		"without a nonce":          mint(key, issuer, "outpost", "alice", "", soon),
 		"without a subject":        mint(key, issuer, "outpost", "", "n-1", soon),
 		"not a token":              "abc.def.ghi",
-		"empty":                    "",
+		"from another OAuth client": func() string {
+			extra = map[string]any{"azp": "claude-dcr", "typ": "ID"}
+			defer func() { extra = nil }()
+			return mint(key, issuer, "outpost", "alice", "n-1", soon)
+		}(),
+		"an access token": func() string {
+			extra = map[string]any{"azp": "outpost", "typ": "Bearer"}
+			defer func() { extra = nil }()
+			return mint(key, issuer, "outpost", "alice", "n-1", soon)
+		}(),
+		"empty": "",
 	}
 	for name, tok := range bad {
 		if id, err := v.Verify(ctx, tok); err == nil {

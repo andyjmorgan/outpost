@@ -318,6 +318,10 @@ type Machines struct {
 	ApproveURL string    `json:"approveUrl,omitempty" jsonschema:"set when a machine has not approved this connection"`
 }
 
+// perHost bounds everything done with one machine in a tool call, so a machine that stalls after
+// its handshake cannot hold back the others' answers.
+const perHost = 15 * time.Second
+
 // each runs fn on every host concurrently, in order of the hosts.
 func each[T any](hosts []relayHost, fn func(relayHost) T) []T {
 	out := make([]T, len(hosts))
@@ -339,6 +343,8 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		return nil, Machines{}, err
 	}
 	out := Machines{Machines: each(hosts, func(h relayHost) Machine {
+		ctx, cancel := context.WithTimeout(ctx, perHost)
+		defer cancel()
 		m := Machine{ID: h.ID, Name: h.Name, OS: h.OS, AgentVersion: h.AgentVersion, Online: h.Online}
 		c, access, err := s.dial(ctx, u, h)
 		m.Access = access
@@ -438,6 +444,8 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 		skipped  *Machine
 	}
 	results := each(hosts, func(h relayHost) result {
+		ctx, cancel := context.WithTimeout(ctx, perHost)
+		defer cancel()
 		c, access, err := s.dial(ctx, u, h)
 		if c == nil {
 			m := &Machine{ID: h.ID, Name: h.Name, Online: h.Online, Access: access}
