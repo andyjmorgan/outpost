@@ -125,11 +125,16 @@ func TestEnrolmentTiesADeviceToOneAccount(t *testing.T) {
 	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","name":"studio","os":"linux","user":"secret-user"}`); code != 200 {
 		t.Fatalf("enrol: %d", code)
 	}
-	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:bob", `{"deviceId":"box1"}`); code != 409 {
-		t.Fatalf("a second account enrolling the same device: %d", code)
+	// Another account claiming the id is refused exactly as a malformed request is, so the
+	// answer does not name the id as someone else's.
+	foreignCode, foreignBody := h.do("POST", "/api/v1/devices/enrol", "host:bob", `{"deviceId":"box1"}`)
+	badCode, badBody := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"../x"}`)
+	if badCode != 400 || foreignCode != badCode || foreignBody != badBody {
+		t.Fatalf("another account's id: %d %q; a bad id: %d %q", foreignCode, foreignBody, badCode, badBody)
 	}
-	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"../x"}`); code != 400 {
-		t.Fatalf("bad device id: %d", code)
+	// The owner enrolling the same machine again is unchanged.
+	if code, body := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","name":"studio"}`); code != 200 || !strings.Contains(body, `"name":"studio"`) {
+		t.Fatalf("re-enrolling: %d %s", code, body)
 	}
 	if _, code := h.host("host:bob", "box1"); code != 403 {
 		t.Fatalf("another account connecting as the device: %d", code)

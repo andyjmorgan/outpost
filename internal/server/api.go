@@ -135,7 +135,9 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion)})
 	switch {
 	case errors.Is(err, ErrOtherOwner):
-		http.Error(w, "this device id belongs to another account", http.StatusConflict)
+		// The same answer as a malformed request, so the reply does not single out an id that
+		// another account holds.
+		http.Error(w, "bad request", http.StatusBadRequest)
 	case err != nil:
 		s.logf("enrolling a device: %v", err)
 		http.Error(w, "storage error", http.StatusInternalServerError)
