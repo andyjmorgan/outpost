@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, MessageSquare } from 'lucide-react'
+import { ChevronLeft, FolderOpen, MessageSquare } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { ListBar, ListCard, ListEmpty, ListHead, ListRows } from '../components/ListCard'
 import { Callout } from '../components/Callout'
@@ -11,6 +11,7 @@ import { useHostMetrics } from '../machine/useHostMetrics'
 import { watchSessions, type Session } from '../outpost/sessions'
 import { SessionRow } from '../session/SessionRow'
 import { sessionTitle } from './SessionPage'
+import { FolderPanel } from './FolderPanel'
 import { useHost } from './useHost'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
@@ -31,6 +32,7 @@ export function MachinePage() {
   const navigate = useNavigate()
   const [sessions, setSessions] = useState<Session[] | null>(null)
   const [label, setLabel] = useState('')
+  const [browsing, setBrowsing] = useState(false)
   useEffect(() => {
     // The name to show while the secure connection is still being set up.
     listRelayHosts().then(
@@ -61,6 +63,11 @@ export function MachinePage() {
             : host.status === 'connecting'
               ? 'Setting up a secure connection…'
               : ' '
+        }
+        actions={
+          <Button variant="outline" disabled={!conn} onClick={() => setBrowsing(true)}>
+            <FolderOpen /> <span>Files</span>
+          </Button>
         }
       />
       {host.status === 'error' && host.reason === 'host_key_changed' && (
@@ -115,6 +122,7 @@ export function MachinePage() {
         </ListRows>
       </ListCard>
       <MachineDetails metrics={metrics} />
+      {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h?.hostname ?? 'this machine'}`} onClose={() => setBrowsing(false)} />}
     </>
   )
 }

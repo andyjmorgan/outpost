@@ -152,6 +152,16 @@ for (const engine of engines) {
     await page.getByText(/\d+ in all/).waitFor()
     ok('no id is shown anywhere on the home screen', !(await page.locator('main').innerText()).includes('dev-'))
 
+    // The machine page: its files can be browsed and read.
+    await page.getByRole('link', { name: 'Machines' }).click()
+    await page.locator('main').getByText(/online/).first().waitFor()
+    await page.locator('main').getByText(/^Agent /).last().click()
+    await page.getByRole('button', { name: 'Files' }).click()
+    await page.getByLabel('Folder path').fill(repo)
+    await page.getByRole('treeitem', { name: 'README.md', exact: true }).click()
+    ok('a file on the machine can be read from its page', (await page.getByTestId('file-preview').innerText()).includes('hello'))
+    await page.getByRole('button', { name: 'Close' }).first().click()
+
     // The gallery: a control for every shape, and none of them the fallback.
     await page.goto(base + '/gallery')
     await page.getByRole('heading', { name: 'Recorded sessions' }).waitFor()

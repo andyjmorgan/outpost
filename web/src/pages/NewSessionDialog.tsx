@@ -436,11 +436,11 @@ export function NewSessionDialog({
                     }}
                     className={cn(
                       card,
-                      "flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3",
+                      "items-center gap-2.5",
                       h.id === harness.id && info ? on : off,
                     )}
                   >
-                    <HarnessIcon harness={h.id} size="lg" />
+                    <HarnessIcon harness={h.id} size="md" />
                     <span className="min-w-0 max-w-full">
                       <span className="block truncate text-sm font-semibold">
                         {h.name}
@@ -452,9 +452,7 @@ export function NewSessionDialog({
                             : "—"
                           : !h.installed
                             ? "not installed"
-                            : !h.supported
-                              ? `${h.version} · not in Outpost yet`
-                              : h.version}
+                            : h.version}
                       </span>
                     </span>
                   </button>
@@ -475,7 +473,7 @@ export function NewSessionDialog({
               >
                 {harness.modes.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.yolo ? `${m.label} (no approvals)` : m.label}
+                    {m.label}
                   </option>
                 ))}
               </select>

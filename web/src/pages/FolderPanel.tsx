@@ -72,14 +72,53 @@ export function FolderPanel({
   recent,
   onClose,
   onChoose,
+  title = "Choose a folder",
 }: {
   conn: HostConnection;
   home: string;
   initial: string;
   recent: string[];
   onClose: () => void;
-  onChoose: (path: string) => void;
+  /** Left out, the panel is a browser: files open to be read and nothing is chosen. */
+  onChoose?: (path: string) => void;
+  title?: string;
 }) {
+  const browsing = !onChoose;
+  const [file, setFile] = useState<{
+    path: string;
+    text?: string;
+    note?: string;
+  } | null>(null);
+  const openFile = (path: string) => {
+    setFile({ path });
+    conn
+      .call<{
+        content: string;
+        exists: boolean;
+        size: number;
+        truncated: boolean;
+      }>("files.read", { path, allowOutsideHome: true, maxBytes: 262144 })
+      .then(
+        (r) =>
+          setFile((f) =>
+            f?.path !== path
+              ? f
+              : !r.exists
+                ? { path, note: "This file is not there any more." }
+                : r.content.includes("\u0000")
+                  ? { path, note: `Not text (${r.size.toLocaleString()} bytes).` }
+                  : {
+                      path,
+                      text: r.content,
+                      note: r.truncated
+                        ? `Showing the first 256 KiB of ${r.size.toLocaleString()} bytes.`
+                        : undefined,
+                    },
+          ),
+        (e: Error) =>
+          setFile((f) => (f?.path === path ? { path, note: e.message } : f)),
+      );
+  };
   const { dirs, load } = useHostFs(conn);
   const [path, setPath] = useState(initial);
   // Where the tree is rooted: the home folder, or a parent of it after "Up".
@@ -109,7 +148,7 @@ export function FolderPanel({
         >
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
             <DialogPrimitive.Title className="text-lg font-semibold tracking-tight">
-              Choose a folder
+              {title}
             </DialogPrimitive.Title>
             <Button
               variant="ghost"
@@ -221,6 +260,36 @@ export function FolderPanel({
               <RefreshCw className="size-4" />
             </button>
           </div>
+          {file && (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <button
+                type="button"
+                onClick={() => setFile(null)}
+                className="flex cursor-pointer items-center gap-2 border-b border-border px-4 py-2 text-left font-mono text-xs text-muted-foreground hover:text-foreground sm:px-6"
+              >
+                <CornerLeftUp className="size-3.5 shrink-0" />
+                <span className="truncate">{tilde(file.path, home)}</span>
+              </button>
+              {file.note && (
+                <p className="px-4 py-2 text-xs text-muted-foreground sm:px-6">
+                  {file.note}
+                </p>
+              )}
+              {file.text === undefined && !file.note && (
+                <p className="px-4 py-2 text-xs text-muted-foreground sm:px-6">
+                  Reading…
+                </p>
+              )}
+              {file.text !== undefined && (
+                <pre
+                  data-testid="file-preview"
+                  className="min-h-0 flex-1 overflow-auto bg-code p-4 font-mono text-xs leading-5 text-code-foreground sm:px-6"
+                >
+                  {file.text || "(empty)"}
+                </pre>
+              )}
+            </div>
+          )}
           <DirectoryTree
             root={base}
             dirs={dirs}
@@ -228,7 +297,11 @@ export function FolderPanel({
             showHidden={showHidden}
             selected={chosen}
             onSelectDir={setPath}
-            className="min-h-0 flex-1 overflow-y-auto p-2 sm:px-4"
+            onSelectFile={browsing ? openFile : undefined}
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto p-2 sm:px-4",
+              file && "hidden",
+            )}
           />
           <div className="flex items-center gap-3 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
             <p
@@ -237,16 +310,24 @@ export function FolderPanel({
             >
               {tilde(chosen, home) || "—"}
             </p>
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!chosen.startsWith("/")}
-              onClick={() => onChoose(chosen)}
-            >
-              Use this folder
-            </Button>
+            {browsing ? (
+              <Button variant="outline" onClick={onClose}>
+                Close
+              </Button>
+            ) : (
+              <>
+                <Button variant="outline" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!chosen.startsWith("/")}
+                  onClick={() => onChoose(chosen)}
+                >
+                  Use this folder
+                </Button>
+              </>
+            )}
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
