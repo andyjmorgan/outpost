@@ -253,7 +253,9 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
 ### Session details
 
 `session.inspect { sessionId }` asks the session's agent what it is running with, for a person to
-look at. It starts the agent's process if it is not running and sends the model nothing.
+look at. It starts the agent's process if it is not running and sends the model nothing. It never
+restarts a running one: an effort change that needs a new process waits for the next turn that
+starts with the process idle.
 
 ```ts
 SessionDetails {

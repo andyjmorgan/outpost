@@ -162,3 +162,43 @@ func TestAForkNeverOverwritesASessionStartedMeanwhile(t *testing.T) {
 		t.Fatalf("the started session after a fork to its id: %+v, %d turns, %s", got, len(turns), shapes(items))
 	}
 }
+
+// Changing the effort of a harness that takes it only at start waits for the next turn. Looking
+// at the session's details in the meantime never restarts its process.
+func TestAnEffortChangeNeverEndsATurn(t *testing.T) {
+	r := newRig(t, false)
+	r.fake.effortAtStart = true
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "session.configure", map[string]any{"effort": "high"}))
+	rt = r.untilCalls(2)
+	if _, err := r.svc.Inspect(r.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if r.fake.last() != rt {
+		t.Fatal("looking at a running session's details replaced its process")
+	}
+	for _, c := range rt.Calls() {
+		if c == "close" {
+			t.Fatal("looking at a running session's details closed its process")
+		}
+	}
+	// The next turn starts on a process with the new effort.
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "second"}))
+	deadline := time.After(10 * time.Second)
+	for r.fake.last() == rt || len(r.fake.last().Calls()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the next turn was not started on a new process")
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+	next := r.fake.last()
+	if next.session.Effort == nil || *next.session.Effort != "high" || next.Calls()[0] != "start:second" {
+		t.Fatalf("the next turn went to %+v with %v", next.session, next.Calls())
+	}
+}

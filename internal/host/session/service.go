@@ -523,7 +523,7 @@ func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) fu
 		ctx := context.Background()
 		l := s.session(sessionID)
 		l.mu.Lock()
-		rt, err := s.runtime(ctx, l, sessionID)
+		rt, err := s.runtime(ctx, l, sessionID, turnID)
 		l.mu.Unlock()
 		if err == nil {
 			err = rt.StartTurn(in)
@@ -536,7 +536,9 @@ func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) fu
 }
 
 // runtime returns the session's open runtime, opening it on first use. The caller holds l.mu.
-func (s *Service) runtime(ctx context.Context, l *live, sessionID string) (Runtime, error) {
+// forTurn is the turn about to be handed to it, or "" when nothing is: only then may a process
+// started with another reasoning effort be replaced, and only while it is doing nothing else.
+func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn string) (Runtime, error) {
 	sess, err := s.store.Session(ctx, sessionID)
 	if err != nil {
 		return nil, err
@@ -554,6 +556,13 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID string) (Runti
 	}
 	if l.rt != nil {
 		if !adapter.Capabilities().EffortAtStart || l.effort == effort {
+			return l.rt, nil
+		}
+		// Replacing the process ends whatever it is doing: a turn, a question or approval it is
+		// waiting on, a task in the background. The new effort waits for a turn that starts
+		// with the process idle.
+		busy := (sess.ActiveTurnID != nil && *sess.ActiveTurnID != forTurn) || sess.PendingRequest != nil || len(sess.BackgroundTasks) > 0
+		if forTurn == "" || busy {
 			return l.rt, nil
 		}
 		// The effort was changed since this process started and it cannot take the change, so

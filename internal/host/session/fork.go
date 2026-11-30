@@ -214,7 +214,7 @@ read:
 			return
 		}
 		nl.mu.Lock()
-		_, err := s.runtime(context.Background(), nl, id)
+		_, err := s.runtime(context.Background(), nl, id, "")
 		nl.mu.Unlock()
 		if err != nil {
 			s.Logf("session %s: forking the conversation: %v", id, err)

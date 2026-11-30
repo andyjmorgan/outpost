@@ -60,7 +60,9 @@ type Inspector interface {
 }
 
 // Inspect asks a session's harness for its details, starting its process if it is not running
-// (which sends nothing to the model), and adds the token counts the store already has.
+// (which sends nothing to the model), and adds the token counts the store already has. It never
+// replaces a running process, even one started with an effort that has since changed: looking
+// at a session must not end a turn in it.
 func (s *Service) Inspect(ctx context.Context, sessionID string) (*Details, error) {
 	sess, err := s.store.Session(ctx, sessionID)
 	if err != nil {
@@ -71,7 +73,7 @@ func (s *Service) Inspect(ctx context.Context, sessionID string) (*Details, erro
 	}
 	l := s.session(sessionID)
 	l.mu.Lock()
-	rt, err := s.runtime(ctx, l, sessionID)
+	rt, err := s.runtime(ctx, l, sessionID, "")
 	l.mu.Unlock()
 	d := &Details{}
 	if err == nil {
