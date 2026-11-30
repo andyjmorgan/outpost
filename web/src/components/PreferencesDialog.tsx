@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { cn } from '../lib'
 import { listReportedShapes, type ReportedShape } from '../outpost/shapes'
-import { Button } from '../ui/components/button'
-import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
+import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { inputClassName } from '../ui/components/input'
 import { FormSection } from './FormField'
 import { savePreferences, usePreferences, type Preferences } from '../preferences'
@@ -86,11 +85,6 @@ export function PreferencesDialog({ onClose }: { onClose: () => void }) {
             )}
           </FormSection>
         </DialogBody>
-        <DialogFooter>
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

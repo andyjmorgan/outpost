@@ -45,7 +45,9 @@ func (a *Adapter) Harness() string { return session.HarnessClaude }
 
 // Capabilities: a message during a turn waits for it to end. The CLI has a queue-jump form
 // (priority "next") that Claude Desktop uses, but it is unverified here, so Steer stays off.
-func (a *Adapter) Capabilities() session.Capabilities { return session.Capabilities{} }
+func (a *Adapter) Capabilities() session.Capabilities {
+	return session.Capabilities{EffortAtStart: true} // --effort is a launch flag
+}
 
 // These would let the CLI use a key from the environment instead of the machine's own sign-in.
 var stripped = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE"}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, Ellipsis, ListCollapse, ListTree, LoaderCircle, Pencil, Square, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronLeft, Ellipsis, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, Settings, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -11,7 +11,10 @@ import { Input } from '../ui/components/input'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, refusal, SessionView, type Answer, type Session, type SessionStatus } from '../outpost/sessions'
+import { listModels } from '../outpost/catalog'
+import { imagesIn, upload, type Attachment } from '../session/attachments'
 import { Conversation } from '../session/Conversation'
+import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FailureNote } from '../session/controls'
 import { cn } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
@@ -27,6 +30,7 @@ export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }
 
 export const MODE_LABEL: Record<string, string> = { ask: 'Ask', 'accept-edits': 'Accept edits', auto: 'Auto', 'full-access': 'Full access' }
 
+const tildeOf = (path: string, home: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 const leaf = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path
 export const sessionTitle = (s: Pick<Session, 'title' | 'cwd'>) => s.title || leaf(s.cwd) || 'Untitled session'
 
@@ -46,6 +50,40 @@ export function SessionPage() {
   const online = host.status === 'ready'
   const { session, items } = snap
   const [draft, setDraft] = useState('')
+  const [settings, setSettings] = useState(false)
+  const [away, setAway] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  // The model by the name its agent gives it ("Opus 5.5"), not its id.
+  const [modelNames, setModelNames] = useState<Record<string, string>>({})
+  const harness = snap.session?.harness
+  useEffect(() => {
+    if (!conn || !harness) return
+    let live = true
+    listModels(hostId, harness).then(
+      (r) => live && setModelNames(Object.fromEntries(r.models.map((m) => [m.id, m.label]))),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [conn, hostId, harness])
+  const modelName = snap.session?.model ? (modelNames[snap.session.model] ?? snap.session.model) : ''
+  const measure = useRef<CanvasRenderingContext2D | null>(null)
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const picker = useRef<HTMLInputElement>(null)
+  const home = host.status === 'ready' ? (host.info.host.home ?? '') : ''
+  // An image is sent to the machine as soon as it is attached, so sending the message is instant.
+  const attach = (files: File[]) => {
+    if (!conn || !home) return
+    for (const file of files) {
+      const a: Attachment = { id: crypto.randomUUID(), name: file.name || 'image', url: URL.createObjectURL(file) }
+      setAttachments((list) => [...list, a])
+      upload(conn, home, sessionId, file).then(
+        (path) => setAttachments((list) => list.map((x) => (x.id === a.id ? { ...x, path } : x))),
+        (e) => setAttachments((list) => list.map((x) => (x.id === a.id ? { ...x, error: refusal(e) } : x))),
+      )
+    }
+  }
   const prefs = usePreferences()
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -66,7 +104,16 @@ export function SessionPage() {
   const pinned = useRef(true)
   const onScroll = () => {
     const el = pane.current
-    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    if (!el) return
+    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    // Far enough up that the newest message is out of sight: offer the way back down.
+    setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 240)
+  }
+  const toLatest = () => {
+    const el = pane.current
+    if (!el) return
+    pinned.current = true
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }
   // Reading an older page adds height above: keep what the person was looking at in place.
   const before = useRef<{ height: number; first?: string }>({ height: 0 })
@@ -100,14 +147,32 @@ export function SessionPage() {
   }, [view, snap.hasMore, items.length])
 
   const working = session?.status === 'running' || session?.status === 'starting'
-  const canSend = canSteer && !!session && draft.trim() !== ''
+  // Whether the message still fits on the one line between the controls. It is measured
+  // against that narrow space whichever layout is showing, so the box does not flip back and
+  // forth as the text reflows.
+  const stopShown = (working || session?.status === 'waiting') && canSteer
+  const open = useMemo(() => {
+    if (draft.includes('\n')) return true
+    if (!draft) return false
+    const room = (box.current?.clientWidth ?? 320) - (stopShown ? 142 : 108)
+    const ctx = (measure.current ??= document.createElement('canvas').getContext('2d'))
+    if (!ctx) return draft.length > 34
+    ctx.font = `13px ${getComputedStyle(box.current ?? document.body).fontFamily}`
+    return ctx.measureText(draft).width > room
+  }, [draft, stopShown])
+  const uploading = attachments.some((a) => !a.path && !a.error)
+  const sendable = attachments.filter((a) => a.path)
+  const canSend = canSteer && !!session && !uploading && (draft.trim() !== '' || sendable.length > 0)
   const submit = () => {
     if (!canSend) return
     pinned.current = true
-    run('turn.send', { messageId: 'msg_' + crypto.randomUUID(), text: draft.trim() })
+    run('turn.send', { messageId: 'msg_' + crypto.randomUUID(), text: draft.trim(), images: sendable.map((a) => a.path) })
     setDraft('')
+    attachments.forEach((a) => URL.revokeObjectURL(a.url))
+    setAttachments([])
   }
   const status = session ? SESSION_STATUS[session.status] : undefined
+  const context = session?.contextUsage && session.contextUsage.window > 0 ? Math.min(100, Math.round((100 * session.contextUsage.used) / session.contextUsage.window)) : null
   const tasks = session?.backgroundTasks ?? []
 
   const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:px-6'
@@ -123,7 +188,7 @@ export function SessionPage() {
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
             {session && (
               <p className="truncate text-[11px] leading-4 text-muted-foreground">
-                {[host.status === 'ready' ? host.info.host.hostname : '', session.git?.branch, MODE_LABEL[session.mode] ?? session.mode, session.plan ? 'Planning' : '', session.model].filter(Boolean).join(' · ')}
+                {[host.status === 'ready' ? host.info.host.hostname : '', tildeOf(session.cwd, home), session.git?.branch].filter(Boolean).join(' · ')}
               </p>
             )}
           </div>
@@ -161,6 +226,7 @@ export function SessionPage() {
         </div>
       </div>
 
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={pane} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
         <div className={cn(WIDTH, 'space-y-3 py-4')}>
           {host.status === 'error' && (
@@ -206,23 +272,93 @@ export function SessionPage() {
           )}
         </div>
       </div>
+        {away && (
+          <button
+            type="button"
+            aria-label="Jump to the latest message"
+            title="Jump to the latest message"
+            onClick={toLatest}
+            className="absolute bottom-2 left-1/2 grid size-7 -translate-x-1/2 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
+          >
+            <ArrowDown className="size-3.5" />
+          </button>
+        )}
+      </div>
 
       <form
-        className="shrink-0 border-t border-border bg-background pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+        className="shrink-0 border-t border-border bg-background pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
+        onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+        onDrop={(e) => {
+          const files = imagesIn(e.dataTransfer.files)
+          if (!files.length) return
+          e.preventDefault()
+          attach(files)
+        }}
       >
         <div className={WIDTH}>
-          <div className="flex items-end gap-1.5 rounded-lg border border-border bg-card p-1 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
+          {/* Attached images wait just above the box, not in it, so the box never changes shape. */}
+          {attachments.length > 0 && (
+            <ul className="mb-1.5 flex flex-wrap gap-1.5 px-0.5" aria-label="Attached images">
+              {attachments.map((a) => (
+                <li key={a.id} className="group relative">
+                  <img src={a.url} alt={a.name} className={cn('size-11 rounded-md border border-border object-cover shadow-sm', !a.path && !a.error && 'opacity-50', a.error && 'border-danger opacity-40')} title={a.error ?? a.name} />
+                  {!a.path && !a.error && <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin" />}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${a.name}`}
+                    onClick={() => setAttachments((list) => list.filter((x) => x.id !== a.id))}
+                    className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-2.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {/* What this session is running with, to read at a glance: small, faint, and not a
+              control. The cog in the box changes it. */}
+          {session && (
+            <p data-testid="session-status-line" className="mb-1 flex items-center gap-2 px-0.5 text-[11px] leading-4 text-faint-foreground">
+              <span className="min-w-0 truncate">
+                {[modelName, effortLabel(session.effort)].filter(Boolean).join(' · ')}
+                {(modelName || session.effort) && ' · '}
+                <span className={cn(modeOf(session).yolo && 'text-danger/80')}>{modeOf(session).label}</span>
+              </span>
+              {context !== null && (
+                <span className="ml-auto flex shrink-0 items-center gap-1 font-mono" title={`${session.contextUsage!.used.toLocaleString()} of ${session.contextUsage!.window.toLocaleString()} tokens of context used`}>
+                  <svg viewBox="0 0 16 16" className={cn('size-3 -rotate-90', context >= 85 ? 'text-danger' : context >= 65 ? 'text-warning' : 'text-muted-foreground')} aria-hidden>
+                    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+                    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${(context / 100) * 37.7} 37.7`} />
+                  </svg>
+                  <span aria-label="Context used">{context}%</span>
+                </span>
+              )}
+            </p>
+          )}
+          {/* One row while the message fits between the controls. Once it runs past that, the
+              text takes the whole width and the controls move to a row beneath it. */}
+          <div
+            data-open={open || undefined}
+            ref={box}
+            className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15"
+          >
             <textarea
               rows={1}
               value={draft}
               disabled={!canSteer || !session}
               placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? 'Add to the queue…' : `Message ${session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
-              className="max-h-40 min-h-7 flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none placeholder:text-faint-foreground disabled:opacity-50"
+              className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
               onChange={(e) => setDraft(e.target.value)}
+              onPaste={(e) => {
+                const files = imagesIn(e.clipboardData.files)
+                if (!files.length) return
+                e.preventDefault()
+                attach(files)
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
@@ -230,17 +366,28 @@ export function SessionPage() {
                 }
               }}
             />
-            {(working || session?.status === 'waiting') && canSteer && (
-              <Button variant="outline" size="iconSm" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
-                <Square />
+            <div className="contents">
+              <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => (attach(imagesIn(e.target.files)), (e.target.value = ''))} />
+              <Button variant="ghost" size="iconSm" className="order-1" aria-label="Attach an image" title="Attach an image" disabled={!canSteer || !session} onClick={() => picker.current?.click()}>
+                <Plus />
               </Button>
-            )}
-            <Button variant="primary" size="iconSm" type="submit" aria-label="Send" disabled={!canSend}>
-              <ArrowUp />
-            </Button>
+              <Button variant="ghost" size="iconSm" className="order-1" aria-label="Session settings" title="Model, reasoning and permissions" disabled={!canSteer || !session} onClick={() => setSettings(true)}>
+                <Settings />
+              </Button>
+              {open && <span className="order-3 flex-1" />}
+              {stopShown && (
+                <Button variant="danger" size="iconSm" className="order-4 mr-1 border-transparent bg-danger/15 hover:bg-danger/25" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
+                  <Square className="fill-current" />
+                </Button>
+              )}
+              <Button variant="primary" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
+                <ArrowUp />
+              </Button>
+            </div>
           </div>
         </div>
       </form>
+      {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>

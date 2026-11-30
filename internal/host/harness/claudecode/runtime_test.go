@@ -195,3 +195,45 @@ func toStrings(v any) []string {
 	}
 	return out
 }
+
+// The reasoning effort is a launch flag, so changing it between turns starts the CLI again and
+// resumes the same conversation; changing the mode or the model does not.
+func TestChangingTheEffortRestartsTheCLI(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_effort"
+	cwd := filepath.Join(filepath.Dir(r.log), "work")
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": cwd, "mode": session.ModeAsk, "prompt": "one"})
+	s := r.until(id, "an approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	s = r.until(id, "idle", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	native := *s.NativeID
+
+	r.cmd(id, "session.configure", map[string]any{"mode": session.ModeAcceptEdits})
+	r.cmd(id, "turn.send", map[string]any{"text": "two"})
+	s = r.until(id, "a second approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "idle again", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	if n := len(r.launches()); n != 1 {
+		t.Fatalf("a mode change started the CLI again (%d launches)", n)
+	}
+
+	r.cmd(id, "session.configure", map[string]any{"effort": "high"})
+	r.cmd(id, "turn.send", map[string]any{"text": "three"})
+	s = r.until(id, "a third approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	launches := r.launches()
+	if len(launches) != 2 {
+		t.Fatalf("%d launches after an effort change", len(launches))
+	}
+	argv := strings.Join(toStrings(launches[1]["argv"]), " ")
+	if !strings.Contains(argv, "--effort high") || !strings.Contains(argv, "--resume "+native) {
+		t.Fatalf("the second launch: %s", argv)
+	}
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "idle at the end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	turns, _ := r.store.Turns(r.ctx, id)
+	for _, turn := range turns {
+		if turn.Status != session.TurnCompleted {
+			t.Fatalf("turn %d ended %s", turn.Ordinal, turn.Status)
+		}
+	}
+}

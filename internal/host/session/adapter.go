@@ -19,6 +19,9 @@ type Adapter interface {
 type Capabilities struct {
 	Steer    bool // a message can be delivered into a running turn
 	External bool // other clients can drive the same native session
+	// EffortAtStart: the reasoning effort is fixed when the process starts, so a change to it
+	// means starting the process again (and resuming the conversation) before the next turn.
+	EffortAtStart bool
 }
 
 // Runtime is one open native session. Calls return once the harness has the instruction; what

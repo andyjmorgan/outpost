@@ -52,6 +52,7 @@ type live struct {
 	turnOrd int
 	itemOrd int
 	keys    map[string]string // harness item key -> item id
+	effort  string            // the reasoning effort the open runtime was started with
 	effects chan func()       // carried out one at a time, in order
 }
 
@@ -441,9 +442,6 @@ func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) fu
 
 // runtime returns the session's open runtime, opening it on first use. The caller holds l.mu.
 func (s *Service) runtime(ctx context.Context, l *live, sessionID string) (Runtime, error) {
-	if l.rt != nil {
-		return l.rt, nil
-	}
 	sess, err := s.store.Session(ctx, sessionID)
 	if err != nil {
 		return nil, err
@@ -455,11 +453,26 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID string) (Runti
 	if adapter == nil {
 		return nil, errf("unavailable", "%q is not available on this machine", sess.Harness)
 	}
+	effort := ""
+	if sess.Effort != nil {
+		effort = *sess.Effort
+	}
+	if l.rt != nil {
+		if !adapter.Capabilities().EffortAtStart || l.effort == effort {
+			return l.rt, nil
+		}
+		// The effort was changed since this process started and it cannot take the change, so
+		// it is replaced. The conversation is resumed by the new one; nothing the old one says
+		// from here on is listened to.
+		old := l.rt
+		l.rt = nil
+		go func() { _ = old.Close() }()
+	}
 	rt, err := adapter.Open(ctx, *sess)
 	if err != nil {
 		return nil, err
 	}
-	l.rt = rt
+	l.rt, l.effort = rt, effort
 	go s.ingest(sessionID, rt)
 	return rt, nil
 }

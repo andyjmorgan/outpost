@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, ChevronsUpDown, Loader2 } from "lucide-react";
+import { ChevronRight, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogBody,
@@ -26,56 +26,12 @@ import {
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn } from "../lib";
+import { Pick, plain, Row } from "../components/SettingsList";
+import { MODES, type Mode } from "../session/modes";
 import { getPreferences, savePreferences } from "../preferences";
 
 // Starting a session: which machine, which agent, how much it may do on its own, and where it
 // works. Everything below the machine comes from that machine over the encrypted channel.
-
-interface Mode {
-  id: string;
-  label: string;
-  hint: string;
-  mode: "ask" | "accept-edits" | "auto" | "full-access";
-  plan?: boolean;
-  yolo?: boolean;
-}
-
-// The same choices for every agent (docs/contract.md, section 6). Full access comes first: it
-// is the default unless the account's preferences say otherwise.
-const MODES: Mode[] = [
-  {
-    id: "full-access",
-    mode: "full-access",
-    label: "Full access",
-    hint: "Never asks. Every tool call runs without approval.",
-    yolo: true,
-  },
-  {
-    id: "auto",
-    mode: "auto",
-    label: "Auto",
-    hint: "Decides for itself what is safe to run, and asks about the rest.",
-  },
-  {
-    id: "accept-edits",
-    mode: "accept-edits",
-    label: "Accept edits",
-    hint: "File edits go through on their own. Other tools still ask.",
-  },
-  {
-    id: "ask",
-    mode: "ask",
-    label: "Ask",
-    hint: "Asks before the first use of each tool that can change things.",
-  },
-  {
-    id: "plan",
-    mode: "ask",
-    plan: true,
-    label: "Plan",
-    hint: "Reads and plans. Changes nothing until you say so.",
-  },
-];
 
 interface Harness {
   id: "claude" | "codex";
@@ -125,77 +81,6 @@ const tilde = (path: string, home: string) =>
   home && (path === home || path.startsWith(home + "/"))
     ? "~" + path.slice(home.length)
     : path;
-
-// The form is a settings list: a label, its value, a hairline. A field only gets a box of its
-// own when it is somewhere to write at length (the prompt).
-const plain =
-  "w-full min-w-0 bg-transparent text-right text-[13px] outline-none placeholder:text-faint-foreground";
-
-function Row({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="px-4 py-2">
-      <div className="flex min-h-6 items-center gap-4 text-[13px]">
-        <span className="shrink-0 text-muted-foreground">{label}</span>
-        <div className="flex min-w-0 flex-1 justify-end">{children}</div>
-      </div>
-      {hint && (
-        <p className="mt-0.5 break-all text-right text-[11.5px] leading-4 text-faint-foreground">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** A native select with no box: the value, and a chevron to say it can be changed. */
-function Pick({
-  label,
-  value,
-  onChange,
-  options,
-  disabled,
-  danger,
-  mono,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: [string, string][];
-  disabled?: boolean;
-  danger?: boolean;
-  mono?: boolean;
-}) {
-  return (
-    <span className="relative flex min-w-0 max-w-full items-center">
-      <select
-        aria-label={label}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        className={cn(
-          "min-w-0 max-w-full cursor-pointer appearance-none truncate bg-transparent py-0.5 pl-1 pr-5 text-right text-[13px] font-medium outline-none [text-align-last:right] disabled:cursor-not-allowed disabled:opacity-50",
-          danger && "text-danger",
-          mono && "font-mono text-xs font-normal",
-        )}
-      >
-        {options.map(([id, text]) => (
-          <option key={id} value={id}>
-            {text}
-          </option>
-        ))}
-      </select>
-      <ChevronsUpDown className="pointer-events-none absolute right-0 size-3.5 text-faint-foreground" />
-    </span>
-  );
-}
 
 interface MachineRow extends RelayHost {
   label: string;

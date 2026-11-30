@@ -2,7 +2,7 @@
 // stand-in `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
@@ -190,6 +190,31 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByPlaceholder('Message Codex…').waitFor()
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
+
+    // The composer: what the session runs with is read above it and changed behind the cog, and
+    // an image goes to the machine as it is attached.
+    ok('the status line says the model and the mode', /GPT Fake.*Ask/.test(await page.getByTestId('session-status-line').innerText()) && (await page.getByLabel('Context used').innerText()).endsWith('%'))
+    const composer = page.getByPlaceholder('Message Codex…')
+    await composer.fill('short')
+    const oneRow = await page.locator('[data-open]').count()
+    await composer.fill('a message that is far too long to sit on one line between the attach button and the send button of the box, '.repeat(4))
+    ok('the box opens only when the message outgrows one line', oneRow === 0 && (await page.locator('[data-open]').count()) === 1)
+    await composer.fill('')
+    await page.getByRole('button', { name: 'Session settings' }).click()
+    await page.getByLabel('Reasoning').selectOption('high')
+    await page.getByLabel('Permissions').selectOption('full-access')
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await page.getByTestId('session-status-line').getByText('Full access').waitFor()
+    ok('a change behind the cog shows in the status line', /High.*Full access/.test(await page.getByTestId('session-status-line').innerText()))
+    await page.locator('input[type=file]').setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
+    await page.getByRole('img', { name: 'screen.png' }).waitFor()
+    await page.getByPlaceholder('Message Codex…').fill('and this picture')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByText('Looking at and this picture').waitFor()
+    await page.getByRole('button', { name: 'Allow', exact: true }).click().catch(() => {})
+    await page.locator('[data-session-status="idle"]').waitFor()
+    const sent = readFileSync(join(home, 'codex.log'), 'utf8').split('\n').filter((l) => l.includes('localImage')).pop() ?? ''
+    ok('the image reached the agent with the next turn\'s settings', sent.includes('/.cache/outpost/attachments/') && sent.includes('"effort": "high"') && sent.includes('dangerFullAccess'), sent.slice(0, 200))
     await shot('5d-codex')
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
@@ -240,7 +265,7 @@ for (const engine of engines) {
       await page.getByRole('menuitem', { name: 'Preferences' }).click()
       await page.getByLabel('Default permissions').selectOption(mode)
       await page.getByLabel('Default agent').selectOption(agent)
-      await page.getByRole('button', { name: 'Done' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     }
     await prefs('ask', 'codex')
     await page.reload()
@@ -262,7 +287,7 @@ for (const engine of engines) {
     await account()
     ok('shape reporting is off until asked for', (await page.getByRole('switch', { name: /Report messages/ }).getAttribute('aria-checked')) === 'false')
     await page.getByRole('switch', { name: /Report messages/ }).click()
-    await page.getByRole('button', { name: 'Done' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await page.reload()
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/^Agent /).last().click()
@@ -273,7 +298,7 @@ for (const engine of engines) {
     const reported = await page.getByRole('dialog').innerText()
     ok('the unknown shape was reported as an outline only', reported.includes('notification something/new') && reported.includes('"secret":"string"') && !reported.includes('do-not-leak'), reported.slice(0, 300))
     await page.getByRole('switch', { name: /Report messages/ }).click()
-    await page.getByRole('button', { name: 'Done' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
