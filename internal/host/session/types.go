@@ -214,8 +214,10 @@ type Resolution struct {
 	Decision string              `json:"decision,omitempty"`
 	Answers  map[string][]string `json:"answers,omitempty"`
 	Feedback string              `json:"feedback,omitempty"`
-	By       string              `json:"by"` // user | host | harness
-	At       time.Time           `json:"at"`
+	By       string              `json:"by"` // user | delegate | host | harness
+	// Via names what answered for the person when By is delegate: a service they granted a key.
+	Via string    `json:"via,omitempty"`
+	At  time.Time `json:"at"`
 }
 
 // Request is something the harness is waiting on the user for.

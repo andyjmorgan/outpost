@@ -38,7 +38,7 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	for _, e := range got.Entries {
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, ",") != "user,assistant,step" {
+	if strings.Join(kinds, ",") != "user,assistant,step,request" {
 		t.Fatalf("entries are %v: %s", kinds, raw)
 	}
 	said := got.Entries[1]
@@ -48,7 +48,10 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	if step := got.Entries[2]; step.Text != "Ran ls -la …" || step.Status != ItemRunning {
 		t.Fatalf("the step: %+v", step)
 	}
-	if w := got.Waiting; w == nil || w.Kind != "command" || w.Title != "Run ls" || w.Command != "ls -la" || len(w.Options) != 2 {
+	if asked := got.Entries[3]; asked.Status != "pending" || asked.Text != "Asked permission. Run ls: ls -la\nNot answered yet." || asked.Detail != "" {
+		t.Fatalf("what was asked: %+v", asked)
+	}
+	if w := got.Waiting; w == nil || w.Kind != "command" || w.Title != "Run ls" || w.Command != "ls -la" || len(w.Options) != 2 || w.AnswerBy == "" || w.Detail != "" {
 		t.Fatalf("what it is waiting on: %+v", w)
 	}
 	if got.Session == nil || got.Session.Status != StatusWaiting {
@@ -62,7 +65,7 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ = json.Marshal(full)
-	for _, told := range []string{"private thinking", "secret output", "second line"} {
+	for _, told := range []string{"private thinking", "secret output", "second line", "do-not-tell"} {
 		if !strings.Contains(string(raw), told) {
 			t.Errorf("a full read leaves out %q: %s", told, raw)
 		}
@@ -81,10 +84,21 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(one.Entries) != 2 || one.Entries[0].Kind != "assistant" || !one.HasMore {
+	if len(one.Entries) != 3 || one.Entries[0].Kind != "assistant" || !one.HasMore {
 		t.Fatalf("the last message and what followed it: %+v, more %v", one.Entries, one.HasMore)
 	}
 	if _, err := r.svc.Recent(r.ctx, "no-such", 0, false); code(err) != "not_found" {
 		t.Fatalf("a session that is not there: %v", err)
+	}
+
+	// Once answered, the read says how.
+	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": got.Waiting.ID, "decision": "decline", "feedback": "not now", "via": "Claude (MCP)"}))
+	r.until(id, "the session to stop waiting", func(s *Session) bool { return s.PendingRequest == nil })
+	after, err := r.svc.Recent(r.ctx, id, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked := after.Entries[3]; after.Waiting != nil || asked.Status != "resolved" || asked.Text != "Asked permission. Run ls: ls -la\nAnswered: Deny\nWith the note: not now\n(answered through Claude (MCP), not by the person directly)" {
+		t.Fatalf("an answered request: %+v, waiting %+v", asked, after.Waiting)
 	}
 }
