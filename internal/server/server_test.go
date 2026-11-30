@@ -275,6 +275,21 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		t.Error("a browser token was accepted as a host")
 	}
 
+	// A token from claude.ai's on-the-fly client is refused until other clients are accepted,
+	// and a host agent's token is refused as a client either way.
+	dcr := mint(key, issuer, "outpost", "dcr-3f9a", "alice", soon)
+	if _, err := auth.ClientToken(ctx, dcr); err == nil {
+		t.Fatal("another client's token was accepted by default")
+	}
+	auth.OtherClients = true
+	if owner, err := auth.ClientToken(ctx, dcr); err != nil || owner != "alice" {
+		t.Fatalf("another client's token with OtherClients: %q %v", owner, err)
+	}
+	if _, err := auth.ClientToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
+		t.Fatal("a host token was accepted as a client with OtherClients")
+	}
+	auth.OtherClients = false
+
 	// The web client's exchanges go through this server, and only its own two grants do.
 	api := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}}).Handler())
 	defer api.Close()

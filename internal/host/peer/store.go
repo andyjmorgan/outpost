@@ -42,10 +42,44 @@ type Record struct {
 	Name      string    `json:"name,omitempty"`
 	Scopes    []string  `json:"scopes"`
 	AddedAt   time.Time `json:"addedAt"`
+	// Grant is set on a key a trusted browser handed to a service (the MCP service), rather
+	// than a browser of the owner's own. It ends by itself.
+	Grant *Grant `json:"grant,omitempty"`
+}
+
+// Grant is the time box on a delegated key. The machine enforces both limits on its own clock.
+type Grant struct {
+	// ID is the service's name for the grant (for the MCP service, the sign-in session).
+	ID string `json:"id"`
+	// ExpiresAt is the hard limit. Only a trusted browser can grant again past it.
+	ExpiresAt time.Time `json:"expiresAt"`
+	// IdleSeconds ends the grant when the key has not connected for that long.
+	IdleSeconds int64     `json:"idleSeconds"`
+	LastUsed    time.Time `json:"lastUsed"`
+	// By is the browser that approved it.
+	By string `json:"by"`
 }
 
 // Has reports whether the key holds scope.
 func (r *Record) Has(scope string) bool { return slices.Contains(r.Scopes, scope) }
+
+func (r *Record) clone() *Record {
+	cp := *r
+	cp.Scopes = slices.Clone(r.Scopes)
+	if r.Grant != nil {
+		g := *r.Grant
+		cp.Grant = &g
+	}
+	return &cp
+}
+
+// Active reports whether the key may still be used at now. A browser's key always may.
+func (r *Record) Active(now time.Time) bool {
+	if r.Grant == nil {
+		return true
+	}
+	return now.Before(r.Grant.ExpiresAt) && now.Before(r.Grant.LastUsed.Add(time.Duration(r.Grant.IdleSeconds)*time.Second))
+}
 
 type state struct {
 	Peers []*Record `json:"peers"`
@@ -185,8 +219,7 @@ func (s *Store) Lookup(clientID string) *Record {
 	_ = s.update(func(st *state) error {
 		for _, r := range st.Peers {
 			if r.ClientID == clientID {
-				cp := *r
-				out = &cp
+				out = r.clone()
 			}
 		}
 		return nil
@@ -198,7 +231,7 @@ func (s *Store) Lookup(clientID string) *Record {
 func (s *Store) List() (peers []Record) {
 	_ = s.update(func(st *state) error {
 		for _, r := range st.Peers {
-			peers = append(peers, *r)
+			peers = append(peers, *r.clone())
 		}
 		return nil
 	})
@@ -216,6 +249,59 @@ func (s *Store) Add(clientID string, pub []byte, name string, scopes []string) (
 		return nil
 	})
 	return &rec, err
+}
+
+// AddGrant trusts a delegated key until its grant runs out (again replaces the earlier record).
+func (s *Store) AddGrant(clientID string, pub []byte, name string, scopes []string, g Grant) (*Record, error) {
+	var rec Record
+	err := s.update(func(st *state) error {
+		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
+		now := time.Now().UTC()
+		g.LastUsed = now
+		r := &Record{ClientID: clientID, PublicKey: hex.EncodeToString(pub), Name: name, Scopes: scopes, AddedAt: now, Grant: &g}
+		st.Peers = append(st.Peers, r)
+		rec = *r
+		return nil
+	})
+	return &rec, err
+}
+
+// Use records that a delegated key connected, which restarts its idle timer. It returns the
+// record, or nil when the key is unknown or its grant has run out (the record is then dropped).
+func (s *Store) Use(clientID string, now time.Time) *Record {
+	var out *Record
+	_ = s.update(func(st *state) error {
+		for _, r := range st.Peers {
+			if r.ClientID != clientID {
+				continue
+			}
+			if !r.Active(now) {
+				st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
+				return nil
+			}
+			if r.Grant != nil {
+				r.Grant.LastUsed = now.UTC()
+			}
+			out = r.clone()
+		}
+		return nil
+	})
+	return out
+}
+
+// Expire drops every grant that has run out and returns their client ids.
+func (s *Store) Expire(now time.Time) (gone []string) {
+	_ = s.update(func(st *state) error {
+		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool {
+			if r.Active(now) {
+				return false
+			}
+			gone = append(gone, r.ClientID)
+			return true
+		})
+		return nil
+	})
+	return gone
 }
 
 // Revoke forgets a client key and reports whether there was one. The same browser is trusted

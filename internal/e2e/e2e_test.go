@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
@@ -74,7 +75,10 @@ func start(t *testing.T) *rig {
 	ws := "ws" + strings.TrimPrefix(hs.URL, "http")
 	// The production wiring: no Router for the control plane, clients through Peers.
 	c := conn.New(conn.Config{URL: ws + "/api/v1/hosts/connect", DeviceID: "host-e2e", Peers: table, Hello: a.SafeHello,
-		Backoff: []time.Duration{50 * time.Millisecond}, Logf: t.Logf})
+		Backoff: []time.Duration{50 * time.Millisecond}, Logf: t.Logf,
+		Announce: func(notify func(string, any) error) {
+			_ = notify(peer.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
+		}})
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
 	t.Cleanup(func() {

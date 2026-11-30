@@ -79,7 +79,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Build the server and the agent
-        run: go build -o bin/outpost ./cmd/outpost && go build -o bin/outpost-host ./cmd/outpost-host
+        run: go build -o bin/outpost ./cmd/outpost && go build -o bin/outpost-host ./cmd/outpost-host && go build -o bin/outpost-mcp ./cmd/outpost-mcp
       - uses: actions/download-artifact@v4
         with:
           name: web-dist

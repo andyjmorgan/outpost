@@ -526,6 +526,18 @@ for (const engine of engines) {
     }
     await page.setViewportSize({ width: 1280, height: 800 })
 
+    // A service asks for a time-boxed key; this browser grants it on the machine, then revokes it.
+    const grantKey = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
+    await page.goto(`${base}/grant#key=${grantKey}&id=sid-e2e&name=Claude%20(MCP)`)
+    await page.getByRole('heading', { name: 'Allow Claude (MCP)?' }).waitFor()
+    await page.getByRole('button', { name: /Approve on 1 machine/ }).click()
+    await page.getByText('Approved', { exact: true }).waitFor()
+    ok('a service key is granted on the machine', (await page.getByText(/Claude \(MCP\) on /).count()) === 1 && (await page.getByText(/view · until/).count()) === 1)
+    if (shots) await shot('10-grant')
+    await page.getByRole('button', { name: 'Revoke' }).click()
+    await page.getByText(/Claude \(MCP\) on /).waitFor({ state: 'detached' })
+    ok('and revoked again', true)
+
     if (shots) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'light'))
       await page.goto(base + '/activity')

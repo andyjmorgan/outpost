@@ -10,6 +10,7 @@ Code sessions on it from a browser, through a relay that only sees ciphertext.
 
 - `cmd/outpost`: the server. Machines dial out to it, browsers connect to it, it relays between them.
 - `cmd/outpost-host`: the host agent. Runs as you, dials out, serves sessions to your browsers.
+- `cmd/outpost-mcp`: the MCP service, for claude.ai. A browser grants it a time-boxed key: see [docs/mcp.md](docs/mcp.md).
 - `internal/securechannel`: the Noise layer and its record format.
 - `internal/host`: the agent's packages. `peer` holds the host key and the browser keys it trusts.
 - `internal/server`: the relay, sign-in, enrolment and the installer. It holds no content keys.
@@ -32,6 +33,9 @@ There is no pairing step. Two sign-ins do everything.
 
 The server relays all of this and cannot produce a token, so it cannot add a browser to a
 machine. It can see who talks to which machine, sizes and timing.
+
+A trusted browser can also grant a service (the MCP service) a key of its own, for a while and
+for viewing or steering only. That service sees what it reads: see [docs/mcp.md](docs/mcp.md).
 
 What is taken on trust: the identity provider (whoever can sign in as you reaches your
 machines), and the server for a machine's key on first contact (the browser pins it and refuses

@@ -6,6 +6,7 @@ import { MachinesPage } from './pages/MachinesPage'
 import { MachinePage } from './pages/MachinePage'
 import { SessionPage } from './pages/SessionPage'
 import { GalleryPage } from './pages/GalleryPage'
+import { GrantPage } from './pages/GrantPage'
 
 export function App() {
   return (
@@ -20,6 +21,7 @@ export function App() {
         <Route path="/usage" element={<Navigate to="/activity" replace />} />
         <Route path="/terminals/:hostId" element={<TerminalPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
+        <Route path="/grant" element={<GrantPage />} />
         <Route path="*" element={<Navigate to="/activity" replace />} />
       </Routes>
     </AppLayout>

@@ -35,6 +35,7 @@ const (
 	ReasonProtocolError    = "protocol_error"
 	ReasonBackpressure     = "backpressure"
 	ReasonRevoked          = "revoked"
+	ReasonGrantExpired     = "grant_expired"
 	ReasonHostGone         = "host_gone"
 )
 

@@ -60,6 +60,11 @@ type OIDCAuth struct {
 	Audience     string
 	WebClientID  string
 	HostClientID string
+	// OtherClients accepts user tokens issued to any client but the host agents' one, as
+	// clients. The MCP service forwards claude.ai's token, and claude.ai registers its client
+	// on the fly, so its id is not known in advance. Routing is all such a token buys: a machine
+	// still only talks to a key it trusts.
+	OtherClients bool
 
 	verifier   *oidc.IDTokenVerifier
 	authURL    string
@@ -86,6 +91,10 @@ func NewOIDCAuth(ctx context.Context, issuer, audience, webClientID, hostClientI
 }
 
 func (a *OIDCAuth) verify(ctx context.Context, token, client string) (string, error) {
+	return a.verifyAny(ctx, token, func(azp string) bool { return azp == client }, client)
+}
+
+func (a *OIDCAuth) verifyAny(ctx context.Context, token string, ok func(azp string) bool, client string) (string, error) {
 	if token == "" {
 		return "", errors.New("no token")
 	}
@@ -99,7 +108,7 @@ func (a *OIDCAuth) verify(ctx context.Context, token, client string) (string, er
 	if err := t.Claims(&claims); err != nil {
 		return "", err
 	}
-	if claims.Azp != client {
+	if !ok(claims.Azp) {
 		return "", fmt.Errorf("token was issued to %q, not %q", claims.Azp, client)
 	}
 	if t.Subject == "" {
@@ -113,6 +122,9 @@ func (a *OIDCAuth) HostToken(ctx context.Context, token string) (string, error) 
 }
 
 func (a *OIDCAuth) ClientToken(ctx context.Context, token string) (string, error) {
+	if a.OtherClients {
+		return a.verifyAny(ctx, token, func(azp string) bool { return azp != "" && azp != a.HostClientID }, a.WebClientID)
+	}
 	return a.verify(ctx, token, a.WebClientID)
 }
 

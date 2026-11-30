@@ -52,7 +52,8 @@ const providers = [
 ]
 
 export function LoginPage() {
-  const returnTo = location.pathname === '/auth/callback' ? '/' : location.pathname
+  // The search and fragment come back too: an approval link (/grant#…) carries its request there.
+  const returnTo = location.pathname === '/auth/callback' ? '/' : location.pathname + location.search + location.hash
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <main className="flex flex-1 items-center justify-center p-4">

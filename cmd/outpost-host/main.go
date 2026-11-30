@@ -722,6 +722,14 @@ func cmdBrowsers(args []string) error {
 			return nil
 		}
 		for _, p := range peers {
+			if p.Grant != nil {
+				if !p.Active(time.Now()) {
+					continue
+				}
+				fmt.Printf("%s  %-28s granted %s, %s, until %s\n", p.ClientID, p.Name, p.AddedAt.Local().Format("2006-01-02 15:04"),
+					strings.Join(p.Scopes, "+"), p.Grant.ExpiresAt.Local().Format("2006-01-02 15:04"))
+				continue
+			}
 			fmt.Printf("%s  %-28s since %s\n", p.ClientID, p.Name, p.AddedAt.Local().Format("2006-01-02 15:04"))
 		}
 		return nil

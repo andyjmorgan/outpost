@@ -33,6 +33,8 @@ func main() {
 	audience := flag.String("oidc-audience", env("OUTPOST_OIDC_AUDIENCE", "outpost"), "audience access tokens must carry")
 	webClient := flag.String("web-client-id", env("OUTPOST_WEB_CLIENT_ID", "outpost"), "OAuth client the web client signs in with")
 	hostClient := flag.String("host-client-id", env("OUTPOST_HOST_CLIENT_ID", "outpost-host"), "OAuth client host agents sign in with")
+	otherClients := flag.Bool("accept-other-clients", env("OUTPOST_ACCEPT_OTHER_CLIENTS", "") == "true",
+		"accept user tokens from clients other than the web client (the MCP service forwards claude.ai's, whose client id is registered on the fly)")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	ctx := context.Background()
@@ -62,6 +64,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
+		auth.OtherClients = *otherClients
 		s.Auth, s.Devices, ready = auth, store, store.Ping
 	}
 	if *web != "" {

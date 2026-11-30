@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,6 +32,10 @@ const (
 	MethodHostKey = "host.key"
 	// MethodHostInfo tells a trusted client who it is talking to and what it may do.
 	MethodHostInfo = "host.info"
+	// Grants: a trusted browser hands a time-boxed key to a service (grants.go).
+	MethodGrantsAdd    = "grants.add"
+	MethodGrantsList   = "grants.list"
+	MethodGrantsRevoke = "grants.revoke"
 )
 
 // CodeForbidden answers a call the client's key has no scope for.
@@ -159,8 +164,13 @@ func (t *Table) sweep(ctx context.Context) {
 			peers = append(peers, p)
 		}
 		t.mu.Unlock()
+		expired := t.Store.Expire(time.Now())
 		for _, p := range peers {
-			if p.rec.Load() != nil && t.Store.Lookup(p.clientID) == nil {
+			switch {
+			case p.rec.Load() == nil:
+			case slices.Contains(expired, p.clientID):
+				p.close(sc.ReasonGrantExpired)
+			case t.Store.Lookup(p.clientID) == nil:
 				p.close(sc.ReasonRevoked)
 			}
 		}
@@ -180,7 +190,7 @@ func (t *Table) Revoke(clientID string) error {
 	return err
 }
 
-// Notify sends a notification to every trusted client holding scope (a login link, say).
+// Notify sends a notification to every trusted browser holding scope (a login link, say).
 func (t *Table) Notify(scope, method string, params any) error {
 	t.mu.Lock()
 	peers := make([]*Peer, 0, len(t.peers))
@@ -190,7 +200,9 @@ func (t *Table) Notify(scope, method string, params any) error {
 	t.mu.Unlock()
 	sent := false
 	for _, p := range peers {
-		if rec := p.rec.Load(); rec != nil && rec.Has(scope) && p.ep != nil {
+		// Only the owner's own browsers: a notification can carry a login link, which a service
+		// holding a grant has no business seeing.
+		if rec := p.rec.Load(); rec != nil && rec.Grant == nil && rec.Has(scope) && p.ep != nil {
 			if p.ep.Notify(method, params) == nil {
 				sent = true
 			}
@@ -307,6 +319,10 @@ func (p *Peer) run(open []byte) string {
 	p.clientID = o.ClientID
 	cfg := sc.HandshakeConfig{Pattern: o.Pattern, Static: t.Static, Prologue: sc.Prologue(o.Pattern, t.HostID, o.ClientID)}
 	known := t.Store.Lookup(o.ClientID)
+	if known != nil && !known.Active(time.Now()) {
+		t.Store.Expire(time.Now())
+		return sc.ReasonGrantExpired
+	}
 	switch o.Pattern {
 	case "IK":
 	case "KK":
@@ -344,6 +360,12 @@ func (p *Peer) run(open []byte) string {
 		want, _ := hex.DecodeString(known.PublicKey)
 		if !bytes.Equal(want, p.pub) {
 			return sc.ReasonHandshakeFailed
+		}
+		if known.Grant != nil {
+			// The key is proven, so this use restarts the grant's idle timer.
+			if known = t.Store.Use(o.ClientID, time.Now()); known == nil {
+				return sc.ReasonGrantExpired
+			}
 		}
 		p.rec.Store(known)
 	}
@@ -421,6 +443,9 @@ func (p *Peer) writeMessage(msg *wire.Message) error {
 
 func (p *Peer) local(msg *wire.Message) bool {
 	switch msg.Method {
+	case MethodGrantsAdd, MethodGrantsList, MethodGrantsRevoke:
+		p.grants(msg)
+		return true
 	case MethodAuthToken:
 		if p.rec.Load() != nil {
 			p.ep.Answer(msg, map[string]any{"clientId": p.clientID, "scopes": p.rec.Load().Scopes}, nil)

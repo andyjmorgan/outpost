@@ -1,0 +1,121 @@
+package peer
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+)
+
+// Limits on what a browser may grant. A grant is for a service acting on the owner's behalf
+// (the MCP service), so it may read and steer sessions but never touch files, open a terminal
+// or grant further keys.
+const (
+	MaxGrantLifetime = 90 * 24 * time.Hour
+	MinGrantIdle     = time.Minute
+	MaxGrantIdle     = 30 * 24 * time.Hour
+)
+
+const (
+	codeInvalidParams = -32602
+	codeInternal      = -32603
+)
+
+// GrantableScopes are the scopes a grant may carry.
+var GrantableScopes = []string{ScopeView, ScopeSteer}
+
+// GrantParams is grants.add's request.
+type GrantParams struct {
+	PublicKey   string    `json:"publicKey"` // hex X25519
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Scopes      []string  `json:"scopes"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	IdleSeconds int64     `json:"idleSeconds"`
+}
+
+// grants answers grants.add, grants.list and grants.revoke. Only an owner's browser holding
+// the admin scope may call them: never a delegated key, so a grant cannot extend itself.
+func (p *Peer) grants(msg *wire.Message) {
+	rec := p.rec.Load()
+	if rec == nil || rec.Grant != nil || !rec.Has(ScopeAdmin) {
+		p.ep.Answer(msg, nil, wire.Errorf(CodeForbidden, "only a trusted browser with the admin scope can manage grants"))
+		return
+	}
+	t := p.t
+	switch msg.Method {
+	case MethodGrantsList:
+		out := []Record{}
+		for _, r := range t.Store.List() {
+			if r.Grant != nil && r.Active(time.Now()) {
+				out = append(out, r)
+			}
+		}
+		p.ep.Answer(msg, map[string]any{"grants": out}, nil)
+	case MethodGrantsRevoke:
+		var params struct {
+			ClientID string `json:"clientId"`
+		}
+		_ = json.Unmarshal(msg.Params, &params)
+		target := t.Store.Lookup(params.ClientID)
+		if target == nil || target.Grant == nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "no such grant"))
+			return
+		}
+		if err := t.Revoke(params.ClientID); err != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
+			return
+		}
+		t.logf("grant %s revoked by %s", params.ClientID, rec.ClientID)
+		p.ep.Answer(msg, map[string]any{}, nil)
+	case MethodGrantsAdd:
+		var params GrantParams
+		if json.Unmarshal(msg.Params, &params) != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "bad grant"))
+			return
+		}
+		pub, herr := hex.DecodeString(params.PublicKey)
+		now := time.Now()
+		idle := time.Duration(params.IdleSeconds) * time.Second
+		var bad *wire.Error
+		switch {
+		case herr != nil || len(pub) != 32:
+			bad = wire.Errorf(codeInvalidParams, "publicKey must be 32 bytes of hex")
+		case params.ID == "" || len(params.ID) > 200:
+			bad = wire.Errorf(codeInvalidParams, "id is required (at most 200 characters)")
+		case len(params.Scopes) == 0 || slices.ContainsFunc(params.Scopes, func(s string) bool { return !slices.Contains(GrantableScopes, s) }):
+			bad = wire.Errorf(codeInvalidParams, "a grant may only carry the scopes %v", GrantableScopes)
+		case !params.ExpiresAt.After(now) || params.ExpiresAt.After(now.Add(MaxGrantLifetime)):
+			bad = wire.Errorf(codeInvalidParams, "expiresAt must be in the next %d days", int(MaxGrantLifetime.Hours()/24))
+		case idle < MinGrantIdle || idle > MaxGrantIdle:
+			bad = wire.Errorf(codeInvalidParams, "idleSeconds must be between %d and %d", int(MinGrantIdle.Seconds()), int(MaxGrantIdle.Seconds()))
+		}
+		if bad != nil {
+			p.ep.Answer(msg, nil, bad)
+			return
+		}
+		clientID := sc.ClientID(pub)
+		if existing := t.Store.Lookup(clientID); existing != nil && existing.Grant == nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "that key is a browser's, not a service's"))
+			return
+		}
+		name := params.Name
+		if len(name) > 80 {
+			name = name[:80]
+		}
+		if name == "" {
+			name = "Delegated key"
+		}
+		r, err := t.Store.AddGrant(clientID, pub, name, slices.Clone(params.Scopes), Grant{
+			ID: params.ID, ExpiresAt: params.ExpiresAt.UTC(), IdleSeconds: params.IdleSeconds, By: rec.ClientID})
+		if err != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
+			return
+		}
+		t.logf("grant %s (%s, %v) added by %s until %s", clientID, name, r.Scopes, rec.ClientID, r.Grant.ExpiresAt.Format(time.RFC3339))
+		p.ep.Answer(msg, map[string]any{"grant": r}, nil)
+	}
+}

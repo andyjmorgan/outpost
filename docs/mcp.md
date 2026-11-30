@@ -1,0 +1,58 @@
+# The MCP service
+
+`cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
+`whoami`, `machines_list`, `sessions_list`. All read-only.
+
+## Trust
+
+The MCP service is a client like a browser, with one difference: its key lives in the service, so
+the service sees what it reads. That is delegated access, not end-to-end encryption, and it is
+bounded the same way on every machine:
+
+- **Only a trusted browser can grant it.** claude.ai signs in with Keycloak; the service derives a
+  key for that sign-in and hands back an approval link (`/grant#key=…&id=…`). A browser the machine
+  already trusts, holding `admin`, calls `grants.add` on each machine it picks. The relay and the
+  service cannot add a key themselves.
+- **Time-boxed on the machine's clock.** An idle limit (restarted by each connection) and a hard
+  limit (at most 90 days). Past either, the machine forgets the key and closes its channels with
+  `grant_expired`. Only a browser can grant again.
+- **Narrow.** A grant may carry `view` and `steer`, never `files`, `terminal` or `admin`, and a
+  granted key cannot call `grants.*`, so it cannot extend itself.
+- **Revocable.** From the approval page ("With access now"), or `outpost-host browsers forget <id>`.
+
+## Keys without state
+
+The service stores one secret, `OUTPOST_MCP_SECRET` (32 bytes, hex). A grant's key is
+`HKDF-SHA256(secret, "outpost-mcp/1", sub ‖ sid)`, re-derived on every call and never written
+down. `sid` is the Keycloak sign-in session, which refreshes keep, so claude.ai's refresh tokens
+keep the same key until the grant runs out. A token with no `sid` falls back to one key per account.
+Leaking the secret exposes every live grant until its limits; rotating it voids them all.
+
+## Calls
+
+The service forwards claude.ai's access token to the server for `GET /api/v1/hosts` and the socket
+ticket, so the server must run with `OUTPOST_ACCEPT_OTHER_CLIENTS=true` (claude.ai registers its
+OAuth client on the fly, so its client id is not known in advance). Host agents' tokens stay refused.
+Each tool call opens a fresh Noise channel per machine (`KK`, with the host key the server lists).
+
+## Machine methods
+
+Answered by the channel itself (`internal/host/peer/grants.go`), browser keys with `admin` only:
+
+| Call | Does |
+|---|---|
+| `grants.add { publicKey, id, name, scopes, expiresAt, idleSeconds }` | Trust a service key until its limits. Again replaces it. |
+| `grants.list` | The live grants. |
+| `grants.revoke { clientId }` | Forget one and close its channels. |
+
+## Configuration
+
+| Variable | Value |
+|---|---|
+| `OAUTH_ISSUER` | `https://auth.donkeywork.dev/realms/Agents` |
+| `OAUTH_AUDIENCE` | `outpost` (tokens are forwarded to the server, which needs this audience) |
+| `OAUTH_SCOPES` | advertised scopes; default `openid,profile,email,offline_access,outpost-audience` |
+| `MCP_PUBLIC_URL` | this service's public URL |
+| `OUTPOST_URL` | the server, for the API and the relay (in-cluster is fine) |
+| `OUTPOST_WEB_URL` | where approval links point |
+| `OUTPOST_MCP_SECRET` | 32+ bytes, hex |

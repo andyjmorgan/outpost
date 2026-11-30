@@ -1,0 +1,476 @@
+// Package mcpserver is Outpost's MCP service. It reaches machines the way a browser does,
+// through the relay and a Noise channel, with a key a trusted browser granted it for a while.
+// The service is the one place that sees plaintext for these calls; the relay still does not.
+package mcpserver
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/flynn/noise"
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+
+	"github.com/andyjmorgan/outpost/internal/client"
+	"github.com/andyjmorgan/outpost/internal/host/peer"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+)
+
+// Config is the service's settings.
+type Config struct {
+	// Issuer is the OpenID Connect issuer claude.ai signs in with; Audience is what tokens must
+	// carry (the server's own audience, since the token is forwarded to it).
+	Issuer   string
+	Audience string
+	Scopes   []string
+	// PublicURL is this service's external URL (the protected resource).
+	PublicURL string
+	// Outpost is the server's base URL for the API and the relay; WebURL is where a person
+	// opens the approval page.
+	Outpost string
+	WebURL  string
+	Keys    *Keys
+	Version string
+	// GrantName is what machines list the key as.
+	GrantName string
+	// Verify replaces token verification, for tests; Issuer is then not contacted.
+	Verify func(ctx context.Context, token string) (Identity, error)
+}
+
+// Identity is what a verified token says about the caller.
+type Identity struct {
+	Subject, Session, Name, Email, Username string
+	Expiry                                  time.Time
+}
+
+// Server is the MCP service.
+type Server struct {
+	cfg      Config
+	verifier *oidc.IDTokenVerifier
+	http     *http.Client
+}
+
+// New discovers the issuer's keys.
+func New(ctx context.Context, cfg Config) (*Server, error) {
+	if cfg.GrantName == "" {
+		cfg.GrantName = "Claude (MCP)"
+	}
+	if cfg.Verify != nil {
+		return &Server{cfg: cfg, http: &http.Client{Timeout: 15 * time.Second}}, nil
+	}
+	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
+	if err != nil {
+		return nil, fmt.Errorf("discovering %s: %w", cfg.Issuer, err)
+	}
+	return &Server{cfg: cfg, verifier: provider.Verifier(&oidc.Config{SkipClientIDCheck: true}),
+		http: &http.Client{Timeout: 15 * time.Second}}, nil
+}
+
+// user is who a request is from, taken from the verified token.
+type user struct {
+	Token    string
+	Subject  string
+	Session  string // the sign-in session (sid), or "" when the token has none
+	Name     string
+	Email    string
+	Username string
+}
+
+func (u user) grantID() string {
+	if u.Session != "" {
+		return u.Session
+	}
+	return "account"
+}
+
+func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
+	if s.cfg.Verify != nil {
+		id, err := s.cfg.Verify(ctx, token)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
+		}
+		u := user{Token: token, Subject: id.Subject, Session: id.Session, Name: id.Name, Email: id.Email, Username: id.Username}
+		return &auth.TokenInfo{UserID: id.Subject, Expiration: id.Expiry, Extra: map[string]any{"user": u}}, nil
+	}
+	t, err := s.verifier.Verify(ctx, token)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
+	}
+	var c struct {
+		Azp      string `json:"azp"`
+		Scope    string `json:"scope"`
+		Sid      string `json:"sid"`
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		Username string `json:"preferred_username"`
+	}
+	if err := t.Claims(&c); err != nil {
+		return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
+	}
+	if !slices.Contains(t.Audience, s.cfg.Audience) {
+		return nil, fmt.Errorf("%w: token audience %v does not include %q", auth.ErrInvalidToken, t.Audience, s.cfg.Audience)
+	}
+	if t.Subject == "" {
+		return nil, fmt.Errorf("%w: token has no subject", auth.ErrInvalidToken)
+	}
+	u := user{Token: token, Subject: t.Subject, Session: c.Sid, Name: c.Name, Email: c.Email, Username: c.Username}
+	return &auth.TokenInfo{UserID: t.Subject, Scopes: strings.Fields(c.Scope), Expiration: t.Expiry, Extra: map[string]any{"user": u}}, nil
+}
+
+func userOf(req *mcp.CallToolRequest) (user, error) {
+	if req.Extra == nil || req.Extra.TokenInfo == nil {
+		return user{}, errors.New("not signed in")
+	}
+	u, ok := req.Extra.TokenInfo.Extra["user"].(user)
+	if !ok {
+		return user{}, errors.New("not signed in")
+	}
+	return u, nil
+}
+
+// approveURL is the page where a trusted browser grants this sign-in's key. It is a fragment,
+// so the key and session id never reach a server log.
+func (s *Server) approveURL(u user, key noise.DHKey) string {
+	q := url.Values{"key": {hex.EncodeToString(key.Public)}, "id": {u.grantID()}, "name": {s.cfg.GrantName}}
+	return strings.TrimSuffix(s.cfg.WebURL, "/") + "/grant#" + q.Encode()
+}
+
+// Handler serves MCP at /, the protected-resource metadata, and health.
+func (s *Server) Handler() http.Handler {
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp() }, &mcp.StreamableHTTPOptions{Stateless: true})
+	mux := http.NewServeMux()
+	ok := func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") }
+	mux.HandleFunc("/livez", ok)
+	mux.HandleFunc("/readyz", ok)
+	mux.HandleFunc("/healthz", ok)
+	const metadata = "/.well-known/oauth-protected-resource"
+	mux.Handle(metadata, auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+		Resource: s.cfg.PublicURL, AuthorizationServers: []string{s.cfg.Issuer}, ScopesSupported: s.cfg.Scopes,
+		BearerMethodsSupported: []string{"header"}}))
+	mux.Handle("/", auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{ResourceMetadataURL: s.cfg.PublicURL + metadata})(h))
+	return mux
+}
+
+func readOnly() *mcp.ToolAnnotations {
+	f := false
+	return &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &f, OpenWorldHint: &f}
+}
+
+func (s *Server) mcp() *mcp.Server {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL}, &mcp.ServerOptions{
+		Instructions: "Outpost reaches coding sessions on the user's own machines. A machine answers only once the user " +
+			"approves this connection in the Outpost web app; when a tool reports needs_approval, give the user the approveUrl.",
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
+		Description: "The signed-in Outpost account, this connection's key, and the link that approves it on machines."}, s.whoami)
+	mcp.AddTool(srv, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
+		Description: "The user's machines: whether each is online, and whether it has approved this connection."}, s.machinesList)
+	mcp.AddTool(srv, &mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
+		Description: "Coding sessions (Claude Code, Codex) on the user's machines: title, folder, status, and whether one is waiting on the user. " +
+			"Pass machine to ask one machine; otherwise every online machine that approved this connection is asked."}, s.sessionsList)
+	return srv
+}
+
+// WhoAmI is whoami's answer.
+type WhoAmI struct {
+	Subject    string `json:"subject"`
+	Name       string `json:"name,omitempty"`
+	Email      string `json:"email,omitempty"`
+	Username   string `json:"username,omitempty"`
+	GrantID    string `json:"grantId" jsonschema:"the sign-in session this connection's key belongs to"`
+	KeyID      string `json:"keyId" jsonschema:"the id machines list this connection's key under"`
+	ApproveURL string `json:"approveUrl" jsonschema:"open in the Outpost web app to let machines answer this connection"`
+}
+
+func (s *Server) whoami(_ context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, WhoAmI, error) {
+	u, err := userOf(req)
+	if err != nil {
+		return nil, WhoAmI{}, err
+	}
+	key, err := s.cfg.Keys.For(u.Subject, u.grantID())
+	if err != nil {
+		return nil, WhoAmI{}, err
+	}
+	return nil, WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username, GrantID: u.grantID(),
+		KeyID: ClientID(key), ApproveURL: s.approveURL(u, key)}, nil
+}
+
+// relayHost is a row of the server's GET /api/v1/hosts.
+type relayHost struct {
+	ID           string `json:"hostId"`
+	Name         string `json:"name"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	AgentVersion string `json:"agentVersion"`
+	Online       bool   `json:"online"`
+	HostKey      string `json:"hostKey"`
+}
+
+func (s *Server) hosts(ctx context.Context, u user) ([]relayHost, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.Outpost+"/api/v1/hosts", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+u.Token)
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("outpost answered %d listing machines", resp.StatusCode)
+	}
+	var out struct {
+		Hosts []relayHost `json:"hosts"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	for i := range out.Hosts {
+		if out.Hosts[i].Name == "" {
+			out.Hosts[i].Name = out.Hosts[i].ID
+		}
+	}
+	return out.Hosts, nil
+}
+
+// Access is what a machine says about this connection.
+const (
+	AccessGranted       = "granted"
+	AccessNeedsApproval = "needs_approval"
+	AccessOffline       = "offline"
+	AccessError         = "error"
+)
+
+// dial opens a channel to one machine with this sign-in's key.
+func (s *Server) dial(ctx context.Context, u user, h relayHost) (*client.Conn, string, error) {
+	if !h.Online {
+		return nil, AccessOffline, nil
+	}
+	hostKey, err := hex.DecodeString(h.HostKey)
+	if err != nil || len(hostKey) != 32 {
+		return nil, AccessError, errors.New("the machine has not announced its key")
+	}
+	key, err := s.cfg.Keys.For(u.Subject, u.grantID())
+	if err != nil {
+		return nil, AccessError, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	c, err := client.Dial(ctx, client.Options{Server: s.cfg.Outpost, Token: u.Token, HostID: h.ID, HostKey: hostKey, Static: key, Pattern: "KK"})
+	var ce *client.CloseError
+	if errors.As(err, &ce) && (ce.Reason == sc.ReasonUnknownClient || ce.Reason == sc.ReasonGrantExpired || ce.Reason == sc.ReasonRevoked) {
+		return nil, AccessNeedsApproval, nil
+	}
+	if err != nil {
+		return nil, AccessError, err
+	}
+	return c, AccessGranted, nil
+}
+
+// Machine is one row of machines_list.
+type Machine struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	OS           string   `json:"os,omitempty"`
+	AgentVersion string   `json:"agentVersion,omitempty"`
+	Online       bool     `json:"online"`
+	Access       string   `json:"access" jsonschema:"granted, needs_approval, offline or error"`
+	Scopes       []string `json:"scopes,omitempty" jsonschema:"what this connection may do on the machine"`
+	Error        string   `json:"error,omitempty"`
+}
+
+// Machines is machines_list's answer.
+type Machines struct {
+	Machines   []Machine `json:"machines"`
+	ApproveURL string    `json:"approveUrl,omitempty" jsonschema:"set when a machine has not approved this connection"`
+}
+
+// each runs fn on every host concurrently, in order of the hosts.
+func each[T any](hosts []relayHost, fn func(relayHost) T) []T {
+	out := make([]T, len(hosts))
+	var wg sync.WaitGroup
+	for i, h := range hosts {
+		wg.Go(func() { out[i] = fn(h) })
+	}
+	wg.Wait()
+	return out
+}
+
+func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, Machines, error) {
+	u, err := userOf(req)
+	if err != nil {
+		return nil, Machines{}, err
+	}
+	hosts, err := s.hosts(ctx, u)
+	if err != nil {
+		return nil, Machines{}, err
+	}
+	out := Machines{Machines: each(hosts, func(h relayHost) Machine {
+		m := Machine{ID: h.ID, Name: h.Name, OS: h.OS, AgentVersion: h.AgentVersion, Online: h.Online}
+		c, access, err := s.dial(ctx, u, h)
+		m.Access = access
+		if err != nil {
+			m.Error = err.Error()
+		}
+		if c != nil {
+			defer c.Close()
+			var info struct {
+				Scopes []string `json:"scopes"`
+			}
+			if err := c.Call(ctx, peer.MethodHostInfo, nil, &info); err != nil {
+				m.Access, m.Error = AccessError, err.Error()
+			}
+			m.Scopes = info.Scopes
+		}
+		return m
+	})}
+	if slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessNeedsApproval }) {
+		key, _ := s.cfg.Keys.For(u.Subject, u.grantID())
+		out.ApproveURL = s.approveURL(u, key)
+	}
+	return nil, out, nil
+}
+
+// SessionsInput is sessions_list's request.
+type SessionsInput struct {
+	Machine string `json:"machine,omitempty" jsonschema:"a machine id or name from machines_list; empty for every machine"`
+	// Archived includes archived sessions.
+	Archived bool `json:"archived,omitempty" jsonschema:"include archived sessions"`
+}
+
+// Session is one row of sessions_list.
+type Session struct {
+	Machine     string     `json:"machine"`
+	ID          string     `json:"id"`
+	Harness     string     `json:"harness"`
+	Title       string     `json:"title,omitempty"`
+	Cwd         string     `json:"cwd"`
+	Branch      string     `json:"branch,omitempty"`
+	Model       string     `json:"model,omitempty"`
+	Status      string     `json:"status" jsonschema:"idle, starting, running, waiting or failed"`
+	NeedsYou    string     `json:"needsYou,omitempty" jsonschema:"the kind of request waiting on the user, if any"`
+	LastError   string     `json:"lastError,omitempty"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+	ArchivedAt  *time.Time `json:"archivedAt,omitempty"`
+	BackgroundN int        `json:"backgroundTasks,omitempty"`
+}
+
+// Sessions is sessions_list's answer.
+type Sessions struct {
+	Sessions []Session `json:"sessions"`
+	// Skipped lists machines that were not asked, and why.
+	Skipped    []Machine `json:"skipped,omitempty"`
+	ApproveURL string    `json:"approveUrl,omitempty"`
+}
+
+// hostSession is the part of the host's session row this tool reads (docs/contract.md, section 3).
+type hostSession struct {
+	ID      string  `json:"id"`
+	Harness string  `json:"harness"`
+	Title   *string `json:"title"`
+	Cwd     string  `json:"cwd"`
+	Git     *struct {
+		Branch *string `json:"branch"`
+	} `json:"git"`
+	Model          *string `json:"model"`
+	Status         string  `json:"status"`
+	PendingRequest *struct {
+		Kind string `json:"kind"`
+	} `json:"pendingRequest"`
+	BackgroundTasks []json.RawMessage `json:"backgroundTasks"`
+	LastError       *struct {
+		Message string `json:"message"`
+	} `json:"lastError"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	ArchivedAt *time.Time `json:"archivedAt"`
+}
+
+func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in SessionsInput) (*mcp.CallToolResult, Sessions, error) {
+	u, err := userOf(req)
+	if err != nil {
+		return nil, Sessions{}, err
+	}
+	hosts, err := s.hosts(ctx, u)
+	if err != nil {
+		return nil, Sessions{}, err
+	}
+	if in.Machine != "" {
+		hosts = slices.DeleteFunc(hosts, func(h relayHost) bool { return h.ID != in.Machine && !strings.EqualFold(h.Name, in.Machine) })
+		if len(hosts) == 0 {
+			return nil, Sessions{}, fmt.Errorf("no machine %q; machines_list shows them", in.Machine)
+		}
+	}
+	type result struct {
+		sessions []Session
+		skipped  *Machine
+	}
+	results := each(hosts, func(h relayHost) result {
+		c, access, err := s.dial(ctx, u, h)
+		if c == nil {
+			m := &Machine{ID: h.ID, Name: h.Name, Online: h.Online, Access: access}
+			if err != nil {
+				m.Error = err.Error()
+			}
+			return result{skipped: m}
+		}
+		defer c.Close()
+		var res struct {
+			Sub      string        `json:"sub"`
+			Sessions []hostSession `json:"sessions"`
+		}
+		if err := c.Call(ctx, "sessions.watch", nil, &res); err != nil {
+			return result{skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
+		}
+		_ = c.Call(ctx, "subscription.cancel", map[string]string{"sub": res.Sub}, nil)
+		var out []Session
+		for _, hs := range res.Sessions {
+			if hs.ArchivedAt != nil && !in.Archived {
+				continue
+			}
+			row := Session{Machine: h.Name, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.UpdatedAt,
+				ArchivedAt: hs.ArchivedAt, BackgroundN: len(hs.BackgroundTasks)}
+			if hs.Title != nil {
+				row.Title = *hs.Title
+			}
+			if hs.Git != nil && hs.Git.Branch != nil {
+				row.Branch = *hs.Git.Branch
+			}
+			if hs.Model != nil {
+				row.Model = *hs.Model
+			}
+			if hs.PendingRequest != nil {
+				row.NeedsYou = hs.PendingRequest.Kind
+			}
+			if hs.LastError != nil {
+				row.LastError = hs.LastError.Message
+			}
+			out = append(out, row)
+		}
+		return result{sessions: out}
+	})
+	out := Sessions{Sessions: []Session{}}
+	for _, r := range results {
+		out.Sessions = append(out.Sessions, r.sessions...)
+		if r.skipped != nil {
+			out.Skipped = append(out.Skipped, *r.skipped)
+			if r.skipped.Access == AccessNeedsApproval && out.ApproveURL == "" {
+				key, _ := s.cfg.Keys.For(u.Subject, u.grantID())
+				out.ApproveURL = s.approveURL(u, key)
+			}
+		}
+	}
+	slices.SortFunc(out.Sessions, func(a, b Session) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return nil, out, nil
+}
