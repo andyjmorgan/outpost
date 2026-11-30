@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +38,10 @@ type Service struct {
 
 	mu   sync.Mutex
 	live map[string]*live
+
+	// closing is set when the agent is shutting down. What its processes report as they are
+	// killed is not recorded, so the turns they were in are still marked running for Recover.
+	closing atomic.Bool
 }
 
 // live is what the service holds in memory for one session.
@@ -556,6 +561,9 @@ func terminal(status string) bool {
 }
 
 func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev AdapterEvent) error {
+	if s.closing.Load() {
+		return nil
+	}
 	l := s.session(sessionID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -863,7 +871,11 @@ func (s *Service) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	unsent := map[string]bool{} // sessions whose prompt was never handed to the harness
 	for _, e := range effects {
+		if e.Kind == "turn.start" {
+			unsent[e.SessionID] = true
+		}
 		if e.ProcessBound {
 			if err := s.store.FinishEffect(ctx, e.ID, "cancelled"); err != nil {
 				return err
@@ -885,6 +897,8 @@ func (s *Service) Recover(ctx context.Context) error {
 		var w Write
 		now := time.Now().UTC()
 		var keep *PendingRef
+		var resume *Turn // the turn that was cut short and is worth continuing
+		rewound := false
 		for _, r := range pending {
 			if r.Kind == "question" {
 				// A question can still be answered: the answer goes in as a message.
@@ -908,7 +922,20 @@ func (s *Service) Recover(ctx context.Context) error {
 			if turn, err := s.store.Turn(ctx, *sess.ActiveTurnID); err != nil {
 				return err
 			} else if turn != nil {
-				turn.Status, turn.EndedAt = TurnInterrupted, &now
+				if turn.Status == TurnStarting && unsent[sess.ID] {
+					// The prompt never reached the harness, so nothing can have happened: it
+					// goes back in the queue and is sent as if for the first time.
+					turn.Status, rewound = TurnQueued, true
+				} else {
+					ok, err := s.continuable(ctx, sess, turn, len(pending))
+					if err != nil {
+						return err
+					}
+					if ok {
+						resume = turn
+					}
+					turn.Status, turn.EndedAt = TurnInterrupted, &now
+				}
 				w.Changes = append(w.Changes, turn)
 			}
 		}
@@ -928,8 +955,74 @@ func (s *Service) Recover(ctx context.Context) error {
 		if _, err := s.commit(ctx, w); err != nil {
 			return err
 		}
+		if resume == nil && !rewound {
+			continue
+		}
+		// A second write, so the interruption and the pick-up are two things a client sees.
+		l := s.session(sess.ID)
+		l.mu.Lock()
+		err = l.load(ctx, s.store, sess.ID)
+		var w2 Write
+		var run func()
+		if err == nil && rewound {
+			run, err = s.startQueued(ctx, sess, &w2)
+		} else if err == nil {
+			l.turnOrd++
+			l.itemOrd++
+			turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnStarting, Trigger: "continuation",
+				ContinuationOf: &resume.ID, StartedAt: now}
+			notice := &Item{ID: newID("itm"), SessionID: sess.ID, TurnID: turn.ID, Ordinal: l.itemOrd, Type: "notice", Status: ItemCompleted,
+				StartedAt: now, EndedAt: &now, Body: body(map[string]string{"text": "This machine restarted in the middle of a turn. Picking up where it left off.", "tone": "muted"})}
+			sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
+			w2.Changes = append(w2.Changes, turn, notice, touch(sess))
+			run = s.startTurn(&w2, sess.ID, turn.ID, TurnInput{Text: ContinuationPrompt})
+		}
+		l.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		if _, err := s.commit(ctx, w2); err != nil {
+			return err
+		}
+		if run != nil {
+			go run()
+		}
 	}
 	return nil
+}
+
+// ContinuationPrompt is what a harness is told when a turn is picked up after a restart. The
+// wording is T3 Code's, and the caution in it is the point: nothing in flight is ever replayed.
+const ContinuationPrompt = "Continue where you left off. Your last turn was cut short, so a command or other action it started " +
+	"may have finished or may still be running. Before you repeat one that changes state, confirm it did " +
+	"not take effect and is not still running; if you cannot tell, say so instead of repeating it."
+
+const (
+	continuationWindow = 5 * time.Minute
+	continuationLimit  = 3
+)
+
+// continuable says whether a turn cut short by a restart should be picked up without being
+// asked: it was running, nobody had pressed stop, nothing was waiting on the user, the harness
+// can resume the conversation, and this is not a session that keeps dying.
+func (s *Service) continuable(ctx context.Context, sess *Session, turn *Turn, pending int) (bool, error) {
+	if turn.Status != TurnRunning || pending > 0 || sess.ArchivedAt != nil || sess.NativeID == nil {
+		return false, nil
+	}
+	if stopped, err := s.store.EffectSince(ctx, sess.ID, "turn.interrupt", turn.StartedAt); err != nil || stopped {
+		return false, err
+	}
+	turns, err := s.store.Turns(ctx, sess.ID)
+	if err != nil {
+		return false, err
+	}
+	recent := 0
+	for _, t := range turns {
+		if t.Trigger == "continuation" && time.Since(t.StartedAt) < continuationWindow {
+			recent++
+		}
+	}
+	return recent < continuationLimit, nil
 }
 
 // ---- reading ----

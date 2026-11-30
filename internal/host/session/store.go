@@ -393,3 +393,12 @@ func (s *Store) FinishEffect(ctx context.Context, id, status string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET status = ? WHERE id = ?`, status, id)
 	return err
 }
+
+// EffectSince reports whether an effect of a kind was recorded for a session at or after a time,
+// whatever became of it.
+func (s *Store) EffectSince(ctx context.Context, sessionID, kind string, since time.Time) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox WHERE session_id = ? AND kind = ? AND created_at >= ?`,
+		sessionID, kind, ts(since)).Scan(&n)
+	return n > 0, err
+}

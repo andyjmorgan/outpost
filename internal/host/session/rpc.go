@@ -158,6 +158,7 @@ func wireErr(err error) error {
 
 // Close ends every harness process and closes the store. Sessions stay recorded.
 func (s *Service) Close() error {
+	s.closing.Store(true)
 	s.mu.Lock()
 	lives := make([]*live, 0, len(s.live))
 	for _, l := range s.live {

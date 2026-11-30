@@ -633,3 +633,156 @@ func TestAHugeSessionOpensAtTheEndAndPagesBackwards(t *testing.T) {
 		t.Fatalf("an oversized item was stored whole: %d bytes", len(huge.Body))
 	}
 }
+
+// A turn that was running when the agent died is picked up by itself; one the user had stopped,
+// or one in a session that keeps dying, is not.
+func TestATurnCutShortIsContinued(t *testing.T) {
+	r := newRig(t, false)
+	running := func(prompt string) string {
+		id := r.start(prompt)
+		deadline := time.After(5 * time.Second)
+		for {
+			rt := r.fake.last()
+			if rt != nil && rt.session.ID == id && len(rt.Calls()) > 0 {
+				native := "native-" + id
+				rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: &native}
+				rt.events <- AdapterEvent{Kind: EventTurnStarted}
+				rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "c", Type: "command", Status: ItemRunning, Body: body(map[string]string{"command": "make"})}}
+				break
+			}
+			select {
+			case <-deadline:
+				t.Fatal("the session never started")
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
+		r.until(id, "running with a native id", func(s *Session) bool { return s.Status == StatusRunning && s.NativeID != nil })
+		return id
+	}
+	working := running("build it")
+	stopped := running("build the other one")
+	r.must(r.cmd(stopped, "turn.interrupt", map[string]any{}))
+
+	restart := func() *fake {
+		f := &fake{}
+		svc := New(r.store, f)
+		if err := svc.Recover(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		r.svc, r.fake = svc, f
+		return f
+	}
+	f := restart()
+	rt := r.untilCalls(1)
+	if rt.session.ID != working || rt.Calls()[0] != "start:"+ContinuationPrompt {
+		t.Fatalf("the continuation went to %s as %q", rt.session.ID, rt.Calls()[0])
+	}
+	s := r.until(working, "a continuation", func(s *Session) bool { return s.Status == StatusStarting })
+	turns, _ := r.store.Turns(r.ctx, working)
+	if len(turns) != 2 || turns[0].Status != TurnInterrupted || turns[1].Trigger != "continuation" || *turns[1].ContinuationOf != turns[0].ID || *s.ActiveTurnID != turns[1].ID {
+		t.Fatalf("the turns after a restart: %+v %+v", turns[0], turns[1])
+	}
+	items, _ := r.store.Items(r.ctx, working, 0, 50)
+	var notice, interrupted bool
+	for _, i := range items {
+		notice = notice || (i.Type == "notice" && i.TurnID == turns[1].ID)
+		interrupted = interrupted || (i.Type == "command" && i.Status == ItemInterrupted)
+	}
+	if !notice || !interrupted {
+		t.Fatalf("notice %v, the cut-off command marked %v", notice, interrupted)
+	}
+	// The one the user stopped stays stopped.
+	if st, _ := r.store.Session(r.ctx, stopped); st.Status != StatusIdle {
+		t.Fatalf("a stopped turn was continued: %+v", st)
+	}
+	f.mu.Lock()
+	opened := len(f.rts)
+	f.mu.Unlock()
+	if opened != 1 {
+		t.Fatalf("%d processes were started", opened)
+	}
+
+	// The session keeps dying mid-turn: after three pick-ups it is left for a person.
+	for n := 2; n <= 4; n++ {
+		rt.events <- AdapterEvent{Kind: EventTurnStarted}
+		r.until(working, "running again", func(s *Session) bool { return s.Status == StatusRunning })
+		restart()
+		if n <= 3 {
+			rt = r.untilCalls(1)
+			r.until(working, "another continuation", func(s *Session) bool { return s.Status == StatusStarting })
+		}
+	}
+	if st, _ := r.store.Session(r.ctx, working); st.Status != StatusIdle {
+		t.Fatalf("a fourth continuation in five minutes: %+v", st)
+	}
+	if r.fake.last() != nil {
+		t.Fatal("a process was started for a session that keeps dying")
+	}
+}
+
+// A prompt that was accepted but never handed to the harness is sent after a restart, once.
+func TestAPromptThatNeverLeftIsSent(t *testing.T) {
+	r := newRig(t, false)
+	now := time.Now().UTC()
+	sess := &Session{ID: "ses_unsent", Harness: "fake", Cwd: "/work", Mode: ModeFullAccess, Status: StatusStarting, ActiveTurnID: ptr("trn_unsent"),
+		BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now}
+	turn := &Turn{ID: "trn_unsent", SessionID: sess.ID, Ordinal: 1, Status: TurnStarting, Trigger: "user", StartedAt: now}
+	msg := &Item{ID: "msg_unsent", SessionID: sess.ID, TurnID: turn.ID, Ordinal: 1, Type: "user_message", Status: ItemCompleted, StartedAt: now, EndedAt: &now,
+		Body: body(map[string]any{"text": "ship it", "images": []string{}, "intent": "start"})}
+	if _, err := r.store.Commit(r.ctx, Write{Changes: []any{sess, turn, msg},
+		Effects: []Effect{{ID: "eff_unsent", SessionID: sess.ID, Kind: "turn.start", ProcessBound: true, Payload: json.RawMessage(`{}`)}}}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{}
+	svc := New(r.store, f)
+	if err := svc.Recover(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.svc, r.fake = svc, f
+	rt := r.untilCalls(1)
+	if got := rt.Calls(); len(got) != 1 || got[0] != "start:ship it" {
+		t.Fatalf("the prompt was sent as %v", got)
+	}
+	turns, _ := r.store.Turns(r.ctx, sess.ID)
+	if len(turns) != 1 || turns[0].Status != TurnStarting {
+		t.Fatalf("the turn after a restart: %+v", turns)
+	}
+}
+
+// Stopping the agent (an upgrade, a reboot) is a restart like any other: the turn its processes
+// were in is picked up when it comes back, not recorded as stopped by the user.
+func TestAnAgentShutdownIsContinued(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r := &rig{t: t, ctx: ctx, store: store, svc: New(store, f), fake: f}
+	id := r.start("build it")
+	rt := r.untilCalls(1)
+	native := "native-1"
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: &native}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning && s.NativeID != nil })
+	if err := r.svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	f2 := &fake{}
+	svc := New(store, f2)
+	if err := svc.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.store, r.svc, r.fake = store, svc, f2
+	if got := r.untilCalls(1).Calls()[0]; got != "start:"+ContinuationPrompt {
+		t.Fatalf("after a shutdown the session was sent %q", got)
+	}
+}
