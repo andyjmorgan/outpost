@@ -1,9 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"maps"
 	"net/http"
 )
 
@@ -48,11 +51,21 @@ func validPreference(key string, v any) bool {
 	return true
 }
 
-func (s *Server) preferences(ctx context.Context, owner string) (map[string]any, error) {
-	out := map[string]any{}
-	for k, v := range defaultPreferences {
-		out[k] = v
+func decodePreferences(raw []byte, doc map[string]any) error {
+	// Unknown fields may contain numbers that cannot round-trip through float64.
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&doc); err != nil {
+		return err
 	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return errors.New("unexpected data after preferences")
+	}
+	return nil
+}
+
+func (s *Server) preferences(ctx context.Context, owner string) (map[string]any, error) {
+	out := maps.Clone(defaultPreferences)
 	store, ok := s.Devices.(PreferenceStore)
 	if !ok {
 		return out, nil
@@ -61,11 +74,12 @@ func (s *Server) preferences(ctx context.Context, owner string) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	var saved map[string]any
-	if len(raw) > 0 && json.Unmarshal(raw, &saved) == nil {
-		for k, v := range saved {
-			out[k] = v
+	if len(raw) > 0 {
+		saved := make(map[string]any)
+		if err := decodePreferences(raw, saved); err != nil {
+			return nil, err
 		}
+		maps.Copy(out, saved)
 	}
 	return out, nil
 }
@@ -96,8 +110,8 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPreferences))
-	var patch map[string]any
-	if err != nil || json.Unmarshal(body, &patch) != nil {
+	patch := make(map[string]any)
+	if err != nil || decodePreferences(body, patch) != nil {
 		http.Error(w, "preferences must be a JSON object", http.StatusBadRequest)
 		return
 	}
@@ -108,7 +122,10 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := map[string]any{}
 	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &saved)
+		if err := decodePreferences(raw, saved); err != nil {
+			http.Error(w, "storage error", http.StatusInternalServerError)
+			return
+		}
 	}
 	for k, v := range patch {
 		if v == nil {
@@ -130,7 +147,9 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}
-	s.getPreferences(w, r)
+	out := maps.Clone(defaultPreferences)
+	maps.Copy(out, saved)
+	writeJSON(w, out)
 }
 
 func (m *MemoryStore) Preferences(_ context.Context, owner string) (json.RawMessage, error) {

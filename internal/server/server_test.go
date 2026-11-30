@@ -313,6 +313,23 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	}
 }
 
+func TestPreferencesPreserveUnknownNumbers(t *testing.T) {
+	h := newHarness(t)
+	const path = "/api/v1/preferences"
+	const token = "web:alice"
+	const value = `"newer":{"large":9007199254740993}`
+	for _, step := range []struct{ method, body string }{
+		{"PUT", `{` + value + `}`},
+		{"PUT", `{"quiet":false}`},
+		{"GET", ""},
+	} {
+		code, body := h.do(step.method, path, token, step.body)
+		if code != http.StatusOK || !strings.Contains(body, value) {
+			t.Fatalf("%s = %d %s", step.method, code, body)
+		}
+	}
+}
+
 func TestPreferencesBelongToTheAccount(t *testing.T) {
 	h := newHarness(t)
 	if code, _ := h.do("GET", "/api/v1/preferences", "", ""); code != 401 {
