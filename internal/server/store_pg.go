@@ -27,6 +27,17 @@ CREATE TABLE IF NOT EXISTS preferences (
 	owner      text PRIMARY KEY,
 	doc        jsonb NOT NULL,
 	updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS shapes (
+	owner         text NOT NULL,
+	id            text NOT NULL,
+	place         text NOT NULL,
+	shape         jsonb NOT NULL,
+	agent_version text NOT NULL DEFAULT '',
+	seen          integer NOT NULL DEFAULT 1,
+	first_seen    timestamptz NOT NULL DEFAULT now(),
+	last_seen     timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (owner, id)
 );`
 
 // OpenPostgres connects and applies the schema (idempotent).

@@ -45,6 +45,8 @@ for line in sys.stdin:
         text = m['params']['input'][0]['text']
         out({'id': m['id'], 'result': {'turn': {'id': turn, 'status': 'inProgress', 'items': []}}})
         note('turn/started', threadId=thread, turn={'id': turn, 'status': 'inProgress'})
+        if os.environ.get('FAKE_CODEX_ODD'):  # a notification no client has a mapping for
+            note('something/new', threadId=thread, secret='do-not-leak', depth=3)
         note('item/started', threadId=thread, turnId=turn, item={'type': 'userMessage', 'id': 'u%d' % n, 'content': m['params']['input']})
         note('item/started', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a%d' % n, 'text': ''})
         for word in ('Looking ', 'at ', text):

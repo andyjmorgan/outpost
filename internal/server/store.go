@@ -39,6 +39,7 @@ type MemoryStore struct {
 	mu      sync.Mutex
 	devices map[string]Device
 	prefs   map[string]json.RawMessage
+	shapes  map[string]map[string]ReportedShape
 }
 
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {

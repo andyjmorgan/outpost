@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { HostConnection } from '../outpost/connection'
+import { reportShapes } from '../outpost/shapes'
 import { connect, explain, FINAL, reasonOf, type HostInfo } from '../outpost/hosts'
 
 export type HostState =
@@ -24,6 +25,7 @@ export function useHost(hostId: string): HostState {
         delay = 1000
         attempts = 0
         setState({ status: 'ready', conn, info })
+        void reportShapes(hostId, conn, info.host.agentVersion)
         off = conn.onClose((reason) => live && failed(reason))
       } catch (e) {
         if (live) failed(reasonOf(e))

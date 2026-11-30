@@ -1,10 +1,13 @@
 package agent
 
 import (
+	"bufio"
 	"encoding/json"
 	"log"
 	"os"
 	"sync"
+
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
 )
 
 // shapeLog records the outline of every message shape an adapter did not know, once each, in
@@ -63,4 +66,44 @@ func (s *shapeLog) record(where string, raw json.RawMessage) {
 	}
 	defer f.Close()
 	_, _ = f.Write(append(line, '\n'))
+}
+
+// Shape is one recorded outline: where it turned up and its structure.
+type Shape struct {
+	Where string          `json:"where"`
+	Shape json.RawMessage `json:"shape"`
+}
+
+const maxShapes = 500
+
+// list reads the recorded outlines back, newest last.
+func (s *shapeLog) list() []Shape {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Shape{}
+	f, err := os.Open(s.path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		var sh Shape
+		if json.Unmarshal(sc.Bytes(), &sh) == nil && sh.Where != "" {
+			out = append(out, sh)
+		}
+	}
+	if len(out) > maxShapes {
+		out = out[len(out)-maxShapes:]
+	}
+	return out
+}
+
+// register serves shapes.list: the outlines this machine has recorded. A client whose account
+// has chosen to share them passes them on; the machine never sends them anywhere itself.
+func (s *shapeLog) register(r *rpc.Router) {
+	r.Handle("shapes.list", func(*rpc.Call) (any, error) {
+		return map[string]any{"shapes": s.list()}, nil
+	}, false)
 }

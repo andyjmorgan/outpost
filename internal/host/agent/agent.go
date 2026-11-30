@@ -169,6 +169,7 @@ func (a *Agent) startSessions(opts Options) {
 		return
 	}
 	shapes := &shapeLog{path: filepath.Join(dir, "shapes.jsonl"), seen: map[string]bool{}}
+	shapes.register(a.Router)
 	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record}
 	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record}
 	a.startCatalog(claudeAdapter, codexAdapter)

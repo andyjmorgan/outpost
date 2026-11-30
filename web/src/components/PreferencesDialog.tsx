@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { cn } from '../lib'
+import { listReportedShapes, type ReportedShape } from '../outpost/shapes'
 import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { inputClassName } from '../ui/components/input'
@@ -14,6 +17,10 @@ const MODES = [
 
 export function PreferencesDialog({ onClose }: { onClose: () => void }) {
   const prefs = usePreferences()
+  const [shapes, setShapes] = useState<ReportedShape[] | null>(null)
+  useEffect(() => {
+    void listReportedShapes().then(setShapes, () => {})
+  }, [])
   const save = (patch: Partial<Preferences>) => savePreferences(patch).catch(() => toast.error('That could not be saved.'))
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -34,6 +41,38 @@ export function PreferencesDialog({ onClose }: { onClose: () => void }) {
               <option value="claude">Claude Code</option>
               <option value="codex">Codex</option>
             </select>
+          </FormSection>
+          <FormSection title="Help improve Outpost">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!!prefs.shapeTelemetry}
+              onClick={() => save({ shapeTelemetry: !prefs.shapeTelemetry })}
+              className="flex w-full cursor-pointer items-center gap-3 text-left"
+            >
+              <span className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', prefs.shapeTelemetry ? 'bg-accent' : 'bg-border-strong')}>
+                <span className={cn('absolute top-0.5 size-4 rounded-full bg-card transition-all', prefs.shapeTelemetry ? 'left-[18px]' : 'left-0.5')} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Report messages Outpost cannot show</span>
+                <span className="block text-xs text-muted-foreground">Field names and types only, never what was said.</span>
+              </span>
+            </button>
+            {shapes !== null && shapes.length > 0 && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">
+                  {shapes.length} reported
+                </summary>
+                <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
+                  {shapes.map((s) => (
+                    <li key={s.id}>
+                      <p className="font-mono text-foreground">{s.where}</p>
+                      <pre className="mt-1 max-h-24 overflow-auto rounded-md bg-code p-2 font-mono text-[11px] text-code-foreground">{JSON.stringify(s.shape)}</pre>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </FormSection>
         </DialogBody>
         <DialogFooter>

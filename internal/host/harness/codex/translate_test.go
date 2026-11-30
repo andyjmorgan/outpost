@@ -127,7 +127,7 @@ func body(t *testing.T, raw json.RawMessage) map[string]any {
 }
 
 func TestRecordingsTranslateCleanly(t *testing.T) {
-	for _, name := range []string{"approve", "decline", "patch"} {
+	for _, name := range []string{"approve", "decline", "patch", "subagent"} {
 		r := run(t, name)
 		if len(r.unknown) != 0 {
 			t.Errorf("%s: no mapping for %v", name, r.unknown)
@@ -291,5 +291,36 @@ func TestAFailedTurnSaysWhy(t *testing.T) {
 	}
 	if tr.InTurn() {
 		t.Fatal("still in a turn")
+	}
+}
+
+// A sub-agent runs in a thread of its own on the same process. It is one card in the
+// conversation that started it, with what it did inside and what it said as its result; its
+// turns are not the session's turns.
+func TestASubAgent(t *testing.T) {
+	r := run(t, "subagent")
+	if started, ended := len(r.kinds(session.EventTurnStarted)), len(r.kinds(session.EventTurnEnded)); started != 1 || ended != 1 {
+		t.Fatalf("%d turns started and %d ended; the sub-agent's turn was counted", started, ended)
+	}
+	agents := r.of("subagent")
+	if len(agents) != 1 || agents[0].Status != session.ItemCompleted {
+		t.Fatalf("sub-agents: %+v", agents)
+	}
+	b := body(t, agents[0].Body)
+	if b["title"] != "Count to five" || b["result"] != "1, 2, 3, 4, 5" || b["agentType"] == "" {
+		t.Fatalf("the card: %v", b)
+	}
+	var inside, outside int
+	for _, k := range r.order {
+		if it := r.items[k]; it.Type == "assistant_message" {
+			if it.ParentKey == agents[0].Key {
+				inside++
+			} else if it.ParentKey == "" {
+				outside++
+			}
+		}
+	}
+	if inside != 1 || outside != 2 {
+		t.Fatalf("%d messages inside the sub-agent and %d outside", inside, outside)
 	}
 }

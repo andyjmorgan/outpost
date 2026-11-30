@@ -35,12 +35,17 @@ func TestGalleryFixtures(t *testing.T) {
 		Requests []request `json:"requests"`
 	}
 	var all []recording
-	for _, name := range []string{"approve", "decline", "patch"} {
+	for _, name := range []string{"approve", "decline", "patch", "subagent"} {
 		r := run(t, name)
 		rec := recording{Name: "codex " + name, Items: []item{}, Requests: []request{}}
 		for _, key := range r.order {
 			it := r.items[key]
-			rec.Items = append(rec.Items, item{ID: name + ":" + key, Type: it.Type, Status: it.Status, Body: it.Body})
+			row := item{ID: name + ":" + key, Type: it.Type, Status: it.Status, Body: it.Body}
+			if it.ParentKey != "" {
+				parent := name + ":" + it.ParentKey
+				row.ParentItemID = &parent
+			}
+			rec.Items = append(rec.Items, row)
 		}
 		for _, e := range r.kinds(session.EventRequestOpened) {
 			q := e.Request

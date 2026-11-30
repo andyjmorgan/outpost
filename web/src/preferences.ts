@@ -8,6 +8,8 @@ import type { Harness, Mode } from './outpost/sessions'
 export interface Preferences {
   defaultMode: Mode
   defaultHarness?: Harness
+  /** Share the outlines (field names and types, never content) of messages Outpost cannot show. */
+  shapeTelemetry?: boolean
   /** The model last chosen for each agent; '' or absent is the agent's own default. */
   defaultModel?: Partial<Record<Harness, string>>
   [key: string]: unknown

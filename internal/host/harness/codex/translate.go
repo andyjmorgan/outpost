@@ -26,8 +26,29 @@ type Translator struct {
 	text     map[string]*strings.Builder // streamed text per item (message, reasoning, command output)
 	changes  map[string][]string         // the paths of a file change, by item id
 	requests map[string]*pending
+	agents   map[string]*agent // sub-agents, by the thread each one runs in
 	usage    *session.Usage
 	failure  *session.Failure
+}
+
+// agent is a sub-agent: a thread of its own on the same app-server, drawn as one card in the
+// conversation that started it, with what it does nested inside.
+type agent struct {
+	key, title, model, prompt, result, status string
+}
+
+func (a *agent) event() session.AdapterEvent {
+	body, _ := json.Marshal(map[string]any{"title": a.title, "agentType": a.model, "prompt": a.prompt, "result": a.result, "childSessionId": strings.TrimPrefix(a.key, "agent:")})
+	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: a.key, Type: "subagent", Status: a.status, Body: body}}
+}
+
+// agentTitle reads a sub-agent's path ("/root/count_to_five") as a name.
+func agentTitle(path string) string {
+	name := strings.ReplaceAll(path[strings.LastIndex(path, "/")+1:], "_", " ")
+	if name == "" {
+		return "Sub-agent"
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
 }
 
 type pending struct {
@@ -39,7 +60,7 @@ type pending struct {
 }
 
 func NewTranslator() *Translator {
-	return &Translator{text: map[string]*strings.Builder{}, changes: map[string][]string{}, requests: map[string]*pending{}}
+	return &Translator{text: map[string]*strings.Builder{}, changes: map[string][]string{}, requests: map[string]*pending{}, agents: map[string]*agent{}}
 }
 
 // Response is the app-server's answer to one of our calls.
@@ -166,7 +187,35 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 	}
 	_ = json.Unmarshal(f.Params, &p)
 	if p.ThreadID != "" && t.threadID != "" && p.ThreadID != t.threadID {
-		return nil // another thread on the same process (a sub-agent's); its parent's items tell the story
+		// Another thread on the same process: a sub-agent's. What it does is shown inside its
+		// card; its turns are not this session's turns.
+		ag := t.agents[p.ThreadID]
+		if ag == nil {
+			return nil
+		}
+		var ev session.AdapterEvent
+		ok := false
+		switch f.Method {
+		case "item/started", "item/completed":
+			if ev, ok = t.item(p.Item, f.Method == "item/completed"); ok && ev.Item.Type == "assistant_message" && f.Method == "item/completed" {
+				var said struct {
+					Text string `json:"text"`
+				}
+				_ = json.Unmarshal(p.Item, &said)
+				ag.result = said.Text // the last thing it says is its answer
+			}
+		case "item/agentMessage/delta":
+			ev, ok = t.streamed(p.ItemID, "assistant_message", p.Delta), true
+		case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
+			ev, ok = t.streamed(p.ItemID, "reasoning", p.Delta), true
+		case "item/commandExecution/outputDelta":
+			t.builder(p.ItemID).WriteString(p.Delta)
+		}
+		if !ok || ev.Item == nil || ev.Item.Type == "subagent" {
+			return nil
+		}
+		ev.Item.ParentKey = ag.key
+		return []session.AdapterEvent{ev}
 	}
 	switch f.Method {
 	case "turn/started":
@@ -410,6 +459,11 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		Prompt    *string  `json:"prompt"`
 		Receivers []string `json:"receiverThreadIds"`
 		Review    string   `json:"review"`
+		// subAgentActivity
+		Kind          string  `json:"kind"`
+		AgentThreadID string  `json:"agentThreadId"`
+		AgentPath     string  `json:"agentPath"`
+		Model         *string `json:"model"`
 	}
 	if json.Unmarshal(raw, &it) != nil || it.ID == "" && it.Type == "" {
 		return session.AdapterEvent{}, false
@@ -426,7 +480,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		done = session.ItemCompleted
 	}
 	switch it.Type {
-	case "userMessage", "hookPrompt", "functionCallOutput", "subAgentActivity":
+	case "userMessage", "hookPrompt", "functionCallOutput":
 		// The service recorded the message when it was sent; the rest is plumbing.
 		return session.AdapterEvent{}, false
 	case "agentMessage", "plan":
@@ -517,18 +571,50 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		return emit("tool", status, map[string]any{"name": name, "server": server, "input": input, "output": output, "isError": isError})
 	case "webSearch":
 		return emit("web_search", done, map[string]any{"query": it.Query, "results": []any{}})
+	case "subAgentActivity":
+		// A sub-agent starting, being spoken to, or finishing. One card per sub-agent, kept up
+		// to date; the steps in between are its own thread's items.
+		ag := t.agents[it.AgentThreadID]
+		if ag == nil {
+			if it.AgentThreadID == "" || it.Kind != "started" {
+				return session.AdapterEvent{}, false
+			}
+			ag = &agent{key: "agent:" + it.AgentThreadID, title: agentTitle(it.AgentPath), status: session.ItemRunning}
+			if it.Model != nil {
+				ag.model = *it.Model
+			}
+			t.agents[it.AgentThreadID] = ag
+		}
+		switch it.Kind {
+		case "completed":
+			ag.status = session.ItemCompleted
+		case "interrupted":
+			ag.status = session.ItemInterrupted
+		case "interacted":
+			ag.status = session.ItemRunning
+		}
+		return ag.event(), true
 	case "collabAgentToolCall":
-		prompt, child := "", any(nil)
+		// Starting a sub-agent carries the prompt it was given. Waiting for one, listing them
+		// and the rest are plumbing: the card already says what the sub-agent is doing.
+		if it.Tool != "spawnAgent" || len(it.Receivers) == 0 {
+			return session.AdapterEvent{}, false
+		}
+		ag := t.agents[it.Receivers[0]]
+		if ag == nil {
+			ag = &agent{key: "agent:" + it.Receivers[0], title: "Sub-agent", status: session.ItemRunning}
+			if it.Model != nil {
+				ag.model = *it.Model
+			}
+			t.agents[it.Receivers[0]] = ag
+		}
 		if it.Prompt != nil {
-			prompt = *it.Prompt
+			ag.prompt = *it.Prompt
 		}
-		if len(it.Receivers) > 0 {
-			child = it.Receivers[0]
+		if it.Status == "failed" {
+			ag.status = session.ItemFailed
 		}
-		title := map[string]string{"spawnAgent": "Start a sub-agent", "sendInput": "Message a sub-agent", "sendMessage": "Message a sub-agent",
-			"resumeAgent": "Resume a sub-agent", "wait": "Wait for sub-agents", "closeAgent": "Close a sub-agent", "followupTask": "Follow up with a sub-agent",
-			"interruptAgent": "Stop a sub-agent", "listAgents": "List sub-agents"}[it.Tool]
-		return emit("subagent", itemStatus(it.Status, completed), map[string]any{"title": pick(title, it.Tool), "agentType": "", "prompt": prompt, "result": "", "childSessionId": child})
+		return ag.event(), true
 	case "contextCompaction":
 		return emit("compaction", session.ItemCompleted, map[string]any{})
 	case "imageView":

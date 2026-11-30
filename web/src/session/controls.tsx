@@ -287,12 +287,13 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   const kids = ctx.children(item.id)
   const [open, setOpen] = useState(false)
+  const has = !!b.prompt || kids.length > 0 || !!str(b.result)
   const now = [...kids].reverse().find((k) => k.status === 'running')
   const state = { running: 'Working', waiting: 'Waiting', completed: 'Completed', failed: 'Failed', interrupted: 'Stopped', declined: 'Denied' }[item.status]
   const line = item.status === 'running' ? (now ? describe(now) : 'Starting…') : firstLine(str(b.result))
   return (
     <div data-shape="subagent" data-status={item.status} className="max-w-3xl rounded-xl border border-border bg-card text-sm">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer items-start gap-3 px-3 py-3 text-left">
+      <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('flex w-full items-start gap-3 px-3 py-3 text-left', has && 'cursor-pointer')}>
         <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-plum/10 text-plum">
           <Bot className="size-4" />
         </span>
@@ -306,9 +307,9 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
           </span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[str(b.agentType), line].filter(Boolean).join(' · ')}</span>
         </span>
-        <ChevronRight className={cn('mt-1.5 size-3.5 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
+        {has && <ChevronRight className={cn('mt-1.5 size-3.5 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>
-      {open && (
+      {has && open && (
         <div className="space-y-3 border-t border-border p-3">
           {b.prompt && (
             <div>

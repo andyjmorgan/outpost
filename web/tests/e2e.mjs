@@ -28,7 +28,7 @@ const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '
 git('init', '-q', '-b', 'main')
 git('add', '.')
 git('commit', '-q', '-m', 'first')
-const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CODEX_LOG: join(home, 'codex.log'), PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
 const procs = [
   spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: 'ignore' }),
 ]
@@ -222,6 +222,30 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Cancel' }).click()
     await prefs('full-access', 'claude')
 
+    // Shape reporting is a choice. On, the outline of what the machine could not map is shared:
+    // field names and types, and nothing that was said.
+    const account = async () => {
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('menuitem', { name: 'Preferences' }).click()
+    }
+    await account()
+    ok('shape reporting is off until asked for', (await page.getByRole('switch', { name: /Report messages/ }).getAttribute('aria-checked')) === 'false')
+    await page.getByRole('switch', { name: /Report messages/ }).click()
+    await page.getByRole('button', { name: 'Done' }).click()
+    await page.reload()
+    await page.getByRole('link', { name: 'Machines' }).click()
+    await page.locator('main').getByText(/^Agent /).last().click()
+    await page.getByRole('button', { name: 'Files' }).waitFor()
+    await page.waitForTimeout(1500)
+    await account()
+    await page.getByText(/\d+ reported/).click()
+    const reported = await page.getByRole('dialog').innerText()
+    ok('the unknown shape was reported as an outline only', reported.includes('notification something/new') && reported.includes('"secret":"string"') && !reported.includes('do-not-leak'), reported.slice(0, 300))
+    await page.getByRole('switch', { name: /Report messages/ }).click()
+    await page.getByRole('button', { name: 'Done' }).click()
+    await page.goto(base + '/sessions')
+    await page.getByText(/\d+ in all/).waitFor()
+
     // The machine page: its files can be browsed and read.
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
@@ -251,7 +275,7 @@ for (const engine of engines) {
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
-    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 22, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 23, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
     await page.getByRole('button', { name: 'Allow for this session' }).first().click()
     ok('a request control answers with its decision', (await page.getByTestId('gallery-answer').innerText()).includes('accept_session'))
     // Several questions are a wizard: one at a time, then a review before anything is sent.

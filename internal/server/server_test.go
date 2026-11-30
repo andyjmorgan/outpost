@@ -347,3 +347,28 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 		t.Fatalf("after a reset: %s", body)
 	}
 }
+
+func TestShapesAreSharedOnlyByChoiceAndOnlyAsOutlines(t *testing.T) {
+	h := newHarness(t)
+	report := `{"agentVersion":"abc","shapes":[{"where":"item hologram","shape":{"type":"string","depth":"number","parts":[{"id":"string"}]}}]}`
+	// Off by default: nothing is taken.
+	if code, _ := h.do("POST", "/api/v1/shapes", "web:alice", report); code != 403 {
+		t.Fatalf("reporting without the preference: %d", code)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"shapeTelemetry":true}`)
+	if code, body := h.do("POST", "/api/v1/shapes", "web:alice", report); code != 200 || !strings.Contains(body, `"recorded":1`) {
+		t.Fatalf("reporting: %d %s", code, body)
+	}
+	h.do("POST", "/api/v1/shapes", "web:alice", report)
+	_, body := h.do("GET", "/api/v1/shapes", "web:alice", "")
+	if strings.Count(body, `"where":"item hologram"`) != 1 || !strings.Contains(body, `"count":2`) {
+		t.Fatalf("the same shape twice: %s", body)
+	}
+	// Anything that is not an outline (a value where a type name belongs) is dropped.
+	if _, body := h.do("POST", "/api/v1/shapes", "web:alice", `{"shapes":[{"where":"x","shape":{"text":"the user's secret prompt"}}]}`); !strings.Contains(body, `"recorded":0`) {
+		t.Fatalf("content was accepted as a shape: %s", body)
+	}
+	if _, body := h.do("GET", "/api/v1/shapes", "web:bob", ""); strings.Contains(body, "hologram") {
+		t.Fatalf("bob sees alice's shapes: %s", body)
+	}
+}
