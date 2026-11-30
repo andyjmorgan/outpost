@@ -37,3 +37,34 @@ func TestEffectsNeverBlockACommand(t *testing.T) {
 		r.must(r.cmd(id, "session.rename", map[string]any{"title": "still answering"}))
 	})
 }
+
+// A retry that arrives while the first attempt is still being decided gets the first's result,
+// not a refusal over what the first attempt did.
+func TestConcurrentRetriesGetTheFirstResult(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("first")
+	twice := func(cmd Command) {
+		t.Helper()
+		type result struct {
+			seq int64
+			err error
+		}
+		out := make(chan result, 2)
+		for range 2 {
+			go func() {
+				seq, err := r.svc.Execute(r.ctx, cmd)
+				out <- result{seq, err}
+			}()
+		}
+		a, b := <-out, <-out
+		if a.err != nil || b.err != nil || a.seq != b.seq {
+			t.Fatalf("%s sent twice at once: %d %v, %d %v", cmd.Op, a.seq, a.err, b.seq, b.err)
+		}
+	}
+	for n := range 20 {
+		send := body(map[string]any{"text": "again", "messageId": "msg-" + string(rune('a'+n))})
+		twice(Command{ID: "send-" + string(rune('a'+n)), SessionID: id, Op: "turn.send", Args: send})
+		start := body(map[string]any{"sessionId": "ses-fixed-" + string(rune('a'+n)), "harness": "fake", "cwd": "/work"})
+		twice(Command{ID: "start-" + string(rune('a'+n)), Op: "session.start", Args: start})
+	}
+}

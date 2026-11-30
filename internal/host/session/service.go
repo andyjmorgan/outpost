@@ -39,6 +39,10 @@ type Service struct {
 	mu   sync.Mutex
 	live map[string]*live
 
+	// commands holds one lock per command id in progress, so a retry that arrives while the
+	// first attempt is still running waits for it and then gets its result.
+	commands keyed
+
 	// closing is set when the agent is shutting down. What its processes report as they are
 	// killed is not recorded, so the turns they were in are still marked running for Recover.
 	closing atomic.Bool
@@ -96,6 +100,41 @@ func (q *queue) run() {
 			q.mu.Unlock()
 			f()
 		}
+	}
+}
+
+// keyed is a lock per key, kept only while someone holds or waits for it.
+type keyed struct {
+	mu    sync.Mutex
+	locks map[string]*keyedLock
+}
+
+type keyedLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lock takes key's lock and returns the function that releases it.
+func (k *keyed) lock(key string) func() {
+	k.mu.Lock()
+	if k.locks == nil {
+		k.locks = map[string]*keyedLock{}
+	}
+	kl := k.locks[key]
+	if kl == nil {
+		kl = &keyedLock{}
+		k.locks[key] = kl
+	}
+	kl.refs++
+	k.mu.Unlock()
+	kl.mu.Lock()
+	return func() {
+		kl.mu.Unlock()
+		k.mu.Lock()
+		if kl.refs--; kl.refs == 0 {
+			delete(k.locks, key)
+		}
+		k.mu.Unlock()
 	}
 }
 
@@ -158,6 +197,9 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 	if cmd.ID == "" || cmd.Op == "" {
 		return 0, errf("invalid", "a command needs an id and an op")
 	}
+	// Two attempts of one command never run side by side: the second would miss the first's
+	// receipt and be refused over what the first had just done ("already in use").
+	defer s.commands.lock(cmd.ID)()
 	if r, err := s.store.GetReceipt(ctx, cmd.ID); err != nil {
 		return 0, err
 	} else if r != nil {
