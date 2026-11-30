@@ -10,6 +10,20 @@ export interface Model {
   description?: string
   efforts?: string[]
   default?: boolean
+  /** The full model name this id stands for, when the id is an alias. */
+  resolved?: string
+}
+
+const bare = (id: string) => id.replace(/\[[^\]]*\]$/, '')
+
+/**
+ * The listed model a session is running. A session may report the full name of a model that is
+ * listed under an alias, or with a suffix; with no model of its own it runs the agent's default.
+ */
+export function modelOf(models: Model[] | null | undefined, id: string | null | undefined): Model | undefined {
+  if (!models) return undefined
+  if (!id) return models.find((m) => m.default)
+  return models.find((m) => m.id === id) ?? models.find((m) => m.resolved === id) ?? models.find((m) => bare(m.id) === bare(id) || (m.resolved && bare(m.resolved) === bare(id)))
 }
 
 export interface Models {

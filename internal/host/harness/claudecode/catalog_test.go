@@ -37,8 +37,8 @@ func TestModelsFromInitialize(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []catalog.Model{
-		{ID: "opus", Label: "Opus", Description: "Opus 5.5 · Best for everyday, complex tasks", Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Default: true},
-		{ID: "haiku", Label: "Haiku", Description: "Haiku 5.5 · Fastest for quick answers"},
+		{ID: "opus", Label: "Opus", Description: "Opus 5.5 · Best for everyday, complex tasks", Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Default: true, Resolved: "claude-opus-5-5"},
+		{ID: "haiku", Label: "Haiku", Description: "Haiku 5.5 · Fastest for quick answers", Resolved: "claude-haiku-5-5"},
 	}
 	if !reflect.DeepEqual(models, want) {
 		t.Fatalf("models = %+v", models)

@@ -31,6 +31,9 @@ type Model struct {
 	Description string   `json:"description,omitempty"`
 	Efforts     []string `json:"efforts,omitempty"`
 	Default     bool     `json:"default,omitempty"`
+	// Resolved is the full model name ID stands for, when ID is an alias. A session reports
+	// the name it is running, which may be this rather than the alias it was asked for.
+	Resolved string `json:"resolved,omitempty"`
 }
 
 // Limit is one usage window of the signed-in account.

@@ -158,7 +158,7 @@ func (b *initBody) models() []catalog.Model {
 			defaultResolved = m.ResolvedModel
 			continue
 		}
-		model := catalog.Model{ID: m.Value, Label: pick(m.DisplayName, m.Value), Description: m.Description, Default: m.Value == "default"}
+		model := catalog.Model{ID: m.Value, Label: pick(m.DisplayName, m.Value), Description: m.Description, Default: m.Value == "default", Resolved: m.ResolvedModel}
 		if m.SupportsEffort {
 			model.Efforts = m.EffortLevels
 		}
@@ -175,7 +175,7 @@ func (b *initBody) models() []catalog.Model {
 		// The default is a model the list does not otherwise offer.
 		for _, m := range b.Models {
 			if m.Value == "default" {
-				d := catalog.Model{ID: m.Value, Label: pick(m.DisplayName, "Default"), Description: m.Description, Default: true}
+				d := catalog.Model{ID: m.Value, Label: pick(m.DisplayName, "Default"), Description: m.Description, Default: true, Resolved: m.ResolvedModel}
 				if m.SupportsEffort {
 					d.Efforts = m.EffortLevels
 				}

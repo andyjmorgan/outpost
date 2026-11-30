@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Pick, Row } from '../components/SettingsList'
-import { listModels, type Model } from '../outpost/catalog'
+import { listModels, modelOf, type Model } from '../outpost/catalog'
 import type { Session } from '../outpost/sessions'
 import { MODES } from './modes'
 
@@ -31,8 +31,8 @@ export function SessionSettings({ hostId, session, onConfigure, onClose }: { hos
   const modes = MODES.filter((m) => session.harness === 'claude' || !m.plan)
   const mode = modeOf(session)
   // The session's model may be one the machine no longer lists, or the agent's own default.
-  const current = models?.find((m) => m.id === session.model) ?? models?.find((m) => !session.model && m.default)
-  const known = !!models?.some((m) => m.id === session.model)
+  const current = modelOf(models, session.model)
+  const known = !!session.model && !!current
   const efforts = current?.efforts ?? []
   return (
     // A panel that flies up over the composer, not a dialog in the middle of the screen: the
@@ -53,7 +53,7 @@ export function SessionSettings({ hostId, session, onConfigure, onClose }: { hos
           <Row label="Model">
             <Pick
               label="Model"
-              value={session.model ?? ''}
+              value={session.model ? (current?.id ?? session.model) : ''}
               disabled={!models}
               onChange={(model) => model && onConfigure({ model })}
               options={[...(session.model && !known ? [[session.model, session.model] as [string, string]] : []), ...(!session.model ? [['', 'Default'] as [string, string]] : []), ...(models ?? []).map((m) => [m.id, m.label] as [string, string])]}
