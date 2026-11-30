@@ -11,9 +11,9 @@ import (
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
-func grantParams(key noiseKey, scopes []string, expires time.Time, idle time.Duration) peer.GrantParams {
+func grantParams(key noiseKey, scopes []string, lifetime, idle time.Duration) peer.GrantParams {
 	return peer.GrantParams{PublicKey: hex.EncodeToString(key.Public), ID: "sid-1", Name: "Claude (MCP)", Scopes: scopes,
-		ExpiresAt: expires, IdleSeconds: int64(idle / time.Second)}
+		LifetimeSeconds: int64(lifetime / time.Second), IdleSeconds: int64(idle / time.Second)}
 }
 
 // A browser hands a service a time-boxed key. The service can use it within its scopes, cannot
@@ -32,22 +32,24 @@ func TestABrowserGrantsAServiceATimeBoxedKey(t *testing.T) {
 	}
 	// Limits are the machine's, not the browser's.
 	for name, p := range map[string]peer.GrantParams{
-		"admin scope":   grantParams(svc, []string{peer.ScopeAdmin}, time.Now().Add(time.Hour), time.Hour),
-		"files scope":   grantParams(svc, []string{peer.ScopeView, peer.ScopeFiles}, time.Now().Add(time.Hour), time.Hour),
-		"past expiry":   grantParams(svc, []string{peer.ScopeView}, time.Now().Add(-time.Minute), time.Hour),
-		"too long":      grantParams(svc, []string{peer.ScopeView}, time.Now().Add(100*24*time.Hour), time.Hour),
-		"idle too long": grantParams(svc, []string{peer.ScopeView}, time.Now().Add(time.Hour), 31*24*time.Hour),
+		"admin scope":   grantParams(svc, []string{peer.ScopeAdmin}, time.Hour, time.Hour),
+		"files scope":   grantParams(svc, []string{peer.ScopeView, peer.ScopeFiles}, time.Hour, time.Hour),
+		"past expiry":   grantParams(svc, []string{peer.ScopeView}, -time.Minute, time.Hour),
+		"too long":      grantParams(svc, []string{peer.ScopeView}, 100*24*time.Hour, time.Hour),
+		"idle too long": grantParams(svc, []string{peer.ScopeView}, time.Hour, 31*24*time.Hour),
 	} {
 		if err := b.Call(r.ctx, peer.MethodGrantsAdd, p, nil); err == nil {
 			t.Fatalf("%s: granted", name)
 		}
 	}
 	// A browser's key cannot be turned into a grant.
-	if err := b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(browser, []string{peer.ScopeView}, time.Now().Add(time.Hour), time.Hour), nil); err == nil {
+	if err := b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(browser, []string{peer.ScopeView}, time.Hour, time.Hour), nil); err == nil {
 		t.Fatal("a browser key was turned into a grant")
 	}
 
-	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, time.Now().Add(time.Hour), time.Hour), nil))
+	// The longest option is counted on the machine's clock, so skew cannot push it over.
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, peer.MaxGrantLifetime, time.Hour), nil))
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, time.Hour, time.Hour), nil))
 	s, err := r.dial(svc, "KK")
 	must(t, err)
 	var info struct{ Scopes []string }
@@ -66,7 +68,7 @@ func TestABrowserGrantsAServiceATimeBoxedKey(t *testing.T) {
 		t.Fatalf("a view grant could steer: %v", err)
 	}
 	// A grant cannot manage grants, so it cannot extend itself.
-	if err := s.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, time.Now().Add(80*24*time.Hour), time.Hour), nil); code(err) != peer.CodeForbidden {
+	if err := s.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, 80*24*time.Hour, time.Hour), nil); code(err) != peer.CodeForbidden {
 		t.Fatalf("a grant extended itself: %v", err)
 	}
 	var list struct{ Grants []peer.Record }
@@ -76,10 +78,10 @@ func TestABrowserGrantsAServiceATimeBoxedKey(t *testing.T) {
 	}
 
 	// Replacing a grant with less ends the channels opened under the old one.
-	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView, peer.ScopeSteer}, time.Now().Add(time.Hour), time.Hour), nil))
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView, peer.ScopeSteer}, time.Hour, time.Hour), nil))
 	wide, err := r.dial(svc, "KK")
 	must(t, err)
-	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, time.Now().Add(time.Hour), time.Hour), nil))
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, time.Hour, time.Hour), nil))
 	select {
 	case <-wide.Done():
 	case <-time.After(5 * time.Second):
@@ -103,7 +105,7 @@ func TestABrowserGrantsAServiceATimeBoxedKey(t *testing.T) {
 	}
 
 	// The hard limit: the channel closes when it passes, and the key is forgotten.
-	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, time.Now().Add(1500*time.Millisecond), time.Hour), nil))
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, 2*time.Second, time.Hour), nil))
 	s, err = r.dial(svc, "KK")
 	must(t, err)
 	select {

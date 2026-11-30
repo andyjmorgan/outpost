@@ -532,6 +532,8 @@ for (const engine of engines) {
     await page.getByRole('heading', { name: 'Allow Claude (MCP)?' }).waitFor()
     await page.getByRole('button', { name: /Approve on 1 machine/ }).click()
     await page.getByText('Approved', { exact: true }).waitFor()
+    // The list of grants refreshes after the approval shows: wait for its row.
+    await page.getByText(/Claude \(MCP\) on /).waitFor()
     ok('a service key is granted on the machine', (await page.getByText(/Claude \(MCP\) on /).count()) === 1 && (await page.getByText(/view · until/).count()) === 1)
     if (shots) await shot('10-grant')
     await page.getByRole('button', { name: 'Revoke' }).click()

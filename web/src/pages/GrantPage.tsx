@@ -110,7 +110,6 @@ export function GrantPage() {
     if (!ask || !hosts) return
     setBusy(true)
     const gen = generation.current
-    const expiresAt = new Date(Date.now() + Number(limit) * 1000).toISOString()
     const next: Record<string, string> = {}
     await Promise.all(
       [...picked].map(async (hostId) => {
@@ -121,7 +120,7 @@ export function GrantPage() {
             id: ask.id,
             name: ask.name,
             scopes: steer ? ['view', 'steer'] : ['view'],
-            expiresAt,
+            lifetimeSeconds: Number(limit),
             idleSeconds: Number(idle),
           })
           next[hostId] = 'ok'

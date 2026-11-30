@@ -110,7 +110,7 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	must(t, err)
 	defer b.Close()
 	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: hex.EncodeToString(key.Public), ID: who.GrantID, Name: "Claude (MCP)",
-		Scopes: []string{peer.ScopeView}, ExpiresAt: time.Now().Add(time.Hour), IdleSeconds: 3600}, nil))
+		Scopes: []string{peer.ScopeView}, LifetimeSeconds: 3600, IdleSeconds: 3600}, nil))
 
 	ms = callTool[mcpserver.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
 	if m := ms.Machines[0]; m.Access != mcpserver.AccessGranted || len(m.Scopes) != 1 || m.Scopes[0] != peer.ScopeView || ms.ApproveURL != "" {

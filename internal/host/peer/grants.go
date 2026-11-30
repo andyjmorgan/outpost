@@ -44,12 +44,14 @@ var GrantMethods = map[string]bool{
 
 // GrantParams is grants.add's request.
 type GrantParams struct {
-	PublicKey   string    `json:"publicKey"` // hex X25519
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Scopes      []string  `json:"scopes"`
-	ExpiresAt   time.Time `json:"expiresAt"`
-	IdleSeconds int64     `json:"idleSeconds"`
+	PublicKey string   `json:"publicKey"` // hex X25519
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Scopes    []string `json:"scopes"`
+	// LifetimeSeconds is the hard limit from now, on the machine's clock: a deadline from the
+	// browser would be off by the two clocks' difference.
+	LifetimeSeconds int64 `json:"lifetimeSeconds"`
+	IdleSeconds     int64 `json:"idleSeconds"`
 }
 
 // grants answers grants.add, grants.list and grants.revoke. Only an owner's browser holding
@@ -95,6 +97,7 @@ func (p *Peer) grants(msg *wire.Message) {
 		pub, herr := hex.DecodeString(params.PublicKey)
 		now := time.Now()
 		idle := time.Duration(params.IdleSeconds) * time.Second
+		lifetime := time.Duration(params.LifetimeSeconds) * time.Second
 		var bad *wire.Error
 		switch {
 		case herr != nil || len(pub) != 32:
@@ -103,8 +106,8 @@ func (p *Peer) grants(msg *wire.Message) {
 			bad = wire.Errorf(codeInvalidParams, "id is required (at most 200 characters)")
 		case len(params.Scopes) == 0 || slices.ContainsFunc(params.Scopes, func(s string) bool { return !slices.Contains(GrantableScopes, s) }):
 			bad = wire.Errorf(codeInvalidParams, "a grant may only carry the scopes %v", GrantableScopes)
-		case !params.ExpiresAt.After(now) || params.ExpiresAt.After(now.Add(MaxGrantLifetime)):
-			bad = wire.Errorf(codeInvalidParams, "expiresAt must be in the next %d days", int(MaxGrantLifetime.Hours()/24))
+		case lifetime <= 0 || lifetime > MaxGrantLifetime:
+			bad = wire.Errorf(codeInvalidParams, "lifetimeSeconds must be between 1 and %d", int(MaxGrantLifetime.Seconds()))
 		case idle < MinGrantIdle || idle > MaxGrantIdle:
 			bad = wire.Errorf(codeInvalidParams, "idleSeconds must be between %d and %d", int(MinGrantIdle.Seconds()), int(MaxGrantIdle.Seconds()))
 		}
@@ -125,7 +128,7 @@ func (p *Peer) grants(msg *wire.Message) {
 			name = "Delegated key"
 		}
 		r, err := t.Store.AddGrant(clientID, pub, name, slices.Clone(params.Scopes), Grant{
-			ID: params.ID, ExpiresAt: params.ExpiresAt.UTC(), IdleSeconds: params.IdleSeconds, By: rec.ClientID})
+			ID: params.ID, ExpiresAt: now.Add(lifetime).UTC(), IdleSeconds: params.IdleSeconds, By: rec.ClientID})
 		if err != nil {
 			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
 			return

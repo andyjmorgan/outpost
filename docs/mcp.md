@@ -45,7 +45,7 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 
 | Call | Does |
 |---|---|
-| `grants.add { publicKey, id, name, scopes, expiresAt, idleSeconds }` | Trust a service key until its limits. Again replaces it. |
+| `grants.add { publicKey, id, name, scopes, lifetimeSeconds, idleSeconds }` | Trust a service key until its limits. Again replaces it. |
 | `grants.list` | The live grants. |
 | `grants.revoke { clientId }` | Forget one and close its channels. |
 
