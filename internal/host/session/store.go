@@ -247,6 +247,10 @@ func (s *Store) Turns(ctx context.Context, sessionID string) ([]*Turn, error) {
 	return queryPayloads[Turn](ctx, s.db, `SELECT payload FROM turns WHERE session_id = ? ORDER BY ordinal`, sessionID)
 }
 
+func (s *Store) TurnsWithStatus(ctx context.Context, sessionID, status string) ([]*Turn, error) {
+	return queryPayloads[Turn](ctx, s.db, `SELECT payload FROM turns WHERE session_id = ? AND status = ? ORDER BY ordinal`, sessionID, status)
+}
+
 // Items returns up to limit items with ordinal below before (0: the newest), oldest first.
 func (s *Store) Items(ctx context.Context, sessionID string, before, limit int) ([]*Item, error) {
 	if before <= 0 {

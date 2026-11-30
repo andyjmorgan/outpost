@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -535,5 +536,100 @@ func TestSessionCommands(t *testing.T) {
 	}
 	if _, err := r.cmd(id, "turn.send", map[string]any{"text": "hi"}); code(err) != "not_found" {
 		t.Fatalf("a message to a deleted session: %v", err)
+	}
+}
+
+// A long session is opened at its newest end and read backwards, a bounded window at a time.
+func TestAHugeSessionOpensAtTheEndAndPagesBackwards(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("turn 1")
+	const turns, perTurn = 30, 20
+	for n := 1; n <= turns; n++ {
+		if n > 1 {
+			r.must(r.cmd(id, "turn.send", map[string]any{"text": "next"}))
+		}
+		rt := r.untilCalls(n)
+		rt.events <- AdapterEvent{Kind: EventTurnStarted}
+		for i := 0; i < perTurn; i++ {
+			key := "t" + string(rune('A'+n)) + string(rune('a'+i))
+			rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: key, Type: "command", Status: ItemCompleted, Body: body(map[string]string{"output": "ok"})}}
+		}
+		rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+		want := n
+		r.until(id, "the turn to end", func(s *Session) bool {
+			done, _ := r.store.TurnsWithStatus(r.ctx, id, TurnCompleted)
+			return s.Status == StatusIdle && len(done) == want
+		})
+	}
+	total := turns * (perTurn + 1) // each turn has its prompt
+
+	sub, snap, _, err := r.svc.Subscribe(r.ctx, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.Close()
+	if len(snap.Items) != windowItems || !snap.HasMore {
+		t.Fatalf("the snapshot holds %d items, more=%v", len(snap.Items), snap.HasMore)
+	}
+	if last := snap.Items[len(snap.Items)-1].Ordinal; last != total {
+		t.Fatalf("the snapshot ends at item %d of %d", last, total)
+	}
+	if len(snap.Turns) >= turns {
+		t.Fatalf("the snapshot carries %d turns for a %d-item window", len(snap.Turns), len(snap.Items))
+	}
+	for _, item := range snap.Items {
+		found := false
+		for _, turn := range snap.Turns {
+			found = found || turn.ID == item.TurnID
+		}
+		if !found {
+			t.Fatalf("item %d's turn is not in the snapshot", item.Ordinal)
+		}
+	}
+
+	// Scroll up to the very first message, a page at a time, with no gaps or repeats.
+	seen, before, pages := len(snap.Items), snap.Items[0].Ordinal, 0
+	for more := snap.HasMore; more; pages++ {
+		p, err := r.svc.Page(r.ctx, id, before, 150)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Items) == 0 || len(p.Items) > 150 || p.Items[len(p.Items)-1].Ordinal != before-1 {
+			t.Fatalf("page before %d: %d items ending at %d", before, len(p.Items), p.Items[len(p.Items)-1].Ordinal)
+		}
+		seen, before, more = seen+len(p.Items), p.Items[0].Ordinal, p.HasMore
+	}
+	if seen != total || before != 1 {
+		t.Fatalf("paging reached item %d having seen %d of %d", before, seen, total)
+	}
+
+	// The window is bounded by size as well as count.
+	big := newRig(t, false)
+	bid := big.start("big")
+	rt := big.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	chunk := strings.Repeat("x", 200<<10)
+	for i := 0; i < 12; i++ {
+		rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "big" + string(rune('a'+i)), Type: "command", Status: ItemCompleted, Body: body(map[string]string{"output": chunk})}}
+	}
+	// One item far over the limit is recorded as omitted, not stored.
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "huge", Type: "command", Status: ItemCompleted, Body: body(map[string]string{"output": strings.Repeat("y", 2<<20)})}}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	big.until(bid, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	sub, snap, _, err = big.svc.Subscribe(big.ctx, bid, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.Close()
+	size := 0
+	for _, item := range snap.Items {
+		size += len(item.Body)
+	}
+	if size > windowBytes+MaxItemBody || !snap.HasMore || len(snap.Items) >= 14 {
+		t.Fatalf("a snapshot of %d items is %d bytes, more=%v", len(snap.Items), size, snap.HasMore)
+	}
+	huge, _ := big.store.ItemByNative(big.ctx, bid, "huge")
+	if len(huge.Body) > 1024 {
+		t.Fatalf("an oversized item was stored whole: %d bytes", len(huge.Body))
 	}
 }
