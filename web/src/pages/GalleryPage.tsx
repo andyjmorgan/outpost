@@ -54,7 +54,7 @@ sequenceDiagram
 \`\`\`
 
 \`\`\`svg
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80"><rect x="8" y="20" width="90" height="40" rx="4" fill="none" stroke="#ad9463" stroke-width="2"/><text x="53" y="45" text-anchor="middle" font-size="12" fill="#ad9463">Browser</text><path d="M98 40h44" stroke="#78a0be" stroke-width="2"/><rect x="142" y="20" width="90" height="40" rx="4" fill="none" stroke="#78a0be" stroke-width="2"/><text x="187" y="45" text-anchor="middle" font-size="12" fill="#78a0be">Machine</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80"><rect x="8" y="20" width="90" height="40" rx="4" fill="none" stroke="#76947d" stroke-width="2"/><text x="53" y="45" text-anchor="middle" font-size="12" fill="#76947d">Browser</text><path d="M98 40h44" stroke="#78a0be" stroke-width="2"/><rect x="142" y="20" width="90" height="40" rx="4" fill="none" stroke="#78a0be" stroke-width="2"/><text x="187" y="45" text-anchor="middle" font-size="12" fill="#78a0be">Machine</text></svg>
 \`\`\``
 
 const SHAPES: { title: string; note: string; items: Item[] }[] = [

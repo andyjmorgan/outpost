@@ -10,9 +10,7 @@
 /* andrewmorgan.ai brand tokens (Obsidian: Projects/Andrewmorgan.ai/Brand & Style Guide), shared
    with the sandbox and chalk. Sage is the identity colour; status hues are desaturated so they
    never compete with it. The light theme is warm off-white, the dark theme graphite. */
-/* Outpost's accent is the Brass of its mark (#887344 → #AD9463), in place of the family's Sage.
-   The light value is a shade deeper than the mark so white text on it, and it as text on the
-   page, both clear 4.5:1. */
+/* The accent is the family's Sage, in the values mesh uses. */
 :root {
   --background: #f5f7f4;
   --foreground: #172033;
@@ -25,9 +23,9 @@
   --border-strong: #c3ccc5;
   --muted-foreground: #56635d;
   --faint-foreground: #7b867f;
-  --accent: #7f6b3d;
-  --accent-strong: #6a5830;
-  --accent-subtle: #efeadc;
+  --accent: #4f735d;
+  --accent-strong: #42634f;
+  --accent-subtle: #e5ece7;
   --on-accent: #ffffff;
   --success: #39755c;
   --warning: #9a6b2f;
@@ -48,9 +46,9 @@
   --border-strong: #39453f;
   --muted-foreground: #aab4ae;
   --faint-foreground: #7e8983;
-  --accent: #ad9463;
-  --accent-strong: #bca679;
-  --accent-subtle: #2b2517;
+  --accent: #76947d;
+  --accent-strong: #86a18d;
+  --accent-subtle: #1e3026;
   --on-accent: #111821;
   --success: #69a487;
   --warning: #c99a5a;

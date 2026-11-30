@@ -42,12 +42,12 @@ const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-le
 const SUB_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
 
 /** Under Activity on a desktop: the ten sessions still in play, each agent's mark showing what it is doing. */
-function CurrentSessions({ collapsed }: { collapsed: boolean }) {
+function CurrentSessions({ collapsed, onOpen }: { collapsed: boolean; onOpen: () => void }) {
   const { rows } = useActivity()
   const current = rows.filter((r) => !r.session.archivedAt).slice(0, 10)
   if (current.length === 0) return null
   return (
-    <div data-current-sessions className="hidden space-y-px md:block">
+    <div data-current-sessions className="space-y-px">
       {current.map((r) => {
         const st = sessionState(r.session)
         return (
@@ -56,11 +56,12 @@ function CurrentSessions({ collapsed }: { collapsed: boolean }) {
             to={`/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`}
             title={`${r.title} · ${st.label} · ${r.machine}`}
             aria-label={r.title}
+            onClick={onOpen}
             data-state={r.session.status}
-            className={({ isActive }) => cn(SUB, collapsed && 'justify-center px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
+            className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
           >
             <HarnessIcon harness={r.session.harness} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={RING[st.tone]} />
-            {!collapsed && <span className="truncate">{r.title}</span>}
+            <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
           </NavLink>
         )
       })}
@@ -186,7 +187,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
             <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
           </NavLink>
-          <CurrentSessions collapsed={collapsed} />
+          <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           <Terminals collapsed={collapsed} />
         </nav>
         <SidebarUsage collapsed={collapsed} />

@@ -30,7 +30,7 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
         lineHeight: 1.25,
         cursorBlink: true,
         scrollback: 5000,
-        theme: { background: '#0b0f13', foreground: '#d7ddd8', cursor: v('--accent') || '#ad9463', selectionBackground: '#39453f' },
+        theme: { background: '#0b0f13', foreground: '#d7ddd8', cursor: v('--accent') || '#76947d', selectionBackground: '#39453f' },
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
