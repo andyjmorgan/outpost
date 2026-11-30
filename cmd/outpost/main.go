@@ -23,7 +23,7 @@ func main() {
 
 	s := &server.Server{Logf: log.Printf}
 	if *web != "" {
-		s.Web = http.FileServer(http.Dir(*web))
+		s.Web = server.WebApp(*web)
 	}
 	switch {
 	case *dev:
