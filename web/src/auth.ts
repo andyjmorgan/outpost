@@ -85,7 +85,7 @@ export async function keyNonce(): Promise<string> {
 export async function login(returnTo?: string, idp?: string) {
   await manager?.signinRedirect({
     nonce: await keyNonce(),
-    state: { returnTo: returnTo ?? location.pathname + location.search },
+    state: { returnTo: returnTo ?? location.pathname + location.search + location.hash },
     extraQueryParams: idp ? { kc_idp_hint: idp } : {},
   })
 }

@@ -115,6 +115,9 @@ func (p *Peer) grants(msg *wire.Message) {
 			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
 			return
 		}
+		// A replaced grant may carry less than before: channels opened under the old one end,
+		// and reconnect under the new one.
+		t.closeClient(clientID, sc.ReasonRevoked)
 		t.logf("grant %s (%s, %v) added by %s until %s", clientID, name, r.Scopes, rec.ClientID, r.Grant.ExpiresAt.Format(time.RFC3339))
 		p.ep.Answer(msg, map[string]any{"grant": r}, nil)
 	}

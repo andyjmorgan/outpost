@@ -69,6 +69,22 @@ func TestABrowserGrantsAServiceATimeBoxedKey(t *testing.T) {
 		t.Fatalf("grants.list: %+v", list)
 	}
 
+	// Replacing a grant with less ends the channels opened under the old one.
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView, peer.ScopeSteer}, time.Now().Add(time.Hour), time.Hour), nil))
+	wide, err := r.dial(svc, "KK")
+	must(t, err)
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, grantParams(svc, []string{peer.ScopeView}, time.Now().Add(time.Hour), time.Hour), nil))
+	select {
+	case <-wide.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a channel kept the steer scope after its grant was narrowed")
+	}
+	s, err = r.dial(svc, "KK")
+	must(t, err)
+	if err := s.Call(r.ctx, wire.MethodClaudeSpawn, wire.ClaudeSpawnParams{Cwd: "work"}, nil); code(err) != peer.CodeForbidden {
+		t.Fatalf("the narrowed grant could steer: %v", err)
+	}
+
 	// Revoking ends the open channel and refuses the next.
 	must(t, b.Call(r.ctx, peer.MethodGrantsRevoke, map[string]string{"clientId": sc.ClientID(svc.Public)}, nil))
 	select {

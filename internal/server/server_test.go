@@ -29,6 +29,7 @@ func (tokenAuth) split(token, kind string) (string, error) {
 }
 func (a tokenAuth) HostToken(_ context.Context, t string) (string, error)   { return a.split(t, "host") }
 func (a tokenAuth) ClientToken(_ context.Context, t string) (string, error) { return a.split(t, "web") }
+func (a tokenAuth) RelayToken(_ context.Context, t string) (string, error)  { return a.split(t, "web") }
 func (tokenAuth) Public() PublicConfig {
 	return PublicConfig{Issuer: "https://issuer.example", ClientID: "outpost"}
 }
@@ -275,19 +276,46 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		t.Error("a browser token was accepted as a host")
 	}
 
-	// A token from claude.ai's on-the-fly client is refused until other clients are accepted,
-	// and a host agent's token is refused as a client either way.
+	// A token from claude.ai's on-the-fly client is refused until other clients are accepted;
+	// then it may list machines and open sockets, and nothing else. A host agent's token is
+	// refused as a client either way.
 	dcr := mint(key, issuer, "outpost", "dcr-3f9a", "alice", soon)
-	if _, err := auth.ClientToken(ctx, dcr); err == nil {
+	if _, err := auth.RelayToken(ctx, dcr); err == nil {
 		t.Fatal("another client's token was accepted by default")
 	}
 	auth.OtherClients = true
-	if owner, err := auth.ClientToken(ctx, dcr); err != nil || owner != "alice" {
+	if owner, err := auth.RelayToken(ctx, dcr); err != nil || owner != "alice" {
 		t.Fatalf("another client's token with OtherClients: %q %v", owner, err)
 	}
-	if _, err := auth.ClientToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
+	if _, err := auth.ClientToken(ctx, dcr); err == nil {
+		t.Fatal("another client's token was accepted for account changes")
+	}
+	if _, err := auth.RelayToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
 		t.Fatal("a host token was accepted as a client with OtherClients")
 	}
+	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}}).Handler())
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/v1/hosts", 200},
+		{"POST", "/api/v1/ws-ticket", 200},
+		{"DELETE", "/api/v1/devices/m1", 401},
+		{"PUT", "/api/v1/preferences", 401},
+		{"GET", "/api/v1/preferences", 401},
+	} {
+		req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer "+dcr)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("another client's token on %s %s: %d, want %d", c.method, c.path, resp.StatusCode, c.want)
+		}
+	}
+	otherAPI.Close()
 	auth.OtherClients = false
 
 	// The web client's exchanges go through this server, and only its own two grants do.

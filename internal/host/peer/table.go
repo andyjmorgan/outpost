@@ -180,14 +180,19 @@ func (t *Table) sweep(ctx context.Context) {
 // Revoke removes a key and closes its channels now.
 func (t *Table) Revoke(clientID string) error {
 	_, err := t.Store.Revoke(clientID)
+	t.closeClient(clientID, sc.ReasonRevoked)
+	return err
+}
+
+// closeClient ends every open channel of one key.
+func (t *Table) closeClient(clientID, reason string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, p := range t.peers {
 		if p.clientID == clientID {
-			p.close(sc.ReasonRevoked)
+			p.close(reason)
 		}
 	}
-	return err
 }
 
 // Notify sends a notification to every trusted browser holding scope (a login link, say).

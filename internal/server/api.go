@@ -39,6 +39,17 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// relayClient authenticates a request that only lists machines or opens a socket: the web
+// client, or the MCP service forwarding another client's token when the server allows it.
+func (s *Server) relayClient(w http.ResponseWriter, r *http.Request) (string, bool) {
+	owner, err := s.Auth.RelayToken(r.Context(), bearer(r))
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return "", false
+	}
+	return owner, true
+}
+
 // client authenticates a browser request by its bearer token.
 func (s *Server) client(w http.ResponseWriter, r *http.Request) (string, bool) {
 	owner, err := s.Auth.ClientToken(r.Context(), bearer(r))
@@ -50,7 +61,7 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
-	owner, ok := s.client(w, r)
+	owner, ok := s.relayClient(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +174,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
-	owner, ok := s.client(w, r)
+	owner, ok := s.relayClient(w, r)
 	if !ok {
 		return
 	}

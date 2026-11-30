@@ -18,8 +18,11 @@ import (
 type Authenticator interface {
 	// HostToken validates a token presented by a host agent.
 	HostToken(ctx context.Context, token string) (owner string, err error)
-	// ClientToken validates a token presented by a browser or other client.
+	// ClientToken validates a token presented by the web client.
 	ClientToken(ctx context.Context, token string) (owner string, err error)
+	// RelayToken validates a token for listing machines and opening a socket: the web client's,
+	// or another client's when the server accepts them (the MCP service). Nothing else.
+	RelayToken(ctx context.Context, token string) (owner string, err error)
 	// Public is what the web client needs to start a sign-in (served without authentication).
 	Public() PublicConfig
 }
@@ -49,6 +52,7 @@ type DevAuth struct{}
 
 func (DevAuth) HostToken(context.Context, string) (string, error)   { return "dev", nil }
 func (DevAuth) ClientToken(context.Context, string) (string, error) { return "dev", nil }
+func (DevAuth) RelayToken(context.Context, string) (string, error)  { return "dev", nil }
 func (DevAuth) Public() PublicConfig                                { return PublicConfig{Dev: true} }
 
 // OIDCAuth validates access tokens from one OpenID Connect issuer (Keycloak in the lab).
@@ -60,10 +64,11 @@ type OIDCAuth struct {
 	Audience     string
 	WebClientID  string
 	HostClientID string
-	// OtherClients accepts user tokens issued to any client but the host agents' one, as
-	// clients. The MCP service forwards claude.ai's token, and claude.ai registers its client
-	// on the fly, so its id is not known in advance. Routing is all such a token buys: a machine
-	// still only talks to a key it trusts.
+	// OtherClients accepts user tokens issued to any client but the host agents' one, for
+	// listing machines and opening sockets only (RelayToken). The MCP service forwards claude.ai's
+	// token, and claude.ai registers its client on the fly, so its id is not known in advance.
+	// Routing is all such a token buys: a machine still only talks to a key it trusts, and account
+	// changes (removing a machine, preferences) stay with the web client.
 	OtherClients bool
 
 	verifier   *oidc.IDTokenVerifier
@@ -122,6 +127,10 @@ func (a *OIDCAuth) HostToken(ctx context.Context, token string) (string, error) 
 }
 
 func (a *OIDCAuth) ClientToken(ctx context.Context, token string) (string, error) {
+	return a.verify(ctx, token, a.WebClientID)
+}
+
+func (a *OIDCAuth) RelayToken(ctx context.Context, token string) (string, error) {
 	if a.OtherClients {
 		return a.verifyAny(ctx, token, func(azp string) bool { return azp != "" && azp != a.HostClientID }, a.WebClientID)
 	}
