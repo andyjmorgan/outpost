@@ -1,8 +1,8 @@
 // Drives the built web client in real browsers against the real server and host agent, with a
 // fake `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
-import { spawn } from 'node:child_process'
-import { mkdtempSync, mkdirSync } from 'node:fs'
+import { spawn, execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
@@ -20,6 +20,14 @@ const port = await new Promise((res) => {
 const base = `http://127.0.0.1:${port}`
 const home = mkdtempSync(join(tmpdir(), 'outpost-e2e-'))
 mkdirSync(join(home, 'work'))
+// A real git repository, for the worktree option.
+const repo = join(home, 'repo')
+mkdirSync(repo)
+writeFileSync(join(repo, 'README.md'), 'hello\n')
+const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args])
+git('init', '-q', '-b', 'main')
+git('add', '.')
+git('commit', '-q', '-m', 'first')
 const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), PATH: `${join(root, 'web/tests/fakebin')}:/usr/bin:/bin` }
 const procs = [
   spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: 'ignore' }),
@@ -43,26 +51,32 @@ for (const engine of engines) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`) }))
   try {
-    // The machine is simply there. Opening it sets up the secure channel with nothing to do.
+    // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
+    await page.getByRole('heading', { name: 'Sessions' }).waitFor()
+    await page.getByText(/No sessions yet|\d+ running/).first().waitFor()
+    ok('sessions are the home screen', page.url().endsWith('/sessions'))
+    await shot('1-sessions-empty')
+    await page.getByRole('link', { name: 'Machines' }).click()
     await page.getByText('1 of 1 online').waitFor()
-    await shot('1-machines')
     await page.getByRole('button', { name: 'Add a machine' }).click()
     await page.getByText(`curl -fsSL ${base}/install.sh | sh`).waitFor()
     ok('adding a machine is one command', true)
-    await shot('2-add-machine')
     await page.getByRole('button', { name: 'Done' }).click()
-    await page.getByText('Online', { exact: true }).click()
-    await page.getByRole('button', { name: 'New session' }).waitFor()
-    await page.getByText(/\d+ sessions?/).waitFor()
-    ok('opening a machine connects with no extra step', /\/machines\/dev-/.test(page.url()))
-    await shot('3-machine')
+    await page.getByRole('link', { name: 'Sessions' }).click()
 
+    // New session: the machine is already chosen, the agent is detected, and the folder is
+    // picked by browsing the machine, not by typing a path.
     await page.getByRole('button', { name: 'New session' }).click()
-    await page.locator('[role=dialog] input').fill(join(home, 'work'))
-    await page.getByRole('button', { name: 'Start' }).click()
-    await page.getByPlaceholder('Message Claude…').fill('what is in this folder?')
-    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
+    ok('the dialog shows the machine and the agent installed on it', (await page.getByRole('radio', { name: /Codex/ }).isDisabled()))
+    await page.getByLabel('Folder', { exact: true }).fill(home)
+    await page.getByRole('button', { name: 'work', exact: true }).click()
+    await page.getByText(/Starts in/).filter({ hasText: '/work' }).waitFor()
+    await page.getByRole('radio', { name: 'Accept edits' }).click()
+    await page.getByLabel('First prompt').fill('what is in this folder?')
+    await shot('3b-new-session')
+    await page.getByRole('button', { name: 'Create' }).click()
     await page.getByText('I will check that: what is in this folder?').waitFor()
     await page.getByText('Claude wants to use').waitFor()
     await page.getByText('Needs you').waitFor()
@@ -81,22 +95,43 @@ for (const engine of engines) {
     await page.getByText('Understood, I will not run it.').waitFor()
     ok('a denied tool call is not run', true)
 
-    // Reload: the key and pairing survive, and the session is rejoined.
+    // A session in a new git worktree: the branch and folder are made on the machine.
+    await page.goto(base + '/sessions')
+    await page.getByText(/[1-9]\d* running · \d+ in all/).waitFor()
+    ok('the running session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
+    await shot('5b-sessions')
+    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
+    await page.getByLabel('Folder', { exact: true }).fill(home)
+    await page.getByRole('button', { name: 'repo', exact: true }).click()
+    await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
+    await page.getByLabel('New branch').fill('claude/e2e-' + engine)
+    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByPlaceholder('Message Claude…').waitFor()
+    await page.getByText('Idle').waitFor()
+    ok('a session started in a new git worktree', readdirSync(join(repo, '.claude/worktrees')).includes('e2e-' + engine))
+
+    // Reload: the key survives, and the session is rejoined.
     await page.reload()
     await page.getByPlaceholder('Message Claude…').waitFor()
     await page.getByText('Idle').or(page.getByText('Working')).first().waitFor()
     ok('reload reconnects with the stored key', true)
-    await page.goto(base + '/machines')
-    await page.getByText(/^(?!Unnamed).+/).first().waitFor()
-    ok('the list shows the machine by name, never an id', !(await page.locator('main').innerText()).includes('dev-'))
+    await page.goto(base + '/sessions')
+    await page.getByText(/running/).waitFor()
+    ok('no id is shown anywhere on the home screen', !(await page.locator('main').innerText()).includes('dev-'))
 
     if (shots) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'light'))
-      await page.goto(base + '/machines')
-      await page.getByText('Online', { exact: true }).waitFor()
-      await shot('6-machines-light')
-      await page.setViewportSize({ width: 420, height: 800 })
-      await shot('7-machines-420')
+      await page.goto(base + '/sessions')
+      await page.getByText(/running/).waitFor()
+      await shot('6-sessions-light')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await shot('7-sessions-phone')
+      await page.getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
+      await page.waitForTimeout(500)
+      await shot('8-new-session-phone')
+      await page.keyboard.press('Escape')
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'dark'))
     }
     ok('no page errors', errors.length === 0, errors.join(' | '))

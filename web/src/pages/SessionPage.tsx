@@ -4,7 +4,7 @@ import { ArrowUp, ShieldQuestion, Square, Wrench } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { ClaudeSession, type Item, type SessionState } from '../outpost/claude'
+import { ClaudeSession, type FreshSession, type Item, type SessionState } from '../outpost/claude'
 import type { HostConnection } from '../outpost/connection'
 import { cn } from '../lib'
 import { BackLink } from './MachinePage'
@@ -21,10 +21,9 @@ const states: Record<SessionState, { tone: Tone; label: string }> = {
 export function SessionPage() {
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
   const host = useHost(hostId)
-  const back = `/machines/${encodeURIComponent(hostId)}`
   return (
     <>
-      <BackLink to={back}>{host.status === 'ready' ? (host.info.host.hostname ?? 'Machine') : 'Machine'}</BackLink>
+      <BackLink to="/sessions">Sessions</BackLink>
       {host.status === 'error' && (
         <Callout tone={host.retrying ? 'warning' : 'danger'}>
           {host.message} {host.retrying && 'Trying again.'}
@@ -37,7 +36,7 @@ export function SessionPage() {
 }
 
 function Transcript({ conn, sessionId, canSteer }: { conn: HostConnection; sessionId: string; canSteer: boolean }) {
-  const fresh = (useLocation().state as { fresh?: { cwd: string; permissionMode: string } } | null)?.fresh
+  const fresh = (useLocation().state as { fresh?: FreshSession } | null)?.fresh
   // Only the first connection starts a new session; after a reconnect it is an existing one.
   const started = useRef(false)
   const session = useMemo(() => {

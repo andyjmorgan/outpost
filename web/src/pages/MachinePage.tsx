@@ -3,15 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, MessageSquare, Plus } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { Cell, ListBar, ListCard, ListEmpty, ListHead, ListRow, ListRows, Primary } from '../components/ListCard'
-import { IconTile } from '../components/IconTile'
+import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { Callout } from '../components/Callout'
-import { FormField } from '../components/FormField'
 import { Button } from '../ui/components/button'
-import { Input, inputClassName } from '../ui/components/input'
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { absoluteTime, relativeTime } from '../lib'
 import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
+import { NewSessionDialog } from './NewSessionDialog'
 import { useHost } from './useHost'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
@@ -140,7 +138,7 @@ export function MachinePage() {
             return (
               <ListRow key={s.sessionId} cols={COLS} onClick={() => navigate(`sessions/${s.sessionId}`)}>
                 <div className="flex min-w-0 items-center gap-3">
-                  <IconTile icon={MessageSquare} tone={s.status === 'busy' ? 'info' : 'accent'} />
+                  <HarnessIcon harness="claude" dim={s.status !== 'busy'} />
                   <Primary title={s.name || 'Untitled session'} subtitle={s.sessionId.slice(0, 8)} />
                 </div>
                 <Cell label="Folder">
@@ -161,56 +159,7 @@ export function MachinePage() {
           })}
         </ListRows>
       </ListCard>
-      {creating && (
-        <NewSessionDialog
-          home={h?.home ?? ''}
-          onClose={() => setCreating(false)}
-          onCreate={(fresh) => navigate(`sessions/${crypto.randomUUID()}`, { state: { fresh } })}
-        />
-      )}
+      {creating && <NewSessionDialog initialHostId={hostId} onClose={() => setCreating(false)} />}
     </>
-  )
-}
-
-function NewSessionDialog({ home, onClose, onCreate }: { home: string; onClose: () => void; onCreate: (fresh: { cwd: string; permissionMode: string }) => void }) {
-  const [cwd, setCwd] = useState(home)
-  const [mode, setMode] = useState('default')
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <form
-          className="contents"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (cwd.trim()) onCreate({ cwd: cwd.trim(), permissionMode: mode })
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>New session</DialogTitle>
-            <DialogDescription>Starts Claude Code in a folder on this machine.</DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            <FormField label="Folder" required hint="A path on the machine.">
-              <Input autoFocus className="font-mono text-xs" value={cwd} onChange={(e) => setCwd(e.target.value)} />
-            </FormField>
-            <FormField label="Permissions" hint="Ask: you approve each tool call here. Accept edits: file edits go ahead, everything else asks.">
-              <select className={inputClassName} value={mode} onChange={(e) => setMode(e.target.value)}>
-                <option value="default">Ask before each tool</option>
-                <option value="acceptEdits">Accept edits</option>
-                <option value="plan">Plan only</option>
-              </select>
-            </FormField>
-          </DialogBody>
-          <DialogFooter>
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" disabled={!cwd.trim()}>
-              Start
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }

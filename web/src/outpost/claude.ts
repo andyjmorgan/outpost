@@ -11,6 +11,18 @@ export type Item =
   | { kind: 'approval'; key: string; requestId: string; tool: string; input: unknown; answer?: 'allowed' | 'denied' }
   | { kind: 'notice'; key: string; text: string; tone: 'muted' | 'danger' }
 
+/** How to start a session that does not exist yet. */
+export interface FreshSession {
+  cwd: string
+  permissionMode?: string
+  /** Start with no approvals at all (Claude Code's bypass mode). */
+  skipPermissions?: boolean
+  name?: string
+  model?: string
+  /** Sent as soon as the session is ready. */
+  prompt?: string
+}
+
 export type SessionState = 'connecting' | 'idle' | 'working' | 'blocked' | 'ended'
 
 export interface SessionSnapshot {
@@ -48,7 +60,7 @@ export class ClaudeSession {
     private conn: HostConnection,
     readonly sessionId: string,
     /** Set for a session that does not exist yet: where to start it and how. */
-    private fresh?: { cwd: string; permissionMode?: string },
+    private fresh?: FreshSession,
   ) {}
 
   subscribe = (fn: () => void) => (this.listeners.add(fn), () => this.listeners.delete(fn))
@@ -82,14 +94,19 @@ export class ClaudeSession {
         }
       }
       let channels: { stdin?: number; stdout?: number }
+      let firstPrompt: string | undefined
       try {
         const res = await this.conn.call<any>('claude.spawn', {
           sessionId: this.sessionId,
           cwd: session.cwd,
           resume: !this.fresh,
           permissionMode: this.fresh?.permissionMode,
+          dangerouslySkipPermissions: this.fresh?.skipPermissions || undefined,
+          name: this.fresh?.name,
+          model: this.fresh?.model,
           allowOutsideHome: true,
         })
+        firstPrompt = this.fresh?.prompt
         this.fresh = undefined
         channels = res.channels
         this.stdin = channels.stdin
@@ -118,6 +135,7 @@ export class ClaudeSession {
       }
       this.state = session.status === 'busy' && channels.stdin === undefined ? 'working' : 'idle'
       this.emit()
+      if (firstPrompt) this.send(firstPrompt)
     } catch (e) {
       this.state = 'ended'
       this.error = (e as Error).message

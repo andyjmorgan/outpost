@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Code2 as Github, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
+import { Code2 as Github, LogOut, Menu, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -19,7 +19,12 @@ export const REPO = 'https://github.com/andyjmorgan/outpost'
 
 // Sidebar groups. Each icon carries its own hue so the rail reads at a glance when collapsed.
 const navigation: { label?: string; items: { name: string; href: string; icon: typeof Server; color: string }[] }[] = [
-  { items: [{ name: 'Machines', href: '/machines', icon: Server, color: 'text-accent' }] },
+  {
+    items: [
+      { name: 'Sessions', href: '/sessions', icon: MessageSquare, color: 'text-accent' },
+      { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
+    ],
+  },
 ]
 
 const COLLAPSED_KEY = 'outpost-sidebar-collapsed'
