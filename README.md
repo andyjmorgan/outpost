@@ -47,6 +47,11 @@ can change it.
 
 Then open http://127.0.0.1:8080. `outpost-host browsers` lists the browsers a machine trusts.
 
+## Releases
+
+Every push to `main` that passes CI publishes a GitHub Release, and installed agents update
+themselves: see [docs/releases.md](docs/releases.md).
+
 ## Origin
 
 `internal/host`, `cmd/outpost-host` and `wire` were copied from

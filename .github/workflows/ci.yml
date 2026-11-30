@@ -1,0 +1,155 @@
+# Checks every pull request and every push to main. A push to main that passes is released:
+# see docs/releases.md.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    # Words alone are not a new version.
+    paths-ignore: ['**.md', 'docs/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A release in flight finishes; a superseded pull request run does not.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The release line. The patch number is the count of commits on main, so every release is
+  # newer than the last without anyone tagging. Raise this to start a new line.
+  VERSION_BASE: "0.1"
+
+jobs:
+  go:
+    name: Go (fmt, vet, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l cmd internal)
+          if [ -n "$unformatted" ]; then
+            echo "Not gofmt-ed:"; echo "$unformatted"; exit 1
+          fi
+      - run: go vet ./...
+      - name: Install what the tests drive
+        run: sudo apt-get update -q && sudo apt-get install -y -q tmux
+      - run: go test ./...
+
+  web:
+    name: Web (typecheck, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      # tsc -b, then vite build.
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 7
+
+  browser:
+    name: Browser tests (Chromium)
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the server and the agent
+        run: go build -o bin/outpost ./cmd/outpost && go build -o bin/outpost-host ./cmd/outpost-host
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      # The tests start their own server and agent, with stand-in claude and codex CLIs.
+      - run: node web/tests/e2e.mjs chromium
+
+  release:
+    name: Release
+    needs: [go, web, browser]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Version
+        id: version
+        run: |
+          version="v${VERSION_BASE}.$(git rev-list --count HEAD)"
+          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          echo "this commit is $version; the latest release is ${latest:-none}"
+          # Runs can finish out of order: only ever move forward.
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n1)" != "$version" -o "$latest" = "$version" ]; then
+            echo "nothing to release"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CGO_ENABLED: "0"
+        run: |
+          mkdir dist
+          flags="-s -w -X main.version=${VERSION}"
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "$flags" -o "dist/outpost-host-${t%/*}-${t#*/}" ./cmd/outpost-host
+          done
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$flags" -o dist/outpost-linux-amd64 ./cmd/outpost
+          test "$(dist/outpost-host-linux-amd64 version | cut -d' ' -f2)" = "$VERSION"
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.publish == 'true'
+        with:
+          name: web-dist
+          path: web-dist
+      - name: Checksums
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          # The web client the server binary serves (--web).
+          tar -czf dist/outpost-web.tar.gz -C web-dist .
+          cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Publish
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --latest

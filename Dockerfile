@@ -19,6 +19,8 @@ RUN for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
       GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
         -o /out/downloads/outpost-host-${t%/*}-${t#*/} ./cmd/outpost-host || exit 1; \
     done
+# What GET /api/v1/agent/latest reports: installed agents update to this version (docs/releases.md).
+RUN printf '%s\n' "${VERSION}" > /out/downloads/VERSION && cd /out/downloads && sha256sum outpost-host-* > SHA256SUMS
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/outpost /outpost

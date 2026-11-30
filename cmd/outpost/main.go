@@ -81,6 +81,7 @@ func main() {
 		inst := server.Installer(*downloads)
 		mux.Handle("GET /install.sh", inst)
 		mux.Handle("GET /download/", inst)
+		mux.Handle("GET /api/v1/agent/latest", inst)
 	}
 	mux.Handle("/", s.Handler())
 	log.Printf("outpost %s listening on %s", version, *addr)

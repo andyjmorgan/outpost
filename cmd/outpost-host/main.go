@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,10 +32,13 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/process"
+	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/host/update"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// version is set at build time: -ldflags "-X main.version=<sha>".
+// version is set at build time: -ldflags "-X main.version=v0.1.42". A release build carries a
+// vMAJOR.MINOR.PATCH version and keeps itself current; anything else is a development build.
 var version = "dev"
 
 const usage = `outpost-host: the Outpost host agent
@@ -44,13 +48,15 @@ Usage:
   outpost-host install    run the agent as a user service (systemd --user / launchd)
   outpost-host run        run the agent in the foreground
   outpost-host browsers   list the browsers this machine trusts; "browsers forget <id>" ends one
-  outpost-host status     enrolment, service and connection state
+  outpost-host status     enrolment, service, connection and update state
+  outpost-host update     install the newest release now and restart the service (--check: only look)
   outpost-host logs       the service's log (-f to follow)
   outpost-host unenrol    revoke the sign-in, remove the service and local state
   outpost-host uninstall  remove the service only
   outpost-host version
 
-Environment: OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR (default ~/.config/outpost-host).
+Environment: OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR (default ~/.config/outpost-host),
+OUTPOST_UPDATE=off (no automatic updates), OUTPOST_UPDATE_SOURCE (server or github).
 Run "outpost-host <command> -h" for a command's flags.
 `
 
@@ -75,6 +81,8 @@ func main() {
 		err = cmdBrowsers(args)
 	case "status":
 		err = cmdStatus(args)
+	case "update":
+		err = cmdUpdate(args)
 	case "logs":
 		err = cmdLogs(args)
 	case "unenrol", "unenroll":
@@ -243,6 +251,7 @@ func cmdRun(args []string) error {
 	insecure := fs.Bool("insecure-no-auth", false, "no bearer token (only with --hub ws://<loopback>)")
 	noLoginEnv := fs.Bool("no-login-env", false, "do not capture the login shell's environment for children")
 	noOpenURL := fs.Bool("no-open-url", false, "do not catch the URLs children open (BROWSER, xdg-open) as login links")
+	noUpdate := fs.Bool("no-update", false, "do not update this agent automatically (also OUTPOST_UPDATE=off)")
 	terminalIdle := fs.Duration("terminal-idle", process.DefaultTerminalIdle, "close a terminal after this long without input or output (0: never)")
 	_ = fs.Parse(args)
 	idle := *terminalIdle
@@ -257,6 +266,8 @@ func cmdRun(args []string) error {
 	dev, devErr := config.LoadDevice(dir)
 	var target string
 	var tokens conn.TokenSource
+	// The server whose releases this agent follows. A dev hub is not one.
+	var updateFrom string
 	switch {
 	case *insecure:
 		u, err := url.Parse(*hub)
@@ -287,7 +298,8 @@ func cmdRun(args []string) error {
 		tokens = ts
 		target = *hub
 		if target == "" {
-			if target, err = connectURL(pick(*controlPlane, os.Getenv("OUTPOST_CONTROL_PLANE"), dev.ControlPlane, config.DefaultControlPlane)); err != nil {
+			updateFrom = pick(*controlPlane, os.Getenv("OUTPOST_CONTROL_PLANE"), dev.ControlPlane, config.DefaultControlPlane)
+			if target, err = connectURL(updateFrom); err != nil {
 				return err
 			}
 		}
@@ -360,9 +372,33 @@ func cmdRun(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	log.Printf("outpost-host %s: device %s, connecting to %s", version, dev.DeviceID, target)
+	var updated atomic.Bool
+	if updateFrom == "" {
+		// On a dev hub there is no enrolment to follow: only a server named outright.
+		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))
+	}
+	if u := autoUpdater(dir, bin, binErr, updateFrom, *noUpdate); u != nil {
+		go func() {
+			first := update.DefaultFirst
+			if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_FIRST")); err == nil {
+				first = d // tests
+			}
+			if u.Run(ctx, update.Loop{First: first, Busy: func() bool { return turnsRunning(a) }}) != nil {
+				updated.Store(true)
+				cancel()
+			}
+		}()
+	}
 	err = client.Run(ctx)
 	log.Printf("stopping: ending child processes")
 	a.Shutdown(5 * time.Second)
+	if updated.Load() {
+		// The new binary is in place: become it. The service manager sees one process that never
+		// stopped. If that fails, exit non-zero so it starts the new binary itself.
+		log.Printf("restarting into the new version")
+		err := syscall.Exec(bin, os.Args, os.Environ())
+		return fmt.Errorf("restarting into the new version: %w", err)
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
 		return nil
@@ -372,6 +408,120 @@ func cmdRun(args []string) error {
 		return nil
 	}
 	return err
+}
+
+// autoUpdater is the updater the running agent uses, or nil when this agent does not update
+// itself. Why not is logged and shown by `outpost-host status`.
+func autoUpdater(dir, bin string, binErr error, controlPlane string, off bool) *update.Updater {
+	reason := update.Disabled(version, off, os.Getenv)
+	var src update.Source
+	if reason == "" && binErr != nil {
+		reason = "cannot find this binary: " + binErr.Error()
+	}
+	if reason == "" {
+		var err error
+		if src, err = update.FromEnv(os.Getenv, controlPlane, dir, userAgent()); err != nil {
+			reason = err.Error()
+		}
+	}
+	if reason != "" {
+		log.Printf("update: off: %s", reason)
+		_ = update.SaveState(dir, update.State{Current: version, Result: update.ResultOff, Reason: reason})
+		return nil
+	}
+	log.Printf("update: following the %s source", src.Name())
+	prev, _ := update.LoadState(dir)
+	st := update.State{Current: version, Source: src.Name(), Result: update.ResultCurrent}
+	if prev != nil && prev.Latest == version {
+		st.UpdatedAt, st.UpdatedFrom = prev.UpdatedAt, prev.UpdatedFrom
+	}
+	_ = update.SaveState(dir, st)
+	return &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir, Logf: log.Printf}
+}
+
+// turnsRunning reports whether any session is in the middle of a turn. A session waiting on the
+// person (an approval, a question) does not count: it may wait for days, and it survives a restart.
+func turnsRunning(a *agent.Agent) bool {
+	if a.Sessions2 == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sub, _, sessions, err := a.Sessions2.Watch(ctx)
+	if err != nil {
+		return false
+	}
+	sub.Close()
+	for _, s := range sessions {
+		if s.Status == session.StatusStarting || s.Status == session.StatusRunning {
+			return true
+		}
+	}
+	return false
+}
+
+func cmdUpdate(args []string) error {
+	fs := flag.NewFlagSet("update", flag.ExitOnError)
+	check := fs.Bool("check", false, "only say whether a newer release exists")
+	noRestart := fs.Bool("no-restart", false, "replace the binary but leave the running service alone")
+	_ = fs.Parse(args)
+	dir, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	controlPlane := os.Getenv("OUTPOST_CONTROL_PLANE")
+	if dev, err := config.LoadDevice(dir); err == nil {
+		controlPlane = pick(controlPlane, dev.ControlPlane)
+	}
+	src, err := update.FromEnv(os.Getenv, pick(controlPlane, config.DefaultControlPlane), dir, userAgent())
+	if err != nil {
+		return err
+	}
+	bin, err := binaryPath()
+	if err != nil {
+		return err
+	}
+	u := &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	cctx, ccancel := context.WithTimeout(ctx, time.Minute)
+	rel, newer, err := u.Check(cctx)
+	ccancel()
+	if err != nil {
+		return fmt.Errorf("checking the %s source: %w", src.Name(), err)
+	}
+	fmt.Printf("running %s; the %s source has %s\n", version, src.Name(), rel.Version)
+	if _, ok := update.Parse(version); !ok {
+		fmt.Println("This is a development build: it is not replaced by releases.")
+		return nil
+	}
+	if !newer {
+		fmt.Println("Up to date.")
+		return nil
+	}
+	if *check {
+		fmt.Printf("%s is available: run `outpost-host update`.\n", rel.Version)
+		return nil
+	}
+	actx, acancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer acancel()
+	if err := u.Apply(actx, rel); err != nil {
+		return err
+	}
+	fmt.Printf("Installed %s at %s.\n", rel.Version, bin)
+	if *noRestart {
+		return nil
+	}
+	restarted, err := install.Restart(hostenv.Host().Home, install.Exec)
+	switch {
+	case err != nil:
+		return fmt.Errorf("the new binary is in place, but restarting the service failed: %w", err)
+	case restarted:
+		fmt.Println("Restarted the service.")
+	default:
+		fmt.Println("No running service to restart.")
+	}
+	return nil
 }
 
 func binaryPath() (string, error) {
@@ -398,7 +548,7 @@ func cmdInstall(args []string) error {
 		return err
 	}
 	env := map[string]string{}
-	for _, name := range []string{"OUTPOST_CONTROL_PLANE", "OUTPOST_ISSUER", "OUTPOST_CONFIG_DIR"} {
+	for _, name := range append([]string{"OUTPOST_CONTROL_PLANE", "OUTPOST_ISSUER", "OUTPOST_CONFIG_DIR"}, update.ServiceEnv...) {
 		if v := os.Getenv(name); v != "" {
 			env[name] = v
 		}
@@ -455,7 +605,37 @@ func cmdStatus(_ []string) error {
 			fmt.Println("last error:", s.LastError)
 		}
 	}
+	fmt.Println("updates:", updateLine(dir))
 	return nil
+}
+
+// updateLine is what the updater last did, in a line.
+func updateLine(dir string) string {
+	if reason := update.Disabled(version, false, os.Getenv); reason != "" {
+		return "off (" + reason + ")"
+	}
+	s, err := update.LoadState(dir)
+	if err != nil || s.Current != version {
+		return "on, not checked yet"
+	}
+	if s.Result == update.ResultOff {
+		return "off (" + s.Reason + ")"
+	}
+	line := "on, " + s.Source + " source"
+	if !s.CheckedAt.IsZero() && s.Latest != "" {
+		line += fmt.Sprintf("; %s as of %s (latest %s)", s.Result, s.CheckedAt.Format(time.RFC3339), s.Latest)
+	} else if s.Result == update.ResultFailed {
+		line += "; last check failed at " + s.CheckedAt.Format(time.RFC3339)
+	} else {
+		line += "; not checked yet"
+	}
+	if s.Error != "" {
+		line += "; error: " + s.Error
+	}
+	if !s.UpdatedAt.IsZero() {
+		line += fmt.Sprintf("; updated from %s at %s", s.UpdatedFrom, s.UpdatedAt.Format(time.RFC3339))
+	}
+	return line
 }
 
 func cmdLogs(args []string) error {

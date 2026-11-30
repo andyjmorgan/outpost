@@ -249,6 +249,36 @@ func Uninstall(home string, run Runner) ([]string, error) {
 	return notes, nil
 }
 
+// Restart restarts the installed service so it runs the binary now on disk. It reports false,
+// with no error, when no service is installed or running: there is nothing to restart.
+func Restart(home string, run Runner) (bool, error) {
+	unit, _, err := Paths(home)
+	if err != nil {
+		return false, err
+	}
+	if _, err := os.Stat(unit); err != nil {
+		return false, nil
+	}
+	switch runtime.GOOS {
+	case "linux":
+		if _, err := run("systemctl", "--user", "is-active", "--quiet", SystemdUnit); err != nil {
+			return false, nil
+		}
+		if out, err := run("systemctl", "--user", "restart", SystemdUnit); err != nil {
+			return false, fmt.Errorf("systemctl --user restart: %v: %s", err, out)
+		}
+	case "darwin":
+		target := fmt.Sprintf("gui/%d/%s", os.Getuid(), LaunchdLabel)
+		if _, err := run("launchctl", "print", target); err != nil {
+			return false, nil
+		}
+		if out, err := run("launchctl", "kickstart", "-k", target); err != nil {
+			return false, fmt.Errorf("launchctl kickstart: %v: %s", err, out)
+		}
+	}
+	return true, nil
+}
+
 // ServiceState describes the installed service in a line ("not installed" when there is none).
 func ServiceState(home string, run Runner) string {
 	unit, _, err := Paths(home)

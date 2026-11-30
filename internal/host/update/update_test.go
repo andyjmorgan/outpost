@@ -1,0 +1,421 @@
+package update
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestParseAndCompare(t *testing.T) {
+	for _, bad := range []string{"", "dev", "3a4c332", "v1.2", "1.2.3.4", "v1.x.3", "v1.2.3-", "v-1.2.3", "v1..3"} {
+		if _, ok := Parse(bad); ok {
+			t.Errorf("Parse(%q) accepted", bad)
+		}
+	}
+	order := []string{"v0.1.9", "v0.1.10", "v0.2.0-rc1", "v0.2.0", "0.2.1", "v1.0.0"}
+	for i, a := range order {
+		for j, b := range order {
+			va, _ := Parse(a)
+			vb, _ := Parse(b)
+			want := 0
+			if i < j {
+				want = -1
+			} else if i > j {
+				want = 1
+			}
+			if got := Compare(va, vb); got != want {
+				t.Errorf("Compare(%s, %s) = %d, want %d", a, b, got, want)
+			}
+		}
+	}
+}
+
+func TestNewer(t *testing.T) {
+	cases := []struct {
+		current, latest string
+		want            bool
+	}{
+		{"v0.1.5", "v0.1.6", true},
+		{"v0.1.5", "v0.1.5", false},
+		{"v0.1.6", "v0.1.5", false}, // never a downgrade
+		{"dev", "v9.9.9", false},    // a development build stays put
+		{"3a4c332", "v9.9.9", false},
+		{"v0.1.5", "3a4c332", false}, // a server stamped with a commit offers nothing
+		{"v0.1.5", "", false},
+	}
+	for _, c := range cases {
+		if got := Newer(c.current, c.latest); got != c.want {
+			t.Errorf("Newer(%q, %q) = %v, want %v", c.current, c.latest, got, c.want)
+		}
+	}
+}
+
+func TestDisabled(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if r := Disabled("v0.1.1", false, env(nil)); r != "" {
+		t.Errorf("a release build is on by default, got %q", r)
+	}
+	if Disabled("dev", false, env(nil)) == "" {
+		t.Error("a dev build must be off")
+	}
+	if Disabled("v0.1.1", true, env(nil)) == "" {
+		t.Error("--no-update must turn it off")
+	}
+	for _, v := range []string{"off", "OFF", "false", "0", "no"} {
+		if Disabled("v0.1.1", false, env(map[string]string{EnvUpdate: v})) == "" {
+			t.Errorf("%s=%s must turn it off", EnvUpdate, v)
+		}
+	}
+}
+
+func TestOnlyHTTPS(t *testing.T) {
+	for _, ok := range []string{"https://example.com/x", "http://127.0.0.1:8080/x", "http://localhost/x", "http://[::1]:9/x"} {
+		if err := checkURL(ok); err != nil {
+			t.Errorf("%s refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"http://example.com/x", "ftp://example.com/x", "file:///etc/passwd", "http://127.0.0.1.example.com/x"} {
+		if err := checkURL(bad); err == nil {
+			t.Errorf("%s allowed", bad)
+		}
+	}
+	if _, err := FromEnv(func(string) string { return "" }, "http://example.com", "", "t"); err == nil {
+		t.Error("a plain-http server must be refused as a source")
+	}
+}
+
+func digest(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// fixture is a server shipping one binary, and an installed agent to update.
+type fixture struct {
+	t        *testing.T
+	body     []byte // what /download serves
+	sum      string // what the manifest claims
+	version  string
+	binary   string
+	srv      *httptest.Server
+	download atomic.Int32
+}
+
+func newFixture(t *testing.T, version string) *fixture {
+	f := &fixture{t: t, body: []byte("new agent " + version), version: version}
+	f.sum = digest(f.body)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/agent/latest", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(Manifest{Version: f.version, Assets: []ManifestAsset{{Name: "outpost-host-linux-amd64", OS: "linux", Arch: "amd64", SHA256: f.sum}}})
+	})
+	mux.HandleFunc("GET /download/outpost-host-linux-amd64", func(w http.ResponseWriter, r *http.Request) {
+		f.download.Add(1)
+		w.Write(f.body)
+	})
+	f.srv = httptest.NewServer(mux)
+	t.Cleanup(f.srv.Close)
+	f.binary = filepath.Join(t.TempDir(), "outpost-host")
+	if err := os.WriteFile(f.binary, []byte("old agent"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *fixture) updater(current string) *Updater {
+	return &Updater{Current: current, Binary: f.binary, GOOS: "linux", GOARCH: "amd64", StateDir: f.t.TempDir(),
+		Source: &ServerSource{ControlPlane: f.srv.URL, HTTP: Client(), UserAgent: "test"},
+		// The stand-in binary is not a program: say what a real one would print.
+		Probe: func(_ context.Context, path string) (string, error) {
+			b, err := os.ReadFile(path)
+			return strings.TrimPrefix(string(b), "new agent "), err
+		}}
+}
+
+func (f *fixture) installed() string {
+	b, err := os.ReadFile(f.binary)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return string(b)
+}
+
+// leftovers are files beside the binary that are not the binary.
+func (f *fixture) leftovers() []string {
+	entries, _ := os.ReadDir(filepath.Dir(f.binary))
+	var out []string
+	for _, e := range entries {
+		if e.Name() != filepath.Base(f.binary) {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+func TestApplyReplacesTheBinary(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	// A leftover from an update that was interrupted.
+	stale := filepath.Join(filepath.Dir(f.binary), ".outpost-host.new-123")
+	os.WriteFile(stale, []byte("half"), 0o600)
+	u := f.updater("v0.1.7")
+	ctx := context.Background()
+	rel, newer, err := u.Check(ctx)
+	if err != nil || !newer || rel.Version != "v0.1.8" {
+		t.Fatalf("Check = %+v, %v, %v", rel, newer, err)
+	}
+	if st, _ := LoadState(u.StateDir); st == nil || st.Result != ResultAvailable || st.Latest != "v0.1.8" {
+		t.Fatalf("state after check: %+v", st)
+	}
+	if err := u.Apply(ctx, rel); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.installed(); got != "new agent v0.1.8" {
+		t.Fatalf("binary is %q", got)
+	}
+	fi, _ := os.Stat(f.binary)
+	if fi.Mode().Perm() != 0o755 {
+		t.Errorf("mode %v, want 0755", fi.Mode().Perm())
+	}
+	if l := f.leftovers(); len(l) != 0 {
+		t.Errorf("left beside the binary: %v", l)
+	}
+	st, _ := LoadState(u.StateDir)
+	if st == nil || st.Result != ResultUpdated || st.UpdatedFrom != "v0.1.7" || st.Source != "server" {
+		t.Fatalf("state after apply: %+v", st)
+	}
+}
+
+func TestChecksumFailureLeavesTheBinaryAlone(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	f.body = []byte("tampered with") // the manifest still carries the digest of the real one
+	u := f.updater("v0.1.7")
+	probed := false
+	u.Probe = func(context.Context, string) (string, error) { probed = true; return "v0.1.8", nil }
+	rel, _, err := u.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = u.Apply(context.Background(), rel)
+	if !errors.Is(err, ErrChecksum) {
+		t.Fatalf("Apply = %v, want a checksum error", err)
+	}
+	if probed {
+		t.Error("a download that failed verification was executed")
+	}
+	if got := f.installed(); got != "old agent" {
+		t.Fatalf("binary is %q", got)
+	}
+	if l := f.leftovers(); len(l) != 0 {
+		t.Errorf("left beside the binary: %v", l)
+	}
+	if st, _ := LoadState(u.StateDir); st == nil || st.Result != ResultFailed || st.Error == "" {
+		t.Errorf("state: %+v", st)
+	}
+}
+
+func TestBinaryThatDoesNotRunIsNotInstalled(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	for name, probe := range map[string]func(context.Context, string) (string, error){
+		"fails":         func(context.Context, string) (string, error) { return "", errors.New("exec format error") },
+		"wrong version": func(context.Context, string) (string, error) { return "v0.1.6", nil },
+	} {
+		u.Probe = probe
+		rel, _, _ := u.Check(context.Background())
+		if err := u.Apply(context.Background(), rel); err == nil {
+			t.Errorf("%s: installed", name)
+		}
+		if got := f.installed(); got != "old agent" {
+			t.Fatalf("%s: binary is %q", name, got)
+		}
+		if l := f.leftovers(); len(l) != 0 {
+			t.Errorf("%s: left beside the binary: %v", name, l)
+		}
+	}
+}
+
+func TestNoDowngrade(t *testing.T) {
+	for _, current := range []string{"v0.1.8", "v0.2.0", "dev"} {
+		f := newFixture(t, "v0.1.8")
+		u := f.updater(current)
+		rel, newer, err := u.Check(context.Background())
+		if err != nil || newer {
+			t.Fatalf("%s: Check newer=%v err=%v", current, newer, err)
+		}
+		if err := u.Apply(context.Background(), rel); !errors.Is(err, ErrDowngrade) {
+			t.Errorf("%s: Apply = %v, want a refusal", current, err)
+		}
+		if f.download.Load() != 0 {
+			t.Errorf("%s: downloaded anyway", current)
+		}
+		if got := f.installed(); got != "old agent" {
+			t.Fatalf("%s: binary is %q", current, got)
+		}
+	}
+}
+
+func TestServerWithoutThisPlatform(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	u.GOARCH = "riscv64"
+	if _, _, err := u.Check(context.Background()); !errors.Is(err, ErrNoRelease) {
+		t.Fatalf("Check = %v", err)
+	}
+}
+
+func TestRunWaitsForAQuietMoment(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var asked atomic.Int32
+	busy := func() bool {
+		if f.download.Load() != 0 {
+			t.Error("downloaded while a turn was running")
+		}
+		return asked.Add(1) < 4
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, Poll: 5 * time.Millisecond})
+	if rel == nil || rel.Version != "v0.1.8" {
+		t.Fatalf("Run = %+v", rel)
+	}
+	if asked.Load() < 4 {
+		t.Errorf("busy asked %d times", asked.Load())
+	}
+	if got := f.installed(); got != "new agent v0.1.8" {
+		t.Fatalf("binary is %q", got)
+	}
+}
+
+func TestRunStopsWithTheAgent(t *testing.T) {
+	f := newFixture(t, "v0.1.7") // nothing newer
+	u := f.updater("v0.1.7")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan *Release, 1)
+	go func() { done <- u.Run(ctx, Loop{Every: 5 * time.Millisecond}) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case rel := <-done:
+		if rel != nil {
+			t.Fatalf("Run = %+v", rel)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+	if got := f.installed(); got != "old agent" {
+		t.Fatalf("binary is %q", got)
+	}
+}
+
+func TestParseSums(t *testing.T) {
+	a, b := digest([]byte("a")), digest([]byte("b"))
+	sums, err := ParseSums(strings.NewReader(a + "  outpost-host-linux-amd64\n" + strings.ToUpper(b) + " *outpost-linux-amd64\n\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sums["outpost-host-linux-amd64"] != a || sums["outpost-linux-amd64"] != b {
+		t.Fatalf("%v", sums)
+	}
+	if _, err := ParseSums(strings.NewReader("nothex  file\n")); err == nil {
+		t.Error("a bad digest was accepted")
+	}
+}
+
+func TestGitHubSource(t *testing.T) {
+	body := []byte("agent from github")
+	var srv *httptest.Server
+	// Where GitHub keeps the bytes: another host, which must never see the token.
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("the token followed the redirect to storage")
+		}
+		w.Write(body)
+	}))
+	defer storage.Close()
+	mux := http.NewServeMux()
+	auth := func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer s3cret" }
+	mux.HandleFunc("GET /repos/o/r/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(r) {
+			http.NotFound(w, r) // what GitHub says about a private repository
+			return
+		}
+		fmt.Fprintf(w, `{"tag_name":"v0.3.1","assets":[
+			{"name":"outpost-host-darwin-arm64","url":"%[1]s/assets/1"},
+			{"name":"SHA256SUMS","url":"%[1]s/assets/2"}]}`, srv.URL)
+	})
+	mux.HandleFunc("GET /assets/1", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(r) || r.Header.Get("Accept") != "application/octet-stream" {
+			http.NotFound(w, r)
+			return
+		}
+		// Loopback hosts differ by port, which is a different host to the redirect rules.
+		http.Redirect(w, r, strings.Replace(storage.URL, "127.0.0.1", "localhost", 1)+"/blob", http.StatusFound)
+	})
+	mux.HandleFunc("GET /assets/2", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s  outpost-host-darwin-arm64\n", digest(body))
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+
+	binary := filepath.Join(t.TempDir(), "outpost-host")
+	os.WriteFile(binary, []byte("old agent"), 0o755)
+	src := &GitHubSource{Repo: "o/r", Token: "s3cret", API: srv.URL, HTTP: Client(), UserAgent: "test"}
+	u := &Updater{Current: "v0.3.0", Binary: binary, GOOS: "darwin", GOARCH: "arm64", Source: src,
+		Probe: func(context.Context, string) (string, error) { return "v0.3.1", nil }}
+	rel, newer, err := u.Check(context.Background())
+	if err != nil || !newer {
+		t.Fatalf("Check = %+v, %v, %v", rel, newer, err)
+	}
+	if err := u.Apply(context.Background(), rel); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(binary); string(got) != string(body) {
+		t.Fatalf("binary is %q", got)
+	}
+
+	// Without a token a private repository has no releases, and the error says what to do.
+	src.Token = ""
+	_, _, err = u.Check(context.Background())
+	if !errors.Is(err, ErrNoRelease) || !strings.Contains(err.Error(), "token") {
+		t.Fatalf("Check without a token = %v", err)
+	}
+	if strings.Contains(fmt.Sprint(err), "s3cret") {
+		t.Error("the token is in an error")
+	}
+}
+
+func TestFromEnv(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "github-token"), []byte("from-file\n"), 0o600)
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	src, err := FromEnv(env(nil), "https://outpost.example", dir, "t")
+	if err != nil || src.Name() != "server" {
+		t.Fatalf("default source = %v, %v", src, err)
+	}
+	src, err = FromEnv(env(map[string]string{EnvSource: "github"}), "", dir, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := src.(*GitHubSource); g.Repo != DefaultRepo || g.Token != "from-file" {
+		t.Fatalf("github source = %+v", g)
+	}
+	if _, err := FromEnv(env(map[string]string{EnvSource: "github", EnvRepo: "../x"}), "", dir, "t"); err == nil {
+		t.Error("a bad repository name was accepted")
+	}
+	if _, err := FromEnv(env(map[string]string{EnvSource: "ftp"}), "https://outpost.example", dir, "t"); err == nil {
+		t.Error("an unknown source was accepted")
+	}
+	if _, err := FromEnv(env(nil), "", dir, "t"); err == nil {
+		t.Error("the server source needs a server")
+	}
+}

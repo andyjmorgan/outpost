@@ -1,0 +1,246 @@
+package update
+
+import (
+	"bufio"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// Release is the newest agent binary a source offers for one platform.
+type Release struct {
+	Version string
+	// Asset is the file's name: outpost-host-<os>-<arch>.
+	Asset string
+	// SHA256 is the hex digest the source published for it.
+	SHA256 string
+	// URL is where the bytes are.
+	URL string
+	// header is sent with the download (GitHub's API needs an Accept, and a token for a private repository).
+	header http.Header
+}
+
+// Source is somewhere releases come from.
+type Source interface {
+	// Name is a word for logs and `outpost-host status`.
+	Name() string
+	// Latest is the newest release for a platform.
+	Latest(ctx context.Context, goos, goarch string) (*Release, error)
+}
+
+// AssetName is the binary's name for a platform, the same in a release and on a server.
+func AssetName(goos, goarch string) string { return "outpost-host-" + goos + "-" + goarch }
+
+// ErrNoRelease means the source has nothing for this platform (or nothing at all yet).
+var ErrNoRelease = errors.New("no release for this platform")
+
+// checkURL allows https anywhere and plain http only to this machine (tests, a dev server).
+func checkURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		host := u.Hostname()
+		if ip := net.ParseIP(host); host == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("refusing %s://%s: updates are only fetched over https", u.Scheme, u.Host)
+}
+
+// Client is the HTTP client updates use: every hop of a redirect has to pass checkURL too.
+func Client() *http.Client {
+	return &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		return checkURL(req.URL.String())
+	}}
+}
+
+func get(ctx context.Context, c *http.Client, rawURL string, header http.Header) (*http.Response, error) {
+	if err := checkURL(rawURL); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%w (%s answered 404)", ErrNoRelease, req.URL.Host)
+		}
+		return nil, fmt.Errorf("%s answered %s", req.URL.Host, resp.Status)
+	}
+	return resp, nil
+}
+
+func getJSON(ctx context.Context, c *http.Client, rawURL string, header http.Header, v any) error {
+	resp, err := get(ctx, c, rawURL, header)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v)
+}
+
+func validDigest(s string) bool {
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == 32
+}
+
+// ServerSource follows the Outpost server this machine is enrolled with: the agent runs whatever
+// that server was deployed with. Nothing on the machine needs a token for it.
+type ServerSource struct {
+	// ControlPlane is the server's URL, as in the enrolment.
+	ControlPlane string
+	HTTP         *http.Client
+	UserAgent    string
+}
+
+func (s *ServerSource) Name() string { return "server" }
+
+// Manifest is what GET /api/v1/agent/latest answers (internal/server writes the same shape).
+type Manifest struct {
+	Version string          `json:"version"`
+	Assets  []ManifestAsset `json:"assets"`
+}
+
+// ManifestAsset is one binary the server ships.
+type ManifestAsset struct {
+	Name   string `json:"name"`
+	OS     string `json:"os"`
+	Arch   string `json:"arch"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+func (s *ServerSource) Latest(ctx context.Context, goos, goarch string) (*Release, error) {
+	base := strings.TrimRight(s.ControlPlane, "/")
+	var m Manifest
+	h := http.Header{"User-Agent": {s.UserAgent}}
+	if err := getJSON(ctx, s.HTTP, base+"/api/v1/agent/latest", h, &m); err != nil {
+		return nil, err
+	}
+	name := AssetName(goos, goarch)
+	for _, a := range m.Assets {
+		if a.Name != name {
+			continue
+		}
+		if !validDigest(a.SHA256) {
+			return nil, fmt.Errorf("the server's checksum for %s is not a SHA-256", name)
+		}
+		// The download path is ours to build: the server names a file, never a URL.
+		return &Release{Version: m.Version, Asset: name, SHA256: strings.ToLower(a.SHA256), URL: base + "/download/" + name, header: h}, nil
+	}
+	return nil, ErrNoRelease
+}
+
+// GitHubSource reads a repository's GitHub Releases. A public repository needs no token; a
+// private one needs a token that can read its contents.
+type GitHubSource struct {
+	// Repo is owner/name.
+	Repo string
+	// Token is optional. It is only ever sent to API (never to where an asset redirects).
+	Token string
+	// API is https://api.github.com unless a test says otherwise.
+	API       string
+	HTTP      *http.Client
+	UserAgent string
+}
+
+func (g *GitHubSource) Name() string { return "github" }
+
+func (g *GitHubSource) header(accept string) http.Header {
+	h := http.Header{"Accept": {accept}, "User-Agent": {g.UserAgent}, "X-GitHub-Api-Version": {"2022-11-28"}}
+	if g.Token != "" {
+		h.Set("Authorization", "Bearer "+g.Token)
+	}
+	return h
+}
+
+func (g *GitHubSource) Latest(ctx context.Context, goos, goarch string) (*Release, error) {
+	api := strings.TrimRight(g.API, "/")
+	if api == "" {
+		api = "https://api.github.com"
+	}
+	var rel struct {
+		TagName string `json:"tag_name"`
+		Assets  []struct {
+			Name string `json:"name"`
+			URL  string `json:"url"`
+		} `json:"assets"`
+	}
+	if err := getJSON(ctx, g.HTTP, api+"/repos/"+g.Repo+"/releases/latest", g.header("application/vnd.github+json"), &rel); err != nil {
+		if errors.Is(err, ErrNoRelease) && g.Token == "" {
+			return nil, fmt.Errorf("%w: %s has no public release (a private repository needs a token)", ErrNoRelease, g.Repo)
+		}
+		return nil, err
+	}
+	name := AssetName(goos, goarch)
+	var assetURL, sumsURL string
+	for _, a := range rel.Assets {
+		switch a.Name {
+		case name:
+			assetURL = a.URL
+		case "SHA256SUMS":
+			sumsURL = a.URL
+		}
+	}
+	if assetURL == "" || sumsURL == "" {
+		return nil, ErrNoRelease
+	}
+	// Assets are fetched through the API, which works with and without a token. It redirects to
+	// storage on another host, and Go drops the Authorization header when the host changes.
+	binary := g.header("application/octet-stream")
+	resp, err := get(ctx, g.HTTP, sumsURL, binary)
+	if err != nil {
+		return nil, fmt.Errorf("SHA256SUMS: %w", err)
+	}
+	defer resp.Body.Close()
+	sums, err := ParseSums(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	sum, ok := sums[name]
+	if !ok {
+		return nil, fmt.Errorf("SHA256SUMS of %s does not list %s", rel.TagName, name)
+	}
+	return &Release{Version: rel.TagName, Asset: name, SHA256: sum, URL: assetURL, header: binary}, nil
+}
+
+// ParseSums reads sha256sum's output: "<hex>  <name>" a line.
+func ParseSums(r io.Reader) (map[string]string, error) {
+	out := map[string]string{}
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) != 2 {
+			continue
+		}
+		if !validDigest(f[0]) {
+			return nil, fmt.Errorf("SHA256SUMS: %q is not a SHA-256", f[0])
+		}
+		out[strings.TrimPrefix(f[1], "*")] = strings.ToLower(f[0])
+	}
+	return out, sc.Err()
+}

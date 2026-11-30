@@ -64,6 +64,8 @@ func publicOrigin(r *http.Request) string {
 // Installer serves the agent binaries in dir and the script that installs them.
 func Installer(dir string) http.Handler {
 	mux := http.NewServeMux()
+	// What installed agents ask to keep themselves current. Public, like the binaries.
+	mux.Handle("GET /api/v1/agent/latest", &agentRelease{dir: dir})
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
