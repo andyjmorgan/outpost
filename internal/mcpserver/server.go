@@ -370,6 +370,28 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 	return nil, out, nil
 }
 
+// pick finds one machine: by exact id first, then by a name that only one machine has.
+func pick(hosts []relayHost, want string) (relayHost, error) {
+	for _, h := range hosts {
+		if h.ID == want {
+			return h, nil
+		}
+	}
+	var named []relayHost
+	for _, h := range hosts {
+		if strings.EqualFold(h.Name, want) {
+			named = append(named, h)
+		}
+	}
+	switch len(named) {
+	case 1:
+		return named[0], nil
+	case 0:
+		return relayHost{}, fmt.Errorf("no machine %q; machines_list shows them", want)
+	}
+	return relayHost{}, fmt.Errorf("%d machines are called %q; pass one's id from machines_list", len(named), want)
+}
+
 // SessionsInput is sessions_list's request.
 type SessionsInput struct {
 	Machine string `json:"machine,omitempty" jsonschema:"a machine id or name from machines_list; empty for every machine"`
@@ -380,6 +402,7 @@ type SessionsInput struct {
 // Session is one row of sessions_list.
 type Session struct {
 	Machine     string     `json:"machine"`
+	MachineID   string     `json:"machineId"`
 	ID          string     `json:"id"`
 	Harness     string     `json:"harness"`
 	Title       string     `json:"title,omitempty"`
@@ -434,10 +457,11 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 		return nil, Sessions{}, err
 	}
 	if in.Machine != "" {
-		hosts = slices.DeleteFunc(hosts, func(h relayHost) bool { return h.ID != in.Machine && !strings.EqualFold(h.Name, in.Machine) })
-		if len(hosts) == 0 {
-			return nil, Sessions{}, fmt.Errorf("no machine %q; machines_list shows them", in.Machine)
+		h, err := pick(hosts, in.Machine)
+		if err != nil {
+			return nil, Sessions{}, err
 		}
+		hosts = []relayHost{h}
 	}
 	type result struct {
 		sessions []Session
@@ -468,7 +492,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 			if hs.ArchivedAt != nil && !in.Archived {
 				continue
 			}
-			row := Session{Machine: h.Name, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.UpdatedAt,
+			row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.UpdatedAt,
 				ArchivedAt: hs.ArchivedAt, BackgroundN: len(hs.BackgroundTasks)}
 			if hs.Title != nil {
 				row.Title = *hs.Title

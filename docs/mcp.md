@@ -17,8 +17,8 @@ bounded the same way on every machine:
   limit (at most 90 days). Past either, the machine forgets the key and closes its channels with
   `grant_expired`. Only a browser can grant again.
 - **Narrow.** A grant may carry `view` and `steer`, never `files`, `terminal` or `admin`, and on
-  top of its scopes it reaches only the session methods (`GrantMethods`): no files, git, processes
-  or metrics. A granted key cannot call `grants.*`, so it cannot extend itself.
+  top of its scopes it reaches only the session list (`GrantMethods`): no files, git, processes or
+  metrics, and no session history yet, since history holds the login links a CLI opened. A granted key cannot call `grants.*`, so it cannot extend itself.
 - **Idle means used.** The idle timer restarts on the first record sealed with a new channel's
   keys, not on the handshake, so a relay replaying a handshake cannot keep a grant alive.
 - **Revocable.** From the approval page ("With access now"), or `outpost-host browsers forget <id>`.

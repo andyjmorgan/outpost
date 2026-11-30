@@ -57,7 +57,7 @@ func TestABrowserGrantsAServiceATimeBoxedKey(t *testing.T) {
 	}
 	must(t, s.Call(r.ctx, "sessions.watch", nil, nil))
 	// View reaches sessions, not the machine's files or git.
-	for _, m := range []string{wire.MethodFilesRead, wire.MethodFilesPull, wire.MethodFilesList, wire.MethodGitDiff, wire.MethodProcessList} {
+	for _, m := range []string{wire.MethodFilesRead, wire.MethodFilesPull, wire.MethodFilesList, wire.MethodGitDiff, wire.MethodProcessList, "session.subscribe", "session.page"} {
 		if err := s.Call(r.ctx, m, map[string]any{"path": "work"}, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("a grant reached %s: %v", m, err)
 		}
