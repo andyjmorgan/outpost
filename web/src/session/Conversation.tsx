@@ -25,7 +25,8 @@ function clock(ms: number): string {
 
 /** A run of steps. Quiet: one line, "Working for 1m 12s" or "Worked for 48s", opened on demand. */
 function Work({ items, quiet, ctx }: { items: Item[]; quiet: boolean; ctx: Ctx }) {
-  const live = items.some((i) => i.status === 'running')
+  const doing = items.findLast((i) => i.status === 'running')
+  const live = doing !== undefined
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -33,21 +34,20 @@ function Work({ items, quiet, ctx }: { items: Item[]; quiet: boolean; ctx: Ctx }
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [live, quiet])
-  const rows = (
+  const renderRows = () => (
     <div className="ml-[5px] space-y-px border-l border-border pl-3">
       {items.map((i) => (
         <ItemControl key={i.id} item={i} ctx={ctx} />
       ))}
     </div>
   )
-  if (!quiet) return rows
+  if (!quiet) return renderRows()
   const start = Date.parse(items[0].startedAt ?? '')
   const last = items[items.length - 1]
   const end = live ? now : Date.parse(last.endedAt ?? last.startedAt ?? '')
   // Under a second is not worth a number.
   const took = Number.isFinite(start) && Number.isFinite(end) && end - start >= 1000 ? clock(end - start) : ''
-  const doing = [...items].reverse().find((i) => i.status === 'running')
-  const steps = items.filter((i) => i.type !== 'request').length || items.length
+  const steps = items.reduce((count, item) => count + Number(item.type !== 'request'), 0) || items.length
   return (
     <div data-shape="work" data-status={live ? 'running' : 'completed'} className="max-w-3xl">
       <button
@@ -64,7 +64,7 @@ function Work({ items, quiet, ctx }: { items: Item[]; quiet: boolean; ctx: Ctx }
         <span className="min-w-0 flex-1 truncate">{live && doing ? describe(doing) : `${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
         <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
       </button>
-      {open && <div className="mt-1">{rows}</div>}
+      {open && <div className="mt-1">{renderRows()}</div>}
     </div>
   )
 }
@@ -94,14 +94,16 @@ export function Conversation({
   image?: (path: string) => Promise<string>
   loopback?: (port: number, pathAndQuery: string) => Promise<number>
 }) {
-  const { blocks, ctx } = useMemo(() => {
+  const { blocks, kids } = useMemo(() => {
     const ids = new Set(items.map((i) => i.id))
     const kids = new Map<string, Item[]>()
     const blocks: Block[] = []
     for (const i of items) {
       // A step whose parent has not been read yet (it is on an older page) stands on its own.
       if (i.parentItemId && ids.has(i.parentItemId)) {
-        kids.set(i.parentItemId, [...(kids.get(i.parentItemId) ?? []), i])
+        const siblings = kids.get(i.parentItemId)
+        if (siblings) siblings.push(i)
+        else kids.set(i.parentItemId, [i])
         continue
       }
       const last = blocks[blocks.length - 1]
@@ -109,17 +111,17 @@ export function Conversation({
       if (work && last?.kind === 'work' && last.items[0].turnId === i.turnId) last.items.push(i)
       else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })
     }
-    const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback }
-    return { blocks, ctx }
-  }, [items, requests, canSteer, onAnswer, image, loopback])
+    return { blocks, kids }
+  }, [items, requests])
+  const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback }
 
-  const turnOf = (b: Block) => (b.kind === 'item' ? b.item.turnId : b.items[0].turnId)
+  const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)
   return (
     <MachineImages.Provider value={image}>
       {blocks.map((b, n) => {
         const id = turnOf(b)
         const turn = id ? turns.get(id) : undefined
-        const closes = turnOf(blocks[n + 1] ?? { kind: 'work', items: [{} as Item] }) !== id
+        const closes = turnOf(blocks[n + 1]) !== id
         return (
           <div key={b.kind === 'item' ? b.item.id : b.items[0].id} className="space-y-3">
             {b.kind === 'item' ? <ItemControl item={b.item} ctx={ctx} /> : <Work items={b.items} quiet={quiet} ctx={ctx} />}

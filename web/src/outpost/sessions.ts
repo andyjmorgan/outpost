@@ -229,6 +229,7 @@ const PAGE = 100
 export class SessionView {
   private session: Session | null = null
   private items = new Map<string, Item>()
+  private orderedItems?: Item[]
   private turns = new Map<string, Turn>()
   private requests = new Map<string, Request>()
   private seq = 0
@@ -250,7 +251,7 @@ export class SessionView {
   getSnapshot = () => this.snapshot
 
   private build(): SessionSnapshot {
-    const items = [...this.items.values()].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+    const items = (this.orderedItems ??= [...this.items.values()].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)))
     return {
       phase: this.phase,
       error: this.error,
@@ -298,6 +299,7 @@ export class SessionView {
         const s = res.snapshot
         this.session = s.session
         this.items = new Map(s.items.map((i) => [i.id, i]))
+        this.orderedItems = undefined
         this.turns = new Map(s.turns.map((t) => [t.id, t]))
         this.requests = new Map(s.requests.map((r) => [r.id, r]))
         this.seq = s.seq
@@ -334,6 +336,7 @@ export class SessionView {
         break
       case 'item.updated':
         this.items.set(e.entity.id, e.entity)
+        this.orderedItems = undefined
         break
       case 'request.updated':
         this.requests = new Map(this.requests).set(e.entity.id, e.entity)
@@ -344,8 +347,8 @@ export class SessionView {
   /** Reads the page of items before the oldest one held. */
   async older() {
     if (!this.conn || !this.hasMore || this.loadingOlder) return
-    const first = Math.min(...[...this.items.values()].map((i) => i.ordinal ?? Infinity))
-    if (!Number.isFinite(first)) return
+    const first = this.snapshot.items.find((i) => Number.isFinite(i.ordinal))?.ordinal
+    if (first === undefined) return
     this.loadingOlder = true
     this.emit()
     try {
@@ -354,7 +357,11 @@ export class SessionView {
         before: first,
         limit: PAGE,
       })
-      for (const i of page.items) if (!this.items.has(i.id)) this.items.set(i.id, i)
+      for (const i of page.items) {
+        if (this.items.has(i.id)) continue
+        this.items.set(i.id, i)
+        this.orderedItems = undefined
+      }
       const turns = new Map(this.turns)
       for (const t of page.turns) if (!turns.has(t.id)) turns.set(t.id, t)
       const requests = new Map(this.requests)
