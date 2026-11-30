@@ -47,12 +47,9 @@ var methodScope = map[string]string{
 	"models.list": ScopeView,
 	"usage.read":  ScopeView,
 
-	wire.MethodClaudeSpawn:          ScopeSteer,
 	wire.MethodClaudeSessionsUpdate: ScopeSteer,
 	wire.MethodClaudeSessionsImport: ScopeSteer,
 	wire.MethodClaudeSessionsRemove: ScopeSteer,
-	wire.MethodCodexAttach:          ScopeSteer,
-	wire.MethodCodexDetach:          ScopeSteer,
 	wire.MethodCodexStep:            ScopeSteer,
 	wire.MethodProcessStdin:         ScopeSteer,
 	wire.MethodProcessStdinClose:    ScopeSteer,
@@ -71,6 +68,12 @@ var methodScope = map[string]string{
 
 	wire.MethodProcessSpawn: ScopeTerminal,
 	wire.MethodTerminalOpen: ScopeTerminal,
+	// The raw CLIs: claude.spawn takes a permission-bypass flag and a caller's environment, and
+	// codex.attach takes environment overrides and relays raw app-server traffic. Either runs
+	// what the caller likes, which is what a terminal does.
+	wire.MethodClaudeSpawn: ScopeTerminal,
+	wire.MethodCodexAttach: ScopeTerminal,
+	wire.MethodCodexDetach: ScopeTerminal,
 }
 
 // ScopeFor is the scope method needs.

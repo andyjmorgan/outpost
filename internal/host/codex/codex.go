@@ -66,7 +66,14 @@ type Service struct {
 	Links *openurl.Service
 
 	mu       sync.Mutex
-	attaches map[int64]*attachment
+	attaches map[attachKey]*attachment
+}
+
+// attachKey names an attachment by its connection and channel. Channel ids are numbered per
+// connection, so the id alone would let one connection reach, or overwrite, another's.
+type attachKey struct {
+	mux *channel.Mux
+	id  int64
 }
 
 // Register adds codex.attach and codex.detach to r.
@@ -76,6 +83,7 @@ func (s *Service) Register(r *rpc.Router) {
 }
 
 type attachment struct {
+	mux    *channel.Mux
 	ch     *channel.Channel
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
@@ -188,23 +196,24 @@ func (s *Service) Attach(c *rpc.Call, p *wire.CodexAttachParams) (wire.CodexAtta
 		a.revoke = func() { s.Links.Revoke(token) }
 		bound = true
 	}
-	a.ch, a.shared = ch, daemon == DaemonShared
+	a.mux, a.ch, a.shared = c.Mux, ch, daemon == DaemonShared
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	s.mu.Lock()
 	if s.attaches == nil {
-		s.attaches = map[int64]*attachment{}
+		s.attaches = map[attachKey]*attachment{}
 	}
-	s.attaches[ch.ID] = a
+	s.attaches[attachKey{c.Mux, ch.ID}] = a
 	s.mu.Unlock()
 	step("ready", "app-server channel open")
 	c.After(func() { s.run(a, c.Mux) })
 	return wire.CodexAttachResult{Channel: ch.ID, Daemon: daemon, Version: version, PID: int64(a.cmd.Process.Pid)}, nil
 }
 
-// Detach answers codex.detach.
-func (s *Service) Detach(_ *rpc.Call, p *wire.CodexDetachParams) (wire.OkResult, error) {
+// Detach answers codex.detach. It reaches only an attachment opened on the calling connection:
+// another client's app-server is not this caller's to close.
+func (s *Service) Detach(c *rpc.Call, p *wire.CodexDetachParams) (wire.OkResult, error) {
 	s.mu.Lock()
-	a := s.attaches[p.Channel]
+	a := s.attaches[attachKey{c.Mux, p.Channel}]
 	s.mu.Unlock()
 	if a == nil {
 		return wire.OkResult{}, wire.Errorf(wire.CodeNotFound, "no codex channel %d", p.Channel)
@@ -404,7 +413,7 @@ func (s *Service) inbound(a *attachment) {
 func (s *Service) stop(a *attachment, reason string) {
 	a.once.Do(func() {
 		s.mu.Lock()
-		delete(s.attaches, a.ch.ID)
+		delete(s.attaches, attachKey{a.mux, a.ch.ID})
 		s.mu.Unlock()
 		if reason != "" {
 			a.ch.Fail(wire.CodeAgentError, reason)
