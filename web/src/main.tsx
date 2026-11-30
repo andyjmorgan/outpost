@@ -20,6 +20,7 @@ initAuth().then(
             <App />
             <Toaster
               position="bottom-right"
+              mobileOffset={{ bottom: 84 }}
               toastOptions={{ classNames: { toast: '!rounded-xl !border-border !bg-card !text-foreground !shadow-2xl', description: '!text-muted-foreground' } }}
             />
           </BrowserRouter>

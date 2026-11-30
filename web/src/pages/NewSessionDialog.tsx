@@ -28,7 +28,7 @@ import {
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn } from "../lib";
-import { getPreferences } from "../preferences";
+import { getPreferences, savePreferences } from "../preferences";
 
 // Starting a session: which machine, which agent, how much it may do on its own, and where it
 // works. Everything below the machine comes from that machine over the encrypted channel.
@@ -269,7 +269,13 @@ export function NewSessionDialog({
     let live = true;
     setModel("");
     listModels(hostId, harness.id).then(
-      (res) => live && setModels({ key: modelsKey, list: res.models }),
+      (res) => {
+        if (!live) return;
+        setModels({ key: modelsKey, list: res.models });
+        // Start on the model last used with this agent, if the machine still offers it.
+        const last = getPreferences().defaultModel?.[harness.id];
+        if (last && res.models.some((m) => m.id === last)) setModel(last);
+      },
       () => live && setModels({ key: modelsKey, list: "failed" }),
     );
     return () => {
@@ -362,6 +368,13 @@ export function NewSessionDialog({
         prompt: first || undefined,
         messageId: first ? "msg_" + crypto.randomUUID() : undefined,
       });
+      // Remember the agent's model for next time; a failure to save is not worth stopping for.
+      const chosen = model.trim();
+      const remembered = getPreferences().defaultModel ?? {};
+      if ((remembered[harness.id] ?? "") !== chosen)
+        void savePreferences({
+          defaultModel: { ...remembered, [harness.id]: chosen },
+        }).catch(() => {});
       onClose();
       navigate(
         `/machines/${encodeURIComponent(hostId)}/sessions/${sessionId}`,

@@ -33,9 +33,8 @@ const procs = [
   spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: 'ignore' }),
 ]
 await new Promise((r) => setTimeout(r, 400))
-procs.push(
-  spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env', '--no-open-url'], { env, stdio: 'ignore' }),
-)
+const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env', '--no-open-url'], { env, stdio: 'ignore' })
+let agent = startAgent()
 await new Promise((r) => setTimeout(r, 1500))
 
 let failed = 0
@@ -163,6 +162,7 @@ for (const engine of engines) {
     await page.getByLabel('Model').locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
     ok('the models come from the agent on the machine', (await page.getByLabel('Model').locator('option').count()) === 2)
     ok('Codex has no plan mode', !(await page.getByLabel('Permissions').innerText()).includes('Plan'))
+    await page.getByLabel('Model').selectOption({ label: 'GPT Fake' })
     await page.getByLabel('Permissions').selectOption('ask')
     await page.getByLabel('First prompt').fill('the codex files')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -215,6 +215,9 @@ for (const engine of engines) {
     await page.reload()
     await page.getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/ }).getByText('0.172.0').waitFor()
+    await page.getByLabel('Model').locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
+    await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.value === 'gpt-fake')
+    ok('the model last used with an agent is remembered', true)
     ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await page.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true')
     await page.getByRole('button', { name: 'Cancel' }).click()
     await prefs('full-access', 'claude')
@@ -293,6 +296,26 @@ for (const engine of engines) {
       await shot('9-folder-panel-phone')
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'dark'))
     }
+    // The connection drops (the agent restarts): a toast says so, and it comes back by itself.
+    await page.goto(base + '/sessions')
+    await page.getByText(/\d+ in all|No sessions/).first().waitFor()
+    agent.kill()
+    await page.getByText(/^Reconnecting to /).waitFor()
+    agent = startAgent()
+    await page.getByText(/^Reconnected to /).waitFor({ timeout: 40000 })
+    await page.getByText(/\d+ in all|No sessions/).first().waitFor()
+    ok('a dropped connection is announced and restored', true)
+    if (engine === 'chromium') {
+      // A machine that stays away: five tries, then it stops and offers to try again.
+      agent.kill()
+      await page.getByText(/^Could not reconnect to /).waitFor({ timeout: 40000 })
+      agent = startAgent()
+      await new Promise((r) => setTimeout(r, 1500))
+      await page.getByRole('button', { name: 'Retry' }).click()
+      await page.getByText(/^Reconnected to /).waitFor({ timeout: 40000 })
+      ok('it gives up after five tries and reconnects on Retry', true)
+    }
+
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).
     const real = errors.filter((e) => !(engine === 'webkit' && e.startsWith('DataCloneError')))
@@ -304,4 +327,5 @@ for (const engine of engines) {
   await browser.close()
 }
 procs.forEach((p) => p.kill())
+agent.kill()
 process.exit(failed ? 1 : 0)

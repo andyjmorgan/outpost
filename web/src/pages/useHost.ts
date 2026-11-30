@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { HostConnection } from '../outpost/connection'
-import { connect, explain, reasonOf, type HostInfo } from '../outpost/hosts'
+import { connect, explain, FINAL, reasonOf, type HostInfo } from '../outpost/hosts'
 
 export type HostState =
   | { status: 'connecting' }
   | { status: 'ready'; conn: HostConnection; info: HostInfo }
   | { status: 'error'; reason: string; message: string; retrying: boolean }
-
-// Reasons that reconnecting cannot fix: the person has to do something on the machine.
-const FINAL = new Set(['browser_key_changed', 'clock_skew', 'no_identity_token', 'not_yours', 'not_trusted', 'host_key_changed', 'host_key_mismatch', 'handshake_failed', 'approval_required', 'signed_out'])
 
 /** The shared encrypted connection to one machine, reopened when it drops. */
 export function useHost(hostId: string): HostState {

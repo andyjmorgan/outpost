@@ -8,6 +8,8 @@ import type { Harness, Mode } from './outpost/sessions'
 export interface Preferences {
   defaultMode: Mode
   defaultHarness?: Harness
+  /** The model last chosen for each agent; '' or absent is the agent's own default. */
+  defaultModel?: Partial<Record<Harness, string>>
   [key: string]: unknown
 }
 
