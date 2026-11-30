@@ -14,6 +14,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/codex"
 	"github.com/andyjmorgan/outpost/internal/host/registry"
 
+	"github.com/andyjmorgan/outpost/internal/host/catalog"
 	"github.com/andyjmorgan/outpost/internal/host/fence"
 	"github.com/andyjmorgan/outpost/internal/host/files"
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
@@ -71,6 +72,8 @@ type Agent struct {
 	// Sessions owns coding sessions and serves the session contract (nil if its store could
 	// not be opened).
 	Sessions2 *session.Service
+	// Catalog answers models.list and usage.read; a harness adds itself with Catalog.Add.
+	Catalog *catalog.Service
 }
 
 // New builds an agent.
@@ -164,13 +167,26 @@ func (a *Agent) startSessions(opts Options) {
 		return
 	}
 	shapes := &shapeLog{path: filepath.Join(dir, "shapes.jsonl"), seen: map[string]bool{}}
-	svc := session.New(store, &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record})
+	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record}
+	a.startCatalog(claudeAdapter)
+	svc := session.New(store, claudeAdapter)
 	svc.Logf = log.Printf
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
 	}
 	svc.Register(a.Router)
 	a.Sessions2 = svc
+}
+
+// startCatalog serves models.list and usage.read. Limits a running Claude session reports go
+// into what usage.read returns.
+func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter) {
+	claudeCatalog := &claudecode.Catalog{Adapter: claudeAdapter}
+	a.Catalog = catalog.New(claudeCatalog)
+	a.Catalog.Logf = log.Printf
+	claudeCatalog.OnLimits = func(limits []catalog.Limit) { a.Catalog.Observe(claudeCatalog.Harness(), limits) }
+	claudeAdapter.OnRateLimit = claudeCatalog.RateLimitEvent
+	a.Catalog.Register(a.Router)
 }
 
 // Capabilities lists the methods this agent answers (stream.* and host.* included).

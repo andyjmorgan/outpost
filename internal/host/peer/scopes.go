@@ -36,6 +36,10 @@ var methodScope = map[string]string{
 	"subscription.cancel": ScopeView,
 	"command":             ScopeSteer,
 
+	// Models and usage limits (internal/host/catalog).
+	"models.list": ScopeView,
+	"usage.read":  ScopeView,
+
 	wire.MethodClaudeSpawn:          ScopeSteer,
 	wire.MethodClaudeSessionsUpdate: ScopeSteer,
 	wire.MethodClaudeSessionsImport: ScopeSteer,

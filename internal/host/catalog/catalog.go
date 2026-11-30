@@ -1,0 +1,285 @@
+// Package catalog answers what a harness offers on this machine: its models, and the signed-in
+// account's usage limits (docs/contract.md, section 10). Each harness plugs in a Provider; the
+// service caches what the providers say and never runs inside a session.
+package catalog
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+)
+
+const (
+	MethodModelsList = "models.list"
+	MethodUsageRead  = "usage.read"
+)
+
+// Why a harness has no limits to show.
+const (
+	ReasonUnsupported = "unsupported" // the account has none (an API key, say)
+	ReasonFailed      = "failed"      // the CLI could not be asked
+)
+
+// Model is one entry of a harness's model picker.
+type Model struct {
+	ID          string   `json:"id"`
+	Label       string   `json:"label"`
+	Description string   `json:"description,omitempty"`
+	Efforts     []string `json:"efforts,omitempty"`
+	Default     bool     `json:"default,omitempty"`
+}
+
+// Limit is one usage window of the signed-in account.
+type Limit struct {
+	ID            string  `json:"id"`
+	Label         string  `json:"label"`
+	UsedPercent   float64 `json:"usedPercent"`             // 0 to 100
+	ResetsAt      string  `json:"resetsAt,omitempty"`      // RFC 3339
+	WindowSeconds int64   `json:"windowSeconds,omitempty"` // how long the window is
+}
+
+// Usage is what a provider knows about the account's limits. Reason is set when Limits is empty.
+type Usage struct {
+	Limits []Limit
+	Plan   string
+	Reason string
+}
+
+// Provider asks one harness's CLI. Calls may take seconds and may start a process; the service
+// caches them. A harness whose CLI pushes limit changes reports them with Service.Observe.
+//
+// Codex fits this with app-server `model/list` for Models and `account/rateLimits/read` (plus
+// `account/read` for the plan) for Usage, and Observe for `account/rateLimits/updated`.
+type Provider interface {
+	Harness() string
+	Models(ctx context.Context) ([]Model, error)
+	Usage(ctx context.Context) (Usage, error)
+}
+
+// ModelsResult answers models.list.
+type ModelsResult struct {
+	Models    []Model `json:"models"`
+	FetchedAt string  `json:"fetchedAt"`
+}
+
+// UsageResult answers usage.read.
+type UsageResult struct {
+	Limits    []Limit `json:"limits"`
+	Plan      string  `json:"plan,omitempty"`
+	Reason    string  `json:"reason,omitempty"`
+	FetchedAt string  `json:"fetchedAt"`
+}
+
+// ErrUnknownHarness is returned for a harness with no provider.
+var ErrUnknownHarness = errors.New("no such harness on this machine")
+
+// Service caches each provider's answers and serves them to clients.
+type Service struct {
+	// How long an answer is served before the CLI is asked again.
+	ModelsTTL, UsageTTL time.Duration
+	// Timeout bounds one question to a CLI.
+	Timeout time.Duration
+	Logf    func(format string, args ...any)
+
+	now func() time.Time
+
+	mu        sync.Mutex
+	providers map[string]Provider
+	models    map[string]*entry[ModelsResult]
+	usage     map[string]*entry[UsageResult]
+}
+
+// entry is one cached answer and the call refreshing it, if any.
+type entry[T any] struct {
+	value   *T
+	fetched time.Time
+	flight  *flight[T]
+}
+
+type flight[T any] struct {
+	done  chan struct{}
+	value T
+	err   error
+}
+
+// New makes a service over these providers.
+func New(providers ...Provider) *Service {
+	s := &Service{ModelsTTL: 10 * time.Minute, UsageTTL: 5 * time.Minute, Timeout: 45 * time.Second, now: time.Now,
+		providers: map[string]Provider{}, models: map[string]*entry[ModelsResult]{}, usage: map[string]*entry[UsageResult]{}}
+	for _, p := range providers {
+		s.Add(p)
+	}
+	return s
+}
+
+// Add plugs in a harness.
+func (s *Service) Add(p Provider) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.providers[p.Harness()] = p
+}
+
+func (s *Service) logf(format string, args ...any) {
+	if s.Logf != nil {
+		s.Logf(format, args...)
+	}
+}
+
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// cached returns the answer for a harness: the cached one while it is fresh, else the provider's,
+// asked once however many callers are waiting. The question runs on its own clock, so a caller
+// that goes away does not cancel it for the others. A failed refresh keeps the last good answer.
+func cached[T any](ctx context.Context, s *Service, table map[string]*entry[T], harness string, ttl time.Duration,
+	fetch func(context.Context, Provider) (T, error)) (T, error) {
+	var zero T
+	s.mu.Lock()
+	p := s.providers[harness]
+	if p == nil {
+		s.mu.Unlock()
+		return zero, ErrUnknownHarness
+	}
+	e := table[harness]
+	if e == nil {
+		e = &entry[T]{}
+		table[harness] = e
+	}
+	if e.value != nil && s.now().Sub(e.fetched) < ttl {
+		v := *e.value
+		s.mu.Unlock()
+		return v, nil
+	}
+	f := e.flight
+	if f == nil {
+		f = &flight[T]{done: make(chan struct{})}
+		e.flight = f
+		go func() {
+			fctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
+			defer cancel()
+			v, err := fetch(fctx, p)
+			s.mu.Lock()
+			switch {
+			case err == nil:
+				e.value, e.fetched = &v, s.now()
+			case e.value != nil:
+				s.logf("catalog: %s: keeping the last answer: %v", harness, err)
+				v, err = *e.value, nil
+			}
+			f.value, f.err = v, err
+			e.flight = nil
+			s.mu.Unlock()
+			close(f.done)
+		}()
+	}
+	s.mu.Unlock()
+	select {
+	case <-f.done:
+		return f.value, f.err
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
+}
+
+// Models lists the models a harness offers.
+func (s *Service) Models(ctx context.Context, harness string) (ModelsResult, error) {
+	return cached(ctx, s, s.models, harness, s.ModelsTTL, func(ctx context.Context, p Provider) (ModelsResult, error) {
+		models, err := p.Models(ctx)
+		if err != nil {
+			return ModelsResult{}, err
+		}
+		if models == nil {
+			models = []Model{}
+		}
+		return ModelsResult{Models: models, FetchedAt: stamp(s.now())}, nil
+	})
+}
+
+// Usage reads the account's limits for a harness. A CLI that cannot be asked is not an error to
+// a client: it gets no limits and the reason.
+func (s *Service) Usage(ctx context.Context, harness string) (UsageResult, error) {
+	res, err := cached(ctx, s, s.usage, harness, s.UsageTTL, func(ctx context.Context, p Provider) (UsageResult, error) {
+		u, err := p.Usage(ctx)
+		if err != nil {
+			return UsageResult{}, err
+		}
+		out := UsageResult{Limits: u.Limits, Plan: u.Plan, Reason: u.Reason, FetchedAt: stamp(s.now())}
+		if out.Limits == nil {
+			out.Limits = []Limit{}
+		}
+		if len(out.Limits) == 0 && out.Reason == "" {
+			out.Reason = ReasonUnsupported
+		}
+		return out, nil
+	})
+	if err != nil && !errors.Is(err, ErrUnknownHarness) && ctx.Err() == nil {
+		s.logf("catalog: %s usage: %v", harness, err)
+		return UsageResult{Limits: []Limit{}, Reason: ReasonFailed, FetchedAt: stamp(s.now())}, nil
+	}
+	return res, err
+}
+
+// Observe merges limits a harness reported by itself (during a turn) into what usage.read
+// returns, by id. It does not postpone the next full read.
+func (s *Service) Observe(harness string, limits []Limit) {
+	if len(limits) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.usage[harness]
+	if e == nil {
+		e = &entry[UsageResult]{}
+		s.usage[harness] = e
+	}
+	next := UsageResult{}
+	if e.value != nil {
+		next = *e.value
+	}
+	merged := append([]Limit(nil), next.Limits...)
+	for _, l := range limits {
+		found := false
+		for i := range merged {
+			if merged[i].ID == l.ID {
+				merged[i], found = l, true
+			}
+		}
+		if !found {
+			merged = append(merged, l)
+		}
+	}
+	next.Limits, next.Reason, next.FetchedAt = merged, "", stamp(s.now())
+	// With nothing read yet, e.fetched stays zero, so the next usage.read still asks the CLI.
+	e.value = &next
+}
+
+// Register adds models.list and usage.read to a router.
+func (s *Service) Register(r *rpc.Router) {
+	type params struct {
+		Harness string `json:"harness"`
+	}
+	r.Handle(MethodModelsList, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
+		res, err := s.Models(c.Ctx, p.Harness)
+		if err != nil {
+			return nil, wireErr(err)
+		}
+		return res, nil
+	}), false)
+	r.Handle(MethodUsageRead, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
+		res, err := s.Usage(c.Ctx, p.Harness)
+		if err != nil {
+			return nil, wireErr(err)
+		}
+		return res, nil
+	}), false)
+}
+
+func wireErr(err error) error {
+	if errors.Is(err, ErrUnknownHarness) {
+		return &wire.Error{Code: wire.CodeNotFound, Message: err.Error()}
+	}
+	return &wire.Error{Code: wire.CodeAgentError, Message: err.Error()}
+}

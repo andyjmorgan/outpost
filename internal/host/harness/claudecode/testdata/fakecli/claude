@@ -27,6 +27,12 @@ for line in sys.stdin:
         sub = m['request']['subtype']
         if sub == 'initialize':
             body = {'models': [{'value': 'm-1', 'displayName': 'Model One'}], 'commands': [], 'account': {}}
+        elif sub == 'get_usage' and os.environ.get('FAKE_CLAUDE_USAGE') == 'old':
+            out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'Unsupported control request subtype: get_usage', 'error_code': 'unsupported_request'}}); continue
+        elif sub == 'get_usage':
+            body = {'subscription_type': 'max', 'rate_limits_available': True, 'rate_limits': {
+                'five_hour': {'utilization': 42, 'resets_at': '2026-12-01T10:00:00.5+00:00'}, 'seven_day': None,
+                'model_scoped': [{'display_name': 'Model One', 'utilization': 7, 'resets_at': None}]}}
         elif sub == 'set_permission_mode' and m['request']['mode'] == 'refused':
             out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'nope'}}); continue
         else:

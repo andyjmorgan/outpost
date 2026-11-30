@@ -34,6 +34,8 @@ type Adapter struct {
 	ClaudeHome string
 	Logf       func(format string, args ...any)
 	OnUnknown  func(where string, raw json.RawMessage)
+	// OnRateLimit is given each rate_limit_event line a session's CLI writes (Catalog.RateLimitEvent).
+	OnRateLimit func(raw json.RawMessage)
 	// InterruptGrace is how long to wait for the CLI to end a turn after an interrupt before
 	// ending it ourselves (default 5 s).
 	InterruptGrace time.Duration
@@ -157,6 +159,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	rt := &runtime{a: a, cmd: cmd, stdin: stdin, nativeID: nativeID, tr: NewTranslator(),
 		events: make(chan session.AdapterEvent, 256), waiters: map[string]chan *ControlResponse{}, held: map[string]session.AdapterEvent{}, done: make(chan struct{})}
 	rt.tr.OnUnknown = a.OnUnknown
+	rt.tr.OnRateLimit = a.OnRateLimit
 	cmd.Stderr = &rt.stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("could not start Claude Code: %w", err)

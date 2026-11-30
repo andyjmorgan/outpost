@@ -20,6 +20,8 @@ const maxOutput = 64 << 10
 type Translator struct {
 	// OnUnknown is told about a line or tool shape this code does not know (the shape flywheel).
 	OnUnknown func(where string, raw json.RawMessage)
+	// OnRateLimit is given each rate_limit_event line (the account's limits, during a turn).
+	OnRateLimit func(raw json.RawMessage)
 
 	inTurn       bool
 	interrupting bool
@@ -356,6 +358,9 @@ func (t *Translator) Line(raw []byte) Result {
 		emit(e)
 
 	default:
+		if l.Type == "rate_limit_event" && t.OnRateLimit != nil {
+			t.OnRateLimit(raw)
+		}
 		if !quietTypes[l.Type] {
 			t.unknown("claude "+l.Type, raw)
 		}

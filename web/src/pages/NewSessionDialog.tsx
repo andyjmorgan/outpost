@@ -17,6 +17,7 @@ import { HarnessIcon } from "../components/HarnessIcon";
 import { FormSection } from "../components/FormField";
 import type { HostConnection } from "../outpost/connection";
 import { command } from "../outpost/sessions";
+import { listModels, type Model } from "../outpost/catalog";
 import {
   connect,
   explain,
@@ -170,6 +171,11 @@ export function NewSessionDialog({
   const [source, setSource] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [model, setModel] = useState("");
+  // The models the chosen agent offers on the chosen machine; "failed" falls back to typing one.
+  const [models, setModels] = useState<{
+    key: string;
+    list: Model[] | "failed";
+  }>();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [browsing, setBrowsing] = useState(false);
@@ -251,6 +257,21 @@ export function NewSessionDialog({
   const usable = harness.installed && harness.supported;
   const mode = harness.modes.find((m) => m.id === modeId) ?? harness.modes[0];
   const folder = path.trim();
+  const modelsKey = `${hostId}/${harness.id}`;
+  const modelList = models?.key === modelsKey ? models.list : undefined;
+
+  useEffect(() => {
+    if (!conn || !hostId || !usable) return;
+    let live = true;
+    setModel("");
+    listModels(hostId, harness.id).then(
+      (res) => live && setModels({ key: modelsKey, list: res.models }),
+      () => live && setModels({ key: modelsKey, list: "failed" }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [conn, hostId, harness.id, usable, modelsKey]);
 
   // The folders inside the chosen one, and whether it is a git repository.
   useEffect(() => {
@@ -603,14 +624,31 @@ export function NewSessionDialog({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
-                <Input
-                  aria-label="Model"
-                  placeholder="Default model"
-                  className="font-mono text-xs"
-                  autoCapitalize="off"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                />
+                {modelList === "failed" ? (
+                  <Input
+                    aria-label="Model"
+                    placeholder="Default model"
+                    className="font-mono text-xs"
+                    autoCapitalize="off"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                  />
+                ) : (
+                  <select
+                    aria-label="Model"
+                    className={inputClassName}
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    disabled={!modelList}
+                  >
+                    <option value="">Default</option>
+                    {modelList?.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <textarea
                 aria-label="First prompt"

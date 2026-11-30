@@ -9,6 +9,7 @@ import { StatusPill } from '../components/StatusPill'
 import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
 import { Conversation } from '../session/Conversation'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
+import { LimitMeters } from '../session/Limits'
 import recorded from '../session/recorded.json'
 import { SESSION_STATUS } from './SessionPage'
 
@@ -318,6 +319,12 @@ export function GalleryPage() {
           <Unknown demo what={'item type "hologram"'} value={{ type: 'hologram', body: { depth: 3 } }} />
         </Section>
 
+        <Section title="Usage limits" note="usage.read: one meter per limit, with what is used and when it resets.">
+          <div className="max-w-sm rounded-2xl border border-border p-4">
+            <LimitMeters limits={LIMITS} />
+          </div>
+        </Section>
+
         <div className="border-t border-border pt-8">
           <h2 className="text-lg font-semibold">Recorded sessions</h2>
           <p className="text-sm text-muted-foreground">Real transcripts run through the Claude Code adapter. This is what the controls above look like with what the CLI really sends.</p>
@@ -336,5 +343,14 @@ export function GalleryPage() {
     </>
   )
 }
+
+// Reset times are measured from when the page opens, so the wording does not go stale.
+const later = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString()
+const LIMITS = [
+  { id: 'five_hour', label: 'Session', usedPercent: 42, resetsAt: later(2.25), windowSeconds: 18000 },
+  { id: 'seven_day', label: 'Weekly', usedPercent: 81, resetsAt: later(133), windowSeconds: 604800 },
+  { id: 'seven_day_fable', label: 'Weekly · Fable', usedPercent: 96, resetsAt: later(133), windowSeconds: 604800 },
+  { id: 'monthly_spend', label: 'Monthly spend', usedPercent: 8 },
+]
 
 const REQUESTS_VIEW_ONLY: Request = req('command', 'Run a command', { tool: 'Bash', command: 'make deploy', input: {} })
