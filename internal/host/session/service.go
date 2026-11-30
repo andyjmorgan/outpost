@@ -1258,3 +1258,35 @@ func (s *Service) Page(ctx context.Context, sessionID string, before, limit int)
 	p.Items, p.Turns, p.Requests, p.HasMore, err = s.window(ctx, sess, before, limit)
 	return p, err
 }
+
+// AddItem records something that happened in a session outside the harness's own stream (a
+// sign-in link one of its processes opened). It belongs to the turn in progress, or the last one.
+func (s *Service) AddItem(ctx context.Context, sessionID, typ string, content any) error {
+	l := s.session(sessionID)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := s.store.Session(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if sess == nil {
+		return errf("not_found", "no such session")
+	}
+	if err := l.load(ctx, s.store, sessionID); err != nil {
+		return err
+	}
+	turnID := ""
+	if sess.ActiveTurnID != nil {
+		turnID = *sess.ActiveTurnID
+	} else if turns, err := s.store.Turns(ctx, sessionID); err != nil {
+		return err
+	} else if len(turns) > 0 {
+		turnID = turns[len(turns)-1].ID
+	}
+	now := time.Now().UTC()
+	l.itemOrd++
+	item := &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turnID, Ordinal: l.itemOrd, Type: typ, Status: ItemCompleted,
+		StartedAt: now, EndedAt: &now, Body: body(content)}
+	_, err = s.commit(ctx, Write{Changes: []any{item, touch(sess)}})
+	return err
+}

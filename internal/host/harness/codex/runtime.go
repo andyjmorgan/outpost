@@ -25,9 +25,13 @@ type Adapter struct {
 	// Binary is the CLI (default "codex", found on the environment's PATH).
 	Binary string
 	// Env is the environment sessions run in (the user's login environment).
-	Env       func() []string
-	Version   string // this agent's version, told to the app-server
-	Logf      func(format string, args ...any)
+	Env     func() []string
+	Version string // this agent's version, told to the app-server
+	Logf    func(format string, args ...any)
+	// Spawn, when set, is asked before each session process starts: it returns extra environment
+	// for the child, a function to tell once the pid is known, and one to call when it is gone.
+	// It is how a sign-in link the CLI opens is tied to its session.
+	Spawn     func(sessionID string) (env []string, started func(pid int), done func())
 	OnUnknown func(where string, raw json.RawMessage)
 	// OnRateLimits is given the account's limits whenever a session's app-server reports them.
 	OnRateLimits func(raw json.RawMessage)
@@ -116,9 +120,19 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 		events: make(chan session.AdapterEvent, 256), waiters: map[string]chan *Response{}, held: map[string]session.AdapterEvent{}, done: make(chan struct{})}
 	rt.tr.OnUnknown, rt.tr.OnRateLimits = a.OnUnknown, a.OnRateLimits
 	cmd.Stderr = &rt.stderr
+	started := func(int) {}
+	if a.Spawn != nil && s.ID != "" {
+		var extra []string
+		extra, started, rt.gone = a.Spawn(s.ID)
+		cmd.Env = append(cmd.Env, extra...)
+	}
 	if err := cmd.Start(); err != nil {
+		if rt.gone != nil {
+			rt.gone()
+		}
 		return nil, fmt.Errorf("could not start Codex: %w", err)
 	}
+	started(cmd.Process.Pid)
 	go rt.read(stdout)
 	go rt.flusher()
 	if _, err := rt.call("initialize", map[string]any{
@@ -206,6 +220,7 @@ type runtime struct {
 	a      *Adapter
 	cmd    *exec.Cmd
 	stderr tailBuffer
+	gone   func() // told when the process has exited
 	events chan session.AdapterEvent
 	done   chan struct{}
 
@@ -315,6 +330,9 @@ func (rt *runtime) read(stdout io.Reader) {
 		}
 	}
 	waitErr := rt.cmd.Wait()
+	if rt.gone != nil {
+		rt.gone()
+	}
 	rt.mu.Lock()
 	out := rt.takeHeld()
 	inTurn, closed := rt.tr.InTurn(), rt.closed

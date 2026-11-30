@@ -33,7 +33,11 @@ type Adapter struct {
 	// ClaudeHome is where the CLI keeps transcripts (default ~/.claude).
 	ClaudeHome string
 	Logf       func(format string, args ...any)
-	OnUnknown  func(where string, raw json.RawMessage)
+	// Spawn, when set, is asked before each session process starts: it returns extra environment
+	// for the child, a function to tell once the pid is known, and one to call when it is gone.
+	// It is how a sign-in link the CLI opens is tied to its session.
+	Spawn     func(sessionID string) (env []string, started func(pid int), done func())
+	OnUnknown func(where string, raw json.RawMessage)
 	// OnRateLimit is given each rate_limit_event line a session's CLI writes (Catalog.RateLimitEvent).
 	OnRateLimit func(raw json.RawMessage)
 	// InterruptGrace is how long to wait for the CLI to end a turn after an interrupt before
@@ -208,9 +212,19 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	rt.tr.OnUnknown = a.OnUnknown
 	rt.tr.OnRateLimit = a.OnRateLimit
 	cmd.Stderr = &rt.stderr
+	started := func(int) {}
+	if a.Spawn != nil {
+		var extra []string
+		extra, started, rt.gone = a.Spawn(s.ID)
+		cmd.Env = append(cmd.Env, extra...)
+	}
 	if err := cmd.Start(); err != nil {
+		if rt.gone != nil {
+			rt.gone()
+		}
 		return nil, fmt.Errorf("could not start Claude Code: %w", err)
 	}
+	started(cmd.Process.Pid)
 	rt.send(session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &nativeID})
 	go rt.read(stdout)
 	go rt.flusher()
@@ -249,6 +263,7 @@ type runtime struct {
 	cmd      *exec.Cmd
 	nativeID string
 	env      []string
+	gone     func() // told when the process has exited
 	title    string // the conversation's name as last passed on
 	stderr   tailBuffer
 	events   chan session.AdapterEvent
@@ -383,6 +398,9 @@ func (rt *runtime) read(stdout io.Reader) {
 		}
 	}
 	waitErr := rt.cmd.Wait()
+	if rt.gone != nil {
+		rt.gone()
+	}
 	rt.mu.Lock()
 	out := rt.takeHeld()
 	inTurn, closed := rt.tr.InTurn(), rt.closed

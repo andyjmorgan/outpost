@@ -82,6 +82,7 @@ export function Conversation({
   onAnswer,
   quiet = false,
   image,
+  loopback,
 }: {
   items: Item[]
   turns: Map<string, Turn>
@@ -91,6 +92,7 @@ export function Conversation({
   /** Fold each run of steps into one line. */
   quiet?: boolean
   image?: (path: string) => Promise<string>
+  loopback?: (port: number, pathAndQuery: string) => Promise<number>
 }) {
   const { blocks, ctx } = useMemo(() => {
     const ids = new Set(items.map((i) => i.id))
@@ -107,9 +109,9 @@ export function Conversation({
       if (work && last?.kind === 'work' && last.items[0].turnId === i.turnId) last.items.push(i)
       else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })
     }
-    const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image }
+    const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback }
     return { blocks, ctx }
-  }, [items, requests, canSteer, onAnswer, image])
+  }, [items, requests, canSteer, onAnswer, image, loopback])
 
   const turnOf = (b: Block) => (b.kind === 'item' ? b.item.turnId : b.items[0].turnId)
   return (

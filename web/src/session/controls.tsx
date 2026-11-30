@@ -14,6 +14,7 @@ import {
   CircleDot,
   FilePen,
   Globe,
+  KeyRound,
   Brain,
   ListChecks,
   LoaderCircle,
@@ -29,7 +30,7 @@ import { Button } from '../ui/components/button'
 import { cn } from '../lib'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
-export const ITEM_TYPES = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction'] as const
+export const ITEM_TYPES = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'link'] as const
 export const REQUEST_KINDS = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan'] as const
 
 export interface Ctx {
@@ -38,6 +39,8 @@ export interface Ctx {
   request: (id: string) => Request | undefined
   canSteer: boolean
   onAnswer: (requestId: string, answer: Answer) => void
+  /** Replays a sign-in's callback on the machine; answers with the HTTP status it got. */
+  loopback?: (port: number, pathAndQuery: string) => Promise<number>
   /** Reads an image attached to a message from the machine, as something an <img> can show. */
   image?: (path: string) => Promise<string>
 }
@@ -345,6 +348,8 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
           {str(b.text)}
         </p>
       )
+    case 'link':
+      return <LoginLink body={b} ctx={ctx} />
     case 'compaction':
       return (
         <div data-shape="compaction" data-status={item.status} className="flex max-w-3xl items-center gap-3 text-xs text-faint-foreground">
@@ -357,6 +362,81 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
     default:
       return <Unknown what={`item type "${item.type}"`} value={item} />
   }
+}
+
+/**
+ * A sign-in the agent's CLI tried to open on the machine. The page is opened here instead. When
+ * the sign-in ends by calling back to the machine (a localhost address this device cannot
+ * reach), the address the browser ends on is pasted back and replayed there.
+ */
+function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
+  const [pasted, setPasted] = useState('')
+  const [state, setState] = useState<'idle' | 'sending' | 'done' | string>('idle')
+  const url = str(b.url)
+  let host = ''
+  try {
+    host = new URL(url).host
+  } catch {
+    // shown without a host
+  }
+  const port = typeof b.redirectPort === 'number' ? b.redirectPort : null
+  const finish = async () => {
+    let back: URL
+    try {
+      back = new URL(pasted.trim())
+    } catch {
+      return setState('That is not an address.')
+    }
+    if (!port || Number(back.port || (back.protocol === 'https:' ? 443 : 80)) !== port || !['localhost', '127.0.0.1', '[::1]'].includes(back.hostname))
+      return setState(`It should start with http://localhost:${port}/`)
+    setState('sending')
+    try {
+      const status = await ctx.loopback!(port, back.pathname + back.search)
+      setState(status >= 200 && status < 400 ? 'done' : `The machine answered ${status}.`)
+    } catch (e) {
+      setState((e as Error).message || 'The machine could not be reached.')
+    }
+  }
+  return (
+    <div data-shape="link" data-status={state === 'done' ? 'completed' : 'waiting'} className="max-w-3xl rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
+      <div className="flex items-center gap-2 font-semibold">
+        <KeyRound className="size-3.5 shrink-0 text-info" />
+        Sign in{host && ` at ${host}`}
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <a href={url} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong">
+          Open
+        </a>
+        <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(url)}>
+          Copy link
+        </Button>
+      </div>
+      {port !== null && ctx.loopback && state !== 'done' && (
+        <form
+          className="mt-2.5 flex gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void finish()
+          }}
+        >
+          <input
+            aria-label="The address the sign-in ended on"
+            placeholder={`Paste the localhost:${port} address it ends on`}
+            value={pasted}
+            onChange={(e) => (setPasted(e.target.value), setState('idle'))}
+            spellCheck={false}
+            autoCapitalize="off"
+            className="h-7 min-w-0 flex-1 rounded-lg border border-border bg-elevated px-2 font-mono text-xs outline-none placeholder:font-sans placeholder:text-faint-foreground focus:border-accent"
+          />
+          <Button size="sm" type="submit" variant="secondary" disabled={!ctx.canSteer || !pasted.trim() || state === 'sending'}>
+            Finish
+          </Button>
+        </form>
+      )}
+      {state === 'done' && <p className="mt-2 flex items-center gap-1.5 text-xs text-success"><Check className="size-3.5" /> Signed in on the machine.</p>}
+      {state !== 'idle' && state !== 'sending' && state !== 'done' && <p className="mt-1.5 text-xs text-danger">{state}</p>}
+    </div>
+  )
 }
 
 function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {

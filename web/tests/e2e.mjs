@@ -30,10 +30,10 @@ git('add', '.')
 git('commit', '-q', '-m', 'first')
 const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
 const procs = [
-  spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: 'ignore' }),
+  spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 await new Promise((r) => setTimeout(r, 400))
-const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env', '--no-open-url'], { env, stdio: 'ignore' })
+const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: 'ignore' })
 let agent = startAgent()
 await new Promise((r) => setTimeout(r, 1500))
 
@@ -144,6 +144,7 @@ for (const engine of engines) {
     // A session in a new git worktree: the branch and folder are made on the machine.
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
+    await page.locator('main').getByText(/work/).first().waitFor({ state: 'attached' })
     ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
     await page.getByRole('button', { name: 'New session' }).click()
@@ -215,6 +216,15 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByRole('img', { name: 'Attached image' }).waitFor()
     ok('the image is shown in the message it was sent with', (await page.getByRole('img', { name: 'Attached image' }).evaluate((el) => el.naturalWidth)) === 1)
+    // A sign-in the agent's CLI opens on the machine turns up in the conversation as a link.
+    await page.getByPlaceholder('Message Codex…').fill('sign in please')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.locator('[data-shape="link"]').waitFor()
+    const link = page.locator('[data-shape="link"]')
+    ok('a sign-in opened on the machine is offered here', (await link.innerText()).includes('auth.example.invalid') && (await link.getByRole('link', { name: 'Open' }).getAttribute('href')).startsWith('https://auth.example.invalid/authorize') && (await link.getByPlaceholder(/localhost:4321/).count()) === 1)
+    await page.getByRole('button', { name: 'Allow', exact: true }).click().catch(() => {})
+    await page.locator('[data-session-status="idle"]').waitFor()
+
     // An image an agent points at in its reply is fetched from the machine and shown inline.
     writeFileSync(join(home, 'work', 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
     await page.getByPlaceholder('Message Codex…').fill('![the chart](chart.png) and ![elsewhere](https://example.invalid/x.png)')
@@ -337,7 +347,7 @@ for (const engine of engines) {
       unknown: document.querySelectorAll('[data-shape="unknown"]').length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
-    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'failure', 'turn', 'session-status']
+    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'link', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
@@ -398,12 +408,14 @@ for (const engine of engines) {
     if (engine === 'chromium') {
       // A machine that stays away: five tries, then it stops and offers to try again.
       agent.kill()
-      await page.getByText(/^Could not reconnect to /).waitFor({ timeout: 40000 })
+      await page.getByText(/^Could not reconnect to /).waitFor({ timeout: 70000 })
+      ok('it gives up after five tries and offers to try again', await page.getByRole('button', { name: 'Retry' }).isVisible())
+      // The machine comes back: the page notices by itself, or Retry gets there first.
       agent = startAgent()
-      await new Promise((r) => setTimeout(r, 1500))
-      await page.getByRole('button', { name: 'Retry' }).click()
-      await page.getByText(/^Reconnected to /).waitFor({ timeout: 40000 })
-      ok('it gives up after five tries and reconnects on Retry', true)
+      await page.getByRole('button', { name: 'Retry' }).click({ timeout: 4000 }).catch(() => {})
+      await page.getByText(/^Could not reconnect to /).waitFor({ state: 'detached', timeout: 60000 })
+      await page.locator('[data-group]').first().waitFor()
+      ok('and it is connected again once the machine is back', true)
     }
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches

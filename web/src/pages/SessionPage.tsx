@@ -12,6 +12,7 @@ import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, refusal, SessionView, type Answer, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
+import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
 import { Conversation } from '../session/Conversation'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
@@ -52,6 +53,10 @@ export function SessionPage() {
   const [draft, setDraft] = useState('')
   const [settings, setSettings] = useState(false)
   // Images sent with messages are on the machine; each is read once and kept for the page.
+  const loopback = useCallback(
+    async (port: number, pathAndQuery: string) => (await (await connect(hostId)).call<{ status: number }>('http.loopbackGet', { port, pathAndQuery }, 30000)).status,
+    [hostId],
+  )
   const images = useRef(new Map<string, Promise<string>>())
   const where = useRef({ home: '', cwd: '' })
   where.current = { home: host.status === 'ready' ? (host.info.host.home ?? '') : '', cwd: snap.session?.cwd ?? '' }
@@ -256,9 +261,10 @@ export function SessionPage() {
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={pane} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
         <div className={cn(WIDTH, 'space-y-3 py-4')}>
-          {host.status === 'error' && (
-            <Callout tone={host.retrying ? 'warning' : 'danger'}>
-              {host.message} {host.retrying && 'Trying again.'}
+          {/* While it is being retried the toast says so; this is for what trying again cannot fix. */}
+          {host.status === 'error' && !host.retrying && (
+            <Callout tone="danger">
+              {host.message}
               <span className="mt-1 block font-mono text-xs text-muted-foreground">{host.reason}</span>
             </Callout>
           )}
@@ -275,7 +281,7 @@ export function SessionPage() {
           )}
           {snap.phase === 'loading' && online && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
           {snap.phase === 'live' && items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && (

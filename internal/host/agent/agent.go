@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/claude"
@@ -172,6 +173,21 @@ func (a *Agent) startSessions(opts Options) {
 	shapes.register(a.Router)
 	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record}
 	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record}
+	if links := a.OpenURL; links != nil {
+		// Each session process carries a token, so a URL it (or anything it starts) opens is
+		// known to be that session's.
+		spawn := func(sessionID string) ([]string, func(int), func()) {
+			token := links.Mint(sessionHint + sessionID)
+			var env []string
+			for k, v := range openurl.TokenEnv(token) {
+				if v != nil {
+					env = append(env, k+"="+*v)
+				}
+			}
+			return env, func(pid int) { links.Bind(token, pid) }, func() { links.Revoke(token) }
+		}
+		claudeAdapter.Spawn, codexAdapter.Spawn = spawn, spawn
+	}
 	a.startCatalog(claudeAdapter, codexAdapter)
 	svc := session.New(store, claudeAdapter, codexAdapter)
 	svc.Logf = log.Printf
@@ -233,10 +249,27 @@ func (a *Agent) SafeHello() wire.HostHelloParams {
 
 // SetNotifier gives the login-link service the device socket to send host.openUrl on.
 func (a *Agent) SetNotifier(notify func(method string, params any) error) {
-	if a.OpenURL != nil {
-		a.OpenURL.Notify = notify
+	if a.OpenURL == nil {
+		return
+	}
+	a.OpenURL.Notify = func(method string, params any) error {
+		// A link opened by a session's own CLI is part of that session: it is kept in its
+		// conversation, where every device sees it and it survives a reload. It goes nowhere
+		// else, and never to the server.
+		if p, ok := params.(wire.HostOpenURLParams); ok && method == wire.MethodHostOpenUrl && a.Sessions2 != nil &&
+			p.SessionHint != nil && strings.HasPrefix(*p.SessionHint, sessionHint) {
+			link := map[string]any{"id": p.ID, "url": p.URL, "source": p.Source}
+			if p.RedirectPort != nil {
+				link["redirectPort"], link["redirectHost"], link["redirectPath"] = *p.RedirectPort, wire.Val(p.RedirectHost, "localhost"), wire.Val(p.RedirectPath, "")
+			}
+			return a.Sessions2.AddItem(context.Background(), strings.TrimPrefix(*p.SessionHint, sessionHint), "link", link)
+		}
+		return notify(method, params)
 	}
 }
+
+// sessionHint marks a login-link spawn as belonging to a session of the session service.
+const sessionHint = "session:"
 
 // Shutdown ends the agent's processes (TERM, then KILL after grace).
 func (a *Agent) Shutdown(grace time.Duration) {

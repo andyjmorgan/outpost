@@ -52,6 +52,10 @@ for line in sys.stdin:
         for word in ('Looking ', 'at ', text):
             note('item/agentMessage/delta', threadId=thread, turnId=turn, itemId='a%d' % n, delta=word)
         note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a%d' % n, 'text': 'Looking at ' + text})
+        if 'sign in' in text and os.environ.get('BROWSER'):
+            # What a CLI does to log in: hand its browser a link that calls back to this machine.
+            import subprocess
+            subprocess.run(os.environ['BROWSER'] + " 'https://auth.example.invalid/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A4321%2Fcallback'", shell=True, timeout=20)
         if text == 'hang':
             continue
         note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c%d' % n, 'command': "/bin/bash -lc ls", 'commandActions': [{'type': 'unknown', 'command': 'ls'}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
