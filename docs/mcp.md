@@ -23,6 +23,20 @@ bounded the same way on every machine:
   keys, not on the handshake, so a relay replaying a handshake cannot keep a grant alive.
 - **Revocable.** From the approval page ("With access now"), or `outpost-host browsers forget <id>`.
 
+## Asking for approval
+
+When no machine a tool asked has approved the connection, the service asks the client to send the
+person to the approval page itself: the tool call fails with `-32042` (URL elicitation required)
+carrying the `/grant` link, so the link reaches the person without passing through the model. Only
+clients that declare `elicitation.url` get this, whether they say so with each request (the
+2026-07-28 protocol) or said so in `initialize` (remembered in memory per sign-in, since the
+service keeps no session; a restart forgets it until the client opens again). Every other client
+gets the answer as before, with `needs_approval` and `approveUrl` in it. When some machines have
+approved and others have not, the tool answers with what it has and the link.
+
+The service cannot send `notifications/elicitation/complete`: it is stateless and has no stream
+to send it on. A client retries the call once the person is back.
+
 ## Keys without state
 
 The service stores one secret, `OUTPOST_MCP_SECRET` (32 bytes, hex). A grant's key is

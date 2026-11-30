@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -69,6 +70,78 @@ type Server struct {
 	cfg      Config
 	verifier *oidc.IDTokenVerifier
 	http     *http.Client
+
+	// Which connections said, when they opened, that they can send the user to a link
+	// themselves. The service holds no session, so this is remembered here; lost on a restart,
+	// after which a connection gets the link in the tool's answer until it opens again.
+	mu      sync.Mutex
+	elicits map[string]bool
+
+	// extend adds tools to each server built, for tests.
+	extend func(*mcp.Server)
+}
+
+// maxElicits bounds what is remembered; past it the memory starts over.
+const maxElicits = 10000
+
+func (u user) connection() string { return u.Subject + "\x00" + u.Client + "\x00" + u.grantID() }
+
+// remember records, from a connection's opening message, whether it takes links itself.
+func (s *Server) remember(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if p, ok := req.GetParams().(*mcp.InitializeParams); ok && method == "initialize" && p != nil {
+			if extra := req.GetExtra(); extra != nil && extra.TokenInfo != nil {
+				if u, ok := extra.TokenInfo.Extra["user"].(user); ok {
+					takes := p.Capabilities != nil && p.Capabilities.Elicitation != nil && p.Capabilities.Elicitation.URL != nil
+					name := ""
+					if p.ClientInfo != nil {
+						name = p.ClientInfo.Name + " " + p.ClientInfo.Version
+					}
+					log.Printf("mcp: %q opened (protocol %s, takes approval links itself: %t)", name, p.ProtocolVersion, takes)
+					s.mu.Lock()
+					if s.elicits == nil || len(s.elicits) >= maxElicits {
+						s.elicits = map[string]bool{}
+					}
+					s.elicits[u.connection()] = takes
+					s.mu.Unlock()
+				}
+			}
+		}
+		return next(ctx, method, req)
+	}
+}
+
+// approval is what a tool answers with when no machine it asked has approved this connection.
+// A client that can send the user to a link itself is told to (URL-mode elicitation: the link
+// goes to the person, not through the model). For any other it is nil, and the tool puts the
+// link in its answer.
+func (s *Server) approval(u user, req *mcp.CallToolRequest) error {
+	// A newer client states what it can do with each request; an older one said so once, when
+	// it opened.
+	takes := false
+	if req != nil {
+		if caps := req.ClientCapabilities(); caps != nil && caps.Elicitation != nil && caps.Elicitation.URL != nil {
+			takes = true
+		}
+	}
+	if !takes {
+		s.mu.Lock()
+		takes = s.elicits[u.connection()]
+		s.mu.Unlock()
+	}
+	if !takes {
+		return nil
+	}
+	key, err := s.key(u)
+	if err != nil {
+		return nil
+	}
+	return mcp.URLElicitationRequiredError([]*mcp.ElicitParams{{
+		Mode:          "url",
+		Message:       "Choose which of your machines " + s.cfg.GrantName + " may reach, and for how long.",
+		URL:           s.approveURL(u, key),
+		ElicitationID: "outpost-grant-" + ClientID(key),
+	}})
 }
 
 // New discovers the issuer's keys.
@@ -197,8 +270,13 @@ func readOnly() *mcp.ToolAnnotations {
 func (s *Server) mcp() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL}, &mcp.ServerOptions{
 		Instructions: "Outpost reaches coding sessions on the user's own machines. A machine answers only once the user " +
-			"approves this connection in the Outpost web app; when a tool reports needs_approval, give the user the approveUrl.",
+			"approves this connection in the Outpost web app. The user is normally sent there directly; when a tool's answer " +
+			"carries needs_approval and an approveUrl instead, give the user that link.",
 	})
+	srv.AddReceivingMiddleware(s.remember)
+	if s.extend != nil {
+		s.extend(srv)
+	}
 	mcp.AddTool(srv, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, this connection's key, and the link that approves it on machines."}, s.whoami)
 	mcp.AddTool(srv, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
@@ -370,6 +448,12 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		return m
 	})}
 	if slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessNeedsApproval }) {
+		// Nothing has approved it yet: ask, rather than list machines that will not answer.
+		if !slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessGranted }) {
+			if err := s.approval(u, req); err != nil {
+				return nil, Machines{}, err
+			}
+		}
 		key, _ := s.key(u)
 		out.ApproveURL = s.approveURL(u, key)
 	}
@@ -520,6 +604,13 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 		return result{sessions: out}
 	})
 	out := Sessions{Sessions: []Session{}}
+	// Every machine asked is waiting on approval, or none answered and one is: ask for it.
+	answered := slices.ContainsFunc(results, func(r result) bool { return r.skipped == nil })
+	if !answered && slices.ContainsFunc(results, func(r result) bool { return r.skipped != nil && r.skipped.Access == AccessNeedsApproval }) {
+		if err := s.approval(u, req); err != nil {
+			return nil, Sessions{}, err
+		}
+	}
 	for _, r := range results {
 		out.Sessions = append(out.Sessions, r.sessions...)
 		if r.skipped != nil {
