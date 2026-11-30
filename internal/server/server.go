@@ -8,6 +8,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -28,6 +30,7 @@ import (
 // Close codes the host agent understands (internal/host/conn).
 const (
 	closeUnauthorized websocket.StatusCode = 4401
+	closeRevoked      websocket.StatusCode = 4403
 	closeReplaced     websocket.StatusCode = 4409
 )
 
@@ -36,22 +39,6 @@ const (
 	clientQueue  = 1024 // frames waiting for a slow client before its channel is closed
 	writeTimeout = 15 * time.Second
 )
-
-// Authenticator decides who may connect. Owners are opaque subject identifiers: a client
-// reaches a host only when both have the same owner.
-type Authenticator interface {
-	Host(r *http.Request, deviceID string) (owner string, err error)
-	// HostToken revalidates a host mid-socket (host.auth).
-	HostToken(token, deviceID string) (owner string, err error)
-	Client(r *http.Request) (owner string, err error)
-}
-
-// DevAuth accepts everyone as one owner. cmd/outpost only allows it on a loopback listener.
-type DevAuth struct{}
-
-func (DevAuth) Host(*http.Request, string) (string, error) { return "dev", nil }
-func (DevAuth) HostToken(string, string) (string, error)   { return "dev", nil }
-func (DevAuth) Client(*http.Request) (string, error)       { return "dev", nil }
 
 // Stats is what the relay observed, for tests and metrics.
 type Stats struct {
@@ -65,6 +52,11 @@ type Stats struct {
 // Server is the relay and its small HTTP API.
 type Server struct {
 	Auth Authenticator
+	// Devices records which account enrolled which machine.
+	Devices DeviceStore
+	// AutoEnrol enrols a host on first connect instead of requiring `outpost-host enrol`.
+	// For the loopback development server only.
+	AutoEnrol bool
 	// Web serves the browser client (nil: none).
 	Web  http.Handler
 	Logf func(format string, args ...any)
@@ -74,9 +66,19 @@ type Server struct {
 	TestHooks bool
 	Stats     Stats
 
-	mu    sync.Mutex
-	hosts map[string]*hostConn
+	mu      sync.Mutex
+	hosts   map[string]*hostConn
+	tickets map[string]ticket
 }
+
+// ticket lets a browser open its socket without putting a bearer token in a URL: short-lived,
+// single-use, bound to the account that asked for it.
+type ticket struct {
+	owner   string
+	expires time.Time
+}
+
+const ticketTTL = 30 * time.Second
 
 type hostConn struct {
 	id, owner   string
@@ -122,7 +124,11 @@ func (s *Server) logf(format string, args ...any) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Auth.Public()) })
 	mux.HandleFunc("GET /api/v1/hosts", s.listHosts)
+	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
+	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)
+	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)
 	if s.Web != nil {
@@ -131,29 +137,156 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(v)
+}
+
+// client authenticates a browser request by its bearer token.
+func (s *Server) client(w http.ResponseWriter, r *http.Request) (string, bool) {
+	owner, err := s.Auth.ClientToken(r.Context(), bearer(r))
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return "", false
+	}
+	return owner, true
+}
+
 func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
-	owner, err := s.Auth.Client(r)
+	owner, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	devices, err := s.Devices.List(r.Context(), owner)
+	if err != nil {
+		s.logf("listing devices: %v", err)
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	type row struct {
+		Device
+		Online      bool       `json:"online"`
+		ConnectedAt *time.Time `json:"connectedAt,omitempty"`
+	}
+	rows := make([]row, 0, len(devices))
+	s.mu.Lock()
+	for _, d := range devices {
+		rw := row{Device: d}
+		if h := s.hosts[d.ID]; h != nil && h.owner == owner {
+			rw.Online, rw.ConnectedAt = true, &h.connectedAt
+		}
+		rows = append(rows, rw)
+	}
+	s.mu.Unlock()
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	writeJSON(w, map[string]any{"hosts": rows})
+}
+
+func validDeviceID(id string) bool {
+	if id == "" || len(id) > 128 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// enrolDevice is what `outpost-host enrol` calls after the device sign-in: it ties the machine's
+// id to the signed-in account. Anything the agent sends beyond id, OS and version is ignored.
+func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
+	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	type row struct {
-		HostID      string    `json:"hostId"`
-		Online      bool      `json:"online"`
-		ConnectedAt time.Time `json:"connectedAt"`
-		*safeHello
+	var body struct {
+		DeviceID     string `json:"deviceId"`
+		OS           string `json:"os"`
+		Arch         string `json:"arch"`
+		AgentVersion string `json:"agentVersion"`
 	}
-	rows := []row{}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil || !validDeviceID(body.DeviceID) {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	clip := func(v string) string { return v[:min(len(v), 64)] }
+	err = s.Devices.Enrol(r.Context(), Device{ID: body.DeviceID, Owner: owner, OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion)})
+	switch {
+	case errors.Is(err, ErrOtherOwner):
+		http.Error(w, "this device id belongs to another account", http.StatusConflict)
+	case err != nil:
+		s.logf("enrolling a device: %v", err)
+		http.Error(w, "storage error", http.StatusInternalServerError)
+	default:
+		writeJSON(w, map[string]string{"deviceId": body.DeviceID, "name": body.DeviceID})
+	}
+}
+
+// removeDevice forgets a machine and drops its socket. The agent stops for good on 4403.
+func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	found, err := s.Devices.Remove(r.Context(), owner, id)
+	if err != nil {
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
 	s.mu.Lock()
-	for _, h := range s.hosts {
-		if h.owner == owner {
-			rows = append(rows, row{HostID: h.id, Online: true, ConnectedAt: h.connectedAt, safeHello: h.hello.Load()})
+	h := s.hosts[id]
+	s.mu.Unlock()
+	if h != nil && h.owner == owner {
+		h.ws.Close(closeRevoked, "device removed")
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	t := base64.RawURLEncoding.EncodeToString(raw)
+	now := time.Now()
+	s.mu.Lock()
+	if s.tickets == nil {
+		s.tickets = map[string]ticket{}
+	}
+	for k, v := range s.tickets {
+		if now.After(v.expires) {
+			delete(s.tickets, k)
 		}
 	}
+	s.tickets[t] = ticket{owner: owner, expires: now.Add(ticketTTL)}
 	s.mu.Unlock()
-	sort.Slice(rows, func(i, j int) bool { return rows[i].HostID < rows[j].HostID })
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"hosts": rows})
+	writeJSON(w, map[string]string{"ticket": t})
+}
+
+// spend redeems a ticket once.
+func (s *Server) spend(t string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.tickets[t]
+	delete(s.tickets, t)
+	if !ok || time.Now().After(v.expires) {
+		return "", false
+	}
+	return v.owner, true
 }
 
 // Observe records what the relay could see in one forwarded frame.
@@ -201,9 +334,27 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "X-Device-Id is required", http.StatusBadRequest)
 		return
 	}
-	owner, err := s.Auth.Host(r, id)
+	if !validDeviceID(id) {
+		http.Error(w, "bad device id", http.StatusBadRequest)
+		return
+	}
+	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	dev, err := s.Devices.Get(r.Context(), id)
+	if err == nil && dev == nil && s.AutoEnrol {
+		err = s.Devices.Enrol(r.Context(), Device{ID: id, Owner: owner})
+		dev = &Device{ID: id, Owner: owner}
+	}
+	switch {
+	case err != nil:
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	case dev == nil || dev.Owner != owner:
+		// 403 tells the agent to stop and ask for `outpost-host enrol`, not to retry.
+		http.Error(w, "this device is not enrolled to this account", http.StatusForbidden)
 		return
 	}
 	ws, err := websocket.Accept(w, r, nil)
@@ -302,7 +453,7 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	case wire.MethodHostAuth:
 		var p wire.HostAuthParams
 		_ = json.Unmarshal(msg.Params, &p)
-		if owner, err := s.Auth.HostToken(p.Token, h.id); err != nil || owner != h.owner {
+		if owner, err := s.Auth.HostToken(context.Background(), p.Token); err != nil || owner != h.owner {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(401, "token refused")))
 			h.ws.Close(closeUnauthorized, "token refused")
 			return false
@@ -384,12 +535,12 @@ func (c *clientConn) tamper(dir string, kind byte, payload []byte) [][]byte {
 }
 
 func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
-	owner, err := s.Auth.Client(r)
-	if err != nil {
+	q := r.URL.Query()
+	owner, ok := s.spend(q.Get("ticket"))
+	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	q := r.URL.Query()
 	s.mu.Lock()
 	h := s.hosts[q.Get("host")]
 	s.mu.Unlock()

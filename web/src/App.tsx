@@ -9,14 +9,29 @@ import { parsePairing, type Pairing } from './outpost/hosts'
 
 // A pairing link carries the host key and a single-use token in its fragment. Take them out of
 // the address bar and the history before anything else can see them.
-function takePairingFromUrl(): Pairing | null {
-  const pairing = parsePairing(location.hash)
-  if (location.hash.startsWith('#pair=')) history.replaceState(null, '', location.pathname + location.search)
-  return pairing
+//
+// Signing in is a round trip to the identity provider, so a pairing that arrives before
+// sign-in waits in this tab's session storage and is picked up afterwards.
+const PENDING = 'outpost-pending-pair'
+
+export function takePairingFromUrl() {
+  if (!location.hash.startsWith('#pair=')) return
+  const hash = location.hash
+  history.replaceState(null, '', location.pathname + location.search)
+  if (parsePairing(hash)) sessionStorage.setItem(PENDING, hash)
+}
+
+function pendingPairing(): Pairing | null {
+  return parsePairing(sessionStorage.getItem(PENDING) ?? '')
 }
 
 export function App() {
-  const [pairing, setPairing] = useState<Pairing | null>(takePairingFromUrl)
+  const [pairing, setPairingState] = useState<Pairing | null>(pendingPairing)
+  const setPairing = (p: Pairing | null) => {
+    // Once shown or dismissed it is not kept: the token is single-use anyway.
+    sessionStorage.removeItem(PENDING)
+    setPairingState(p)
+  }
   return (
     <AppLayout>
       <Routes>

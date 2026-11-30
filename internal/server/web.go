@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,12 +12,18 @@ import (
 // every other path so the client's own routes survive a reload.
 //
 // The client holds the keys that decrypt everything, so the page is locked down: scripts and
-// styles from this origin only, connections to this origin only, no framing, no referrer.
-func WebApp(dir string) http.Handler {
+// styles from this origin only, connections to this origin and the sign-in issuer only, no
+// framing, no referrer.
+func WebApp(dir string, issuer string) http.Handler {
+	connect := "'self'"
+	if u, err := url.Parse(issuer); err == nil && u.Host != "" {
+		// The sign-in itself: the client talks to the identity provider's token endpoint.
+		connect += " " + u.Scheme + "://" + u.Host
+	}
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'sha256-"+themeScriptHash+"'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'sha256-"+themeScriptHash+"'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src "+connect+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")

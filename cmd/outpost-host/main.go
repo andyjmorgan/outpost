@@ -184,11 +184,8 @@ func cmdEnrol(args []string) error {
 	}
 	fmt.Printf("Signed in. Device %s; refresh token in the %s store.\n", dev.DeviceID, dev.CredentialStore)
 
-	facts := hostenv.Host()
-	a := agent.New(agent.Options{DeviceID: dev.DeviceID, Version: version, Env: func() []string { return os.Environ() }})
 	reg, err := enrol.Register(ctx, httpClient, dev.ControlPlane, tokens.AccessToken, enrol.Registration{
-		DeviceID: dev.DeviceID, Hostname: facts.Hostname, OS: runtime.GOOS, Arch: runtime.GOARCH, User: facts.User,
-		AgentVersion: version, Capabilities: a.Capabilities(),
+		DeviceID: dev.DeviceID, OS: runtime.GOOS, Arch: runtime.GOARCH, AgentVersion: version,
 	})
 	switch {
 	case errors.Is(err, enrol.ErrNotSupported):

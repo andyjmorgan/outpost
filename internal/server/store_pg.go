@@ -1,0 +1,85 @@
+package server
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// PostgresStore keeps enrolments in PostgreSQL. It holds account-to-device ownership and
+// nothing from inside a session.
+type PostgresStore struct{ pool *pgxpool.Pool }
+
+const schema = `
+CREATE TABLE IF NOT EXISTS devices (
+	id            text PRIMARY KEY,
+	owner         text NOT NULL,
+	os            text NOT NULL DEFAULT '',
+	arch          text NOT NULL DEFAULT '',
+	agent_version text NOT NULL DEFAULT '',
+	enrolled_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS devices_owner ON devices (owner);`
+
+// OpenPostgres connects and applies the schema (idempotent).
+func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := pool.Exec(ctx, schema); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &PostgresStore{pool: pool}, nil
+}
+
+// Ping checks the database is reachable (readiness).
+func (p *PostgresStore) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }
+
+func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
+	// The owner never changes on conflict: the WHERE makes a foreign owner update zero rows.
+	tag, err := p.pool.Exec(ctx, `
+		INSERT INTO devices (id, owner, os, arch, agent_version) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (id) DO UPDATE SET os = EXCLUDED.os, arch = EXCLUDED.arch, agent_version = EXCLUDED.agent_version
+		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrOtherOwner
+	}
+	return nil
+}
+
+func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
+	var d Device
+	err := p.pool.QueryRow(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at FROM devices WHERE id = $1`, id).
+		Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (p *PostgresStore) List(ctx context.Context, owner string) ([]Device, error) {
+	rows, err := p.pool.Query(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Device, error) {
+		var d Device
+		err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt)
+		return d, err
+	})
+}
+
+func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND owner = $2`, id, owner)
+	return tag.RowsAffected() > 0, err
+}

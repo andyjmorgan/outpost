@@ -2,6 +2,7 @@
 // which hosts are online. The server never supplies a host's key; that comes from the pairing
 // link and stays pinned here.
 
+import { api } from '../auth'
 import { ChannelClosed, HostConnection, unhex } from './connection'
 import { loadIdentity, pinHost, pinnedHosts, type PinnedHost } from './keystore'
 
@@ -15,7 +16,8 @@ export interface Pairing {
 export interface RelayHost {
   hostId: string
   online: boolean
-  connectedAt: string
+  connectedAt?: string
+  enrolledAt?: string
   os?: string
   arch?: string
   agentVersion?: string
@@ -42,9 +44,16 @@ export function parsePairing(hash: string): Pairing | null {
 }
 
 export async function listRelayHosts(): Promise<RelayHost[]> {
-  const res = await fetch('/api/v1/hosts')
+  const res = await api('/api/v1/hosts')
   if (!res.ok) throw new Error(`the server answered ${res.status}`)
   return (await res.json()).hosts
+}
+
+/** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
+async function ticket(): Promise<string> {
+  const res = await api('/api/v1/ws-ticket', { method: 'POST' })
+  if (!res.ok) throw new ChannelClosed(res.status === 401 ? 'signed_out' : 'server_error')
+  return (await res.json()).ticket
 }
 
 function browserLabel(): string {
@@ -56,7 +65,7 @@ function browserLabel(): string {
 
 /** Spends a pairing link: handshake against the pinned key, then claim the token. */
 export async function pair(p: Pairing): Promise<PinnedHost> {
-  const conn = await HostConnection.open({ hostId: p.hostId, hostKey: unhex(p.hostKey), identity: await loadIdentity(), pattern: 'IK' })
+  const conn = await HostConnection.open({ hostId: p.hostId, hostKey: unhex(p.hostKey), identity: await loadIdentity(), pattern: 'IK', ticket: await ticket() })
   try {
     await conn.call('pair.claim', { token: p.token, name: browserLabel() })
     const info = await conn.call<HostInfo>('host.info')
@@ -80,7 +89,7 @@ export async function connect(hostId: string): Promise<HostConnection> {
   }
   const pinned = (await pinnedHosts()).find((h) => h.hostId === hostId)
   if (!pinned) throw new ChannelClosed('not_paired')
-  const attempt = HostConnection.open({ hostId, hostKey: unhex(pinned.hostKey), identity: await loadIdentity(), pattern: 'KK' })
+  const attempt = HostConnection.open({ hostId, hostKey: unhex(pinned.hostKey), identity: await loadIdentity(), pattern: 'KK', ticket: await ticket() })
   open.set(hostId, attempt)
   attempt.then(
     (c) => c.onClose(() => open.get(hostId) === attempt && open.delete(hostId)),
@@ -92,6 +101,8 @@ export async function connect(hostId: string): Promise<HostConnection> {
 /** What to tell a person for each reason a channel can end. */
 export function explain(reason: string): string {
   switch (reason) {
+    case 'signed_out':
+      return 'Your sign-in has expired. Reload the page to sign in again.'
     case 'host_offline':
       return 'This machine is not connected right now.'
     case 'unknown_client':

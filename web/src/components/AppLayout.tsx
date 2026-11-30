@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Code2 as Github, Menu, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
+import { Code2 as Github, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -11,7 +11,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/components/dropdown-menu'
-import { cn } from '../lib'
+import { cn, initials } from '../lib'
+import { isDev, logout, me } from '../auth'
 import { toggleTheme, useTheme } from '../theme'
 
 export const REPO = 'https://github.com/andyjmorgan/outpost'
@@ -131,13 +132,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account menu">
-                <span className="grid size-8 place-items-center rounded-full bg-elevated text-xs font-semibold">AM</span>
+                <span className="grid size-8 place-items-center rounded-full bg-elevated text-xs font-semibold">{initials(me()?.name, me()?.email)}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>
-                <p className="truncate text-sm font-medium">Local server</p>
-                <p className="mt-1 truncate text-xs text-muted-foreground">Sign-in is not set up yet</p>
+                <p className="truncate text-sm font-medium">{me()?.name ?? me()?.email ?? 'Signed in'}</p>
+                <p className="mt-1 truncate text-xs text-muted-foreground">{isDev() ? 'Development server, no sign-in' : me()?.email}</p>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
@@ -145,6 +146,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   <Github /> GitHub
                 </a>
               </DropdownMenuItem>
+              {!isDev() && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => logout()}>
+                    <LogOut /> Sign out
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </header>

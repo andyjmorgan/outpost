@@ -95,7 +95,7 @@ func (f *fakeIssuer) handler(t *testing.T) http.Handler {
 		}
 		var body Registration
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		_ = json.NewEncoder(w).Encode(Registered{DeviceID: body.DeviceID, Name: body.Hostname})
+		_ = json.NewEncoder(w).Encode(Registered{DeviceID: body.DeviceID, Name: "box-" + body.DeviceID})
 	})
 	return mux
 }
@@ -135,8 +135,8 @@ func TestDeviceFlowRefreshRevokeRegister(t *testing.T) {
 		t.Fatalf("poll waits: %v", waits)
 	}
 
-	reg, err := Register(ctx, srv.Client(), srv.URL, tok.AccessToken, Registration{DeviceID: "d1", Hostname: "box"})
-	if err != nil || reg.Name != "box" || reg.DeviceID != "d1" {
+	reg, err := Register(ctx, srv.Client(), srv.URL, tok.AccessToken, Registration{DeviceID: "d1"})
+	if err != nil || reg.Name != "box-d1" || reg.DeviceID != "d1" {
 		t.Fatalf("register: %+v %v", reg, err)
 	}
 	if _, err := Register(ctx, srv.Client(), srv.URL+"/missing", tok.AccessToken, Registration{}); !errors.Is(err, ErrNotSupported) {

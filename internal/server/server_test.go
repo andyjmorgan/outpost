@@ -1,0 +1,267 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+)
+
+// tokenAuth is a fake sign-in: "host:alice" is alice's host token, "web:alice" her browser's.
+type tokenAuth struct{}
+
+func (tokenAuth) split(token, kind string) (string, error) {
+	k, owner, ok := strings.Cut(token, ":")
+	if !ok || k != kind || owner == "" {
+		return "", errors.New("bad token")
+	}
+	return owner, nil
+}
+func (a tokenAuth) HostToken(_ context.Context, t string) (string, error)   { return a.split(t, "host") }
+func (a tokenAuth) ClientToken(_ context.Context, t string) (string, error) { return a.split(t, "web") }
+func (tokenAuth) Public() PublicConfig {
+	return PublicConfig{Issuer: "https://issuer.example", ClientID: "outpost"}
+}
+
+type harness struct {
+	t   *testing.T
+	srv *httptest.Server
+}
+
+func newHarness(t *testing.T) *harness {
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return &harness{t, srv}
+}
+
+func (h *harness) do(method, path, token, body string) (int, string) {
+	h.t.Helper()
+	req, _ := http.NewRequest(method, h.srv.URL+path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var b strings.Builder
+	buf := make([]byte, 4096)
+	for {
+		n, err := resp.Body.Read(buf)
+		b.Write(buf[:n])
+		if err != nil {
+			break
+		}
+	}
+	return resp.StatusCode, b.String()
+}
+
+func (h *harness) host(token, device string) (*websocket.Conn, int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	hdr := http.Header{"X-Device-Id": {device}}
+	if token != "" {
+		hdr.Set("Authorization", "Bearer "+token)
+	}
+	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/v1/hosts/connect", &websocket.DialOptions{HTTPHeader: hdr})
+	if err != nil {
+		if resp != nil {
+			return nil, resp.StatusCode
+		}
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { ws.CloseNow() })
+	return ws, 101
+}
+
+func (h *harness) client(ticket, device string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/v1/clients/connect?host="+device+"&ticket="+ticket, nil)
+	if err != nil {
+		if resp != nil {
+			return resp.StatusCode
+		}
+		h.t.Fatal(err)
+	}
+	ws.CloseNow()
+	return 101
+}
+
+func (h *harness) ticket(token string) string {
+	code, body := h.do("POST", "/api/v1/ws-ticket", token, "")
+	if code != 200 {
+		h.t.Fatalf("ticket: %d", code)
+	}
+	var out struct{ Ticket string }
+	json.Unmarshal([]byte(body), &out)
+	return out.Ticket
+}
+
+func TestEnrolmentTiesADeviceToOneAccount(t *testing.T) {
+	h := newHarness(t)
+	// Not enrolled: the socket is refused with 403, which stops the agent.
+	if _, code := h.host("host:alice", "box1"); code != 403 {
+		t.Fatalf("unenrolled host: %d", code)
+	}
+	// Only a host token enrols; a browser token does not.
+	if code, _ := h.do("POST", "/api/v1/devices/enrol", "web:alice", `{"deviceId":"box1"}`); code != 401 {
+		t.Fatalf("enrol with a browser token: %d", code)
+	}
+	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","os":"linux","hostname":"secret-name","user":"alice"}`); code != 200 {
+		t.Fatalf("enrol: %d", code)
+	}
+	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:bob", `{"deviceId":"box1"}`); code != 409 {
+		t.Fatalf("a second account enrolling the same device: %d", code)
+	}
+	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"../x"}`); code != 400 {
+		t.Fatalf("bad device id: %d", code)
+	}
+	if _, code := h.host("host:bob", "box1"); code != 403 {
+		t.Fatalf("another account connecting as the device: %d", code)
+	}
+	if _, code := h.host("", "box1"); code != 401 {
+		t.Fatalf("no token: %d", code)
+	}
+	if _, code := h.host("host:alice", "box1"); code != 101 {
+		t.Fatalf("the owner's host: %d", code)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	// The owner sees it online; nothing the agent said about the machine's name was kept.
+	code, body := h.do("GET", "/api/v1/hosts", "web:alice", "")
+	if code != 200 || !strings.Contains(body, `"hostId":"box1"`) || !strings.Contains(body, `"online":true`) || strings.Contains(body, "secret-name") {
+		t.Fatalf("alice's list: %d %s", code, body)
+	}
+	if _, body := h.do("GET", "/api/v1/hosts", "web:bob", ""); strings.Contains(body, "box1") {
+		t.Fatalf("bob can see alice's machine: %s", body)
+	}
+	if code, _ := h.do("GET", "/api/v1/hosts", "host:alice", ""); code != 401 {
+		t.Fatalf("a host token on the browser API: %d", code)
+	}
+}
+
+func TestTicketsAreSingleUseAndPerAccount(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1"}`)
+	h.host("host:alice", "box1")
+	time.Sleep(50 * time.Millisecond)
+
+	if code := h.client("", "box1"); code != 401 {
+		t.Fatalf("no ticket: %d", code)
+	}
+	if code := h.client("made-up", "box1"); code != 401 {
+		t.Fatalf("invented ticket: %d", code)
+	}
+	ticket := h.ticket("web:alice")
+	if code := h.client(ticket, "box1"); code != 101 {
+		t.Fatalf("alice's ticket: %d", code)
+	}
+	if code := h.client(ticket, "box1"); code != 401 {
+		t.Fatalf("ticket reused: %d", code)
+	}
+	// Bob has a valid ticket of his own, and still cannot reach alice's machine. The answer
+	// is the same as for a machine that does not exist, so ids cannot be probed.
+	if code := h.client(h.ticket("web:bob"), "box1"); code != 404 {
+		t.Fatalf("bob reaching alice's machine: %d", code)
+	}
+	if code := h.client(h.ticket("web:alice"), "nope"); code != 404 {
+		t.Fatalf("unknown machine: %d", code)
+	}
+}
+
+func TestRemovingADeviceDropsItsSocket(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1"}`)
+	ws, _ := h.host("host:alice", "box1")
+	time.Sleep(50 * time.Millisecond)
+	if code, _ := h.do("DELETE", "/api/v1/devices/box1", "web:bob", ""); code != 404 {
+		t.Fatalf("bob removing alice's machine: %d", code)
+	}
+	if code, _ := h.do("DELETE", "/api/v1/devices/box1", "web:alice", ""); code != 204 {
+		t.Fatalf("remove: %d", code)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _, err := ws.Read(ctx)
+	if websocket.CloseStatus(err) != closeRevoked {
+		t.Fatalf("the host socket was not closed as revoked: %v", err)
+	}
+	if _, code := h.host("host:alice", "box1"); code != 403 {
+		t.Fatalf("reconnecting after removal: %d", code)
+	}
+}
+
+// OIDCAuth against a stand-in issuer: real discovery, real keys, real signatures.
+func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	other, _ := rsa.GenerateKey(rand.Reader, 2048)
+	var issuer string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "jwks_uri": issuer + "/keys", "authorization_endpoint": issuer + "/auth",
+			"token_endpoint": issuer + "/token", "id_token_signing_alg_values_supported": []string{"RS256"}})
+	})
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	issuer = srv.URL
+
+	mint := func(signWith *rsa.PrivateKey, iss, aud, azp, sub string, exp time.Time) string {
+		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: signWith}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tok, err := jwt.Signed(signer).Claims(map[string]any{"iss": iss, "aud": []string{aud, "account"}, "azp": azp, "sub": sub,
+			"exp": exp.Unix(), "iat": time.Now().Unix()}).Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	ctx := context.Background()
+	auth, err := NewOIDCAuth(ctx, issuer, "outpost", "outpost", "outpost-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	soon := time.Now().Add(time.Minute)
+
+	if owner, err := auth.ClientToken(ctx, mint(key, issuer, "outpost", "outpost", "alice", soon)); err != nil || owner != "alice" {
+		t.Fatalf("a good browser token: %q %v", owner, err)
+	}
+	if owner, err := auth.HostToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err != nil || owner != "alice" {
+		t.Fatalf("a good host token: %q %v", owner, err)
+	}
+	bad := map[string]string{
+		"a host token used as a browser": mint(key, issuer, "outpost", "outpost-host", "alice", soon),
+		"another audience":               mint(key, issuer, "chalk", "outpost", "alice", soon),
+		"another issuer":                 mint(key, "https://evil.example", "outpost", "outpost", "alice", soon),
+		"expired":                        mint(key, issuer, "outpost", "outpost", "alice", time.Now().Add(-time.Minute)),
+		"signed by another key":          mint(other, issuer, "outpost", "outpost", "alice", soon),
+		"no subject":                     mint(key, issuer, "outpost", "outpost", "", soon),
+		"empty":                          "",
+		"garbage":                        "not.a.token",
+	}
+	for name, tok := range bad {
+		if owner, err := auth.ClientToken(ctx, tok); err == nil {
+			t.Errorf("%s was accepted as %q", name, owner)
+		}
+	}
+	if _, err := auth.HostToken(ctx, mint(key, issuer, "outpost", "outpost", "alice", soon)); err == nil {
+		t.Error("a browser token was accepted as a host")
+	}
+}

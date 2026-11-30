@@ -51,7 +51,7 @@ func newAgent(t *testing.T, home string) *agent.Agent {
 func start(t *testing.T) *rig {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	srv := &server.Server{Auth: server.DevAuth{}, Canary: []byte(canary), TestHooks: true}
+	srv := &server.Server{Auth: server.DevAuth{}, Devices: &server.MemoryStore{}, AutoEnrol: true, Canary: []byte(canary), TestHooks: true}
 	hs := httptest.NewServer(srv.Handler())
 	home := t.TempDir()
 	if err := os.Mkdir(filepath.Join(home, "work"), 0o755); err != nil {
@@ -79,11 +79,11 @@ func start(t *testing.T) *rig {
 		time.Sleep(10 * time.Millisecond)
 	}
 	time.Sleep(50 * time.Millisecond)
-	return &rig{t: t, ctx: ctx, srv: srv, url: ws + "/api/v1/clients/connect", home: home, store: store, table: table, hostID: "host-e2e"}
+	return &rig{t: t, ctx: ctx, srv: srv, url: hs.URL, home: home, store: store, table: table, hostID: "host-e2e"}
 }
 
 func (r *rig) dial(static noiseKey, pattern string, mod ...func(*client.Options)) (*client.Conn, error) {
-	o := client.Options{URL: r.url, HostID: r.hostID, HostKey: r.table.Static.Public, Static: static, Pattern: pattern}
+	o := client.Options{Server: r.url, Token: "dev", HostID: r.hostID, HostKey: r.table.Static.Public, Static: static, Pattern: pattern}
 	for _, m := range mod {
 		m(&o)
 	}

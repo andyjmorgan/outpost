@@ -69,6 +69,8 @@ export interface OpenOptions {
   hostKey: Uint8Array
   identity: StaticKey
   pattern: 'IK' | 'KK'
+  /** Single-use ticket from POST /api/v1/ws-ticket. */
+  ticket: string
   /** Base ws(s) URL of the server; defaults to this page's origin. */
   server?: string
 }
@@ -97,7 +99,7 @@ export class HostConnection {
     const started = performance.now()
     const clientId = await clientIdOf(o.identity.pub)
     const base = o.server ?? location.origin.replace(/^http/, 'ws')
-    const ws = new WebSocket(`${base}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}`)
+    const ws = new WebSocket(`${base}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket)}`)
     ws.binaryType = 'arraybuffer'
 
     // Frames are queued so none is lost between the handshake and the transport loop.

@@ -81,7 +81,8 @@ export function MachinesPage({ onPair }: { onPair: (p: Pairing) => void }) {
               title="No machines yet"
               hint={
                 <>
-                  Install the agent on a computer, then run <span className="font-mono text-xs">outpost-host pair</span> and open the link it prints.
+                  Install the agent on a computer and run <span className="font-mono text-xs">outpost-host enrol</span>, then{' '}
+                  <span className="font-mono text-xs">outpost-host pair</span> and open the link it prints.
                 </>
               }
             />
@@ -89,11 +90,11 @@ export function MachinesPage({ onPair }: { onPair: (p: Pairing) => void }) {
           {rows?.map((row) => (
             <ListRow key={row.hostId} cols={COLS} onClick={row.paired ? () => navigate(`/machines/${encodeURIComponent(row.hostId)}`) : undefined}>
               <div className="flex min-w-0 items-center gap-3">
-                <IconTile icon={Server} tone={row.relay ? 'accent' : 'muted'} />
+                <IconTile icon={Server} tone={row.relay?.online ? 'accent' : 'muted'} />
                 <Primary title={row.name} subtitle={row.paired ? row.hostId : undefined} mono={!row.paired} />
               </div>
               <Cell label="Status">
-                <StatusPill tone={row.relay ? 'success' : 'muted'}>{row.relay ? 'Online' : 'Offline'}</StatusPill>
+                <StatusPill tone={row.relay?.online ? 'success' : 'muted'}>{row.relay?.online ? 'Online' : 'Offline'}</StatusPill>
               </Cell>
               <Cell label="This browser">
                 {row.paired ? (
@@ -106,7 +107,7 @@ export function MachinesPage({ onPair }: { onPair: (p: Pairing) => void }) {
               </Cell>
               <Cell label="Agent">
                 <span className="font-mono text-xs text-muted-foreground">
-                  {row.relay ? `${row.relay.agentVersion ?? '?'} · ${row.relay.os}/${row.relay.arch}` : '—'}
+                  {row.relay?.agentVersion ? `${row.relay.agentVersion} · ${row.relay.os}/${row.relay.arch}` : '—'}
                 </span>
               </Cell>
             </ListRow>

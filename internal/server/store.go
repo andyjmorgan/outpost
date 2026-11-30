@@ -1,0 +1,88 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+// Device is an enrolled machine. The server knows which account owns it and what it runs, and
+// deliberately not its hostname or user: those are shown from the encrypted channel.
+type Device struct {
+	ID           string    `json:"hostId"`
+	Owner        string    `json:"-"`
+	OS           string    `json:"os,omitempty"`
+	Arch         string    `json:"arch,omitempty"`
+	AgentVersion string    `json:"agentVersion,omitempty"`
+	EnrolledAt   time.Time `json:"enrolledAt"`
+}
+
+// ErrOtherOwner: the device id is enrolled to a different account.
+var ErrOtherOwner = errors.New("this device is enrolled to another account")
+
+// DeviceStore keeps enrolments.
+type DeviceStore interface {
+	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner).
+	Enrol(ctx context.Context, d Device) error
+	// Get returns the device, or nil when it is not enrolled.
+	Get(ctx context.Context, id string) (*Device, error)
+	List(ctx context.Context, owner string) ([]Device, error)
+	// Remove deletes owner's device; it reports whether there was one.
+	Remove(ctx context.Context, owner, id string) (bool, error)
+}
+
+// MemoryStore keeps enrolments in memory (development and tests).
+type MemoryStore struct {
+	mu      sync.Mutex
+	devices map[string]Device
+}
+
+func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.devices == nil {
+		m.devices = map[string]Device{}
+	}
+	if old, ok := m.devices[d.ID]; ok {
+		if old.Owner != d.Owner {
+			return ErrOtherOwner
+		}
+		d.EnrolledAt = old.EnrolledAt
+	} else {
+		d.EnrolledAt = time.Now().UTC()
+	}
+	m.devices[d.ID] = d
+	return nil
+}
+
+func (m *MemoryStore) Get(_ context.Context, id string) (*Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[id]; ok {
+		return &d, nil
+	}
+	return nil, nil
+}
+
+func (m *MemoryStore) List(_ context.Context, owner string) ([]Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Device
+	for _, d := range m.devices {
+		if d.Owner == owner {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) Remove(_ context.Context, owner, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[id]; !ok || d.Owner != owner {
+		return false, nil
+	}
+	delete(m.devices, id)
+	return true, nil
+}

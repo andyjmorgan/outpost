@@ -1,12 +1,15 @@
-// Command outpost is the Outpost server: the relay hosts dial out to, the socket clients
-// connect to, and the web client.
+// Command outpost is the Outpost server: the relay hosts dial out to, the socket browsers
+// connect to, the small API around them, and the web client.
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/server"
 )
@@ -14,28 +17,66 @@ import (
 // version is set at build time: -ldflags "-X main.version=<sha>".
 var version = "dev"
 
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
-	web := flag.String("web", "", "directory of the built web client to serve")
-	dev := flag.Bool("dev", false, "no authentication: every host and client is one owner (loopback only)")
+	addr := flag.String("addr", env("OUTPOST_ADDR", "127.0.0.1:8080"), "listen address")
+	web := flag.String("web", env("OUTPOST_WEB", ""), "directory of the built web client to serve")
+	dev := flag.Bool("dev", false, "no sign-in: every host and browser is one account (loopback only)")
+	issuer := flag.String("oidc-issuer", env("OUTPOST_OIDC_ISSUER", ""), "OpenID Connect issuer URL")
+	audience := flag.String("oidc-audience", env("OUTPOST_OIDC_AUDIENCE", "outpost"), "audience access tokens must carry")
+	webClient := flag.String("web-client-id", env("OUTPOST_WEB_CLIENT_ID", "outpost"), "OAuth client the web client signs in with")
+	hostClient := flag.String("host-client-id", env("OUTPOST_HOST_CLIENT_ID", "outpost-host"), "OAuth client host agents sign in with")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
+	ctx := context.Background()
 
 	s := &server.Server{Logf: log.Printf}
-	if *web != "" {
-		s.Web = server.WebApp(*web)
-	}
+	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:
 		host, _, err := net.SplitHostPort(*addr)
 		if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 			log.Fatal(server.ErrNotLoopback)
 		}
-		s.Auth = server.DevAuth{}
-		log.Printf("dev mode: no authentication")
+		s.Auth, s.Devices, s.AutoEnrol = server.DevAuth{}, &server.MemoryStore{}, true
+		log.Printf("dev mode: no sign-in")
+	case *issuer == "":
+		log.Fatal("set --oidc-issuer (or OUTPOST_OIDC_ISSUER), or run with --dev on a loopback address")
 	default:
-		log.Fatal("sign-in is not built yet: run with --dev on a loopback address")
+		dsn := os.Getenv("OUTPOST_DATABASE_URL")
+		if dsn == "" {
+			log.Fatal("set OUTPOST_DATABASE_URL to a PostgreSQL connection string")
+		}
+		store, err := server.OpenPostgres(ctx, dsn)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		auth, err := server.NewOIDCAuth(ctx, *issuer, *audience, *webClient, *hostClient)
+		if err != nil {
+			log.Fatal(err)
+		}
+		s.Auth, s.Devices, ready = auth, store, store.Ping
 	}
+	if *web != "" {
+		s.Web = server.WebApp(*web, *issuer)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := ready(c); err != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ok\n"))
+	})
+	mux.Handle("/", s.Handler())
 	log.Printf("outpost %s listening on %s", version, *addr)
-	log.Fatal(http.ListenAndServe(*addr, s.Handler()))
+	log.Fatal((&http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe())
 }

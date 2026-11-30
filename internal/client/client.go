@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
@@ -25,8 +27,10 @@ func (e *CloseError) Error() string { return "channel closed: " + e.Reason }
 
 // Options for Dial.
 type Options struct {
-	// URL is the server's client socket, e.g. ws://127.0.0.1:8080/api/v1/clients/connect.
-	URL     string
+	// Server is the server's base URL, e.g. http://127.0.0.1:8080.
+	Server string
+	// Token is the bearer token that buys the socket ticket (anything for a dev server).
+	Token   string
 	HostID  string
 	HostKey []byte // the host's Noise public key, pinned from the pairing link
 	Static  noise.DHKey
@@ -34,6 +38,28 @@ type Options struct {
 	// Tamper and PrologueHostID exist for tests.
 	Tamper         string
 	PrologueHostID string
+}
+
+// Ticket exchanges a bearer token for the short-lived, single-use ticket that opens a socket,
+// so the token itself never appears in a URL.
+func Ticket(ctx context.Context, server, token string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+"/api/v1/ws-ticket", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", &CloseError{fmt.Sprintf("http_%d", resp.StatusCode)}
+	}
+	var out struct {
+		Ticket string `json:"ticket"`
+	}
+	return out.Ticket, json.NewDecoder(resp.Body).Decode(&out)
 }
 
 // Conn is one open channel.
@@ -77,11 +103,18 @@ func (c *Conn) readFrame(ctx context.Context) (byte, []byte, error) {
 
 // Dial opens a channel and completes the handshake.
 func Dial(ctx context.Context, o Options) (*Conn, error) {
-	q := url.Values{"host": {o.HostID}}
+	ticket, err := Ticket(ctx, o.Server, o.Token)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{"host": {o.HostID}, "ticket": {ticket}}
 	if o.Tamper != "" {
 		q.Set("tamper", o.Tamper)
 	}
-	ws, _, err := websocket.Dial(ctx, o.URL+"?"+q.Encode(), nil)
+	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(o.Server, "http")+"/api/v1/clients/connect?"+q.Encode(), nil)
+	if err != nil && resp != nil {
+		return nil, &CloseError{fmt.Sprintf("http_%d", resp.StatusCode)}
+	}
 	if err != nil {
 		return nil, err
 	}
