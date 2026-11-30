@@ -432,7 +432,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
           {d.input && Object.keys(d.input).length > 0 && <Code className="mt-2">{str(d.input)}</Code>}
         </>
       )}
-      {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Outside the session’s folder: {str(d.blockedPath)}</p>}
+      {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Needs access to {str(d.blockedPath)}</p>}
 
       {isQuestion &&
         r.questions.map((q) => (
