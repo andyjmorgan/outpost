@@ -30,14 +30,16 @@ var methodScope = map[string]string{
 	"shapes.list":          ScopeView,
 	"tools.check":          ScopeView,
 	"host.metrics.history": ScopeView,
-	"tools.update":         ScopeSteer,
-	"session.subscribe":    ScopeView,
-	"session.page":         ScopeView,
-	"session.recent":       ScopeView,
-	"session.read":         ScopeSteer,
-	"session.inspect":      ScopeView,
-	"subscription.cancel":  ScopeView,
-	"command":              ScopeSteer,
+	// tools.update installs a new version of a CLI: it changes the machine's software, which
+	// is the owner's call alone.
+	"tools.update":        ScopeAdmin,
+	"session.subscribe":   ScopeView,
+	"session.page":        ScopeView,
+	"session.recent":      ScopeView,
+	"session.read":        ScopeSteer,
+	"session.inspect":     ScopeView,
+	"subscription.cancel": ScopeView,
+	"command":             ScopeSteer,
 
 	// Models and usage limits (internal/host/catalog).
 	"models.list": ScopeView,
