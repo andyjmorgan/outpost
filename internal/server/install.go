@@ -35,8 +35,8 @@ curl -fsSL "$SERVER/download/outpost-host-$os-$arch" -o "$dir/.outpost-host.new"
 chmod +x "$dir/.outpost-host.new"
 mv "$dir/.outpost-host.new" "$dir/outpost-host"
 
-"$dir/outpost-host" enrol --control-plane "$SERVER"
-OUTPOST_CONTROL_PLANE="$SERVER" "$dir/outpost-host" install
+OUTPOST_INSTALLER=1 "$dir/outpost-host" enrol --control-plane "$SERVER"
+OUTPOST_CONTROL_PLANE="$SERVER" "$dir/outpost-host" install >/dev/null
 
 echo
 echo "Done. This machine is now in your list at $SERVER"

@@ -204,7 +204,9 @@ func cmdEnrol(args []string) error {
 		}
 		fmt.Printf("Registered with %s as %q.\n", dev.ControlPlane, reg.Name)
 	}
-	fmt.Println("Next: outpost-host install   (or outpost-host run to try it in the foreground)")
+	if os.Getenv("OUTPOST_INSTALLER") == "" {
+		fmt.Println("Next: outpost-host install   (or outpost-host run to try it in the foreground)")
+	}
 	return nil
 }
 

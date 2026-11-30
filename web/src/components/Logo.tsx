@@ -1,6 +1,6 @@
 import { cn } from '../lib'
 
-/** The am.ai mark: the Sage light/dark pair follows the theme; the wordmark names the product. */
+/** The product mark and name. The light/dark pair follows the theme. */
 export function Logo({
   compact = false,
   className,
@@ -14,14 +14,9 @@ export function Logo({
   const mark = cn('size-8 shrink-0 rounded-[21%] drop-shadow-sm dark:drop-shadow-none', imageClassName)
   return (
     <div className={cn('flex items-center gap-2.5', className)}>
-      <img src="/brand/am-ai-sage-light.svg" alt="andrewmorgan.ai" className={cn(mark, 'dark:hidden')} />
-      <img src="/brand/am-ai-sage-dark.svg" alt="andrewmorgan.ai" className={cn(mark, 'hidden dark:block')} />
-      {!compact && (
-        <div className="leading-none">
-          <span className="block text-sm font-semibold tracking-tight">andrewmorgan.ai</span>
-          <span className="mt-1 block font-mono text-[11px] font-medium tracking-tight text-accent">outpost</span>
-        </div>
-      )}
+      <img src="/brand/am-ai-sage-light.svg" alt="" className={cn(mark, 'dark:hidden')} />
+      <img src="/brand/am-ai-sage-dark.svg" alt="" className={cn(mark, 'hidden dark:block')} />
+      {!compact && <span className="text-base font-semibold tracking-tight">Outpost</span>}
     </div>
   )
 }
