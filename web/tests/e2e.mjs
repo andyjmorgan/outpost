@@ -119,6 +119,7 @@ for (const engine of engines) {
     await other.getByText('Looking at what is in this folder?').waitFor()
     await other.getByText('Looking at again').waitFor()
     ok('a second device sees the same session', (await other.locator('[data-shape="user_message"]').count()) === 2)
+    ok('the composer is locked to the bottom of the screen', await other.evaluate(() => Math.abs(document.querySelector('form').getBoundingClientRect().bottom - innerHeight) < 2 && document.querySelector('main').scrollHeight <= document.querySelector('main').clientHeight))
     ok('the session fits a phone', await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     if (shots) await other.screenshot({ path: join(shots, `${engine}-5c-session-phone.png`) })
     await other.context().close()
@@ -176,6 +177,7 @@ for (const engine of engines) {
     ok('the answers are reviewed before they are sent', (await card.getByTestId('question-review').innerText()).includes('SQLite on the machine'))
     await card.getByRole('button', { name: 'Submit answers' }).click()
     ok('a question is answered with what was picked', (await page.getByTestId('gallery-answer').innerText()).includes('"q1":["Codex"]'))
+    ok('an answered question shows what was asked and what was said, read-only', await page.locator('[data-shape="request"][data-kind="question"][data-status="resolved"]').first().evaluate((e) => e.innerText.includes('Where should sessions be kept?') && e.innerText.includes('SQLite on the machine') && !e.querySelector('button, input')))
     await page.setViewportSize({ width: 390, height: 844 })
     ok('the gallery fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
     if (shots) {

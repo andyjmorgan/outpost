@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { useParams } from 'react-router-dom'
-import { ArrowUp, LoaderCircle, Square } from 'lucide-react'
+import { Link, useParams } from 'react-router-dom'
+import { ArrowUp, ChevronLeft, LoaderCircle, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -9,7 +9,7 @@ import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, refusal, SessionView, type Answer, type Session, type SessionStatus } from '../outpost/sessions'
 import { Conversation } from '../session/Conversation'
 import { FailureNote } from '../session/controls'
-import { BackLink } from './MachinePage'
+import { cn } from '../lib'
 import { useHost } from './useHost'
 
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
@@ -50,35 +50,42 @@ export function SessionPage() {
   )
   const onAnswer = useCallback((requestId: string, a: Answer) => run('request.answer', { requestId, ...a }), [run])
 
-  // Stay at the newest message while it grows, unless the person has scrolled up to read.
-  const end = useRef<HTMLDivElement>(null)
+  // The conversation is the only thing that scrolls. It stays at the newest message while that
+  // grows, unless the person has scrolled up to read.
+  const pane = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
-  const scroller = () => end.current?.closest('main') ?? null
-  useEffect(() => {
-    const el = scroller()
-    if (!el) return
-    const onScroll = () => {
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
-    }
-    el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
-  }, [])
+  const onScroll = () => {
+    const el = pane.current
+    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  }
   // Reading an older page adds height above: keep what the person was looking at in place.
   const before = useRef<{ height: number; first?: string }>({ height: 0 })
   useLayoutEffect(() => {
-    const el = scroller()
+    const el = pane.current
     if (!el) return
     const first = items[0]?.id
-    if (before.current.first && first !== before.current.first && !pinned.current) el.scrollTop += el.scrollHeight - before.current.height
-    else if (pinned.current) el.scrollTop = el.scrollHeight
+    if (pinned.current) el.scrollTop = el.scrollHeight
+    else if (before.current.first && first !== before.current.first) el.scrollTop += el.scrollHeight - before.current.height
     before.current = { height: el.scrollHeight, first }
-  })
+  }, [snap])
+  // Content that changes height after render (an opened step, the keyboard) keeps the pin too.
+  useEffect(() => {
+    const el = pane.current
+    const inner = el?.firstElementChild
+    if (!el || !inner) return
+    const ro = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight
+    })
+    ro.observe(inner)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   // Older items are read when the top of the list comes into view.
   useEffect(() => {
     const el = top.current
     if (!el || !snap.hasMore) return
-    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void view.older(), { root: scroller(), rootMargin: '400px 0px 0px 0px' })
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void view.older(), { root: pane.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
   }, [view, snap.hasMore, items.length])
@@ -94,16 +101,19 @@ export function SessionPage() {
   const status = session ? SESSION_STATUS[session.status] : undefined
   const tasks = session?.backgroundTasks ?? []
 
+  const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:px-6'
   return (
     <>
-      <BackLink to="/sessions">Sessions</BackLink>
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-3">
-          {session && <HarnessIcon harness={session.harness} />}
+      <div className="shrink-0 border-b border-border">
+        <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
+          <Link to="/sessions" aria-label="Sessions" className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
+            <ChevronLeft className="size-4" />
+          </Link>
+          {session && <HarnessIcon harness={session.harness} size="xs" />}
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-xl font-semibold tracking-tight md:text-2xl">{session ? sessionTitle(session) : 'Session'}</h1>
+            <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
             {session && (
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="truncate text-[11px] leading-4 text-muted-foreground">
                 {[host.status === 'ready' ? host.info.host.hostname : '', session.git?.branch, MODE_LABEL[session.mode] ?? session.mode, session.plan ? 'Planning' : '', session.model].filter(Boolean).join(' · ')}
               </p>
             )}
@@ -111,17 +121,18 @@ export function SessionPage() {
           {status && online && <StatusPill tone={status.tone}>{status.label}</StatusPill>}
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
         </div>
+      </div>
 
-        {host.status === 'error' && (
-          <Callout tone={host.retrying ? 'warning' : 'danger'}>
-            {host.message} {host.retrying && 'Trying again.'}
-            <span className="mt-1 block font-mono text-xs text-muted-foreground">{host.reason}</span>
-          </Callout>
-        )}
-        {snap.phase === 'missing' && <Callout tone="warning">This session is not on this machine any more.</Callout>}
-        {snap.phase === 'error' && snap.error && <Callout tone="danger">{snap.error}</Callout>}
-
-        <div className="space-y-4 pb-2">
+      <div ref={pane} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+        <div className={cn(WIDTH, 'space-y-3 py-4')}>
+          {host.status === 'error' && (
+            <Callout tone={host.retrying ? 'warning' : 'danger'}>
+              {host.message} {host.retrying && 'Trying again.'}
+              <span className="mt-1 block font-mono text-xs text-muted-foreground">{host.reason}</span>
+            </Callout>
+          )}
+          {snap.phase === 'missing' && <Callout tone="warning">This session is not on this machine any more.</Callout>}
+          {snap.phase === 'error' && snap.error && <Callout tone="danger">{snap.error}</Callout>}
           <div ref={top} />
           {snap.hasMore && (
             <div className="flex justify-center">
@@ -154,23 +165,25 @@ export function SessionPage() {
               ))}
             </ul>
           )}
-          <div ref={end} />
         </div>
+      </div>
 
-        <form
-          className="sticky bottom-0 -mx-4 border-t border-border bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          <div className="flex items-end gap-2 rounded-2xl border border-border bg-card p-2 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
+      <form
+        className="shrink-0 border-t border-border bg-background pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <div className={WIDTH}>
+          <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-card p-1.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
             <textarea
               rows={1}
               value={draft}
               disabled={!canSteer || !session}
               placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? 'Add to the queue…' : `Message ${session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
-              className="max-h-48 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-base outline-none placeholder:text-faint-foreground disabled:opacity-50 md:text-sm"
+              // 16px on a phone: anything smaller makes Safari zoom the page when the field is focused.
+              className="max-h-40 min-h-8 flex-1 resize-none bg-transparent px-2 py-1 text-base leading-6 outline-none placeholder:text-faint-foreground disabled:opacity-50 md:text-sm"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -180,16 +193,16 @@ export function SessionPage() {
               }}
             />
             {(working || session?.status === 'waiting') && canSteer && (
-              <Button variant="outline" size="icon" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
+              <Button variant="outline" size="iconSm" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
                 <Square />
               </Button>
             )}
-            <Button variant="primary" size="icon" type="submit" aria-label="Send" disabled={!canSend}>
+            <Button variant="primary" size="iconSm" type="submit" aria-label="Send" disabled={!canSend}>
               <ArrowUp />
             </Button>
           </div>
-        </form>
-      </div>
+        </div>
+      </form>
     </>
   )
 }

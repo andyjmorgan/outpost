@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { Code2 as Github, LogOut, Menu, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
@@ -51,6 +51,7 @@ function useCollapsed() {
 }
 
 export function AppLayout({ children }: { children: ReactNode }) {
+  const fill = /\/sessions\/[^/]+$/.test(useLocation().pathname)
   const [open, setOpen] = useState(false)
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
   const [collapsed, toggleCollapsed] = useCollapsed()
@@ -162,9 +163,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
-        <main className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1400px] space-y-6 p-4 md:p-6 lg:p-8">{children}</div>
-        </main>
+        {fill ? (
+          // A session fills the screen: the conversation scrolls, the composer stays put.
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
+        ) : (
+          <main className="flex-1 overflow-y-auto overscroll-contain">
+            <div className="mx-auto w-full max-w-[1400px] space-y-6 p-4 md:p-6 lg:p-8">{children}</div>
+          </main>
+        )}
       </div>
     </div>
   )

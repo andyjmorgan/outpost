@@ -46,7 +46,7 @@ const firstLine = (s: string) => s.trim().split('\n')[0] ?? ''
 /** Markdown as the assistant writes it. Nothing here runs HTML from the text. */
 export function Prose({ text, className }: { text: string; className?: string }) {
   return (
-    <div className={cn('prose-outpost min-w-0 text-sm leading-6', className)}>
+    <div className={cn('prose-outpost min-w-0 text-sm leading-[1.5]', className)}>
       <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
     </div>
   )
@@ -97,21 +97,21 @@ function Step({
   const [open, setOpen] = useState(startOpen)
   const has = Children.toArray(children).length > 0
   return (
-    <div data-shape={shape} data-status={status} className="max-w-3xl rounded-xl border border-border bg-card text-sm">
+    <div data-shape={shape} data-status={status} className="max-w-3xl rounded-lg border border-border bg-card text-sm">
       <button
         type="button"
         disabled={!has}
         aria-expanded={has ? open : undefined}
         onClick={() => setOpen((o) => !o)}
-        className={cn('flex w-full items-center gap-2.5 px-3 py-2.5 text-left', has && 'cursor-pointer')}
+        className={cn('flex w-full items-center gap-2 px-2.5 py-2 text-left', has && 'cursor-pointer')}
       >
-        <Icon className={cn('size-4 shrink-0', status === 'failed' ? 'text-danger' : 'text-muted-foreground')} />
+        <Icon className={cn('size-3.5 shrink-0', status === 'failed' ? 'text-danger' : 'text-muted-foreground')} />
         <span className="shrink-0 text-xs font-semibold">{label}</span>
         <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', mono && 'font-mono')}>{summary}</span>
         <State status={status} />
         {has && <ChevronRight className={cn('size-3.5 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>
-      {has && open && <div className="space-y-2 border-t border-border p-3">{children}</div>}
+      {has && open && <div className="space-y-2 border-t border-border p-2.5">{children}</div>}
     </div>
   )
 }
@@ -144,7 +144,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
     case 'user_message':
       return (
         <div data-shape="user_message" data-status={item.status} className="flex flex-col items-end gap-1">
-          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-elevated px-4 py-2.5 text-sm leading-6">{str(b.text)}</div>
+          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-elevated px-3.5 py-2 text-sm leading-[1.45]">{str(b.text)}</div>
           {(b.intent === 'queued' || b.intent === 'steer' || b.images?.length > 0) && (
             <span className="text-[11px] text-faint-foreground">
               {[b.images?.length ? `${b.images.length} image${b.images.length > 1 ? 's' : ''}` : '', b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : '']
@@ -386,8 +386,26 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
     const answers = Object.values(r.resolution?.answers ?? {})
       .flat()
       .join(', ')
+    // An answered question stays on the page as what was asked and what was said.
+    if (isQuestion && r.resolution?.answers && r.questions.length > 0)
+      return (
+        <div data-shape="request" data-kind="question" data-status={r.status} className="max-w-3xl rounded-lg border border-border px-2.5 py-2 text-xs [overflow-wrap:anywhere]">
+          <div className="flex items-center gap-2">
+            <Icon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="font-semibold">{what}</span>
+          </div>
+          <dl className="mt-2 space-y-1.5 pl-6">
+            {r.questions.map((q) => (
+              <div key={q.id}>
+                <dt className="text-muted-foreground">{q.text}</dt>
+                <dd className="text-[13px] font-semibold">{r.resolution?.answers?.[q.id]?.join(', ') || '—'}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )
     return (
-      <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex max-w-3xl items-center gap-2.5 rounded-xl border border-border px-3 py-2.5 text-xs">
+      <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex max-w-3xl items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs">
         <Icon className="size-4 shrink-0 text-muted-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || d.command || d.paths?.[0] || r.title}</span>
@@ -424,8 +442,8 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
   const shown = !isQuestion ? [] : tabbed ? (onReview ? [] : [qs[tab]]) : qs
 
   return (
-    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-2xl border border-warning/25 bg-warning/5 p-4 [overflow-wrap:anywhere]">
-      <div className="flex items-center gap-2 text-sm font-semibold">
+    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-2xl border border-warning/25 bg-warning/5 p-3 [overflow-wrap:anywhere]">
+      <div className="flex items-center gap-2 text-[13px] font-semibold">
         <Icon className="size-4 shrink-0 text-warning" />
         {r.title}
       </div>
@@ -475,8 +493,8 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
         </div>
       )}
       {shown.map((q) => (
-        <fieldset key={q.id} className="mt-4 space-y-2">
-          <legend className="text-sm leading-6">
+        <fieldset key={q.id} className="mt-3 space-y-2">
+          <legend className="text-[13px] leading-5">
             {!tabbed && q.header && <span className="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{q.header}</span>}
             {q.text}
             {q.multi && <span className="block text-xs text-muted-foreground">Choose any that apply.</span>}
@@ -493,7 +511,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
                   disabled={!canSteer || sent}
                   onClick={() => choose(q, o.label)}
                   className={cn(
-                    'flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-50',
+                    'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] leading-5 transition-colors disabled:opacity-50',
                     on ? 'border-accent bg-accent-subtle' : 'border-border bg-card hover:bg-elevated',
                   )}
                 >
@@ -526,10 +544,10 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
                     setTyped({ ...typed, [q.id]: e.target.value })
                     if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
                   }}
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:text-sm"
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:text-sm"
                 />
                 {tabbed && (
-                  <Button type="submit" variant="secondary" disabled={!canSteer || sent || !valueOf(q).length}>
+                  <Button type="submit" variant="secondary" size="sm" className="h-9" disabled={!canSteer || sent || !valueOf(q).length}>
                     Next
                   </Button>
                 )}
@@ -560,7 +578,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
       )}
 
       {r.answer === 'live' ? (
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
           {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
           {[...r.options].reverse().map((o) => {
             const positive = o.decision === 'accept'
@@ -570,7 +588,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
                 key={o.decision}
                 size="sm"
                 variant={positive ? 'primary' : o.decision === 'accept_session' ? 'secondary' : 'outline'}
-                className="max-sm:h-10 max-sm:flex-1"
+                className="max-sm:flex-1"
                 title={o.warning}
                 disabled={!canSteer || sent || (positive && !complete)}
                 onClick={() => click(o.decision)}

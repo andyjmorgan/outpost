@@ -38,7 +38,7 @@ export function Conversation({
         const turn = item.turnId ? turns.get(item.turnId) : undefined
         const last = top[n + 1]?.turnId !== item.turnId
         return (
-          <div key={item.id} className="space-y-4">
+          <div key={item.id} className="space-y-3">
             <ItemControl item={item} ctx={ctx} />
             {turn && last && <TurnNote turn={turn} />}
           </div>
