@@ -324,3 +324,21 @@ func TestASubAgent(t *testing.T) {
 		t.Fatalf("%d messages inside the sub-agent and %d outside", inside, outside)
 	}
 }
+
+// When Codex does pass on what a sub-agent is told, it is drawn in the sub-agent's conversation.
+func TestAMessageToASubAgent(t *testing.T) {
+	tr := NewTranslator()
+	tr.SetThread("main")
+	tr.Frame([]byte(`{"method":"item/started","params":{"threadId":"main","turnId":"t","item":{"type":"subAgentActivity","id":"a1","kind":"started","agentThreadId":"child","agentPath":"/root/tidy_up","model":"m"}}}`))
+	res := tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"child","turnId":"c","item":{"type":"userMessage","id":"u1","content":[{"type":"text","text":"Now do it again"}]}}}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Type != "user_message" || res.Events[0].Item.ParentKey != "agent:child" || body(t, res.Events[0].Item.Body)["text"] != "Now do it again" {
+		t.Fatalf("a message to a sub-agent: %+v", res.Events)
+	}
+	// Spoken to again, it is working again; when that turn ends, it is done again.
+	if res = tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"child","turn":{"id":"c2","status":"inProgress"}}}`)); res.Events[0].Item.Status != session.ItemRunning || res.Events[0].Kind != session.EventItem {
+		t.Fatalf("a sub-agent's second turn: %+v", res.Events)
+	}
+	if res = tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"c2","status":"completed"}}}`)); res.Events[0].Item.Status != session.ItemCompleted || tr.InTurn() {
+		t.Fatalf("the end of a sub-agent's turn: %+v", res.Events)
+	}
+}

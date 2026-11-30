@@ -24,6 +24,11 @@ session view is the reference for polish. None of this is built yet.
   conversation, and a second line with the harness mark and model ("Claude · Fable 5.2"). Each running
   row has its own large round stop button at the right edge, reachable with a thumb.
 
+- **A sub-agent is a canvas, with no result box** (decided 2026-11-30). Sub-agents can be spoken to
+  again and can talk back and forth with their parent, so a "final result" is wrong as soon as that
+  happens. The card shows what the sub-agent was told and what it did and said, in order, and its
+  state follows its own turns (working again when spoken to again). Waiting is not a step.
+
 Contract support: `subagent` items with `parentItemId` nesting, `childSessionId`, and status per item.
 The "doing now" line is the latest running child item's title. The per-row stop is `task.stop`.
 

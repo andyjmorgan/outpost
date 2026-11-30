@@ -196,7 +196,42 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		var ev session.AdapterEvent
 		ok := false
 		switch f.Method {
+		case "turn/started":
+			// The sub-agent is working: for the first time, or again after being spoken to.
+			ag.status = session.ItemRunning
+			return []session.AdapterEvent{ag.event()}
+		case "turn/completed":
+			ag.status = session.ItemCompleted
+			if p.Turn != nil && p.Turn.Status == "interrupted" {
+				ag.status = session.ItemInterrupted
+			} else if p.Turn != nil && p.Turn.Status == "failed" {
+				ag.status = session.ItemFailed
+			}
+			return []session.AdapterEvent{ag.event()}
 		case "item/started", "item/completed":
+			// What it is told (at the start, and whenever it is spoken to again) is part of its
+			// conversation, so it is drawn there.
+			var told struct {
+				Type    string `json:"type"`
+				ID      string `json:"id"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			}
+			if json.Unmarshal(p.Item, &told) == nil && told.Type == "userMessage" {
+				if f.Method != "item/completed" {
+					return nil
+				}
+				var text []string
+				for _, c := range told.Content {
+					if c.Type == "text" && c.Text != "" {
+						text = append(text, c.Text)
+					}
+				}
+				body, _ := json.Marshal(map[string]any{"text": strings.Join(text, "\n"), "images": []string{}, "intent": "agent"})
+				return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: told.ID, ParentKey: ag.key, Type: "user_message", Status: session.ItemCompleted, Body: body}}}
+			}
 			if ev, ok = t.item(p.Item, f.Method == "item/completed"); ok && ev.Item.Type == "assistant_message" && f.Method == "item/completed" {
 				var said struct {
 					Text string `json:"text"`
@@ -625,8 +660,10 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 			text = "Review finished."
 		}
 		return emit("notice", session.ItemCompleted, map[string]any{"text": text, "tone": "muted"})
-	case "sleep", "imageGeneration":
-		name := map[string]string{"sleep": "Wait", "imageGeneration": "Generate an image"}[it.Type]
+	case "sleep":
+		return session.AdapterEvent{}, false // waiting is not a step worth a row
+	case "imageGeneration":
+		name := "Generate an image"
 		return emit("tool", done, map[string]any{"name": name, "server": nil, "input": map[string]any{}, "output": "", "isError": false})
 	}
 	// A kind of item this code has not met. It is shown as a tool call by its own name, and

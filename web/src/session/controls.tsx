@@ -287,10 +287,12 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   const kids = ctx.children(item.id)
   const [open, setOpen] = useState(false)
-  const has = !!b.prompt || kids.length > 0 || !!str(b.result)
+  // A sub-agent is a canvas of what it did, and nothing else. There is no "result": it can be
+  // spoken to again, and whatever it said first would then be wrong.
+  const has = !!b.prompt || kids.length > 0
   const now = [...kids].reverse().find((k) => k.status === 'running')
   const state = { running: 'Working', waiting: 'Waiting', completed: 'Completed', failed: 'Failed', interrupted: 'Stopped', declined: 'Denied' }[item.status]
-  const line = item.status === 'running' ? (now ? describe(now) : 'Starting…') : firstLine(str(b.result))
+  const line = item.status === 'running' ? (now ? describe(now) : 'Working') : ''
   return (
     <div data-shape="subagent" data-status={item.status} className="max-w-3xl rounded-xl border border-border bg-card text-sm">
       <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('flex w-full items-start gap-3 px-3 py-3 text-left', has && 'cursor-pointer')}>
@@ -311,10 +313,10 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
       </button>
       {has && open && (
         <div className="space-y-3 border-t border-border p-3">
-          {b.prompt && (
-            <div>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-faint-foreground">Asked to</p>
-              <p className="whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{str(b.prompt)}</p>
+          {/* What it was asked, as the first message of its conversation (Codex sends that message itself). */}
+          {b.prompt && !kids.some((k) => k.type === 'user_message') && (
+            <div className="flex justify-end">
+              <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-elevated px-3.5 py-2 text-sm leading-[1.45]">{str(b.prompt)}</div>
             </div>
           )}
           {kids.length > 0 && (
@@ -322,12 +324,6 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
               {kids.map((k) => (
                 <ItemControl key={k.id} item={k} ctx={ctx} />
               ))}
-            </div>
-          )}
-          {str(b.result) && (
-            <div>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-faint-foreground">Result</p>
-              <Prose text={str(b.result)} />
             </div>
           )}
         </div>
@@ -350,6 +346,8 @@ function describe(item: Item): string {
       return 'Using ' + str(b.name)
     case 'reasoning':
       return 'Thinking'
+    case 'assistant_message':
+      return 'Writing'
     default:
       return 'Working'
   }
