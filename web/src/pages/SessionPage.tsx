@@ -21,7 +21,7 @@ import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
 import { SessionSheet } from '../session/SessionSheet'
-import { FailureNote } from '../session/controls'
+import { FailureNote, type Ctx } from '../session/controls'
 import { cn } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
@@ -138,6 +138,19 @@ export function SessionPage() {
     [hostId, sessionId],
   )
   const onAnswer = useCallback((requestId: string, a: Answer) => run('request.answer', { requestId, ...a }), [run])
+  // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
+  const agentCtx = useMemo<Ctx>(
+    () => ({
+      children: (id) => snap.items.filter((i) => i.parentItemId === id),
+      request: (id) => snap.requests.get(id),
+      canSteer,
+      onAnswer,
+      image: loadImage,
+      loopback,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [snap.items, snap.requests, canSteer],
+  )
 
   // The conversation is the only thing that scrolls. It stays at the newest message while that
   // grows, unless the person has scrolled up to read.
@@ -342,10 +355,7 @@ export function SessionPage() {
           tasks={tasks}
           canSteer={canSteer}
           onStop={(taskId) => run('task.stop', { taskId })}
-          onJump={(id) => {
-            pinned.current = false
-            document.getElementById('item-' + id)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-          }}
+          ctx={agentCtx}
         />
         {away && (
           <button

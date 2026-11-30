@@ -408,6 +408,12 @@ for (const engine of engines) {
     ok('the floating control counts sub-agents working and background tasks', (await pill.innerText()).replace(/\s+/g, ' ').trim() === '1 2')
     await pill.getByRole('button', { name: /sub-agents working/ }).click()
     ok('it opens on the sub-agents tab', (await page.getByRole('tab', { name: /Sub-agents/ }).getAttribute('aria-selected')) === 'true' && (await page.getByRole('tabpanel').innerText()).includes('Outline the event sink'))
+    // A sub-agent opens in a panel of its own; the conversation behind does not move.
+    await page.getByRole('tabpanel').getByText('Outline the event sink').click()
+    await page.getByTestId('subagent-canvas').waitFor()
+    ok('a sub-agent opens as its own canvas', (await page.getByTestId('subagent-canvas').innerText()).includes('Find every caller of EventSink') && (await page.getByTestId('subagent-canvas').locator('[data-shape="command"]').count()) === 1)
+    await page.getByTestId('subagent-canvas').getByRole('button', { name: 'Close' }).click()
+    await pill.getByRole('button', { name: /sub-agents working/ }).click()
     await page.getByRole('tab', { name: /Background tasks/ }).click()
     await page.getByRole('button', { name: 'Stop npm run dev' }).click()
     ok('a background task is stopped from its tab', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))

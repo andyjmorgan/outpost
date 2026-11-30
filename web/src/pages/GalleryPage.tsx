@@ -356,7 +356,7 @@ export function GalleryPage() {
               ]}
               canSteer
               onStop={(id) => setLast(`stop: ${id}`)}
-              onJump={(id) => setLast(`jump: ${id}`)}
+              ctx={{ ...noCtx, children: (id) => (id === SUBAGENTS[0].parent.id ? SUBAGENTS[0].kids : []) }}
             />
           </div>
         </Section>

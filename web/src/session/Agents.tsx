@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { ChevronRight, Square, SquareTerminal, Users } from 'lucide-react'
+import { ChevronRight, Square, SquareTerminal, Users, X } from 'lucide-react'
 import type { Item, Session } from '../outpost/sessions'
 import { cn } from '../lib'
-import { describe } from './controls'
+import { describe, ItemControl, type Ctx } from './controls'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the
 // tasks it left running in the background. A small pill floats over the conversation while
@@ -30,16 +30,19 @@ export function Agents({
   tasks,
   canSteer,
   onStop,
-  onJump,
+  ctx,
 }: {
   /** Every item held for the session, in order. */
   items: Item[]
   tasks: NonNullable<Session['backgroundTasks']>
   canSteer: boolean
   onStop: (taskId: string) => void
-  onJump: (itemId: string) => void
+  /** How the sub-agent's own steps are drawn (requests, images, answering). */
+  ctx: Ctx
 }) {
   const [open, setOpen] = useState<null | 'agents' | 'tasks'>(null)
+  // The sub-agent whose own conversation is open in a panel of its own.
+  const [viewing, setViewing] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const agents = items.filter((i) => i.type === 'subagent')
   const working = agents.filter((a) => a.status === 'running' || a.status === 'waiting').length
@@ -122,7 +125,7 @@ export function Agents({
                         type="button"
                         onClick={() => {
                           setOpen(null)
-                          onJump(a.id)
+                          setViewing(a.id)
                         }}
                         className="flex w-full cursor-pointer items-center gap-2.5 px-4 py-2 text-left hover:bg-elevated/70"
                       >
@@ -167,6 +170,51 @@ export function Agents({
           </DialogPrimitive.Portal>
         </DialogPrimitive.Root>
       )}
+      {(() => {
+        const a = viewing ? agents.find((x) => x.id === viewing) : undefined
+        if (!a) return null
+        const st = STATE[a.status] ?? STATE.completed
+        const steps = items.filter((i) => i.parentItemId === a.id)
+        return (
+          <DialogPrimitive.Root open onOpenChange={(o) => !o && setViewing(null)}>
+            <DialogPrimitive.Portal>
+              <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
+              <DialogPrimitive.Content
+                aria-describedby={undefined}
+                onOpenAutoFocus={(e) => e.preventDefault()}
+                data-testid="subagent-canvas"
+                className="fixed inset-0 z-[60] flex flex-col bg-background shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-2xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
+              >
+                <div className="flex items-center gap-2.5 border-b border-border py-2 pl-4 pr-2">
+                  <span className={cn('size-1.5 shrink-0 rounded-full', st.dot)} />
+                  <div className="min-w-0 flex-1">
+                    <DialogPrimitive.Title className="truncate text-sm font-semibold leading-5">{a.body?.title || 'Sub-agent'}</DialogPrimitive.Title>
+                    <p className="truncate text-[11px] leading-4 text-muted-foreground">
+                      <span className={st.tone}>{st.word}</span>
+                      {a.body?.agentType ? ` · ${a.body.agentType}` : ''}
+                    </p>
+                  </div>
+                  <DialogPrimitive.Close aria-label="Close" className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
+                    <X className="size-3.5" />
+                  </DialogPrimitive.Close>
+                </div>
+                {/* Its own conversation: what it was asked, then what it did and said, newest last. */}
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                  {a.body?.prompt && !steps.some((k) => k.type === 'user_message') && (
+                    <div className="flex justify-end">
+                      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{String(a.body.prompt)}</div>
+                    </div>
+                  )}
+                  {steps.map((k) => (
+                    <ItemControl key={k.id} item={k} ctx={ctx} />
+                  ))}
+                  {steps.length === 0 && !a.body?.prompt && <p className="py-8 text-center text-xs text-muted-foreground">Nothing from this sub-agent yet.</p>}
+                </div>
+              </DialogPrimitive.Content>
+            </DialogPrimitive.Portal>
+          </DialogPrimitive.Root>
+        )
+      })()}
     </>
   )
 }
