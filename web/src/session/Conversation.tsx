@@ -83,6 +83,7 @@ export function Conversation({
   quiet = false,
   image,
   loopback,
+  fork,
 }: {
   items: Item[]
   turns: Map<string, Turn>
@@ -93,6 +94,7 @@ export function Conversation({
   quiet?: boolean
   image?: (path: string) => Promise<string>
   loopback?: (port: number, pathAndQuery: string) => Promise<number>
+  fork?: Ctx['fork']
 }) {
   const { blocks, kids } = useMemo(() => {
     const ids = new Set(items.map((i) => i.id))
@@ -113,7 +115,7 @@ export function Conversation({
     }
     return { blocks, kids }
   }, [items, requests])
-  const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback }
+  const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback, fork }
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)
   return (

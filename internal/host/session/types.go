@@ -139,6 +139,26 @@ type Session struct {
 	CreatedAt       time.Time        `json:"createdAt"`
 	UpdatedAt       time.Time        `json:"updatedAt"`
 	ArchivedAt      *time.Time       `json:"archivedAt"`
+	// ForkedFrom is set on a session that was branched off another one.
+	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
+}
+
+// ForkedFrom says where a forked session came from. The fork carries the source's conversation
+// through the end of one turn. Its own native conversation is made from the source's the first
+// time its agent is opened: until then the session has no NativeID, and that is what tells an
+// adapter to fork rather than start or resume.
+type ForkedFrom struct {
+	SessionID string `json:"sessionId"`
+	Title     string `json:"title"`            // the source's name when it was forked
+	ItemID    string `json:"itemId,omitempty"` // the reply it was forked from, when one was named
+	TurnID    string `json:"turnId"`           // the source's last turn carried over
+	NativeID  string `json:"nativeId"`         // the source's native conversation
+	// NativeTurnID is the harness's own id for that turn, when it can fork at a turn. Empty means
+	// the native fork takes the source's whole conversation as it stands when it is made.
+	NativeTurnID string `json:"nativeTurnId,omitempty"`
+	// Inexact: the source had carried on by the time a whole-conversation fork was made, so the
+	// agent remembers more than this session shows. A notice in the session says so.
+	Inexact bool `json:"inexact,omitempty"`
 }
 
 type Turn struct {
@@ -146,7 +166,8 @@ type Turn struct {
 	SessionID      string     `json:"sessionId"`
 	Ordinal        int        `json:"ordinal"`
 	Status         string     `json:"status"`
-	Trigger        string     `json:"trigger"` // user | steer | background | continuation
+	Trigger        string     `json:"trigger"`  // user | steer | background | continuation
+	NativeID       *string    `json:"nativeId"` // the harness's own id for the turn, when it has one
 	ContinuationOf *string    `json:"continuationOf"`
 	StartedAt      time.Time  `json:"startedAt"`
 	EndedAt        *time.Time `json:"endedAt"`

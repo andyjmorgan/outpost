@@ -16,6 +16,9 @@ def out(o):
     print(json.dumps(o), flush=True)
 
 sid = sys.argv[sys.argv.index('--session-id') + 1] if '--session-id' in sys.argv else sys.argv[sys.argv.index('--resume') + 1]
+if '--fork-session' in sys.argv:
+    # A copy of the resumed conversation under a new id, which is only said on the first turn.
+    sid = str(uuid.uuid4())
 pending = None
 tool = None
 for line in sys.stdin:

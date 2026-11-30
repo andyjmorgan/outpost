@@ -14,12 +14,13 @@ import (
 // fake is a harness that does what the test tells it and records what it was asked.
 type fake struct {
 	steer bool
+	fork  string // where it can fork a conversation (Capabilities.Fork)
 	mu    sync.Mutex
 	rts   []*fakeRuntime
 }
 
 func (f *fake) Harness() string            { return "fake" }
-func (f *fake) Capabilities() Capabilities { return Capabilities{Steer: f.steer} }
+func (f *fake) Capabilities() Capabilities { return Capabilities{Steer: f.steer, Fork: f.fork} }
 func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
 	rt := &fakeRuntime{events: make(chan AdapterEvent, 64), session: s}
 	f.mu.Lock()

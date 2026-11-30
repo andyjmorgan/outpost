@@ -60,6 +60,7 @@ Session {
   contextUsage: { used: number, window: number } | null
   external: boolean          // other clients can drive it (Codex's shared daemon)
   createdAt, updatedAt, archivedAt: string | null
+  forkedFrom?: { sessionId, title, itemId?, turnId, nativeId, nativeTurnId?, inexact? }   // "Forking", section 5
 }
 ```
 
@@ -77,6 +78,7 @@ Turn { id, sessionId, ordinal, status: 'queued' | 'starting' | 'running' | 'wait
          | 'completed' | 'interrupted' | 'failed',
        trigger: 'user' | 'steer' | 'background' | 'continuation',
        continuationOf: string | null, startedAt, endedAt,
+       nativeId: string | null,           // Codex's turn id; Claude has none
        usage: { input, output, cacheRead, cacheWrite, reasoning } | null,
        failure: { class: 'usage_limit' | 'provider' | 'transport' | 'permission' | 'unknown',
                   message, resetAt? } | null }
@@ -198,6 +200,7 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, work
   | 'session.rename'  { title }
   | 'session.configure' { mode?, plan?, model?, effort? }
   | 'session.archive' | 'session.delete'
+  | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
   | 'turn.send'       { messageId, text, images?, delivery: 'auto' | 'steer' | 'queue' }
   | 'turn.interrupt'
   | 'request.answer'  { requestId, decision?, answers?, feedback? }
@@ -212,6 +215,38 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, work
   it safe (T3).
 - `delivery: 'auto'` is resolved by the host from what the harness can do: steer if it can, else queue.
 - Acknowledged means "recorded", not "done".
+
+### Forking
+
+`session.fork` is sent to the session being forked. It makes a new session (`sessionId`, minted by the
+client so it can open it at once) that continues from the end of one of the source's turns: the same
+folder, agent, model, effort and permission mode, titled `title` (a user's title, so the agent never
+renames it; left out, the source's title with " (fork)"). The source is not touched.
+
+- **The fork point is the end of a turn.** `fromItemId` names a reply; the fork carries the
+  conversation through the end of that reply's turn, so anything the agent did after it in the same
+  turn comes along. Left out, it is the latest turn. The turn must have finished. Both agents fork at
+  a turn boundary or not at all, so nothing finer is offered.
+- **Where an agent can fork** is a capability of its adapter (`fork`):
+  - Codex, `turn`: `thread/fork` with `lastTurnId`, at the end of any finished turn Outpost holds
+    Codex's id for (`Turn.nativeId`; turns recorded before that field existed, and turns copied into
+    a fork, have none).
+  - Claude Code, `latest`: `--resume <id> --fork-session` copies the whole conversation, so only the
+    latest turn, and only while the session is not working. (The CLI has a hidden
+    `--resume-session-at`; it is not in `--help`, so it is not relied on.)
+  - A turn with no native id can be forked while it is the latest. Anything else is `conflict`.
+  A client offers the fork on the last reply of each turn that qualifies.
+- **History is copied.** The source's turns, items and requests up to the fork point are written into
+  the new session under new ids, in the same transaction as the session and with no event each
+  (`session.subscribe` gives a snapshot). The copy is bounded: the newest 2,000 items or 16 MiB.
+  Native ids are not copied, items still open in the source are copied as `interrupted`, and a
+  pending request as `cancelled`.
+- **The native fork is made when the fork's agent is first opened**, which the host does as soon as
+  the command is committed. A forked session has `forkedFrom` and no `nativeId` until then; that is
+  the whole of the state, so if the agent restarts first, the fork's first message makes it. With
+  `nativeTurnId` (Codex) it is exact whenever it is made. Without one it is the source's whole
+  conversation at that moment: if the source has had another turn by then, the fork says so in a
+  notice and sets `forkedFrom.inexact`.
 
 ### Session details
 
@@ -263,8 +298,10 @@ type Runtime interface {
 }
 ```
 
-Capabilities are a handful of booleans, not a matrix: `steer`, `sessionApproval`, `nativeResume`,
-`externalClients`, `modeSwitchNeedsRestart`, `subagentApprovals`.
+Capabilities are a handful of values, not a matrix: `steer`, `sessionApproval`, `nativeResume`,
+`externalClients`, `modeSwitchNeedsRestart`, `subagentApprovals`, and `fork` (`turn`, `latest` or
+none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
+source's native conversation instead of starting one.
 
 Rules every adapter obeys (T3's hard-won list):
 
@@ -452,8 +489,8 @@ A command is one transaction: insert the receipt, append events, upsert entities
 
 ## 12. Not taken from T3
 
-Its four-level run/attempt/node/provider-turn model, provider switching mid-thread, thread forking and
-handoff, checkpoints and rollback, the twelve-group capability matrix, wire-slimming opt-ins, partial
+Its four-level run/attempt/node/provider-turn model, provider switching mid-thread, thread handoff
+(forking was taken later: section 5), checkpoints and rollback, the twelve-group capability matrix, wire-slimming opt-ins, partial
 shell snapshots, and auto-settle. These exist for eleven providers and thousands of threads. Checkpoint
 and rollback is the one worth revisiting later.
 

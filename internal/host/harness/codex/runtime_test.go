@@ -241,3 +241,58 @@ func TestInspectingASession(t *testing.T) {
 		t.Fatalf("asked: %v", asked)
 	}
 }
+
+// A fork is `thread/fork` through the turn the reply ended: a new thread, made as soon as the
+// fork is, that the forked session's turns then go to.
+func TestAForkThroughTheAppServer(t *testing.T) {
+	r := newCLIRig(t)
+	turn := func(id string) {
+		s := r.until(id, "an approval to be needed", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+		r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+		r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	}
+	r.cmd("", "session.start", map[string]any{"sessionId": "ses_src", "harness": "codex", "cwd": r.cwd, "mode": session.ModeAsk, "model": "gpt-9", "prompt": "the files"})
+	turn("ses_src")
+	r.cmd("ses_src", "turn.send", map[string]any{"text": "again"})
+	turn("ses_src")
+	turns, _ := r.store.Turns(r.ctx, "ses_src")
+	if len(turns) != 2 || turns[0].NativeID == nil || *turns[0].NativeID != "turn-1" || *turns[1].NativeID != "turn-2" {
+		t.Fatalf("the turns do not carry Codex's ids: %+v", turns)
+	}
+	items, _ := r.store.Items(r.ctx, "ses_src", 0, 50)
+
+	// From the first reply, with a second turn after it.
+	r.cmd("ses_src", "session.fork", map[string]any{"sessionId": "ses_fork", "fromItemId": items[1].ID, "title": "Another way"})
+	fork := r.until("ses_fork", "the thread to be forked", func(s *session.Session) bool { return s.NativeID != nil })
+	if *fork.NativeID != "fork-of-thr-1" || *fork.Title != "Another way" {
+		t.Fatalf("the fork: %+v", fork)
+	}
+	asked := r.sent("thread/fork")
+	if len(asked) != 1 || asked[0]["threadId"] != "thr-1" || asked[0]["lastTurnId"] != "turn-1" || asked[0]["excludeTurns"] != true ||
+		asked[0]["cwd"] != r.cwd || asked[0]["approvalPolicy"] != "untrusted" || asked[0]["sandbox"] != "read-only" || asked[0]["model"] != "gpt-9" {
+		t.Fatalf("thread/fork: %v", asked)
+	}
+	if notes, _ := asked[0]["developerInstructions"].(string); !strings.Contains(notes, "Markdown image") {
+		t.Fatalf("the fork's agent was not told where it is running: %q", notes)
+	}
+	if types, _ := r.items("ses_fork"); len(types) != 4 {
+		t.Fatalf("the fork starts with %v", types)
+	}
+
+	r.cmd("ses_fork", "turn.send", map[string]any{"text": "more"})
+	turn("ses_fork")
+	starts := r.sent("turn/start")
+	if last := starts[len(starts)-1]; last["threadId"] != "fork-of-thr-1" {
+		t.Fatalf("the fork's turn went to %v", last["threadId"])
+	}
+	types, bodies := r.items("ses_fork")
+	if len(types) != 8 || bodies[5]["text"] != "Looking at more" {
+		t.Fatalf("the fork after a turn: %v", types)
+	}
+	if n := len(r.sent("thread/fork")); n != 1 {
+		t.Fatalf("the thread was forked %d times", n)
+	}
+	if src, _ := r.store.Session(r.ctx, "ses_src"); *src.NativeID != "thr-1" {
+		t.Fatalf("the source's thread changed to %s", *src.NativeID)
+	}
+}

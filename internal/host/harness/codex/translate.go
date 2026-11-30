@@ -280,7 +280,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			t.turnID = p.Turn.ID
 		}
 		t.inTurn, t.failure, t.usage = true, nil, nil
-		return []session.AdapterEvent{{Kind: session.EventTurnStarted}}
+		return []session.AdapterEvent{{Kind: session.EventTurnStarted, NativeTurnID: t.turnID}}
 	case "turn/completed":
 		if p.Turn == nil {
 			return nil

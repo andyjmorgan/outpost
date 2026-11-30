@@ -39,8 +39,11 @@ type Adapter struct {
 
 func (a *Adapter) Harness() string { return session.HarnessCodex }
 
-// Capabilities: a message sent while Codex is working is delivered into the turn.
-func (a *Adapter) Capabilities() session.Capabilities { return session.Capabilities{Steer: true} }
+// Capabilities: a message sent while Codex is working is delivered into the turn, and a thread
+// can be forked through any finished turn (`thread/fork` with `lastTurnId`).
+func (a *Adapter) Capabilities() session.Capabilities {
+	return session.Capabilities{Steer: true, Fork: session.ForkTurn}
+}
 
 func (a *Adapter) environment() []string {
 	if a.Env != nil {
@@ -170,6 +173,13 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	method := "thread/start"
 	if s.NativeID != nil && *s.NativeID != "" {
 		method, params["threadId"], params["excludeTurns"] = "thread/resume", *s.NativeID, true
+	} else if f := s.ForkedFrom; f != nil && f.NativeID != "" {
+		// A fork not yet made: a new thread that holds the source's turns through the one named
+		// (all of them when none is).
+		method, params["threadId"], params["excludeTurns"] = "thread/fork", f.NativeID, true
+		if f.NativeTurnID != "" {
+			params["lastTurnId"] = f.NativeTurnID
+		}
 	}
 	res, err := rt.call(method, params, 90*time.Second)
 	if err != nil {

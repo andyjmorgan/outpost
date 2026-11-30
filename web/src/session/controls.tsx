@@ -15,6 +15,7 @@ import {
   CircleDot,
   Copy,
   FilePen,
+  GitFork,
   Globe,
   KeyRound,
   Brain,
@@ -45,6 +46,8 @@ export interface Ctx {
   loopback?: (port: number, pathAndQuery: string) => Promise<number>
   /** Reads an image attached to a message from the machine, as something an <img> can show. */
   image?: (path: string) => Promise<string>
+  /** What forks the session from this reply, where that can be done. */
+  fork?: (item: Item) => (() => void) | undefined
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2))
@@ -194,8 +197,8 @@ function Code({ children, className }: { children: ReactNode; className?: string
   return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{children}</pre>
 }
 
-/** Under a message: when it was said, and a button to copy it. Faint until it is wanted. */
-function MessageMeta({ text, at, note, end = false }: { text: string; at?: string | null; note?: string; end?: boolean }) {
+/** Under a message: when it was said, and buttons to copy it and to fork from it. Faint until wanted. */
+function MessageMeta({ text, at, note, end = false, onFork }: { text: string; at?: string | null; note?: string; end?: boolean; onFork?: () => void }) {
   const [copied, setCopied] = useState(false)
   const when = at ? new Date(at) : null
   const ok = when && !Number.isNaN(+when)
@@ -213,6 +216,11 @@ function MessageMeta({ text, at, note, end = false }: { text: string; at?: strin
       <button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className="-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground">
         {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
       </button>
+      {onFork && (
+        <button type="button" onClick={onFork} aria-label="Fork from here" title="Fork" className="-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground">
+          <GitFork className="size-3" />
+        </button>
+      )}
       {ok && (
         <time dateTime={at!} title={when.toLocaleString()} className="font-mono">
           {when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
@@ -329,7 +337,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
           <Prose text={str(b.text)} streaming={item.status === 'running'} />
           {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle" aria-label="Writing" />}
           {item.status === 'interrupted' && <p className="mt-1 text-xs text-faint-foreground">Stopped before it finished.</p>}
-          {item.status !== 'running' && str(b.text).trim() && <MessageMeta text={str(b.text)} at={item.endedAt ?? item.startedAt} />}
+          {item.status !== 'running' && str(b.text).trim() && <MessageMeta text={str(b.text)} at={item.endedAt ?? item.startedAt} onFork={ctx.fork?.(item)} />}
         </div>
       )
     case 'reasoning':

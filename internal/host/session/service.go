@@ -218,6 +218,8 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 			cfg := Config{Mode: sess.Mode, Plan: sess.Plan, Model: sess.Model, Effort: sess.Effort}
 			after = append(after, s.effect(&w, sess.ID, "session.configure", func() error { return rt.Configure(cfg) }))
 		}
+	case "session.fork":
+		after, err = s.planFork(ctx, sess, &w, cmd.Args)
 	case "session.archive":
 		var a struct {
 			Archived *bool `json:"archived"`
@@ -473,6 +475,9 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID string) (Runti
 		return nil, err
 	}
 	l.rt, l.effort = rt, effort
+	if err := s.noteDrift(ctx, l, sess); err != nil {
+		s.Logf("session %s: %v", sessionID, err)
+	}
 	go s.ingest(sessionID, rt)
 	return rt, nil
 }
@@ -655,8 +660,14 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if err != nil || turn == nil {
 			return err
 		}
-		if turn.Status == TurnStarting {
+		changed := turn.Status == TurnStarting
+		if changed {
 			turn.Status = TurnRunning
+		}
+		if ev.NativeTurnID != "" && (turn.NativeID == nil || *turn.NativeID != ev.NativeTurnID) {
+			turn.NativeID, changed = &ev.NativeTurnID, true
+		}
+		if changed {
 			w.Changes = append(w.Changes, turn)
 		}
 		if sess.Status == StatusStarting {

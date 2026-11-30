@@ -137,7 +137,15 @@ func (s *Service) Subscribe(ctx context.Context, sessionID string, after int64) 
 	if err != nil {
 		return fail(err)
 	}
-	if after > 0 && after <= head && (tail == 0 || after >= tail-1) {
+	replay := after > 0 && after <= head && (tail == 0 || after >= tail-1)
+	if replay && sess.ForkedFrom != nil {
+		// A fork's history was copied in without events, so a cursor from before the fork
+		// existed cannot be caught up by replaying.
+		if replay, err = s.store.SessionEventThrough(ctx, sessionID, after); err != nil {
+			return fail(err)
+		}
+	}
+	if replay {
 		events, err := s.store.EventsAfter(ctx, sessionID, after, replayMaxEvents+1)
 		if err != nil {
 			return fail(err)

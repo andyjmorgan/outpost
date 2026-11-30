@@ -68,10 +68,13 @@ type Effect struct {
 }
 
 // Write is one transaction. Changes holds *Session, *Turn, *Item, *Request (upserts, in the
-// order their events should appear) and Removed (a session deleted).
+// order their events should appear) and Removed (a session deleted). Copies holds turns, items
+// and requests written without an event each: history copied into a session nobody is following
+// yet, which a client reads as a snapshot.
 type Write struct {
 	Receipt *Receipt
 	Changes []any
+	Copies  []any
 	Effects []Effect
 }
 
@@ -103,43 +106,14 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 			return nil, ErrDuplicateCommand
 		}
 	}
+	for _, c := range w.Copies {
+		if _, _, _, err := upsert(ctx, tx, c); err != nil {
+			return nil, err
+		}
+	}
 	events := make([]Event, 0, len(w.Changes))
 	for _, c := range w.Changes {
-		var typ, sessionID string
-		var payload []byte
-		switch v := c.(type) {
-		case *Session:
-			typ, sessionID = EventSessionUpdated, v.ID
-			payload, _ = json.Marshal(v)
-			_, err = tx.ExecContext(ctx, `INSERT INTO sessions (id, harness, status, payload) VALUES (?,?,?,?)
-				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.Harness, v.Status, payload)
-		case *Turn:
-			typ, sessionID = EventTurnUpdated, v.SessionID
-			payload, _ = json.Marshal(v)
-			_, err = tx.ExecContext(ctx, `INSERT INTO turns (id, session_id, ordinal, status, payload) VALUES (?,?,?,?,?)
-				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.Ordinal, v.Status, payload)
-		case *Item:
-			typ, sessionID = EventItemUpdated, v.SessionID
-			payload, _ = json.Marshal(v)
-			_, err = tx.ExecContext(ctx, `INSERT INTO items (id, session_id, turn_id, ordinal, native_id, status, payload) VALUES (?,?,?,?,?,?,?)
-				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.TurnID, v.Ordinal, v.NativeID, v.Status, payload)
-		case *Request:
-			typ, sessionID = EventRequestUpdated, v.SessionID
-			payload, _ = json.Marshal(v)
-			_, err = tx.ExecContext(ctx, `INSERT INTO requests (id, session_id, native_id, status, payload) VALUES (?,?,?,?,?)
-				ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.NativeID, v.Status, payload)
-		case Removed:
-			typ, sessionID = EventSessionRemoved, v.SessionID
-			payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
-			for _, table := range []string{"turns", "items", "requests", "outbox"} {
-				if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
-					return nil, err
-				}
-			}
-			_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, v.SessionID)
-		default:
-			return nil, fmt.Errorf("session store: cannot write %T", c)
-		}
+		typ, sessionID, payload, err := upsert(ctx, tx, c)
 		if err != nil {
 			return nil, err
 		}
@@ -167,6 +141,44 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		}
 	}
 	return events, tx.Commit()
+}
+
+// upsert writes one entity (or removes a session) and says what event describes it.
+func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payload []byte, err error) {
+	switch v := c.(type) {
+	case *Session:
+		typ, sessionID = EventSessionUpdated, v.ID
+		payload, _ = json.Marshal(v)
+		_, err = tx.ExecContext(ctx, `INSERT INTO sessions (id, harness, status, payload) VALUES (?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.Harness, v.Status, payload)
+	case *Turn:
+		typ, sessionID = EventTurnUpdated, v.SessionID
+		payload, _ = json.Marshal(v)
+		_, err = tx.ExecContext(ctx, `INSERT INTO turns (id, session_id, ordinal, status, payload) VALUES (?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.Ordinal, v.Status, payload)
+	case *Item:
+		typ, sessionID = EventItemUpdated, v.SessionID
+		payload, _ = json.Marshal(v)
+		_, err = tx.ExecContext(ctx, `INSERT INTO items (id, session_id, turn_id, ordinal, native_id, status, payload) VALUES (?,?,?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.TurnID, v.Ordinal, v.NativeID, v.Status, payload)
+	case *Request:
+		typ, sessionID = EventRequestUpdated, v.SessionID
+		payload, _ = json.Marshal(v)
+		_, err = tx.ExecContext(ctx, `INSERT INTO requests (id, session_id, native_id, status, payload) VALUES (?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.NativeID, v.Status, payload)
+	case Removed:
+		typ, sessionID = EventSessionRemoved, v.SessionID
+		payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
+		for _, table := range []string{"turns", "items", "requests", "outbox"} {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
+				return
+			}
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, v.SessionID)
+	default:
+		err = fmt.Errorf("session store: cannot write %T", c)
+	}
+	return
 }
 
 type querier interface {
@@ -360,6 +372,14 @@ func (s *Store) EventsAfter(ctx context.Context, sessionID string, after int64, 
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// SessionEventThrough reports whether the log still holds an event of this session at or below
+// seq: whether a client whose cursor is seq can have seen the session at all.
+func (s *Store) SessionEventThrough(ctx context.Context, sessionID string, seq int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM events WHERE session_id = ? AND seq <= ? LIMIT 1)`, sessionID, seq).Scan(&n)
+	return n > 0, err
 }
 
 // PruneEvents drops events older than keep, always leaving the newest one so Head stays known.

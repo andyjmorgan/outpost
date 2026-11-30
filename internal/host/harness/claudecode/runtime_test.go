@@ -286,3 +286,68 @@ func TestInspectingASession(t *testing.T) {
 		t.Fatalf("inspecting started the CLI again (%d launches)", n)
 	}
 }
+
+// A fork is the CLI resuming the source under `--fork-session`: it gets a conversation id of
+// its own on its first turn, and the two go their own ways from there.
+func TestAForkThroughTheCLI(t *testing.T) {
+	r := newCLIRig(t)
+	cwd := filepath.Join(filepath.Dir(r.log), "work")
+	turn := func(id string) *session.Session {
+		s := r.until(id, "an approval to be needed", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+		r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+		return r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	}
+	r.cmd("", "session.start", map[string]any{"sessionId": "ses_src", "harness": "claude", "cwd": cwd, "model": "m-9", "effort": "high", "prompt": "the files"})
+	src := turn("ses_src")
+	items, _ := r.store.Items(r.ctx, "ses_src", 0, 50)
+
+	r.cmd("ses_src", "session.fork", map[string]any{"sessionId": "ses_fork", "fromItemId": items[1].ID, "title": "Another way"})
+	// Its process starts at once, so the fork is of the conversation as it is now.
+	deadline := time.Now().Add(10 * time.Second)
+	for len(r.launches()) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("the fork's CLI was never started")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	argv := strings.Join(toStrings(r.launches()[1]["argv"]), " ")
+	for _, want := range []string{"--resume " + *src.NativeID + " --fork-session", "--model " + *src.Model, "--effort high", "--permission-mode bypassPermissions"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("the fork's argv lacks %q: %s", want, argv)
+		}
+	}
+	if strings.Contains(argv, "--session-id") {
+		t.Errorf("the fork was given a conversation id: %s", argv)
+	}
+	if fork, _ := r.store.Session(r.ctx, "ses_fork"); fork.NativeID != nil {
+		t.Fatalf("the fork has the conversation %q before its first turn", *fork.NativeID)
+	}
+
+	r.cmd("ses_fork", "turn.send", map[string]any{"text": "more"})
+	fork := turn("ses_fork")
+	if fork.NativeID == nil || *fork.NativeID == *src.NativeID {
+		t.Fatalf("the fork's conversation is %v, the source's %s", fork.NativeID, *src.NativeID)
+	}
+	// The CLI names the fork in its transcript like any conversation; the person's name stays.
+	if *fork.Title != "Another way" || fork.TitleBy != "user" {
+		t.Fatalf("the fork is called %q by %q", *fork.Title, fork.TitleBy)
+	}
+	forked, _ := r.store.Items(r.ctx, "ses_fork", 0, 50)
+	if len(forked) != 8 || forked[5].Type != "assistant_message" || !strings.Contains(string(forked[5].Body), "Looking at more") {
+		t.Fatalf("the fork holds %d items", len(forked))
+	}
+	if n := len(r.launches()); n != 2 {
+		t.Fatalf("%d processes for two sessions", n)
+	}
+	if again, _ := r.store.Session(r.ctx, "ses_src"); *again.NativeID != *src.NativeID {
+		t.Fatalf("the source's conversation changed to %s", *again.NativeID)
+	}
+
+	// Claude Code forks a whole conversation, so only its latest reply can be forked from.
+	r.cmd("ses_src", "turn.send", map[string]any{"text": "again"})
+	turn("ses_src")
+	args, _ := json.Marshal(map[string]any{"fromItemId": items[1].ID})
+	if _, err := r.svc.Execute(r.ctx, session.Command{ID: "fork-earlier", SessionID: "ses_src", Op: "session.fork", Args: args}); err == nil || !strings.Contains(err.Error(), "latest reply") {
+		t.Fatalf("forking from an earlier reply: %v", err)
+	}
+}

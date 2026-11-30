@@ -31,6 +31,11 @@ for line in sys.stdin:
             thread = m['params']['threadId']
         out({'id': m['id'], 'result': {'thread': {'id': thread}, 'model': m['params'].get('model') or 'gpt-fake'}})
         note('thread/started', thread={'id': thread})
+    elif method == 'thread/fork':
+        # A new thread holding the named one's turns (through lastTurnId when given).
+        thread = 'fork-of-' + m['params']['threadId']
+        out({'id': m['id'], 'result': {'thread': {'id': thread, 'forkedFromId': m['params']['threadId']}, 'model': m['params'].get('model') or 'gpt-fake'}})
+        note('thread/started', thread={'id': thread})
     elif method == 'model/list':
         out({'id': m['id'], 'result': {'data': [
             {'id': 'gpt-fake', 'model': 'gpt-fake', 'displayName': 'GPT Fake', 'description': 'A stand-in.', 'isDefault': True, 'hidden': False,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Settings, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Settings, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '../ui/components/input'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { command, refusal, SessionView, type Answer, type Session, type SessionStatus } from '../outpost/sessions'
+import { command, forkName, forkPoints, refusal, SessionView, type Answer, type Item, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
@@ -130,6 +130,23 @@ export function SessionPage() {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
+  // Forking: the replies it can be done from, and the one being named in the dialog.
+  const forkable = useMemo(() => (canSteer && snap.session ? forkPoints(snap.session, snap.items, snap.turns) : new Set<string>()), [canSteer, snap.session, snap.items, snap.turns])
+  const [forking, setForking] = useState<{ itemId: string; name: string; busy?: boolean } | null>(null)
+  const forkFrom = (item: Item) => (snap.session && forkable.has(item.id) ? () => setForking({ itemId: item.id, name: forkName(sessionTitle(snap.session!)) }) : undefined)
+  const fork = async () => {
+    if (!forking?.name.trim() || forking.busy) return
+    const id = 'ses_' + crypto.randomUUID()
+    setForking({ ...forking, busy: true })
+    try {
+      await command(hostId, 'session.fork', sessionId, { sessionId: id, fromItemId: forking.itemId, title: forking.name.trim() })
+      setForking(null)
+      navigate(`/machines/${encodeURIComponent(hostId)}/sessions/${id}`)
+    } catch (e) {
+      toast.error(refusal(e))
+      setForking((f) => f && { ...f, busy: false })
+    }
+  }
 
   const run = useCallback(
     (op: string, args: unknown) => {
@@ -340,7 +357,16 @@ export function SessionPage() {
           )}
           {snap.phase === 'loading' && online && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
           {snap.phase === 'live' && items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} />
+          {session?.forkedFrom && snap.phase === 'live' && !snap.hasMore && (
+            <p data-testid="forked-from" className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-faint-foreground">
+              <GitFork className="size-3 shrink-0" />
+              <span className="shrink-0">Forked from</span>
+              <Link to={`/machines/${encodeURIComponent(hostId)}/sessions/${session.forkedFrom.sessionId}`} className="min-w-0 truncate text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                {session.forkedFrom.title}
+              </Link>
+            </p>
+          )}
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && (
@@ -501,6 +527,35 @@ export function SessionPage() {
                 </Button>
                 <Button type="submit" variant="primary" disabled={!renaming.trim()}>
                   Rename
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+      {forking && (
+        <Dialog open onOpenChange={(open) => !open && !forking.busy && setForking(null)}>
+          <DialogContent className="max-w-md" aria-describedby={undefined}>
+            <form
+              className="contents"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void fork()
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>Fork session</DialogTitle>
+              </DialogHeader>
+              <DialogBody>
+                <Input aria-label="Session name" autoFocus value={forking.name} onChange={(e) => setForking({ ...forking, name: e.target.value })} onFocus={(e) => e.target.select()} />
+              </DialogBody>
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={forking.busy} onClick={() => setForking(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" disabled={!forking.name.trim() || forking.busy}>
+                  {forking.busy && <LoaderCircle className="animate-spin" />}
+                  Fork
                 </Button>
               </DialogFooter>
             </form>

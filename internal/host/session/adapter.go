@@ -10,8 +10,10 @@ import (
 type Adapter interface {
 	Harness() string
 	Capabilities() Capabilities
-	// Open starts or resumes the native session for s. The runtime lives until Close or until
-	// its process exits (reported as EventExit).
+	// Open starts or resumes the native session for s. A session with a ForkedFrom and no
+	// NativeID yet is a fork not yet made: Open makes its native conversation from the source's
+	// (through ForkedFrom.NativeTurnID when that is set) and reports the new id in an EventMeta.
+	// The runtime lives until Close or until its process exits (reported as EventExit).
 	Open(ctx context.Context, s Session) (Runtime, error)
 }
 
@@ -22,7 +24,15 @@ type Capabilities struct {
 	// EffortAtStart: the reasoning effort is fixed when the process starts, so a change to it
 	// means starting the process again (and resuming the conversation) before the next turn.
 	EffortAtStart bool
+	// Fork is where the harness can branch a conversation: ForkTurn (the end of any finished
+	// turn it has an id for), ForkLatest (only the whole conversation as it stands) or "".
+	Fork string
 }
+
+const (
+	ForkTurn   = "turn"
+	ForkLatest = "latest"
+)
 
 // Runtime is one open native session. Calls return once the harness has the instruction; what
 // it does about it arrives on Events.
@@ -77,6 +87,9 @@ type AdapterEvent struct {
 	Title           *string
 	Model           *string
 	ContextUsage    *ContextUsage
+
+	// EventTurnStarted
+	NativeTurnID string // the harness's own id for the turn, when it has one
 
 	// EventItem
 	Item *ItemUpdate

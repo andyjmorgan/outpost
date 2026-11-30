@@ -91,6 +91,14 @@ Asked for on 2026-11-30. Both live on the machine page.
   inventing one. Deferred until after the folder browser; the agent already has the terminal and tmux
   services.
 
+## Fork from a reply (built 2026-11-30)
+
+Under an agent's reply, beside copy, a fork button. It opens a dialog with a name already filled in
+(the session's, with "(fork)"), and confirming lands in the new session, which opens with the
+conversation up to that reply and a "Forked from" line that links back. The button is on the last
+reply of each turn the agent can branch at: every finished turn for Codex, the latest for Claude Code
+(docs/contract.md, "Forking"). It is not offered inside a sub-agent's canvas or to a view-only browser.
+
 ## Density and shape (decided 2026-11-30)
 
 Outpost runs tighter and squarer than the am.ai family default, because the first design read as

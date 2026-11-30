@@ -37,6 +37,8 @@ export interface Session {
   createdAt: string
   updatedAt: string
   archivedAt: string | null
+  /** Set on a session branched off another: where it came from. */
+  forkedFrom?: { sessionId: string; title: string; itemId?: string } | null
 }
 
 export interface Turn {
@@ -45,6 +47,8 @@ export interface Turn {
   ordinal: number
   status: TurnStatus
   trigger: 'user' | 'steer' | 'background' | 'continuation' | string
+  /** The agent's own id for the turn, when it has one. */
+  nativeId?: string | null
   startedAt: string
   endedAt: string | null
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number } | null
@@ -160,6 +164,44 @@ export async function command(hostId: string, op: string, sessionId: string | un
 
 /** What to say when a command is refused. */
 export const refusal = (e: unknown) => (e instanceof RpcError ? e.message : e instanceof ChannelClosed ? 'The machine is not reachable right now.' : ((e as Error)?.message ?? String(e)))
+
+// ---- forking ----
+
+// Where each agent can branch a conversation (docs/contract.md, "Forking"): Codex at the end of
+// any finished turn it has an id for, Claude Code only its whole conversation, so its latest
+// reply. The machine has the last word; this only decides where the button is offered.
+const FORK_AT: Record<string, 'turn' | 'latest'> = { codex: 'turn', claude: 'latest' }
+const ENDED = new Set<TurnStatus>(['completed', 'interrupted', 'failed'])
+
+/**
+ * The replies a session can be forked from: the last one in each finished turn the agent can
+ * branch at. A fork carries the turn through its end, so anything done after that reply in the
+ * same turn goes with it.
+ */
+export function forkPoints(session: Session, items: Item[], turns: Map<string, Turn>): Set<string> {
+  const at = FORK_AT[session.harness]
+  const out = new Set<string>()
+  if (!at) return out
+  const last = new Map<string, Item>() // per turn: its last reply
+  for (const i of items) {
+    if (!i.parentItemId && i.turnId && i.type === 'assistant_message' && i.status === 'completed' && typeof i.body?.text === 'string' && i.body.text.trim() !== '') last.set(i.turnId, i)
+  }
+  let newest = -1
+  for (const t of turns.values()) if (t.status !== 'queued') newest = Math.max(newest, t.ordinal)
+  const quiet = session.status === 'idle' || session.status === 'failed'
+  for (const [turnId, reply] of last) {
+    const turn = turns.get(turnId)
+    if (!turn || !ENDED.has(turn.status)) continue
+    if ((at === 'turn' && turn.nativeId) || (quiet && turn.ordinal === newest)) out.add(reply.id)
+  }
+  return out
+}
+
+/** A name for a fork: the session's, marked as a fork, counting up when it is a fork already. */
+export function forkName(title: string): string {
+  const m = /^(.*?) \(fork(?: (\d+))?\)$/.exec(title.trim())
+  return m ? `${m[1]} (fork ${Number(m[2] ?? 1) + 1})` : `${title.trim()} (fork)`
+}
 
 // ---- the list of sessions on one machine ----
 

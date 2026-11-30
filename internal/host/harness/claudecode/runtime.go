@@ -49,8 +49,11 @@ func (a *Adapter) Harness() string { return session.HarnessClaude }
 
 // Capabilities: a message during a turn waits for it to end. The CLI has a queue-jump form
 // (priority "next") that Claude Desktop uses, but it is unverified here, so Steer stays off.
+//
+// Fork: `--resume <id> --fork-session` copies a conversation into a new one. It takes the whole
+// conversation; the CLI's `--help` offers no way to stop at an earlier point.
 func (a *Adapter) Capabilities() session.Capabilities {
-	return session.Capabilities{EffortAtStart: true} // --effort is a launch flag
+	return session.Capabilities{EffortAtStart: true, Fork: session.ForkLatest} // --effort is a launch flag
 }
 
 // These would let the CLI use a key from the environment instead of the machine's own sign-in.
@@ -158,13 +161,16 @@ func (a *Adapter) transcriptTitle(env []string, id string) string {
 	return title
 }
 
-// Argv is the command line for a session (docs/contract.md, section 6a).
-func Argv(binary string, s session.Session, nativeID string, resume bool) []string {
+// Argv is the command line for a session (docs/contract.md, section 6a). With fork, nativeID is
+// the conversation to branch from: the CLI resumes it under a new id of its own choosing.
+func Argv(binary string, s session.Session, nativeID string, resume, fork bool) []string {
 	argv := []string{binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio", "--permission-mode", CLIMode(s.Mode, s.Plan), "--allow-dangerously-skip-permissions",
 		"--setting-sources", "project", "--append-system-prompt", session.ClientNotes}
-	if resume {
+	if fork {
+		argv = append(argv, "--resume", nativeID, "--fork-session")
+	} else if resume {
 		argv = append(argv, "--resume", nativeID)
 	} else {
 		argv = append(argv, "--session-id", nativeID)
@@ -181,9 +187,15 @@ func Argv(binary string, s session.Session, nativeID string, resume bool) []stri
 // Open starts the CLI for a session, resuming its conversation when there is one.
 func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, error) {
 	env := a.environment()
-	nativeID, resume := newUUID(), false
+	nativeID, resume, fork := newUUID(), false, false
 	if s.NativeID != nil && *s.NativeID != "" {
 		nativeID, resume = *s.NativeID, a.hasTranscript(env, *s.NativeID)
+	} else if f := s.ForkedFrom; f != nil && f.NativeID != "" {
+		// A fork not yet made. The CLI names the new conversation itself, on its first turn.
+		if !a.hasTranscript(env, f.NativeID) {
+			return nil, errors.New("the conversation this was forked from is no longer on this machine")
+		}
+		nativeID, fork = f.NativeID, true
 	}
 	binary := pick(a.Binary, "claude")
 	if !strings.Contains(binary, "/") {
@@ -195,7 +207,10 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 			}
 		}
 	}
-	argv := Argv(binary, s, nativeID, resume)
+	argv := Argv(binary, s, nativeID, resume, fork)
+	if fork {
+		nativeID = "" // not the source's: the fork's own id arrives with its first turn
+	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = s.Cwd, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -225,7 +240,9 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		return nil, fmt.Errorf("could not start Claude Code: %w", err)
 	}
 	started(cmd.Process.Pid)
-	rt.send(session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &nativeID})
+	if nativeID != "" {
+		rt.send(session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &nativeID})
+	}
 	go rt.read(stdout)
 	go rt.flusher()
 	// Until this is answered the CLI is not ready; if it dies first, say why.
@@ -261,7 +278,7 @@ func (t *tailBuffer) String() string {
 type runtime struct {
 	a        *Adapter
 	cmd      *exec.Cmd
-	nativeID string
+	nativeID string // guarded by mu: a fork learns its own from the CLI
 	env      []string
 	gone     func() // told when the process has exited
 	title    string // the conversation's name as last passed on
@@ -286,7 +303,11 @@ func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.events }
 // retitle passes on the name Claude Code has given the conversation, when it has changed. It
 // runs on the reading goroutine, the only one that may still send when the process is ending.
 func (rt *runtime) retitle() {
-	title := rt.a.transcriptTitle(rt.env, rt.nativeID)
+	id := rt.native()
+	if id == "" {
+		return
+	}
+	title := rt.a.transcriptTitle(rt.env, id)
 	rt.mu.Lock()
 	changed := title != "" && title != rt.title
 	if changed {
@@ -296,6 +317,12 @@ func (rt *runtime) retitle() {
 	if changed {
 		rt.send(session.AdapterEvent{Kind: session.EventMeta, Title: &title})
 	}
+}
+
+func (rt *runtime) native() string {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.nativeID
 }
 
 func (rt *runtime) write(v any) error {
@@ -369,6 +396,11 @@ func (rt *runtime) read(stdout io.Reader) {
 		if line = bytes.TrimSpace(line); len(line) > 0 {
 			rt.mu.Lock()
 			res := rt.tr.Line(line)
+			for _, e := range res.Events {
+				if e.Kind == session.EventMeta && e.NativeSessionID != nil {
+					rt.nativeID = *e.NativeSessionID // the CLI's own word for it (a fork's first)
+				}
+			}
 			var waiter chan *ControlResponse
 			if res.Control != nil {
 				waiter = rt.waiters[res.Control.RequestID]
@@ -464,7 +496,7 @@ func (rt *runtime) prompt(in session.TurnInput, priority string) error {
 	if !uuidRE.MatchString(id) {
 		id = newUUID()
 	}
-	return rt.write(UserLine(rt.nativeID, id, in.Text, images, priority))
+	return rt.write(UserLine(rt.native(), id, in.Text, images, priority))
 }
 
 func (rt *runtime) StartTurn(in session.TurnInput) error { return rt.prompt(in, "") }
