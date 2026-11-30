@@ -55,6 +55,7 @@ export function SessionsPage() {
   } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [archived, setArchived] = useState(false);
   const navigate = useNavigate();
 
   // One live watch per online machine. The server is asked which machines are online; each
@@ -79,15 +80,13 @@ export function SessionsPage() {
           if (!live) return;
           setByHost((all) => ({
             ...all,
-            [hostId]: sessions
-              .filter((s) => !s.archivedAt)
-              .map((s) => ({
+            [hostId]: sessions.map((s) => ({
                 hostId,
                 machine,
                 session: s,
                 title: sessionTitle(s),
                 folder: tilde(s.cwd, info.host.home),
-              })),
+            })),
           }));
         });
         const offClose = conn.onClose(() => drop(hostId));
@@ -142,14 +141,18 @@ export function SessionsPage() {
       loaded
         ? Object.values(byHost)
             .flat()
+            .filter((r) => !!r.session.archivedAt === archived)
             .sort(
               (a, b) =>
                 (RANK[a.session.status] ?? 9) - (RANK[b.session.status] ?? 9) ||
                 b.session.updatedAt.localeCompare(a.session.updatedAt),
             )
         : null,
-    [byHost, loaded],
+    [byHost, loaded, archived],
   );
+  const archivedCount = Object.values(byHost)
+    .flat()
+    .filter((r) => r.session.archivedAt).length;
   const running =
     rows?.filter((r) => r.session.status !== "idle" && r.session.status !== "failed").length ?? 0;
   const waiting = rows?.filter((r) => r.session.status === "waiting").length ?? 0;
@@ -192,10 +195,22 @@ export function SessionsPage() {
           <span>
             {rows
               ? rows.length === 0
-                ? "No sessions"
+                ? archived
+                  ? "No archived sessions"
+                  : "No sessions"
                 : `${waiting ? `${waiting} need${waiting === 1 ? "s" : ""} you · ` : ""}${running} running · ${rows.length} in all`
               : "Loading…"}
           </span>
+          {(archivedCount > 0 || archived) && (
+            <button
+              type="button"
+              aria-pressed={archived}
+              onClick={() => setArchived((a) => !a)}
+              className="cursor-pointer font-semibold text-muted-foreground hover:text-foreground"
+            >
+              {archived ? "Back to sessions" : `Archived (${archivedCount})`}
+            </button>
+          )}
         </ListBar>
         <ListHead cols={COLS}>
           <span>Session</span>

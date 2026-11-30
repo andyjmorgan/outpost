@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { ArrowUp, ChevronLeft, LoaderCircle, Square } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, Ellipsis, LoaderCircle, Pencil, Square, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
+import { Input } from '../ui/components/input'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, refusal, SessionView, type Answer, type Session, type SessionStatus } from '../outpost/sessions'
@@ -41,6 +45,9 @@ export function SessionPage() {
   const online = host.status === 'ready'
   const { session, items } = snap
   const [draft, setDraft] = useState('')
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const navigate = useNavigate()
 
   const run = useCallback(
     (op: string, args: unknown) => {
@@ -120,6 +127,32 @@ export function SessionPage() {
           </div>
           {status && online && <StatusPill tone={status.tone}>{status.label}</StatusPill>}
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
+          {session && canSteer && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="iconSm" className="-mr-1.5 shrink-0" aria-label="Session menu">
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
+                  <Pencil /> Rename
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    run('session.archive', { archived: !session.archivedAt })
+                    if (!session.archivedAt) navigate('/sessions')
+                  }}
+                >
+                  {session.archivedAt ? <ArchiveRestore /> : <Archive />} {session.archivedAt ? 'Unarchive' : 'Archive'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-danger" onSelect={() => setDeleting(true)}>
+                  <Trash2 /> Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
 
@@ -203,6 +236,47 @@ export function SessionPage() {
           </div>
         </div>
       </form>
+      {renaming !== null && (
+        <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
+          <DialogContent className="max-w-md" aria-describedby={undefined}>
+            <form
+              className="contents"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (!renaming.trim()) return
+                run('session.rename', { title: renaming.trim() })
+                setRenaming(null)
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>Rename session</DialogTitle>
+              </DialogHeader>
+              <DialogBody>
+                <Input aria-label="Session name" autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} onFocus={(e) => e.target.select()} />
+              </DialogBody>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setRenaming(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" disabled={!renaming.trim()}>
+                  Rename
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+      <ConfirmDialog
+        open={deleting}
+        title="Delete this session?"
+        description="Its conversation is removed from the machine for good. Files it changed stay as they are."
+        onCancel={() => setDeleting(false)}
+        onConfirm={() => {
+          setDeleting(false)
+          run('session.delete', {})
+          navigate('/sessions')
+        }}
+      />
     </>
   )
 }
