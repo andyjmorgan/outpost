@@ -96,6 +96,10 @@ func TestASessionThroughTheCLI(t *testing.T) {
 	if s.NativeID == nil || s.PendingRequest == nil || s.PendingRequest.Kind != "command" {
 		t.Fatalf("waiting session: %+v", s)
 	}
+	// Until the agent names the conversation, it is called by the first thing asked.
+	if s.Title == nil || *s.Title != "the files" || s.TitleBy != "prompt" {
+		t.Fatalf("the first title: %v by %q", s.Title, s.TitleBy)
+	}
 
 	launch := r.launches()[0]
 	argv := strings.Join(toStrings(launch["argv"]), " ")
@@ -111,7 +115,11 @@ func TestASessionThroughTheCLI(t *testing.T) {
 	}
 
 	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
-	r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	s = r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	// Claude Code named it in its transcript; that replaces the prompt.
+	if s.Title == nil || *s.Title != "Listing the files" || s.TitleBy != "harness" {
+		t.Fatalf("the agent's title: %v by %q", s.Title, s.TitleBy)
+	}
 	items, _ := r.store.Items(r.ctx, id, 0, 50)
 	var got []string
 	for _, it := range items {

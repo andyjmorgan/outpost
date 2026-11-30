@@ -187,7 +187,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 		if a.Title = strings.TrimSpace(a.Title); a.Title == "" {
 			return 0, errf("invalid", "a title cannot be empty")
 		}
-		sess.Title = &a.Title
+		sess.Title, sess.TitleBy = &a.Title, "user"
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.configure":
 		var a struct {
@@ -306,6 +306,11 @@ func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
 	sess := &Session{ID: a.SessionID, Harness: a.Harness, Title: a.Title, Cwd: a.Cwd, Git: a.Git, Model: a.Model, Effort: a.Effort,
 		Mode: a.Mode, Plan: a.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External,
 		CreatedAt: now, UpdatedAt: now}
+	if sess.Title != nil && strings.TrimSpace(*sess.Title) != "" {
+		sess.TitleBy = "user" // named when it was started
+	} else {
+		sess.Title = nil
+	}
 	w := Write{Receipt: &Receipt{CommandID: cmd.ID, SessionID: sess.ID, Op: cmd.Op}, Changes: []any{sess}}
 	var after []func()
 	if strings.TrimSpace(a.Prompt) != "" || len(a.Images) > 0 {
@@ -357,6 +362,12 @@ func isActive(status string) bool {
 // turn behind it, or as a new turn.
 func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write, in TurnInput, delivery string) ([]func(), error) {
 	now := time.Now().UTC()
+	// Until something better comes along, a session is called by the first thing asked of it.
+	if sess.Title == nil {
+		if title := clipTitle(in.Text); title != "" {
+			sess.Title, sess.TitleBy = &title, "prompt"
+		}
+	}
 	if in.MessageID == "" {
 		in.MessageID = newID("itm")
 	}
@@ -388,6 +399,19 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 	w.Changes = append(w.Changes, turn, message(turn.ID, "start"), touch(sess))
 	return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
+}
+
+// clipTitle is the first line of some text, short enough to be a title.
+func clipTitle(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.Join(strings.Fields(line), " "); line != "" {
+			if r := []rune(line); len(r) > 80 {
+				return strings.TrimSpace(string(r[:79])) + "…"
+			}
+			return line
+		}
+	}
+	return ""
 }
 
 func orEmpty(v []string) []string {
@@ -599,8 +623,11 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if ev.NativeSessionID != nil {
 			sess.NativeID = ev.NativeSessionID
 		}
-		if ev.Title != nil && sess.Title == nil {
-			sess.Title = ev.Title
+		// The agent's own name for the conversation replaces the one taken from the first
+		// prompt. A name a person chose is never replaced (one from before titles had a source
+		// counts as theirs).
+		if ev.Title != nil && strings.TrimSpace(*ev.Title) != "" && sess.TitleBy != "user" && (sess.TitleBy != "" || sess.Title == nil) {
+			sess.Title, sess.TitleBy = ptr(clipTitle(*ev.Title)), "harness"
 		}
 		if ev.Model != nil {
 			sess.Model = ev.Model

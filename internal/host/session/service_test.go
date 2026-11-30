@@ -786,3 +786,37 @@ func TestAnAgentShutdownIsContinued(t *testing.T) {
 		t.Fatalf("after a shutdown the session was sent %q", got)
 	}
 }
+
+// A title comes from the first prompt, then from the agent, and a person's own name beats both.
+func TestWhereATitleComesFrom(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("  fix the flaky login test\nand then the docs  ")
+	rt := r.untilCalls(1)
+	s := r.until(id, "a title", func(s *Session) bool { return s.Title != nil })
+	if *s.Title != "fix the flaky login test" || s.TitleBy != "prompt" {
+		t.Fatalf("from the prompt: %q by %q", *s.Title, s.TitleBy)
+	}
+	rt.events <- AdapterEvent{Kind: EventMeta, Title: ptr("Fix flaky login test")}
+	s = r.until(id, "the agent's title", func(s *Session) bool { return s.TitleBy == "harness" })
+	if *s.Title != "Fix flaky login test" {
+		t.Fatalf("from the agent: %q", *s.Title)
+	}
+	r.must(r.cmd(id, "session.rename", map[string]any{"title": "Login flake"}))
+	rt.events <- AdapterEvent{Kind: EventMeta, Title: ptr("Something else entirely")}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	s = r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	if *s.Title != "Login flake" || s.TitleBy != "user" {
+		t.Fatalf("after a rename the agent changed it: %q by %q", *s.Title, s.TitleBy)
+	}
+	// A session named when it is started keeps that name.
+	named := newID("ses")
+	r.must(r.cmd("", "session.start", map[string]any{"sessionId": named, "harness": "fake", "cwd": "/work", "title": "Release notes", "prompt": "draft them"}))
+	if s, _ := r.store.Session(r.ctx, named); *s.Title != "Release notes" || s.TitleBy != "user" {
+		t.Fatalf("named at the start: %q by %q", *s.Title, s.TitleBy)
+	}
+	// A very long first line is cut to a title's length.
+	long := r.start(strings.Repeat("word ", 60))
+	if s, _ := r.store.Session(r.ctx, long); len([]rune(*s.Title)) > 80 || !strings.HasSuffix(*s.Title, "…") {
+		t.Fatalf("a long prompt as a title: %q", *s.Title)
+	}
+}

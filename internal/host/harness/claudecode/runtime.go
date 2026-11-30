@@ -107,6 +107,51 @@ func (a *Adapter) hasTranscript(env []string, id string) bool {
 	return len(matches) > 0
 }
 
+// transcriptTitle is the name Claude Code has given a conversation. It generates one for every
+// session and writes it in the transcript (an "ai-title" line), not on the stream, so it is
+// read from there. "" when there is none yet.
+func (a *Adapter) transcriptTitle(env []string, id string) string {
+	home := a.ClaudeHome
+	if home == "" {
+		home = pick(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(lookup(env, "HOME"), ".claude"))
+	}
+	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
+	if len(matches) == 0 {
+		return ""
+	}
+	f, err := os.Open(matches[0])
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	// The title is rewritten as the conversation goes on; the end of the file has the latest.
+	const tailBytes = 2 << 20
+	if st, err := f.Stat(); err == nil && st.Size() > tailBytes {
+		_, _ = f.Seek(-tailBytes, io.SeekEnd)
+	}
+	title := ""
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`-title"`)) {
+			continue
+		}
+		var l struct {
+			Type   string `json:"type"`
+			AI     string `json:"aiTitle"`
+			Custom string `json:"customTitle"`
+		}
+		if json.Unmarshal(line, &l) != nil {
+			continue
+		}
+		if t := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(pick(l.Custom, l.AI)), "⑂")); t != "" && (l.Type == "ai-title" || l.Type == "custom-title") {
+			title = t
+		}
+	}
+	return title
+}
+
 // Argv is the command line for a session (docs/contract.md, section 6a).
 func Argv(binary string, s session.Session, nativeID string, resume bool) []string {
 	argv := []string{binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -156,7 +201,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	if err != nil {
 		return nil, err
 	}
-	rt := &runtime{a: a, cmd: cmd, stdin: stdin, nativeID: nativeID, tr: NewTranslator(),
+	rt := &runtime{a: a, cmd: cmd, stdin: stdin, nativeID: nativeID, env: env, tr: NewTranslator(),
 		events: make(chan session.AdapterEvent, 256), waiters: map[string]chan *ControlResponse{}, held: map[string]session.AdapterEvent{}, done: make(chan struct{})}
 	rt.tr.OnUnknown = a.OnUnknown
 	rt.tr.OnRateLimit = a.OnRateLimit
@@ -201,6 +246,8 @@ type runtime struct {
 	a        *Adapter
 	cmd      *exec.Cmd
 	nativeID string
+	env      []string
+	title    string // the conversation's name as last passed on
 	stderr   tailBuffer
 	events   chan session.AdapterEvent
 	done     chan struct{}
@@ -218,6 +265,21 @@ type runtime struct {
 }
 
 func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.events }
+
+// retitle passes on the name Claude Code has given the conversation, when it has changed. It
+// runs on the reading goroutine, the only one that may still send when the process is ending.
+func (rt *runtime) retitle() {
+	title := rt.a.transcriptTitle(rt.env, rt.nativeID)
+	rt.mu.Lock()
+	changed := title != "" && title != rt.title
+	if changed {
+		rt.title = title
+	}
+	rt.mu.Unlock()
+	if changed {
+		rt.send(session.AdapterEvent{Kind: session.EventMeta, Title: &title})
+	}
+}
 
 func (rt *runtime) write(v any) error {
 	line, err := json.Marshal(v)
@@ -301,6 +363,14 @@ func (rt *runtime) read(stdout io.Reader) {
 			}
 			for _, reply := range res.Replies {
 				_ = rt.write(reply)
+			}
+			// The CLI names the conversation around the edges of a turn. The name is passed on
+			// before the turn's end, so a client never sees a finished turn with a stale title.
+			for _, e := range res.Events {
+				if e.Kind == session.EventTurnEnded || e.Kind == session.EventTurnStarted {
+					rt.retitle()
+					break
+				}
 			}
 			for _, e := range res.Events {
 				rt.send(e)
