@@ -312,10 +312,6 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 		}
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.delete":
-		if rt := l.rt; rt != nil {
-			l.rt = nil
-			after = append(after, func() { _ = rt.Close() })
-		}
 		w.Changes = append(w.Changes, Removed{SessionID: sess.ID})
 	default:
 		return 0, errf("invalid", "unknown command %q", cmd.Op)
@@ -325,7 +321,18 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 	}
 	seq, err := s.commit(ctx, w)
 	if err != nil {
+		// The ordinals this command counted on were not written; they are read again next time.
+		l.loaded = false
 		return 0, err
+	}
+	if cmd.Op == "session.delete" {
+		// Only once the session is gone is its process let go of. Were it let go of before, a
+		// delete that failed to commit would leave the session with a process nobody listens to.
+		if rt := l.rt; rt != nil {
+			l.rt = nil
+			after = append(after, func() { _ = rt.Close() })
+		}
+		l.loaded, l.keys = false, map[string]string{}
 	}
 	for _, f := range after {
 		l.effects.push(f)
@@ -400,11 +407,13 @@ func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
 		var err error
 		w.Changes = nil // planSend writes the session with its turn
 		if after, err = s.planSend(ctx, l, sess, &w, TurnInput{MessageID: a.MessageID, Text: a.Prompt, Images: a.Images}, ""); err != nil {
+			l.loaded = false
 			return 0, err
 		}
 	}
 	seq, err := s.commit(ctx, w)
 	if err != nil {
+		l.loaded = false
 		return 0, err
 	}
 	for _, f := range after {

@@ -68,3 +68,32 @@ func TestConcurrentRetriesGetTheFirstResult(t *testing.T) {
 		twice(Command{ID: "start-" + string(rune('a'+n)), Op: "session.start", Args: start})
 	}
 }
+
+// A delete that cannot be written leaves the session as it was, process and all.
+func TestAFailedDeleteKeepsTheProcess(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	if _, err := r.store.db.Exec(`CREATE TRIGGER no_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.cmd(id, "session.delete", nil); err == nil {
+		t.Fatal("the delete was written")
+	}
+	// What the process says is still recorded, and it was not closed.
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	for _, c := range rt.Calls() {
+		if c == "close" {
+			t.Fatal("the process of a session that was not deleted was closed")
+		}
+	}
+	if _, err := r.store.db.Exec(`DROP TRIGGER no_delete`); err != nil {
+		t.Fatal(err)
+	}
+	r.must(r.cmd(id, "session.delete", nil))
+	r.untilCalls(2)
+	if got := rt.Calls()[1]; got != "close" {
+		t.Fatalf("after the delete the process got %q", got)
+	}
+}
