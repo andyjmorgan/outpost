@@ -125,6 +125,7 @@ for (const engine of engines) {
     await page.reload()
     await page.getByText('Looking at again').waitFor()
     await page.locator('[data-shape="work"]').first().waitFor()
+    ok('a message says when it was said and can be copied', (await page.locator('[data-shape="assistant_message"] [data-shape-part="message-meta"]').first().innerText()).match(/\d{1,2}[:.]\d{2}/) !== null && (await page.locator('[data-shape="assistant_message"]').first().getByRole('button', { name: 'Copy the message' }).count()) === 1)
     ok('quiet mode folds the steps away', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 0 && (await page.locator('[data-shape="work"]').first().innerText()).includes('Worked'))
     await page.locator('[data-shape="work"] > button').first().click()
     ok('and a tap shows them', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)

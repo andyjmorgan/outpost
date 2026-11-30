@@ -13,6 +13,7 @@ import {
   Circle,
   CircleDashed,
   CircleDot,
+  Copy,
   FilePen,
   Globe,
   KeyRound,
@@ -193,6 +194,34 @@ function Code({ children, className }: { children: ReactNode; className?: string
   return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{children}</pre>
 }
 
+/** Under a message: when it was said, and a button to copy it. Faint until it is wanted. */
+function MessageMeta({ text, at, note, end = false }: { text: string; at?: string | null; note?: string; end?: boolean }) {
+  const [copied, setCopied] = useState(false)
+  const when = at ? new Date(at) : null
+  const ok = when && !Number.isNaN(+when)
+  const copy = () =>
+    void navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      },
+      () => {},
+    )
+  return (
+    <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
+      {note && <span>{note}</span>}
+      <button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className="-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground">
+        {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+      </button>
+      {ok && (
+        <time dateTime={at!} title={when.toLocaleString()} className="font-mono">
+          {when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+        </time>
+      )}
+    </div>
+  )
+}
+
 /** How an item's state reads at the end of its row. Running is the spinner; done says nothing. */
 function State({ status }: { status: ItemStatus }) {
   switch (status) {
@@ -291,7 +320,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
               ))}
             </div>
           )}
-          {(b.intent === 'queued' || b.intent === 'steer') && <span className="text-[11px] text-faint-foreground">{b.intent === 'queued' ? 'Queued' : 'Sent while working'}</span>}
+          <MessageMeta text={str(b.text)} at={item.startedAt} note={b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : undefined} end />
         </div>
       )
     case 'assistant_message':
@@ -300,6 +329,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
           <Prose text={str(b.text)} streaming={item.status === 'running'} />
           {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle" aria-label="Writing" />}
           {item.status === 'interrupted' && <p className="mt-1 text-xs text-faint-foreground">Stopped before it finished.</p>}
+          {item.status !== 'running' && str(b.text).trim() && <MessageMeta text={str(b.text)} at={item.endedAt ?? item.startedAt} />}
         </div>
       )
     case 'reasoning':
