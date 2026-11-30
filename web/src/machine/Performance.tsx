@@ -3,7 +3,7 @@ import { Activity, ArrowDown, ArrowUp, Cpu, HardDrive, ListTree, MemoryStick, Ne
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { cn } from '../lib'
 import { AreaChart } from './AreaChart'
-import { formatBytes, formatPercent, formatRate, formatUptime, formatUsage } from './format'
+import { formatBytes, formatPercent, formatRate, formatRateShort, formatUptime, formatUsage } from './format'
 import { netRates, type HostMetricsState, type MetricsStatus, type Reading } from './useHostMetrics'
 
 const eyebrow = 'text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground'
@@ -20,14 +20,14 @@ const states: Record<MetricsStatus, { tone: Tone; label: string; note: string }>
  * One reading as a sparkline tile: its name and value on one line, the last five minutes as a
  * thin line under it. Tapping it opens every tile to the full chart and the finer numbers.
  */
-function Tile({ icon: Icon, title, head, children, stats, open, onToggle }: { icon: LucideIcon; title: string; head: ReactNode; children: ReactNode; stats: [string, string][]; open: boolean; onToggle: () => void }) {
+function Tile({ icon: Icon, title, head, children, stats, open, onToggle, bare }: { icon: LucideIcon; title: string; head: ReactNode; children: ReactNode; stats: [string, string][]; open: boolean; onToggle: () => void; /** Icon only: the values say what it is. */ bare?: boolean }) {
   return (
     <section aria-label={title} className="min-w-0 rounded-xl border border-border bg-card px-3 py-2.5">
       {/* Opening one opens them all: the tiles are read together. */}
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full cursor-pointer items-center justify-between gap-2 text-left">
         <h3 className={cn(eyebrow, 'm-0 flex min-w-0 items-center gap-1.5')}>
           <Icon className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">{title}</span>
+          <span className={cn('truncate', bare && 'sr-only')}>{title}</span>
         </h3>
         <span className="flex min-w-0 shrink-0 items-baseline gap-2">{head}</span>
       </button>
@@ -58,15 +58,12 @@ function Figure({ value, unit, caption }: { value: string; unit?: string; captio
 }
 
 /** A network direction: the line's own style, an arrow, and the rate. */
-function Direction({ icon: Icon, name, value, className, dashed }: { icon: LucideIcon; name: string; value: string; className: string; dashed?: boolean }) {
+function Direction({ icon: Icon, name, value, className }: { icon: LucideIcon; name: string; value: string; className: string; dashed?: boolean }) {
   return (
-    <span className="flex min-w-0 items-center gap-1">
-      <svg viewBox="0 0 14 4" className={cn('hidden h-1 w-3.5 shrink-0 sm:block', className)} aria-hidden>
-        <line x1={1} x2={13} y1={2} y2={2} stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeDasharray={dashed ? '3 3' : undefined} />
-      </svg>
-      <Icon className={cn('size-3 shrink-0', className)} aria-hidden />
+    <span className="flex min-w-0 items-baseline gap-0.5">
+      <Icon className={cn('size-3 shrink-0 self-center', className)} aria-hidden />
       <span className="sr-only">{name}</span>
-      <span className="min-w-0 truncate font-mono text-[11px] font-medium leading-[14px]">{value}</span>
+      <span className="min-w-0 truncate font-mono text-xs font-semibold leading-5">{value}</span>
     </span>
   )
 }
@@ -182,14 +179,17 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
           <Tile
             {...tile}
             icon={Network}
+            bare
             title="Network"
             head={
-              <span className="flex flex-col items-end">
-                <Direction icon={ArrowDown} name="Download" value={opt(net.down.at(-1), formatRate)} className="text-accent" />
-                <Direction icon={ArrowUp} name="Upload" value={opt(net.up.at(-1), formatRate)} className="text-info" dashed />
+              <span className="flex items-baseline gap-2">
+                <Direction icon={ArrowDown} name="Download" value={opt(net.down.at(-1), formatRateShort)} className="text-accent" />
+                <Direction icon={ArrowUp} name="Upload" value={opt(net.up.at(-1), formatRateShort)} className="text-info" dashed />
               </span>
             }
             stats={[
+              ['Down', opt(net.down.at(-1), formatRate)],
+              ['Up', opt(net.up.at(-1), formatRate)],
               ['Peak down', opt(peakOf(net.down), formatRate)],
               ['Peak up', opt(peakOf(net.up), formatRate)],
             ]}

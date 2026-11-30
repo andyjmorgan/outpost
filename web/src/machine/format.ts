@@ -40,3 +40,15 @@ export function formatAgo(ms: number): string {
   if (s < 2) return 'now'
   return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ${s % 60}s ago`
 }
+
+/** A rate in as few characters as will do, for a tile's headline: "5.7K", "12M", "0". */
+export function formatRateShort(bytesPerSecond: number): string {
+  const units = ['', 'K', 'M', 'G', 'T']
+  let v = Math.max(0, bytesPerSecond)
+  let u = 0
+  while (v >= 1000 && u < units.length - 1) {
+    v /= 1024
+    u++
+  }
+  return `${v >= 100 || u === 0 ? Math.round(v) : v.toFixed(1)}${units[u]}`
+}
