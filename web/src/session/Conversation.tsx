@@ -123,7 +123,7 @@ export function Conversation({
         const turn = id ? turns.get(id) : undefined
         const closes = turnOf(blocks[n + 1]) !== id
         return (
-          <div key={b.kind === 'item' ? b.item.id : b.items[0].id} className="space-y-3">
+          <div key={b.kind === 'item' ? b.item.id : b.items[0].id} id={b.kind === 'item' ? 'item-' + b.item.id : undefined} className="space-y-3">
             {b.kind === 'item' ? <ItemControl item={b.item} ctx={ctx} /> : <Work items={b.items} quiet={quiet} ctx={ctx} />}
             {turn && closes && <TurnNote turn={turn} />}
           </div>

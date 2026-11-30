@@ -15,6 +15,7 @@ import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
 import { Conversation } from '../session/Conversation'
+import { Agents } from '../session/Agents'
 import { ChangesPanel } from '../session/ChangesPanel'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
@@ -334,28 +335,25 @@ export function SessionPage() {
               {session?.status === 'starting' ? 'Starting…' : 'Working…'}
             </p>
           )}
-          {tasks.length > 0 && (
-            <ul className="flex flex-wrap gap-2" aria-label="Running in the background">
-              {tasks.map((t) => (
-                <li key={t.id} className="flex max-w-full items-center gap-2 rounded-full border border-border bg-card py-1 pl-3 pr-1 text-xs">
-                  <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-info" />
-                  <span className="truncate">{t.title || 'Background task'}</span>
-                  <Button variant="ghost" size="sm" className="h-6 px-2" disabled={!canSteer} onClick={() => run('task.stop', { taskId: t.id })}>
-                    Stop
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       </div>
+        <Agents
+          items={items}
+          tasks={tasks}
+          canSteer={canSteer}
+          onStop={(taskId) => run('task.stop', { taskId })}
+          onJump={(id) => {
+            pinned.current = false
+            document.getElementById('item-' + id)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          }}
+        />
         {away && (
           <button
             type="button"
             aria-label="Jump to the latest message"
             title="Jump to the latest message"
             onClick={toLatest}
-            className="absolute bottom-2 left-1/2 grid size-7 -translate-x-1/2 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
+            className="absolute bottom-2 right-3 grid size-7 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
           >
             <ArrowDown className="size-3.5" />
           </button>

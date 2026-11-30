@@ -399,6 +399,15 @@ for (const engine of engines) {
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
     ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 23, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    // The floating control for what runs beside a conversation, and its tabbed panel.
+    const pill = page.getByTestId('agents-pill')
+    ok('the floating control counts sub-agents working and background tasks', (await pill.innerText()).replace(/\s+/g, ' ').trim() === '1 2')
+    await pill.getByRole('button', { name: /sub-agents working/ }).click()
+    ok('it opens on the sub-agents tab', (await page.getByRole('tab', { name: /Sub-agents/ }).getAttribute('aria-selected')) === 'true' && (await page.getByRole('tabpanel').innerText()).includes('Outline the event sink'))
+    await page.getByRole('tab', { name: /Background tasks/ }).click()
+    await page.getByRole('button', { name: 'Stop npm run dev' }).click()
+    ok('a background task is stopped from its tab', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await page.getByRole('button', { name: 'Allow for this session' }).first().click()
     ok('a request control answers with its decision', (await page.getByTestId('gallery-answer').innerText()).includes('accept_session'))
     // Several questions are a wizard: one at a time, then a review before anything is sent.

@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
+import { Agents } from '../session/Agents'
 import { Conversation } from '../session/Conversation'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
 import { LimitMeters } from '../session/Limits'
@@ -325,6 +326,26 @@ export function GalleryPage() {
         <Section title="Usage limits" note="usage.read: one meter per limit, with what is used and when it resets.">
           <div className="max-w-sm rounded-2xl border border-border p-4">
             <LimitMeters limits={LIMITS} />
+          </div>
+        </Section>
+
+        <Section title="Beside the conversation" note="The floating control: how many sub-agents are working and how many tasks run in the background. Each half opens the panel on its own tab.">
+          <div className="relative h-11 rounded-lg border border-dashed border-border">
+            <Agents
+              items={[
+                { ...SUBAGENTS[0].parent, startedAt: '2026-11-30T12:00:00Z' },
+                ...SUBAGENTS[0].kids,
+                { ...SUBAGENTS[1].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:00:48Z' },
+                { ...SUBAGENTS[2].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:02:10Z' },
+              ]}
+              tasks={[
+                { id: 'bg1', kind: 'command', title: 'npm run dev' },
+                { id: 'bg2', kind: 'command', title: 'Sleep 20s then print completion time' },
+              ]}
+              canSteer
+              onStop={(id) => setLast(`stop: ${id}`)}
+              onJump={(id) => setLast(`jump: ${id}`)}
+            />
           </div>
         </Section>
 

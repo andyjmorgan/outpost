@@ -1,0 +1,172 @@
+import { useEffect, useState } from 'react'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { ChevronRight, Square, SquareTerminal, Users } from 'lucide-react'
+import type { Item, Session } from '../outpost/sessions'
+import { cn } from '../lib'
+import { describe } from './controls'
+
+// Everything a session has going on beside its main thread: the sub-agents it started and the
+// tasks it left running in the background. A small pill floats over the conversation while
+// there is any; it opens a panel that lists them, with what each is doing and a way to stop it.
+
+function clock(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+const STATE: Record<string, { word: string; tone: string; dot: string }> = {
+  running: { word: 'Working', tone: 'text-info', dot: 'bg-info animate-pulse' },
+  waiting: { word: 'Waiting', tone: 'text-warning', dot: 'bg-warning' },
+  completed: { word: 'Done', tone: 'text-muted-foreground', dot: 'bg-success' },
+  failed: { word: 'Failed', tone: 'text-danger', dot: 'bg-danger' },
+  interrupted: { word: 'Stopped', tone: 'text-muted-foreground', dot: 'bg-faint-foreground' },
+  declined: { word: 'Denied', tone: 'text-muted-foreground', dot: 'bg-faint-foreground' },
+}
+
+export function Agents({
+  items,
+  tasks,
+  canSteer,
+  onStop,
+  onJump,
+}: {
+  /** Every item held for the session, in order. */
+  items: Item[]
+  tasks: NonNullable<Session['backgroundTasks']>
+  canSteer: boolean
+  onStop: (taskId: string) => void
+  onJump: (itemId: string) => void
+}) {
+  const [open, setOpen] = useState<null | 'agents' | 'tasks'>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const agents = items.filter((i) => i.type === 'subagent')
+  const working = agents.filter((a) => a.status === 'running' || a.status === 'waiting').length
+  const live = working + tasks.length
+  useEffect(() => {
+    if (open === null || live === 0) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [open, live])
+  if (agents.length === 0 && tasks.length === 0) return null
+
+  // What a sub-agent is doing now: its own latest step that is still running.
+  const doing = (a: Item) => {
+    const step = [...items].reverse().find((i) => i.parentItemId === a.id && i.status === 'running')
+    return step ? describe(step) : ''
+  }
+  return (
+    <>
+      {/* One control, a count for each kind: sub-agents (how many are working, or how many
+          there were) and background tasks. Each half opens the panel on its own tab. */}
+      <div data-testid="agents-pill" className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-full border border-border bg-card text-[11px] font-medium shadow-lg">
+        {agents.length > 0 && (
+          <button type="button" aria-label={`${working} of ${agents.length} sub-agents working`} onClick={() => setOpen('agents')} className="flex cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground">
+            <Users className={cn('size-3.5', working > 0 && 'text-info')} />
+            <span className="font-mono">{working > 0 ? working : agents.length}</span>
+          </button>
+        )}
+        {tasks.length > 0 && (
+          <button type="button" aria-label={`${tasks.length} background ${tasks.length === 1 ? 'task' : 'tasks'} running`} onClick={() => setOpen('tasks')} className="flex cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground">
+            <SquareTerminal className="size-3.5 text-info" />
+            <span className="font-mono">{tasks.length}</span>
+          </button>
+        )}
+      </div>
+      {open !== null && (
+        <DialogPrimitive.Root open onOpenChange={(o) => !o && setOpen(null)}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 animate-overlay-in" />
+            <DialogPrimitive.Content
+              aria-describedby={undefined}
+              onOpenAutoFocus={(e) => e.preventDefault()}
+              className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[70dvh] w-full max-w-3xl flex-col rounded-t-xl border border-b-0 border-border bg-card pb-[env(safe-area-inset-bottom)] text-foreground shadow-2xl outline-none motion-safe:animate-[sheet-in_180ms_ease-out]"
+            >
+              <DialogPrimitive.Close aria-label="Close" className="mx-auto block shrink-0 cursor-pointer px-8 pb-1 pt-2">
+                <span className="block h-1 w-8 rounded-full bg-border-strong" />
+              </DialogPrimitive.Close>
+              <DialogPrimitive.Title className="sr-only">Agents and background tasks</DialogPrimitive.Title>
+              <div role="tablist" aria-label="What is running beside the conversation" className="flex shrink-0 gap-1 border-b border-border px-3">
+                {(
+                  [
+                    ['agents', 'Sub-agents', agents.length],
+                    ['tasks', 'Background tasks', tasks.length],
+                  ] as const
+                ).map(([id, name, count]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={open === id}
+                    onClick={() => setOpen(id)}
+                    className={cn('-mb-px flex cursor-pointer items-center gap-1.5 border-b-2 px-2 py-2 text-xs font-medium', open === id ? 'border-accent text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
+                  >
+                    {name}
+                    <span className="font-mono text-[11px] text-faint-foreground">{count}</span>
+                  </button>
+                ))}
+              </div>
+              <ul role="tabpanel" className="min-h-24 flex-1 divide-y divide-border overflow-y-auto">
+                {open === 'agents' && agents.length === 0 && <li className="px-4 py-6 text-center text-xs text-muted-foreground">No sub-agents in this session.</li>}
+                {open === 'tasks' && tasks.length === 0 && <li className="px-4 py-6 text-center text-xs text-muted-foreground">Nothing is running in the background.</li>}
+                {open === 'agents' && agents.map((a) => {
+                  const st = STATE[a.status] ?? STATE.completed
+                  const start = Date.parse(a.startedAt ?? '')
+                  const end = a.endedAt ? Date.parse(a.endedAt) : now
+                  const took = Number.isFinite(start) && Number.isFinite(end) ? clock(end - start) : ''
+                  const line = [a.body?.agentType, a.status === 'running' ? doing(a) : ''].filter(Boolean).join(' · ')
+                  return (
+                    <li key={a.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(null)
+                          onJump(a.id)
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2.5 px-4 py-2 text-left hover:bg-elevated/70"
+                      >
+                        <span className={cn('size-1.5 shrink-0 rounded-full', st.dot)} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline gap-2 text-[13px]">
+                            <span className="truncate font-medium">{a.body?.title || 'Sub-agent'}</span>
+                            <span className={cn('shrink-0 text-[11px]', st.tone)}>{st.word}</span>
+                          </span>
+                          {line && <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">{line}</span>}
+                        </span>
+                        <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{took}</span>
+                        <ChevronRight className="size-3 shrink-0 text-faint-foreground" />
+                      </button>
+                    </li>
+                  )
+                })}
+                {open === 'tasks' && tasks.map((t) => (
+                  <li key={t.id} className="flex items-center gap-2.5 px-4 py-2">
+                    <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-info" />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-2 text-[13px]">
+                        <span className="truncate font-medium">{t.title || 'Background task'}</span>
+                        <span className="shrink-0 text-[11px] text-info">Running</span>
+                      </span>
+                      <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">{t.kind === 'subagent' ? 'Sub-agent in the background' : 'Background command'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Stop ${t.title || 'the background task'}`}
+                      title="Stop"
+                      disabled={!canSteer}
+                      onClick={() => onStop(t.id)}
+                      className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg bg-danger/15 text-danger hover:bg-danger/25 disabled:opacity-50"
+                    >
+                      <Square className="size-3.5 fill-current" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      )}
+    </>
+  )
+}
