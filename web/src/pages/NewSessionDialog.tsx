@@ -5,7 +5,6 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -351,6 +350,7 @@ export function NewSessionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
+        aria-describedby={undefined}
         className="sm:max-w-2xl"
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
@@ -363,10 +363,6 @@ export function NewSessionDialog({
         >
           <DialogHeader>
             <DialogTitle>New session</DialogTitle>
-            <DialogDescription>
-              Pick a machine, an agent, how much it may do on its own, and where
-              it works.
-            </DialogDescription>
           </DialogHeader>
           <DialogBody>
             <FormSection title="Machine">

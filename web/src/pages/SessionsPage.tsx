@@ -158,7 +158,6 @@ export function SessionsPage() {
     <>
       <PageHeader
         title="Sessions"
-        description="Everything running on your machines, in one place. Open one to pick it up, or start something new."
         actions={
           <Button
             variant="primary"

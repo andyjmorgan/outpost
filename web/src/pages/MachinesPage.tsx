@@ -70,7 +70,6 @@ export function MachinesPage() {
     <>
       <PageHeader
         title="Machines"
-        description="The computers your sessions run on. Add one with a single command; it stays connected by itself."
         actions={
           <Button variant="primary" onClick={() => setAdding(true)}>
             <Plus /> <span>Add a machine</span>
