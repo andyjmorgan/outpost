@@ -32,15 +32,24 @@ func TestFileMethodsRefuseTheStateDirectory(t *testing.T) {
 	sum := "0000000000000000000000000000000000000000000000000000000000000000"
 	for _, path := range []string{key, "link/noise.json", "~/.config/outpost-host/peers.json"} {
 		calls := map[string]func() error{
-			"list":     func() error { _, err := s.List(nil, &wire.FilesListParams{Path: filepath.Dir(path), AllowOutsideHome: yes}); return err },
-			"stat":     func() error { _, err := s.Stat(nil, &wire.FilesPathParams{Path: path}); return err },
-			"read":     func() error { _, err := s.Read(nil, &wire.FilesReadParams{Path: path, AllowOutsideHome: yes}); return err },
+			"list": func() error {
+				_, err := s.List(nil, &wire.FilesListParams{Path: filepath.Dir(path), AllowOutsideHome: yes})
+				return err
+			},
+			"stat": func() error { _, err := s.Stat(nil, &wire.FilesPathParams{Path: path}); return err },
+			"read": func() error {
+				_, err := s.Read(nil, &wire.FilesReadParams{Path: path, AllowOutsideHome: yes})
+				return err
+			},
 			"realpath": func() error { _, err := s.Realpath(nil, &wire.FilesPathParams{Path: path}); return err },
 			"pull":     func() error { _, err := s.Pull(nil, &wire.FilesPullParams{Path: path}); return err },
 			"write":    func() error { _, err := s.Write(nil, &wire.FilesWriteParams{Path: path, Data: data}); return err },
 			"mkdir":    func() error { _, err := s.Mkdir(nil, &wire.FilesMkdirParams{Path: path + ".d"}); return err },
 			"remove":   func() error { _, err := s.Remove(nil, &wire.FilesRemoveParams{Path: path}); return err },
-			"push":     func() error { _, err := s.Push(nil, &wire.FilesPushParams{Path: path, Size: 1, Sha256: sum}); return err },
+			"push": func() error {
+				_, err := s.Push(nil, &wire.FilesPushParams{Path: path, Size: 1, Sha256: sum})
+				return err
+			},
 		}
 		for name, call := range calls {
 			var we *wire.Error
