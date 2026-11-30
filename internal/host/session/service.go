@@ -53,7 +53,50 @@ type live struct {
 	itemOrd int
 	keys    map[string]string // harness item key -> item id
 	effort  string            // the reasoning effort the open runtime was started with
-	effects chan func()       // carried out one at a time, in order
+	effects *queue            // carried out one at a time, in order
+}
+
+// queue carries out one session's effects one at a time, in order. Adding to it never blocks:
+// a command adds its effects while it holds the session's lock, and an effect that is running
+// may need that lock (to record that a turn failed), so a bounded queue that filled up would
+// wedge the session for good.
+type queue struct {
+	mu    sync.Mutex
+	items []func()
+	wake  chan struct{}
+}
+
+func newQueue() *queue {
+	q := &queue{wake: make(chan struct{}, 1)}
+	go q.run()
+	return q
+}
+
+func (q *queue) push(f func()) {
+	q.mu.Lock()
+	q.items = append(q.items, f)
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default: // the worker is already awake and will see it
+	}
+}
+
+func (q *queue) run() {
+	for range q.wake {
+		for {
+			q.mu.Lock()
+			if len(q.items) == 0 {
+				q.mu.Unlock()
+				break
+			}
+			f := q.items[0]
+			q.items[0] = nil
+			q.items = q.items[1:]
+			q.mu.Unlock()
+			f()
+		}
+	}
 }
 
 // New returns a service over store. Call Recover before serving clients.
@@ -70,13 +113,8 @@ func (s *Service) session(id string) *live {
 	defer s.mu.Unlock()
 	l := s.live[id]
 	if l == nil {
-		l = &live{keys: map[string]string{}, effects: make(chan func(), 256)}
+		l = &live{keys: map[string]string{}, effects: newQueue()}
 		s.live[id] = l
-		go func() {
-			for f := range l.effects {
-				f()
-			}
-		}()
 	}
 	return l
 }
@@ -248,7 +286,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 		return 0, err
 	}
 	for _, f := range after {
-		l.effects <- f
+		l.effects.push(f)
 	}
 	return seq, nil
 }
@@ -328,7 +366,7 @@ func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
 		return 0, err
 	}
 	for _, f := range after {
-		l.effects <- f
+		l.effects.push(f)
 	}
 	return seq, nil
 }
@@ -816,7 +854,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		return err
 	}
 	for _, f := range after {
-		l.effects <- f
+		l.effects.push(f)
 	}
 	return nil
 }

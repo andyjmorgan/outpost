@@ -17,12 +17,40 @@ type fake struct {
 	fork  string // where it can fork a conversation (Capabilities.Fork)
 	mu    sync.Mutex
 	rts   []*fakeRuntime
+	// gates hold a runtime call of a kind (start, steer, answer) after it is recorded, until the
+	// gate is closed: the harness has the instruction but has not returned.
+	gates map[string]chan struct{}
+	// effortAtStart is Capabilities.EffortAtStart.
+	effortAtStart bool
+}
+
+func (f *fake) gate(kind string) chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.gates == nil {
+		f.gates = map[string]chan struct{}{}
+	}
+	if f.gates[kind] == nil {
+		f.gates[kind] = make(chan struct{})
+	}
+	return f.gates[kind]
+}
+
+func (f *fake) wait(kind string) {
+	f.mu.Lock()
+	g := f.gates[kind]
+	f.mu.Unlock()
+	if g != nil {
+		<-g
+	}
 }
 
 func (f *fake) Harness() string            { return "fake" }
-func (f *fake) Capabilities() Capabilities { return Capabilities{Steer: f.steer, Fork: f.fork} }
+func (f *fake) Capabilities() Capabilities {
+	return Capabilities{Steer: f.steer, Fork: f.fork, EffortAtStart: f.effortAtStart}
+}
 func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
-	rt := &fakeRuntime{events: make(chan AdapterEvent, 64), session: s}
+	rt := &fakeRuntime{events: make(chan AdapterEvent, 64), session: s, owner: f}
 	f.mu.Lock()
 	f.rts = append(f.rts, rt)
 	f.mu.Unlock()
@@ -41,6 +69,7 @@ func (f *fake) last() *fakeRuntime {
 type fakeRuntime struct {
 	events  chan AdapterEvent
 	session Session
+	owner   *fake
 	mu      sync.Mutex
 	calls   []string
 	answers []Answer
@@ -57,14 +86,23 @@ func (r *fakeRuntime) Calls() []string {
 	return append([]string(nil), r.calls...)
 }
 func (r *fakeRuntime) Events() <-chan AdapterEvent  { return r.events }
-func (r *fakeRuntime) StartTurn(in TurnInput) error { r.record("start:" + in.Text); return nil }
-func (r *fakeRuntime) Steer(in TurnInput) error     { r.record("steer:" + in.Text); return nil }
+func (r *fakeRuntime) StartTurn(in TurnInput) error {
+	r.record("start:" + in.Text)
+	r.owner.wait("start")
+	return nil
+}
+func (r *fakeRuntime) Steer(in TurnInput) error {
+	r.record("steer:" + in.Text)
+	r.owner.wait("steer")
+	return nil
+}
 func (r *fakeRuntime) Interrupt() error             { r.record("interrupt"); return nil }
 func (r *fakeRuntime) Answer(id string, a Answer) error {
 	r.mu.Lock()
 	r.answers = append(r.answers, a)
 	r.mu.Unlock()
 	r.record("answer:" + id + ":" + a.Decision)
+	r.owner.wait("answer")
 	return nil
 }
 func (r *fakeRuntime) Configure(c Config) error { r.record("configure:" + c.Mode); return nil }

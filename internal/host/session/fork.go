@@ -218,7 +218,7 @@ read:
 		}
 	}
 	// On the fork's own lane, so starting its process never holds up the source.
-	return []func(){func() { nl.effects <- open }}, nil
+	return []func(){func() { nl.effects.push(open) }}, nil
 }
 
 // noteDrift is called once a fork's process is open, before its native conversation is known.
