@@ -297,7 +297,10 @@ func cmdRun(args []string) error {
 	openURLDir := ""
 	bin, binErr := binaryPath()
 	if !*noOpenURL && binErr == nil {
-		openURLDir = filepath.Join(hostenv.Host().Home, ".local", "share", "outpost-host")
+		// Under this agent's own state directory, so two agents for the same person (the
+		// installed one and one under test, or two installs) never share a socket: the second
+		// to start used to take the first one's sign-in links away.
+		openURLDir = filepath.Join(dir, "open-url")
 	}
 	a := agent.New(agent.Options{DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin})

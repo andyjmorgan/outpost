@@ -85,7 +85,7 @@ type announced struct {
 // Service is the agent's end: the socket, the announced ports and http.loopbackGet.
 type Service struct {
 	// Dir holds bin/ (the BROWSER and xdg-open scripts) and the socket (default
-	// ~/.local/share/outpost-host).
+	// the agent's state directory, under open-url).
 	Dir string
 	// Binary is the agent's executable, which the scripts run as `open-url`.
 	Binary string
