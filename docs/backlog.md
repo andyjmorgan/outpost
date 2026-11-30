@@ -49,3 +49,15 @@ the machine already has the data or the call.
 
 Slash commands are parked (researched 2026-11-30: a `/` menu from Claude's command list, command
 output, `/compact` for both agents, queueing, `/model` and `/clear` as Outpost's own, Codex skills).
+
+## Fork a session from a reply (asked for 2026-11-30)
+
+T3 Code lets you branch a conversation from any reply; the user called it "incredibly good". Each
+agent can do it natively: Codex has `thread/fork`, Claude Code has `--fork-session` with `--resume`.
+It needs a `session.fork` command in the contract (new session id, the item to fork from), each
+adapter's fork call, and a fork button beside copy under an agent's reply.
+
+## Update the Outpost agent from the web (asked for 2026-11-30)
+
+The agent now updates itself (docs/releases.md). Still to add: an "update available" marker when a
+machine's agent is older than the server ships, and an Update button that asks the agent to update now.
