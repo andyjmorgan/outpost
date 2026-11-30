@@ -4,10 +4,6 @@ import "github.com/andyjmorgan/outpost/internal/host/wire"
 
 // methodScope is the scope a client key needs for each routed method. A method missing from
 // this table needs ScopeAdmin, and TestEveryMethodHasAScope fails until it is listed.
-//
-// Known gap: process.stdin, process.kill and process.reattach are steer methods because a
-// Claude session is a process, but they also reach a terminal someone else opened. Scoping
-// them by the kind of process they address is still to do.
 var methodScope = map[string]string{
 	wire.MethodClaudeSessionsList:     ScopeView,
 	wire.MethodClaudeSessionsGet:      ScopeView,
@@ -51,11 +47,6 @@ var methodScope = map[string]string{
 	wire.MethodClaudeSessionsImport: ScopeSteer,
 	wire.MethodClaudeSessionsRemove: ScopeSteer,
 	wire.MethodCodexStep:            ScopeSteer,
-	wire.MethodProcessStdin:         ScopeSteer,
-	wire.MethodProcessStdinClose:    ScopeSteer,
-	wire.MethodProcessResize:        ScopeSteer,
-	wire.MethodProcessKill:          ScopeSteer,
-	wire.MethodProcessReattach:      ScopeSteer,
 	wire.MethodHttpLoopbackGet:      ScopeSteer,
 
 	wire.MethodFilesWrite:        ScopeFiles,
@@ -74,6 +65,15 @@ var methodScope = map[string]string{
 	wire.MethodClaudeSpawn: ScopeTerminal,
 	wire.MethodCodexAttach: ScopeTerminal,
 	wire.MethodCodexDetach: ScopeTerminal,
+	// The process methods find a process by id alone, whoever opened it. Every kind of process
+	// (process.spawn, terminal.open, claude.spawn) is opened under terminal, so reaching one
+	// needs terminal too: otherwise steer could take over a shell someone else opened. A kind
+	// opened under a lower scope would have to be checked per process here.
+	wire.MethodProcessStdin:      ScopeTerminal,
+	wire.MethodProcessStdinClose: ScopeTerminal,
+	wire.MethodProcessResize:     ScopeTerminal,
+	wire.MethodProcessKill:       ScopeTerminal,
+	wire.MethodProcessReattach:   ScopeTerminal,
 }
 
 // ScopeFor is the scope method needs.

@@ -14,3 +14,18 @@ func TestRawCLIMethodsNeedTerminal(t *testing.T) {
 		}
 	}
 }
+
+// Reaching a process needs the scope that opening one needs. Each opener is listed here with
+// the methods that reach what it opened: if an opener ever drops below terminal, this fails
+// until the process methods are scoped per kind.
+func TestProcessMethodsNeedWhatOpeningNeeded(t *testing.T) {
+	reach := []string{wire.MethodProcessStdin, wire.MethodProcessStdinClose, wire.MethodProcessResize,
+		wire.MethodProcessKill, wire.MethodProcessReattach}
+	for _, opener := range []string{wire.MethodProcessSpawn, wire.MethodTerminalOpen, wire.MethodClaudeSpawn} {
+		for _, m := range reach {
+			if ScopeFor(m) != ScopeFor(opener) || ScopeFor(m) != ScopeTerminal {
+				t.Errorf("%s needs %q, but %s needs %q", m, ScopeFor(m), opener, ScopeFor(opener))
+			}
+		}
+	}
+}
