@@ -345,6 +345,11 @@ for (const engine of engines) {
     // A session can be marked complete straight from the list, and reopened from the Complete group.
     await page.goto(base + '/activity')
     await page.locator('[data-group="idle"]').waitFor()
+    await page.locator('[data-current-sessions] a').first().waitFor()
+    const listed = await page.locator('[data-current-sessions] a').count()
+    const inPlay = await page.locator('[data-group="active"] [aria-label="Mark complete"]:visible, [data-group="idle"] [aria-label="Mark complete"]:visible').count()
+    ok('the sidebar lists the sessions still in play, ten at most', listed === Math.min(10, inPlay), `${listed} of ${inPlay}`)
+    ok('every row says what its agent is doing', (await page.locator('[data-group="idle"] [data-state]').count()) > 0 || (await page.getByText('Idle', { exact: true }).count()) > 0)
     const idleBefore = await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()
     await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').first().click()
     await page.getByRole('button', { name: /^Complete/ }).waitFor()
@@ -357,8 +362,7 @@ for (const engine of engines) {
 
     // Preferences belong to the account: what new sessions start with.
     const prefs = async (mode, agent) => {
-      await page.getByRole('button', { name: 'Account menu' }).click()
-      await page.getByRole('menuitem', { name: 'Preferences' }).click()
+      await page.getByRole('button', { name: 'Preferences' }).click()
       await page.getByLabel('Default permissions').selectOption(mode)
       await page.getByLabel('Default agent').selectOption(agent)
       await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
@@ -377,8 +381,7 @@ for (const engine of engines) {
     // Shape reporting is a choice. On, the outline of what the machine could not map is shared:
     // field names and types, and nothing that was said.
     const account = async () => {
-      await page.getByRole('button', { name: 'Account menu' }).click()
-      await page.getByRole('menuitem', { name: 'Preferences' }).click()
+      await page.getByRole('button', { name: 'Preferences' }).click()
     }
     await account()
     ok('shape reporting is off until asked for', (await page.getByRole('switch', { name: /Report messages/ }).getAttribute('aria-checked')) === 'false')

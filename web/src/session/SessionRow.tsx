@@ -25,6 +25,26 @@ const short = (ago: string) =>
     .replace(/ months?/, 'mo')
     .replace(/ years?/, 'y')
 
+const ASKS: Record<string, string> = { question: 'Question', elicitation: 'Question', plan: 'Plan to review' }
+
+/** What the agent is doing, in a word or two: busy, at rest, or held up and on what. */
+export function sessionState(s: Session): { tone: Tone; label: string; live: boolean } {
+  if (s.archivedAt) return { tone: 'muted', label: 'Complete', live: false }
+  const tasks = s.backgroundTasks?.length ?? 0
+  switch (s.status) {
+    case 'waiting':
+      return { tone: 'warning', label: ASKS[s.pendingRequest?.kind ?? ''] ?? 'Approval', live: false }
+    case 'running':
+      return { tone: 'info', label: 'Working', live: true }
+    case 'starting':
+      return { tone: 'info', label: 'Starting', live: true }
+    case 'failed':
+      return { tone: 'danger', label: s.lastError?.class === 'usage_limit' ? 'Usage limit' : 'Failed', live: false }
+    default:
+      return tasks > 0 ? { tone: 'info', label: `${tasks} in background`, live: true } : { tone: 'muted', label: SESSION_STATUS[s.status]?.label ?? s.status, live: false }
+  }
+}
+
 /**
  * One session in a list. On a phone it is a single compact line, the way a messages list
  * reads; from a tablet up it is a table row. `machine` is left out where the list is already
@@ -38,7 +58,6 @@ export function SessionRow({
   folder,
   onOpen,
   onArchive,
-  showStatus = true,
 }: {
   cols: string
   session: Session
@@ -48,10 +67,8 @@ export function SessionRow({
   onOpen: () => void
   /** Marks the session complete, or reopens a completed one. Left out, the row has no such button. */
   onArchive?: () => void
-  /** Off where the list the row is in already says the state. */
-  showStatus?: boolean
 }) {
-  const st = SESSION_STATUS[s.status] ?? { tone: 'muted' as Tone, label: s.status }
+  const st = sessionState(s)
   const quiet = s.status === 'idle'
   const archive = onArchive && (
     <button
@@ -77,12 +94,10 @@ export function SessionRow({
           <span className="block truncate text-xs leading-4 text-muted-foreground">{[machine, folder].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="flex shrink-0 flex-col items-end gap-0.5">
-          {showStatus && (
-            <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold', TEXT_TONE[st.tone])}>
-              <span className="size-1.5 rounded-full bg-current" />
-              {st.label}
-            </span>
-          )}
+          <span data-state={s.status} className={cn('inline-flex items-center gap-1.5 text-xs', st.tone === 'muted' ? 'font-medium' : 'font-semibold', TEXT_TONE[st.tone])}>
+            <span className={cn('size-1.5 rounded-full bg-current', st.live && 'animate-pulse')} />
+            {st.label}
+          </span>
           <span className="font-mono text-[11px] text-faint-foreground">{short(relativeTime(s.updatedAt))}</span>
         </span>
       </button>
@@ -100,7 +115,9 @@ export function SessionRow({
             </span>
           </Cell>
           <Cell label="Status">
-            {showStatus ? <StatusPill tone={st.tone}>{st.label}</StatusPill> : <span className="text-xs text-faint-foreground">—</span>}
+            <StatusPill tone={st.tone} className={cn(st.tone === 'muted' && 'font-medium', st.live && '[&>svg]:animate-pulse')}>
+              {st.label}
+            </StatusPill>
           </Cell>
           <Cell label="Last active">
             <span className="flex items-center justify-between gap-2">

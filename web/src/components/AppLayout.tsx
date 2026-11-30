@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Activity, Code2 as Github, Gauge, LogOut, Menu, SlidersHorizontal, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
+import { Activity, Gauge, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -17,19 +17,51 @@ import { toggleTheme, useTheme } from '../theme'
 import { loadPreferences } from '../preferences'
 import { PreferencesDialog } from './PreferencesDialog'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
+import { useActivity } from '../session/activity'
+import { sessionState } from '../session/SessionRow'
 
 export const REPO = 'https://github.com/andyjmorgan/outpost'
 
-// Sidebar groups. Each icon carries its own hue so the rail reads at a glance when collapsed.
-const navigation: { label?: string; items: { name: string; href: string; icon: typeof Server; color: string }[] }[] = [
-  {
-    items: [
-      { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' },
-      { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
-      { name: 'Usage', href: '/usage', icon: Gauge, color: 'text-plum' },
-    ],
-  },
+type NavItem = { name: string; href: string; icon: typeof Server; color: string }
+
+// Activity has the menu to itself; where the work runs and what it costs sit in the footer.
+const ACTIVITY: NavItem = { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' }
+const FOOTER: NavItem[] = [
+  { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
+  { name: 'Usage', href: '/usage', icon: Gauge, color: 'text-plum' },
 ]
+
+const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors'
+const ROW_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
+
+const DOT: Record<string, string> = { warning: 'bg-warning', info: 'bg-info', danger: 'bg-danger', success: 'bg-success', accent: 'bg-accent', muted: 'bg-faint-foreground' }
+
+/** Under Activity on a desktop: the ten sessions still in play, each with what its agent is doing. */
+function CurrentSessions() {
+  const { rows } = useActivity()
+  const current = rows.filter((r) => !r.session.archivedAt).slice(0, 10)
+  if (current.length === 0) return null
+  return (
+    <div data-current-sessions className="ml-[19px] hidden border-l border-border pl-2 md:block">
+      {current.map((r) => {
+        const st = sessionState(r.session)
+        return (
+          <NavLink
+            key={r.hostId + r.session.id}
+            to={`/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`}
+            title={`${r.title} · ${st.label} · ${r.machine}`}
+            className={({ isActive }) =>
+              cn('flex items-center gap-2 rounded-md px-2 py-1 text-xs transition-colors', isActive ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:bg-elevated hover:text-foreground')
+            }
+          >
+            <span aria-label={st.label} className={cn('size-1.5 shrink-0 rounded-full', DOT[st.tone], st.live && 'animate-pulse')} />
+            <span className="truncate">{r.title}</span>
+          </NavLink>
+        )
+      })}
+    </div>
+  )
+}
 
 const COLLAPSED_KEY = 'outpost-sidebar-collapsed'
 
@@ -84,55 +116,59 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <X className="size-5" />
           </Button>
         </div>
-        <nav className={cn('flex-1 space-y-3 overflow-y-auto p-4', collapsed && 'md:px-2')} aria-label="Main">
-          {navigation.map((group, index) => (
-            <div key={group.label ?? index} className="space-y-1">
-              {group.label && collapsed && <div aria-hidden className="mx-2 hidden border-t border-border md:block" />}
-              {group.label && (
-                <p
-                  aria-hidden
-                  className={cn('px-3 pt-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground', collapsed && 'md:hidden')}
-                >
-                  {group.label}
-                </p>
-              )}
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.href}
-                  to={item.href}
-                  onClick={() => setOpen(false)}
-                  title={collapsed ? item.name : undefined}
-                  aria-label={item.name}
-                  className={({ isActive: here }) => {
-                    // A session's address is under its machine, but it belongs to Activity.
-                    const isActive = fill ? item.href === '/activity' : here
-                    return cn(
-                      'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                      collapsed && 'md:justify-center md:px-0',
-                      isActive ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:bg-elevated hover:text-foreground',
-                    )
-                  }}
-                >
-                  <item.icon className={cn('size-4 shrink-0', item.color)} />
-                  <span className={cn('truncate', collapsed && 'md:hidden')}>{item.name}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className={cn('flex items-center justify-between gap-2 border-t border-border p-4 text-xs text-muted-foreground', collapsed && 'md:justify-center md:px-0')}>
-          <span className={cn('truncate', collapsed && 'md:hidden')}>Build something rad</span>
-          <Button
-            variant="ghost"
-            size="iconSm"
-            className="hidden shrink-0 md:inline-flex"
-            onClick={toggleCollapsed}
-            aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-            aria-expanded={!collapsed}
-            title={collapsed ? 'Expand' : 'Collapse'}
+        <nav className={cn('flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')} aria-label="Main">
+          <NavLink
+            to={ACTIVITY.href}
+            onClick={() => setOpen(false)}
+            title={collapsed ? ACTIVITY.name : undefined}
+            aria-label={ACTIVITY.name}
+            className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive || (fill && collapsed) ? 'bg-elevated text-foreground' : ROW_REST)}
           >
-            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </Button>
+            <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
+            <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
+          </NavLink>
+          {!collapsed && <CurrentSessions />}
+        </nav>
+        <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
+          {FOOTER.map((item) => (
+            <NavLink
+              key={item.href}
+              to={item.href}
+              onClick={() => setOpen(false)}
+              title={collapsed ? item.name : undefined}
+              aria-label={item.name}
+              className={({ isActive }) => cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0', isActive && !fill ? 'bg-elevated text-foreground' : ROW_REST)}
+            >
+              <item.icon className={cn('size-4 shrink-0', item.color)} />
+              <span className={cn('truncate', collapsed && 'md:hidden')}>{item.name}</span>
+            </NavLink>
+          ))}
+          <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                setPrefsOpen(true)
+              }}
+              title={collapsed ? 'Preferences' : undefined}
+              aria-label="Preferences"
+              className={cn(ROW, ROW_REST, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2')}
+            >
+              <SlidersHorizontal className="size-4 shrink-0" />
+              <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>
+            </button>
+            <Button
+              variant="ghost"
+              size="iconSm"
+              className="hidden shrink-0 md:inline-flex"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+              aria-expanded={!collapsed}
+              title={collapsed ? 'Expand' : 'Collapse'}
+            >
+              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+            </Button>
+          </div>
         </div>
       </aside>
 
@@ -156,15 +192,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <p className="truncate text-sm font-medium">{me()?.name ?? me()?.email ?? 'Signed in'}</p>
                 <p className="mt-1 truncate text-xs text-muted-foreground">{isDev() ? 'Development server, no sign-in' : me()?.email}</p>
               </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => setPrefsOpen(true)}>
-                <SlidersHorizontal /> Preferences
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <a href={REPO} target="_blank" rel="noreferrer">
-                  <Github /> GitHub
-                </a>
-              </DropdownMenuItem>
               {!isDev() && (
                 <>
                   <DropdownMenuSeparator />
