@@ -16,6 +16,7 @@ import { isDev, logout, me } from '../auth'
 import { toggleTheme, useTheme } from '../theme'
 import { loadPreferences } from '../preferences'
 import { PreferencesDialog } from './PreferencesDialog'
+import { FloatingTerminals } from '../terminal/FloatingTerminals'
 
 export const REPO = 'https://github.com/andyjmorgan/outpost'
 
@@ -185,6 +186,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         )}
       </div>
       {prefsOpen && <PreferencesDialog onClose={() => setPrefsOpen(false)} />}
+      <FloatingTerminals />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, FolderOpen, MessageSquare } from 'lucide-react'
+import { ChevronLeft, FolderOpen, MessageSquare, SquareTerminal } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { ListBar, ListCard, ListEmpty, ListHead, ListRows } from '../components/ListCard'
 import { Callout } from '../components/Callout'
@@ -8,6 +8,8 @@ import { Button } from '../ui/components/button'
 import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
 import { MachineDetails, PerformanceSection } from '../machine/Performance'
 import { Software } from '../machine/Software'
+import { Tmux } from '../machine/Tmux'
+import { openShell } from '../terminal/store'
 import { useHostMetrics } from '../machine/useHostMetrics'
 import { watchSessions, type Session } from '../outpost/sessions'
 import { SessionRow } from '../session/SessionRow'
@@ -52,6 +54,7 @@ export function MachinePage() {
 
   const info = host.status === 'ready' ? host.info : null
   const canSteer = info?.scopes.includes('steer') ?? false
+  const canTerminal = info?.scopes.includes('terminal') ?? false
   const h = info?.host
   return (
     <>
@@ -59,9 +62,15 @@ export function MachinePage() {
       <PageHeader
         title={h?.hostname ?? (label || 'Machine')}
         actions={
-          <Button variant="outline" disabled={!conn} onClick={() => setBrowsing(true)}>
-            <FolderOpen /> <span>Files</span>
-          </Button>
+          <>
+            {/* The terminal is for a desktop: a phone has neither the room nor the keys. */}
+            <Button variant="outline" className="hidden md:inline-flex" disabled={!conn || !canTerminal} onClick={() => openShell(hostId, h?.hostname ?? (label || 'Machine'), { title: 'shell' })}>
+              <SquareTerminal /> <span>Terminal</span>
+            </Button>
+            <Button variant="outline" disabled={!conn} onClick={() => setBrowsing(true)}>
+              <FolderOpen /> <span>Files</span>
+            </Button>
+          </>
         }
       />
       {host.status === 'error' && host.reason === 'host_key_changed' && (
@@ -115,6 +124,7 @@ export function MachinePage() {
           ))}
         </ListRows>
       </ListCard>
+      {conn && info && canTerminal && <Tmux conn={conn} hostId={hostId} machine={h?.hostname ?? (label || 'Machine')} />}
       {conn && info && <Software conn={conn} info={info} canSteer={canSteer} />}
       <MachineDetails metrics={metrics} />
       {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h?.hostname ?? 'this machine'}`} onClose={() => setBrowsing(false)} />}
