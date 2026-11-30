@@ -455,6 +455,10 @@ func (p *Peer) writeMessage(msg *wire.Message) error {
 }
 
 func (p *Peer) local(msg *wire.Message) bool {
+	if p.expired() {
+		p.ep.Answer(msg, nil, errGrantExpired)
+		return true
+	}
 	switch msg.Method {
 	case MethodGrantsAdd, MethodGrantsList, MethodGrantsRevoke:
 		p.grants(msg)
@@ -522,10 +526,28 @@ func (p *Peer) trust(idToken string) (*Record, error) {
 	return t.Store.Add(p.clientID, p.pub, name, AllScopes)
 }
 
+var errGrantExpired = wire.Errorf(CodeForbidden, "this delegated key's grant has run out")
+
+// expired reports whether the channel's key is a grant past its deadline or idle limit, and
+// then closes the channel. The channel keeps the record it opened with, and the sweep that
+// drops expired grants runs every few seconds; checking on each call stops a grant at its
+// deadline rather than up to a sweep later.
+func (p *Peer) expired() bool {
+	rec := p.rec.Load()
+	if rec == nil || rec.Active(time.Now()) {
+		return false
+	}
+	p.close(sc.ReasonGrantExpired)
+	return true
+}
+
 func (p *Peer) allow(method string) error {
 	rec := p.rec.Load()
 	if rec == nil {
 		return wire.Errorf(CodeForbidden, "this client is not trusted yet")
+	}
+	if p.expired() {
+		return errGrantExpired
 	}
 	if scope := ScopeFor(method); !rec.Has(scope) {
 		return wire.Errorf(CodeForbidden, "this client's key lacks the %q scope that %s needs", scope, method)
