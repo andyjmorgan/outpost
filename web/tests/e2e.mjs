@@ -161,6 +161,19 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('a session started in a new git worktree', readdirSync(join(repo, '.claude/worktrees')).includes('e2e-' + engine))
 
+    // Git in the title bar: the branch, and what is uncommitted with a panel to read it in.
+    await page.getByTestId('branch-chip').getByText('claude/e2e-' + engine).waitFor()
+    writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'README.md'), 'hello\nand a second line\n')
+    writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'notes.txt'), 'new\n')
+    await page.reload()
+    await page.getByTestId('changes-chip').waitFor()
+    ok('the title bar shows the branch and how much is uncommitted', /2\s*\+1\s*−0/.test((await page.getByTestId('changes-chip').innerText()).replace(/\n/g, ' ')), await page.getByTestId('changes-chip').innerText())
+    await page.getByTestId('changes-chip').click()
+    await page.getByRole('button', { name: /README\.md/ }).click()
+    await page.getByText('+and a second line').waitFor()
+    ok('the changes panel shows each file and its diff', (await page.getByRole('dialog').innerText()).includes('notes.txt'))
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+
     // Reload: the key survives, and the session is rejoined.
     await page.reload()
     await page.getByPlaceholder('Message Claude…').waitFor()

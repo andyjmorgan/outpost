@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronLeft, Ellipsis, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, Settings, Square, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, Settings, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -15,7 +15,10 @@ import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
 import { Conversation } from '../session/Conversation'
+import { ChangesPanel } from '../session/ChangesPanel'
+import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
+import { FolderPanel } from './FolderPanel'
 import { FailureNote } from '../session/controls'
 import { cn } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
@@ -52,6 +55,10 @@ export function SessionPage() {
   const { session, items } = snap
   const [draft, setDraft] = useState('')
   const [settings, setSettings] = useState(false)
+  const [changes, setChanges] = useState(false)
+  const [files, setFiles] = useState(false)
+  // Read again whenever the session moves: a turn ending, a step finishing.
+  const git = useGit(conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}`)
   // Images sent with messages are on the machine; each is read once and kept for the page.
   const loopback = useCallback(
     async (port: number, pathAndQuery: string) => (await (await connect(hostId)).call<{ status: number }>('http.loopbackGet', { port, pathAndQuery }, 30000)).status,
@@ -219,8 +226,33 @@ export function SessionPage() {
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
             {session && (
-              <p className="truncate text-[11px] leading-4 text-muted-foreground">
-                {[host.status === 'ready' ? host.info.host.hostname : '', tildeOf(session.cwd, home), session.git?.branch].filter(Boolean).join(' · ')}
+              <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
+                <span className="min-w-0 truncate">{[host.status === 'ready' ? host.info.host.hostname : '', tildeOf(session.cwd, home)].filter(Boolean).join(' · ')}</span>
+                {/* Where the work is, and how much of it is uncommitted. */}
+                {(git?.branch || session.git?.branch) && (
+                  <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
+                    {git?.worktree ? <FolderGit2 className="size-3 shrink-0" /> : <GitBranch className="size-3 shrink-0" />}
+                    <span className="truncate">{git?.branch || session.git?.branch}</span>
+                  </span>
+                )}
+                {git?.isRepo && git.files.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="changes-chip"
+                    onClick={() => setChanges(true)}
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px] hover:bg-elevated"
+                    aria-label={`${git.files.length} changed ${git.files.length === 1 ? 'file' : 'files'}`}
+                  >
+                    <FilePen className="size-3 shrink-0" />
+                    {git.files.length}
+                    {(git.additions > 0 || git.deletions > 0) && (
+                      <>
+                        <span className="text-success">+{git.additions}</span>
+                        <span className="text-danger">−{git.deletions}</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </p>
             )}
           </div>
@@ -237,6 +269,9 @@ export function SessionPage() {
                   {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setFiles(true)}>
+                  <FolderOpen /> Files
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
                   <Pencil /> Rename
                 </DropdownMenuItem>
@@ -420,6 +455,8 @@ export function SessionPage() {
           </div>
         </div>
       </form>
+      {changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
+      {files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>

@@ -186,7 +186,7 @@ function Step({
   )
 }
 
-function Diff({ text }: { text: string }) {
+export function Diff({ text }: { text: string }) {
   return (
     <pre className="max-h-80 overflow-auto rounded-md bg-code py-1.5 font-mono text-[11.5px] leading-[1.5] text-code-foreground">
       {text.split('\n').map((line, i) => (
