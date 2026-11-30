@@ -9,6 +9,8 @@ import { Callout } from '../components/Callout'
 import { Button } from '../ui/components/button'
 import { absoluteTime, relativeTime } from '../lib'
 import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
+import { MachineDetails, PerformanceSection } from '../machine/Performance'
+import { useHostMetrics } from '../machine/useHostMetrics'
 import { NewSessionDialog } from './NewSessionDialog'
 import { useHost } from './useHost'
 
@@ -50,6 +52,7 @@ export function MachinePage() {
     )
   }, [hostId])
   const conn = host.status === 'ready' ? host.conn : null
+  const metrics = useHostMetrics(conn)
 
   const load = useCallback(async () => {
     if (!conn) return
@@ -115,6 +118,7 @@ export function MachinePage() {
         </Callout>
       )}
       {info && !canSteer && <Callout tone="info">This browser can view this machine but not start or steer sessions.</Callout>}
+      <PerformanceSection metrics={metrics} />
       <ListCard>
         <ListBar>
           <span>
@@ -159,6 +163,7 @@ export function MachinePage() {
           })}
         </ListRows>
       </ListCard>
+      <MachineDetails metrics={metrics} />
       {creating && <NewSessionDialog initialHostId={hostId} onClose={() => setCreating(false)} />}
     </>
   )
