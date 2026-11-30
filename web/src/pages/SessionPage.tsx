@@ -318,7 +318,8 @@ export function SessionPage() {
 
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={pane} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
-        <div className={cn(WIDTH, 'space-y-3 py-4')}>
+        {/* Room under the last message for the controls that float over the bottom edge. */}
+        <div className={cn(WIDTH, 'space-y-3 pb-12 pt-4')}>
           {/* While it is being retried the toast says so; this is for what trying again cannot fix. */}
           {host.status === 'error' && !host.retrying && (
             <Callout tone="danger">
