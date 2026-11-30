@@ -27,7 +27,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
-import type { Answer, Failure, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
+import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
 export const ITEM_TYPES = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction'] as const
 export const REQUEST_KINDS = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan'] as const
@@ -363,6 +363,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [sent, setSent] = useState(false)
+  const [tab, setTab] = useState(0)
   const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
   const isQuestion = r.kind === 'question'
   const Icon = isQuestion ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion
@@ -395,13 +396,32 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
     )
   }
 
-  const answerQuestions = (): Record<string, string[]> =>
-    Object.fromEntries(r.questions.map((q) => [q.id, [...(picked[q.id] ?? []), ...(typed[q.id]?.trim() ? [typed[q.id].trim()] : [])]]))
-  const complete = !isQuestion || r.questions.every((q) => (picked[q.id]?.length ?? 0) > 0 || !!typed[q.id]?.trim())
-  const click = (decision: string) => {
-    setSent(true)
-    onAnswer(isQuestion && decision === 'accept' ? { decision, answers: answerQuestions() } : { decision })
+  // Several questions are a wizard, as Claude Code asks them: a tab per question, then a review
+  // tab where the answers are sent. Typing replaces a single pick, or rides along with checked ones.
+  const qs = r.questions
+  const tabbed = isQuestion && qs.length > 1
+  const valueOf = (q: Question, p = picked, t = typed): string[] => {
+    const text = (t[q.id] ?? '').trim()
+    return q.multi ? [...(p[q.id] ?? []), ...(text ? [text] : [])] : text ? [text] : (p[q.id] ?? [])
   }
+  const complete = !isQuestion || qs.every((q) => valueOf(q).length > 0)
+  const click = (decision: string, p = picked, t = typed) => {
+    setSent(true)
+    onAnswer(isQuestion && decision === 'accept' ? { decision, answers: Object.fromEntries(qs.map((q) => [q.id, valueOf(q, p, t)])) } : { decision })
+  }
+  const choose = (q: Question, label: string) => {
+    const had = picked[q.id] ?? []
+    if (q.multi) return setPicked({ ...picked, [q.id]: had.includes(label) ? had.filter((l) => l !== label) : [...had, label] })
+    const p = { ...picked, [q.id]: [label] }
+    const t = { ...typed, [q.id]: '' }
+    setPicked(p)
+    setTyped(t)
+    // One pick answers a lone question; in a wizard it moves on.
+    if (tabbed) setTab(qs.indexOf(q) + 1)
+    else click('accept', p, t)
+  }
+  const onReview = tabbed && tab >= qs.length
+  const shown = !isQuestion ? [] : tabbed ? (onReview ? [] : [qs[tab]]) : qs
 
   return (
     <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-2xl border border-warning/25 bg-warning/5 p-4 [overflow-wrap:anywhere]">
@@ -434,58 +454,117 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
       )}
       {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Needs access to {str(d.blockedPath)}</p>}
 
-      {isQuestion &&
-        r.questions.map((q) => (
-          <fieldset key={q.id} className="mt-4 space-y-2">
-            <legend className="text-sm leading-6">
-              {q.header && <span className="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{q.header}</span>}
-              {q.text}
-            </legend>
-            <div className="flex flex-col gap-1.5">
-              {(q.options ?? []).map((o) => {
-                const on = picked[q.id]?.includes(o.label) ?? false
-                return (
-                  <button
-                    key={o.label}
-                    type="button"
-                    role={q.multi ? 'checkbox' : 'radio'}
-                    aria-checked={on}
-                    disabled={!canSteer || sent}
-                    onClick={() =>
-                      setPicked((p) => ({
-                        ...p,
-                        [q.id]: q.multi ? (on ? p[q.id].filter((l) => l !== o.label) : [...(p[q.id] ?? []), o.label]) : on ? [] : [o.label],
-                      }))
-                    }
-                    className={cn(
-                      'cursor-pointer rounded-xl border px-3 py-2 text-left text-sm transition-colors disabled:opacity-50',
-                      on ? 'border-accent bg-accent-subtle' : 'border-border bg-card hover:bg-elevated',
-                    )}
-                  >
+      {tabbed && (
+        <div role="tablist" aria-label="Questions" className="-mx-1 mt-3 flex items-end overflow-x-auto border-b border-border px-1 [scrollbar-width:none]">
+          {[...qs.map((q, n) => ({ key: q.id, label: q.header || `Q${n + 1}`, done: valueOf(q).length > 0 })), { key: '__review', label: 'Submit', done: false }].map((t, n) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === n}
+              onClick={() => setTab(n)}
+              className={cn(
+                '-mb-px flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold',
+                tab === n ? 'border-accent text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {t.done && <Check aria-label="Answered" className="size-3 text-success" />}
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {shown.map((q) => (
+        <fieldset key={q.id} className="mt-4 space-y-2">
+          <legend className="text-sm leading-6">
+            {!tabbed && q.header && <span className="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{q.header}</span>}
+            {q.text}
+            {q.multi && <span className="block text-xs text-muted-foreground">Choose any that apply.</span>}
+          </legend>
+          <div className="flex flex-col gap-1.5">
+            {(q.options ?? []).map((o) => {
+              const on = picked[q.id]?.includes(o.label) ?? false
+              return (
+                <button
+                  key={o.label}
+                  type="button"
+                  role={q.multi ? 'checkbox' : 'radio'}
+                  aria-checked={on}
+                  disabled={!canSteer || sent}
+                  onClick={() => choose(q, o.label)}
+                  className={cn(
+                    'flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-50',
+                    on ? 'border-accent bg-accent-subtle' : 'border-border bg-card hover:bg-elevated',
+                  )}
+                >
+                  <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-accent bg-accent text-on-accent' : 'border-border-strong')}>
+                    {on && <Check className="size-3" strokeWidth={3} />}
+                  </span>
+                  <span className="min-w-0">
                     <span className="font-semibold">{o.label}</span>
                     {o.description && <span className="block text-xs text-muted-foreground">{o.description}</span>}
-                  </button>
-                )
-              })}
-              {q.freeText && (
+                  </span>
+                </button>
+              )
+            })}
+            {q.freeText && (
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!valueOf(q).length) return
+                  if (tabbed) setTab(qs.indexOf(q) + 1)
+                  else click('accept')
+                }}
+              >
                 <input
                   aria-label={`Your own answer: ${q.text}`}
-                  placeholder="Or type your own answer"
+                  placeholder={q.options?.length ? 'Other: type your own answer' : 'Type an answer'}
                   disabled={!canSteer || sent}
                   value={typed[q.id] ?? ''}
-                  onChange={(e) => setTyped((t) => ({ ...t, [q.id]: e.target.value }))}
-                  className="h-10 rounded-xl border border-border bg-card px-3 text-sm outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"
+                  onChange={(e) => {
+                    setTyped({ ...typed, [q.id]: e.target.value })
+                    if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
+                  }}
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:text-sm"
                 />
-              )}
-            </div>
-          </fieldset>
-        ))}
+                {tabbed && (
+                  <Button type="submit" variant="secondary" disabled={!canSteer || sent || !valueOf(q).length}>
+                    Next
+                  </Button>
+                )}
+              </form>
+            )}
+            {tabbed && !q.freeText && q.multi && (
+              <Button variant="secondary" size="sm" className="self-end" disabled={!valueOf(q).length} onClick={() => setTab(qs.indexOf(q) + 1)}>
+                Next
+              </Button>
+            )}
+          </div>
+        </fieldset>
+      ))}
+      {onReview && (
+        <ul className="mt-3 space-y-1" data-testid="question-review">
+          {qs.map((q, n) => {
+            const v = valueOf(q)
+            return (
+              <li key={q.id}>
+                <button type="button" title="Change this answer" onClick={() => setTab(n)} className="block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left text-sm hover:bg-elevated">
+                  <span className="block text-xs text-muted-foreground">{q.text}</span>
+                  <span className={cn('block font-semibold', !v.length && 'font-normal italic text-muted-foreground')}>{v.length ? v.join(', ') : 'Not answered'}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
 
       {r.answer === 'live' ? (
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
           {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
           {[...r.options].reverse().map((o) => {
             const positive = o.decision === 'accept'
+            if (positive && tabbed && !onReview) return null
             return (
               <Button
                 key={o.decision}
@@ -496,7 +575,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
                 disabled={!canSteer || sent || (positive && !complete)}
                 onClick={() => click(o.decision)}
               >
-                {o.label}
+                {positive && tabbed ? 'Submit answers' : o.label}
               </Button>
             )
           })}
