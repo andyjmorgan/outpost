@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Folder, GitBranch, Loader2 } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogBody,
@@ -10,11 +10,9 @@ import {
   DialogTitle,
 } from "../ui/components/dialog";
 import { Button } from "../ui/components/button";
-import { Input, inputClassName } from "../ui/components/input";
 import { Callout } from "../components/Callout";
 import { FolderPanel } from "./FolderPanel";
 import { HarnessIcon } from "../components/HarnessIcon";
-import { FormSection } from "../components/FormField";
 import type { HostConnection } from "../outpost/connection";
 import { command } from "../outpost/sessions";
 import { listModels, type Model } from "../outpost/catalog";
@@ -128,10 +126,76 @@ const tilde = (path: string, home: string) =>
     ? "~" + path.slice(home.length)
     : path;
 
-const card =
-  "flex min-w-0 cursor-pointer rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-const on = "border-accent/60 bg-accent/10";
-const off = "border-border hover:bg-elevated";
+// The form is a settings list: a label, its value, a hairline. A field only gets a box of its
+// own when it is somewhere to write at length (the prompt).
+const plain =
+  "w-full min-w-0 bg-transparent text-right text-[13px] outline-none placeholder:text-faint-foreground";
+
+function Row({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="px-4 py-2">
+      <div className="flex min-h-6 items-center gap-4 text-[13px]">
+        <span className="shrink-0 text-muted-foreground">{label}</span>
+        <div className="flex min-w-0 flex-1 justify-end">{children}</div>
+      </div>
+      {hint && (
+        <p className="mt-0.5 break-all text-right text-[11.5px] leading-4 text-faint-foreground">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A native select with no box: the value, and a chevron to say it can be changed. */
+function Pick({
+  label,
+  value,
+  onChange,
+  options,
+  disabled,
+  danger,
+  mono,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: [string, string][];
+  disabled?: boolean;
+  danger?: boolean;
+  mono?: boolean;
+}) {
+  return (
+    <span className="relative flex min-w-0 max-w-full items-center">
+      <select
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className={cn(
+          "min-w-0 max-w-full cursor-pointer appearance-none truncate bg-transparent py-0.5 pl-1 pr-5 text-right text-[13px] font-medium outline-none [text-align-last:right] disabled:cursor-not-allowed disabled:opacity-50",
+          danger && "text-danger",
+          mono && "font-mono text-xs font-normal",
+        )}
+      >
+        {options.map(([id, text]) => (
+          <option key={id} value={id}>
+            {text}
+          </option>
+        ))}
+      </select>
+      <ChevronsUpDown className="pointer-events-none absolute right-0 size-3.5 text-faint-foreground" />
+    </span>
+  );
+}
 
 interface MachineRow extends RelayHost {
   label: string;
@@ -389,7 +453,7 @@ export function NewSessionDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
         aria-describedby={undefined}
-        className="sm:max-w-2xl"
+        className="sm:max-w-md"
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
         <form
@@ -402,283 +466,229 @@ export function NewSessionDialog({
           <DialogHeader>
             <DialogTitle>New session</DialogTitle>
           </DialogHeader>
-          <DialogBody>
-            <FormSection title="Machine">
-              {machines === null && (
-                <p className="text-xs text-muted-foreground">
-                  Finding your machines…
-                </p>
-              )}
-              {machines?.length === 0 && (
+          <DialogBody className="space-y-3 p-0">
+            {machines?.length === 0 && (
+              <div className="px-4 pt-3">
                 <Callout tone="info">
                   You have no machines yet. Add one from the Machines page.
                 </Callout>
-              )}
-              <div
-                className="grid gap-2 sm:grid-cols-2"
-                role="radiogroup"
-                aria-label="Machine"
-              >
-                {machines?.map((m) => (
-                  <button
-                    key={m.hostId}
-                    type="button"
-                    role="radio"
-                    aria-checked={m.hostId === hostId}
-                    disabled={!m.online}
-                    onClick={() => setHostId(m.hostId)}
-                    className={cn(
-                      card,
-                      "items-center justify-between gap-3",
-                      m.hostId === hostId ? on : off,
-                    )}
-                  >
-                    <span className="min-w-0 truncate text-sm font-semibold">
-                      {m.label}
+              </div>
+            )}
+            <div className="divide-y divide-border border-b border-border">
+              <Row label="Machine">
+                {machines === null ? (
+                  <span className="text-muted-foreground">Finding…</span>
+                ) : (machines.filter((m) => m.online).length ?? 0) > 1 ? (
+                  <Pick
+                    label="Machine"
+                    value={hostId ?? ""}
+                    onChange={setHostId}
+                    options={machines
+                      .filter((m) => m.online)
+                      .map((m) => [m.hostId, m.label])}
+                  />
+                ) : (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium">
+                      {machines.find((m) => m.hostId === hostId)?.label ?? "—"}
                     </span>
-                    <span
+                    {hostId && (
+                      <span className="size-1.5 shrink-0 rounded-full bg-success" />
+                    )}
+                  </span>
+                )}
+              </Row>
+              <Row label="Agent">
+                <div
+                  className="flex min-w-0 rounded-lg border border-border p-0.5"
+                  role="radiogroup"
+                  aria-label="Agent"
+                >
+                  {harnesses.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={h.id === harness.id}
+                      disabled={!info || !h.installed || !h.supported}
+                      title={!info ? undefined : h.installed ? h.version : "Not installed on this machine"}
+                      onClick={() => {
+                        setHarnessId(h.id);
+                        // Keep the chosen mode where the other agent has it.
+                        if (!h.modes.some((m) => m.id === modeId))
+                          setModeId(getPreferences().defaultMode);
+                      }}
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 text-xs",
-                        m.online ? "text-success" : "text-muted-foreground",
+                        "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                        h.id === harness.id && info
+                          ? "bg-elevated font-medium text-foreground"
+                          : "text-muted-foreground hover:text-foreground",
                       )}
                     >
-                      <span className="size-1.5 rounded-full bg-current" />
-                      {m.online ? "Online" : "Offline"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {here?.error && <Callout tone="danger">{here.error}</Callout>}
-            </FormSection>
-
-            <FormSection title="Agent">
-              <div
-                className="grid grid-cols-2 gap-2"
-                role="radiogroup"
-                aria-label="Agent"
-              >
-                {harnesses.map((h) => (
-                  <button
-                    key={h.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={h.id === harness.id}
-                    disabled={!info || !h.installed || !h.supported}
-                    onClick={() => {
-                      setHarnessId(h.id);
-                      // Keep the chosen mode where the other agent has it.
-                      if (!h.modes.some((m) => m.id === modeId))
-                        setModeId(getPreferences().defaultMode);
-                    }}
-                    className={cn(
-                      card,
-                      "items-center gap-2.5",
-                      h.id === harness.id && info ? on : off,
-                    )}
-                  >
-                    <HarnessIcon harness={h.id} size="md" />
-                    <span className="min-w-0 max-w-full">
-                      <span className="block truncate text-sm font-semibold">
-                        {h.name}
+                      <HarnessIcon
+                        harness={h.id}
+                        size="xs"
+                        className="size-4 rounded-none bg-transparent"
+                      />
+                      <span className="truncate">{h.name}</span>
+                      <span className="hidden font-mono text-[10.5px] text-faint-foreground sm:inline">
+                        {info && h.installed ? h.version : ""}
                       </span>
-                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                        {!info
-                          ? hostId
-                            ? "asking the machine…"
-                            : "—"
-                          : !h.installed
-                            ? "not installed"
-                            : h.version}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </FormSection>
-
-            <FormSection title="Permissions">
-              <select
-                aria-label="Permissions"
-                className={cn(
-                  inputClassName,
-                  mode?.yolo && "border-danger/40 text-danger",
-                )}
-                value={mode?.id ?? ""}
-                onChange={(e) => setModeId(e.target.value)}
-                disabled={harness.modes.length === 0}
-              >
-                {harness.modes.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-              {mode && (
-                <p className="text-xs leading-5 text-muted-foreground">
-                  {mode.hint}
-                </p>
-              )}
-            </FormSection>
-
-            <FormSection title="Where">
-              <button
-                type="button"
-                disabled={!conn}
-                onClick={() => setBrowsing(true)}
-                aria-label="Folder"
-                className={cn(
-                  inputClassName,
-                  "h-auto min-h-11 cursor-pointer items-center gap-3 py-2 text-left disabled:cursor-not-allowed",
-                )}
-              >
-                <Folder className="size-4 shrink-0 text-accent" />
-                <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                  {conn
-                    ? tilde(folder, home) || "Choose a folder"
-                    : hostId
-                      ? "Connecting to the machine…"
-                      : "Choose a machine first"}
-                </span>
-                <span className="shrink-0 text-xs font-semibold text-muted-foreground">
-                  Change
-                </span>
-              </button>
+                    </button>
+                  ))}
+                </div>
+              </Row>
+              <Row label="Permissions" hint={mode?.hint}>
+                <Pick
+                  label="Permissions"
+                  value={mode?.id ?? ""}
+                  onChange={setModeId}
+                  danger={mode?.yolo}
+                  disabled={harness.modes.length === 0}
+                  options={harness.modes.map((m) => [m.id, m.label])}
+                />
+              </Row>
+              <Row label="Folder">
+                <button
+                  type="button"
+                  disabled={!conn}
+                  onClick={() => setBrowsing(true)}
+                  aria-label="Folder"
+                  className="flex min-w-0 cursor-pointer items-center gap-1 text-right disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="min-w-0 truncate font-mono text-xs">
+                    {conn
+                      ? tilde(folder, home) || "Choose"
+                      : hostId
+                        ? "Connecting…"
+                        : "—"}
+                  </span>
+                  <ChevronRight className="size-3.5 shrink-0 text-faint-foreground" />
+                </button>
+              </Row>
               {repoHere && (
-                <div className="space-y-3 rounded-lg border border-border p-3">
+                <Row
+                  label="New worktree"
+                  hint={
+                    useWorktree
+                      ? `Starts in ${cwd ? tilde(cwd, home) : "—"}`
+                      : repoHere.current
+                        ? `On ${repoHere.current}`
+                        : undefined
+                  }
+                >
                   <button
                     type="button"
                     role="switch"
+                    aria-label="Work in a new worktree"
                     aria-checked={useWorktree}
                     onClick={() => setUseWorktree((v) => !v)}
-                    className="flex w-full cursor-pointer items-center gap-3 text-left"
+                    className={cn(
+                      "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
+                      useWorktree ? "bg-accent" : "bg-border-strong",
+                    )}
                   >
                     <span
                       className={cn(
-                        "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-                        useWorktree ? "bg-accent" : "bg-border-strong",
+                        "absolute top-0.5 size-3.5 rounded-full bg-card transition-all",
+                        useWorktree ? "left-4" : "left-0.5",
                       )}
-                    >
-                      <span
-                        className={cn(
-                          "absolute top-0.5 size-4 rounded-full bg-card transition-all",
-                          useWorktree ? "left-[18px]" : "left-0.5",
-                        )}
-                      />
-                    </span>
-                    <span className="min-w-0 text-sm">
-                      <span className="flex items-center gap-1.5 font-medium">
-                        <GitBranch className="size-3.5 text-accent" /> Work in a
-                        new worktree
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {tilde(repoHere.root, home)}
-                        {repoHere.current ? ` · on ${repoHere.current}` : ""}
-                      </span>
-                    </span>
+                    />
                   </button>
-                  {useWorktree ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="space-y-1.5">
-                        <span className="block text-xs font-semibold text-muted-foreground">
-                          New branch
-                        </span>
-                        <Input
-                          aria-label="New branch"
-                          className="font-mono text-xs"
-                          spellCheck={false}
-                          autoCapitalize="off"
-                          value={branch}
-                          onChange={(e) => setWorktreeName(e.target.value)}
-                        />
-                      </label>
-                      <label className="space-y-1.5">
-                        <span className="block text-xs font-semibold text-muted-foreground">
-                          From branch
-                        </span>
-                        <select
-                          aria-label="From branch"
-                          className={cn(inputClassName, "font-mono text-xs")}
-                          value={sourceBranch}
-                          onChange={(e) => setSource(e.target.value)}
-                        >
-                          {(repoHere.branches.length
-                            ? repoHere.branches
-                            : [sourceBranch]
-                          )
-                            .filter(Boolean)
-                            .map((b) => (
-                              <option key={b} value={b}>
-                                {b}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                    </div>
-                  ) : (
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      Without a worktree the session works on the folder as it
-                      is checked out.
-                    </p>
-                  )}
-                  {branchError && (
-                    <p className="text-xs text-danger">
-                      That is not a branch name git would take.
-                    </p>
-                  )}
-                </div>
+                </Row>
               )}
-              <p className="text-xs text-muted-foreground">
-                Starts in{" "}
-                <span className="break-all font-mono text-foreground">
-                  {cwd ? tilde(cwd, home) : "—"}
-                </span>
-              </p>
-            </FormSection>
-
-            <FormSection title="Optional">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  aria-label="Name"
-                  placeholder="Name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
+              {repoHere && useWorktree && (
+                <>
+                  <Row
+                    label="New branch"
+                    hint={
+                      branchError ? (
+                        <span className="text-danger">
+                          That is not a branch name git would take.
+                        </span>
+                      ) : undefined
+                    }
+                  >
+                    <input
+                      aria-label="New branch"
+                      className={plain + " font-mono text-xs"}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      value={branch}
+                      onChange={(e) => setWorktreeName(e.target.value)}
+                    />
+                  </Row>
+                  <Row label="From branch">
+                    <Pick
+                      label="From branch"
+                      mono
+                      value={sourceBranch}
+                      onChange={setSource}
+                      options={(repoHere.branches.length
+                        ? repoHere.branches
+                        : [sourceBranch]
+                      )
+                        .filter(Boolean)
+                        .map((b) => [b, b])}
+                    />
+                  </Row>
+                </>
+              )}
+              <Row label="Model">
                 {modelList === "failed" ? (
-                  <Input
+                  <input
                     aria-label="Model"
-                    placeholder="Default model"
-                    className="font-mono text-xs"
+                    placeholder="Default"
+                    className={plain + " font-mono text-xs"}
                     autoCapitalize="off"
                     value={model}
                     onChange={(e) => setModel(e.target.value)}
                   />
                 ) : (
-                  <select
-                    aria-label="Model"
-                    className={inputClassName}
+                  <Pick
+                    label="Model"
                     value={model}
-                    onChange={(e) => setModel(e.target.value)}
+                    onChange={setModel}
                     disabled={!modelList}
-                  >
-                    <option value="">Default</option>
-                    {modelList?.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      ["", "Default"],
+                      ...(modelList ?? []).map(
+                        (m) => [m.id, m.label] as [string, string],
+                      ),
+                    ]}
+                  />
                 )}
-              </div>
+              </Row>
+              <Row label="Name">
+                <input
+                  aria-label="Name"
+                  placeholder="Optional"
+                  className={plain}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </Row>
+            </div>
+            <div className="px-4 pb-3">
+              {here?.error && (
+                <Callout tone="danger" className="mb-3">
+                  {here.error}
+                </Callout>
+              )}
               <textarea
                 aria-label="First prompt"
-                placeholder="First prompt. Leave empty and the session waits for one."
+                placeholder="First prompt"
                 rows={3}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                className="w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"
+                className="w-full resize-y rounded-lg border border-border bg-elevated px-2.5 py-2 text-[13px] leading-5 outline-none transition-[border-color,box-shadow] placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"
               />
-            </FormSection>
-            {error && <Callout tone="danger">{error}</Callout>}
+              {error && (
+                <Callout tone="danger" className="mt-3">
+                  {error}
+                </Callout>
+              )}
+            </div>
           </DialogBody>
           {browsing && conn && (
             <FolderPanel

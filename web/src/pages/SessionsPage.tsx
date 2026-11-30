@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MessageSquare, Plus, Server } from "lucide-react";
+import { ChevronRight, MessageSquare, Plus, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import {
   Cell,
@@ -55,7 +55,8 @@ export function SessionsPage() {
   } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [archived, setArchived] = useState(false);
+  // Which groups are folded. Archived starts folded; the rest start open.
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
 
   // One live watch per online machine. The server is asked which machines are online; each
@@ -136,26 +137,29 @@ export function SessionsPage() {
     };
   }, []);
 
-  const rows = useMemo(
-    () =>
-      loaded
-        ? Object.values(byHost)
-            .flat()
-            .filter((r) => !!r.session.archivedAt === archived)
-            .sort(
-              (a, b) =>
-                (RANK[a.session.status] ?? 9) - (RANK[b.session.status] ?? 9) ||
-                b.session.updatedAt.localeCompare(a.session.updatedAt),
-            )
-        : null,
-    [byHost, loaded, archived],
-  );
-  const archivedCount = Object.values(byHost)
-    .flat()
-    .filter((r) => r.session.archivedAt).length;
-  const running =
-    rows?.filter((r) => r.session.status !== "idle" && r.session.status !== "failed").length ?? 0;
-  const waiting = rows?.filter((r) => r.session.status === "waiting").length ?? 0;
+  // Three groups, each a section that folds: what is going on now, what is at rest, and what
+  // has been put away. The group says the state, so a row only repeats it where it differs.
+  const groups = useMemo(() => {
+    if (!loaded) return null;
+    const all = Object.values(byHost)
+      .flat()
+      .sort(
+        (a, b) =>
+          (RANK[a.session.status] ?? 9) - (RANK[b.session.status] ?? 9) ||
+          b.session.updatedAt.localeCompare(a.session.updatedAt),
+      );
+    const live = (r: Row) => !r.session.archivedAt;
+    const active = (r: Row) =>
+      r.session.status === "running" ||
+      r.session.status === "starting" ||
+      r.session.status === "waiting";
+    return [
+      { id: "active", label: "Active", rows: all.filter((r) => live(r) && active(r)) },
+      { id: "idle", label: "Idle", rows: all.filter((r) => live(r) && !active(r)) },
+      { id: "archived", label: "Archived", rows: all.filter((r) => !live(r)) },
+    ];
+  }, [byHost, loaded]);
+  const total = groups?.reduce((n, g) => n + g.rows.length, 0) ?? 0;
   const noMachines = machines?.total === 0;
   return (
     <>
@@ -190,75 +194,83 @@ export function SessionsPage() {
           could not be reached just now.
         </Callout>
       )}
-      <ListCard>
-        <ListBar>
-          <span>
-            {rows
-              ? rows.length === 0
-                ? archived
-                  ? "No archived sessions"
-                  : "No sessions"
-                : `${waiting ? `${waiting} need${waiting === 1 ? "s" : ""} you · ` : ""}${running} running · ${rows.length} in all`
-              : "Loading…"}
-          </span>
-          {(archivedCount > 0 || archived) && (
-            <button
-              type="button"
-              aria-pressed={archived}
-              onClick={() => setArchived((a) => !a)}
-              className="cursor-pointer font-semibold text-muted-foreground hover:text-foreground"
-            >
-              {archived ? "Back to sessions" : `Archived (${archivedCount})`}
-            </button>
-          )}
-        </ListBar>
-        <ListHead cols={COLS}>
-          <span>Session</span>
-          <span>Where</span>
-          <span>Status</span>
-          <span>Last active</span>
-        </ListHead>
-        <ListRows>
-          {rows?.length === 0 &&
-            (noMachines ? (
-              <ListEmpty
-                icon={Server}
-                title="Add a machine to get started"
-                hint="Sessions run on your own computers. Add one and it shows up here."
-                action={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate("/machines")}
-                  >
-                    Add a machine
-                  </Button>
-                }
-              />
-            ) : (
-              <ListEmpty
-                icon={MessageSquare}
-                title="No sessions yet"
-                hint="Start one and it appears here, on every device you sign in on."
-              />
-            ))}
-          {rows?.map((r) => (
-            <SessionRow
-              key={r.hostId + r.session.id}
-              cols={COLS}
-              session={r.session}
-              title={r.title}
-              machine={r.machine}
-              folder={r.folder}
-              onOpen={() =>
-                navigate(
-                  `/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`,
-                )
+      {groups === null && (
+        <p className="text-xs text-muted-foreground">Loading…</p>
+      )}
+      {groups !== null && total === 0 && (
+        <ListCard data-sessions-empty>
+          {noMachines ? (
+            <ListEmpty
+              icon={Server}
+              title="Add a machine to get started"
+              hint="Sessions run on your own computers. Add one and it shows up here."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate("/machines")}
+                >
+                  Add a machine
+                </Button>
               }
             />
-          ))}
-        </ListRows>
-      </ListCard>
+          ) : (
+            <ListEmpty
+              icon={MessageSquare}
+              title="No sessions yet"
+              hint="Start one and it appears here, on every device you sign in on."
+            />
+          )}
+        </ListCard>
+      )}
+      {groups
+        ?.filter((g) => g.rows.length > 0)
+        .map((g) => {
+          const open = !(folded[g.id] ?? g.id === "archived");
+          return (
+            <section key={g.id} aria-label={g.label} data-group={g.id}>
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setFolded((f) => ({ ...f, [g.id]: open }))}
+                className="flex w-full cursor-pointer items-center gap-1.5 px-1 py-1.5 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                <ChevronRight
+                  className={cn(
+                    "size-3 shrink-0 transition-transform",
+                    open && "rotate-90",
+                  )}
+                />
+                {g.label}
+                <span className="font-mono text-[11px] text-faint-foreground">
+                  {g.rows.length}
+                </span>
+              </button>
+              {open && (
+                <ListCard>
+                  <ListRows>
+                    {g.rows.map((r) => (
+                      <SessionRow
+                        key={r.hostId + r.session.id}
+                        cols={COLS}
+                        session={r.session}
+                        title={r.title}
+                        machine={r.machine}
+                        folder={r.folder}
+                        showStatus={g.id === "active" || r.session.status === "failed"}
+                        onOpen={() =>
+                          navigate(
+                            `/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`,
+                          )
+                        }
+                      />
+                    ))}
+                  </ListRows>
+                </ListCard>
+              )}
+            </section>
+          );
+        })}
       {creating && <NewSessionDialog onClose={() => setCreating(false)} />}
     </>
   );

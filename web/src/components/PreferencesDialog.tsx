@@ -42,6 +42,17 @@ export function PreferencesDialog({ onClose }: { onClose: () => void }) {
               <option value="codex">Codex</option>
             </select>
           </FormSection>
+          <FormSection title="Conversations">
+            <button type="button" role="switch" aria-checked={prefs.quiet !== false} onClick={() => save({ quiet: prefs.quiet === false })} className="flex w-full cursor-pointer items-center gap-3 text-left">
+              <span className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', prefs.quiet !== false ? 'bg-accent' : 'bg-border-strong')}>
+                <span className={cn('absolute top-0.5 size-4 rounded-full bg-card transition-all', prefs.quiet !== false ? 'left-[18px]' : 'left-0.5')} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Quiet mode</span>
+                <span className="block text-xs text-muted-foreground">One line for each stretch of work. Open it for the steps.</span>
+              </span>
+            </button>
+          </FormSection>
           <FormSection title="Help improve Outpost">
             <button
               type="button"

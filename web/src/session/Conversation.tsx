@@ -1,10 +1,77 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { cn } from '../lib'
 import type { Answer, Item, Request, Turn } from '../outpost/sessions'
-import { ItemControl, TurnNote, type Ctx } from './controls'
+import { describe, ItemControl, TurnNote, type Ctx } from './controls'
+
+// The mechanics of a turn: what the agent did between the things it said. They are drawn as one
+// run down a rule, and in quiet mode each run is a single line until it is opened.
+const MECHANICS = new Set(['reasoning', 'command', 'tool', 'web_search', 'plan'])
+
+/** A run of work is folded unless something in it needs to be seen: a failure always shows. */
+const isWork = (i: Item, requests: Map<string, Request>) =>
+  (MECHANICS.has(i.type) && i.status !== 'failed') ||
+  // An approval once given is part of the run it belonged to; one still waiting never is.
+  (i.type === 'request' && (requests.get(i.body?.requestId)?.status ?? 'pending') !== 'pending')
+
+type Block = { kind: 'item'; item: Item } | { kind: 'work'; items: Item[] }
+
+function clock(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+/** A run of steps. Quiet: one line, "Working for 1m 12s" or "Worked for 48s", opened on demand. */
+function Work({ items, quiet, ctx }: { items: Item[]; quiet: boolean; ctx: Ctx }) {
+  const live = items.some((i) => i.status === 'running')
+  const [open, setOpen] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!live || !quiet) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [live, quiet])
+  const rows = (
+    <div className="ml-[5px] space-y-px border-l border-border pl-3">
+      {items.map((i) => (
+        <ItemControl key={i.id} item={i} ctx={ctx} />
+      ))}
+    </div>
+  )
+  if (!quiet) return rows
+  const start = Date.parse(items[0].startedAt ?? '')
+  const last = items[items.length - 1]
+  const end = live ? now : Date.parse(last.endedAt ?? last.startedAt ?? '')
+  const took = Number.isFinite(start) && Number.isFinite(end) ? clock(end - start) : ''
+  const doing = [...items].reverse().find((i) => i.status === 'running')
+  const steps = items.filter((i) => i.type !== 'request').length || items.length
+  return (
+    <div data-shape="work" data-status={live ? 'running' : 'completed'} className="max-w-3xl">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="-mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-elevated/70"
+      >
+        {live ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent" /> : <span className="mx-[5px] size-1 shrink-0 rounded-full bg-faint-foreground" />}
+        <span className={cn('shrink-0 font-medium', live && 'text-foreground')}>
+          {live ? 'Working' : 'Worked'}
+          {took && ` for ${took}`}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{live && doing ? describe(doing) : `${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
+        <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
+      </button>
+      {open && <div className="mt-1">{rows}</div>}
+    </div>
+  )
+}
 
 /**
- * A session's items as a conversation: top-level items in order, each sub-agent's steps
- * nested inside its card, and a note where a turn ended in a way the items do not show.
+ * A session's items as a conversation: what was said in full, what was done as runs of steps,
+ * each sub-agent's own steps inside its card, and a note where a turn ended in a way the items
+ * do not show.
  */
 export function Conversation({
   items,
@@ -12,35 +79,46 @@ export function Conversation({
   requests,
   canSteer,
   onAnswer,
+  quiet = false,
 }: {
   items: Item[]
   turns: Map<string, Turn>
   requests: Map<string, Request>
   canSteer: boolean
   onAnswer: (requestId: string, answer: Answer) => void
+  /** Fold each run of steps into one line. */
+  quiet?: boolean
 }) {
-  const { top, ctx } = useMemo(() => {
+  const { blocks, ctx } = useMemo(() => {
     const ids = new Set(items.map((i) => i.id))
     const kids = new Map<string, Item[]>()
-    const top: Item[] = []
+    const blocks: Block[] = []
     for (const i of items) {
       // A step whose parent has not been read yet (it is on an older page) stands on its own.
-      if (i.parentItemId && ids.has(i.parentItemId)) kids.set(i.parentItemId, [...(kids.get(i.parentItemId) ?? []), i])
-      else top.push(i)
+      if (i.parentItemId && ids.has(i.parentItemId)) {
+        kids.set(i.parentItemId, [...(kids.get(i.parentItemId) ?? []), i])
+        continue
+      }
+      const last = blocks[blocks.length - 1]
+      const work = isWork(i, requests)
+      if (work && last?.kind === 'work' && last.items[0].turnId === i.turnId) last.items.push(i)
+      else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })
     }
     const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer }
-    return { top, ctx }
+    return { blocks, ctx }
   }, [items, requests, canSteer, onAnswer])
 
+  const turnOf = (b: Block) => (b.kind === 'item' ? b.item.turnId : b.items[0].turnId)
   return (
     <>
-      {top.map((item, n) => {
-        const turn = item.turnId ? turns.get(item.turnId) : undefined
-        const last = top[n + 1]?.turnId !== item.turnId
+      {blocks.map((b, n) => {
+        const id = turnOf(b)
+        const turn = id ? turns.get(id) : undefined
+        const closes = turnOf(blocks[n + 1] ?? { kind: 'work', items: [{} as Item] }) !== id
         return (
-          <div key={item.id} className="space-y-3">
-            <ItemControl item={item} ctx={ctx} />
-            {turn && last && <TurnNote turn={turn} />}
+          <div key={b.kind === 'item' ? b.item.id : b.items[0].id} className="space-y-3">
+            {b.kind === 'item' ? <ItemControl item={b.item} ctx={ctx} /> : <Work items={b.items} quiet={quiet} ctx={ctx} />}
+            {turn && closes && <TurnNote turn={turn} />}
           </div>
         )
       })}

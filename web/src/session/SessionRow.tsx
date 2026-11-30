@@ -29,7 +29,24 @@ const short = (ago: string) =>
  * reads; from a tablet up it is a table row. `machine` is left out where the list is already
  * one machine's.
  */
-export function SessionRow({ cols, session: s, title, machine, folder, onOpen }: { cols: string; session: Session; title: string; machine?: string; folder: string; onOpen: () => void }) {
+export function SessionRow({
+  cols,
+  session: s,
+  title,
+  machine,
+  folder,
+  onOpen,
+  showStatus = true,
+}: {
+  cols: string
+  session: Session
+  title: string
+  machine?: string
+  folder: string
+  onOpen: () => void
+  /** Off where the list the row is in already says the state. */
+  showStatus?: boolean
+}) {
   const st = SESSION_STATUS[s.status] ?? { tone: 'muted' as Tone, label: s.status }
   const quiet = s.status === 'idle'
   return (
@@ -41,10 +58,12 @@ export function SessionRow({ cols, session: s, title, machine, folder, onOpen }:
           <span className="block truncate text-xs leading-4 text-muted-foreground">{[machine, folder].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold', TEXT_TONE[st.tone])}>
-            <span className="size-1.5 rounded-full bg-current" />
-            {st.label}
-          </span>
+          {showStatus && (
+            <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold', TEXT_TONE[st.tone])}>
+              <span className="size-1.5 rounded-full bg-current" />
+              {st.label}
+            </span>
+          )}
           <span className="font-mono text-[11px] text-faint-foreground">{short(relativeTime(s.updatedAt))}</span>
         </span>
       </button>
@@ -60,7 +79,7 @@ export function SessionRow({ cols, session: s, title, machine, folder, onOpen }:
             </span>
           </Cell>
           <Cell label="Status">
-            <StatusPill tone={st.tone}>{st.label}</StatusPill>
+            {showStatus ? <StatusPill tone={st.tone}>{st.label}</StatusPill> : <span className="text-xs text-faint-foreground">—</span>}
           </Cell>
           <Cell label="Last active">
             <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(s.updatedAt)}>

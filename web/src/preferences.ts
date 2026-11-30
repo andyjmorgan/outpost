@@ -8,6 +8,8 @@ import type { Harness, Mode } from './outpost/sessions'
 export interface Preferences {
   defaultMode: Mode
   defaultHarness?: Harness
+  /** Fold each run of an agent's steps into one line. On unless turned off. */
+  quiet?: boolean
   /** Share the outlines (field names and types, never content) of messages Outpost cannot show. */
   shapeTelemetry?: boolean
   /** The model last chosen for each agent; '' or absent is the agent's own default. */

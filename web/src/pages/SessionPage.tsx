@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, Ellipsis, LoaderCircle, Pencil, Square, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, Ellipsis, ListCollapse, ListTree, LoaderCircle, Pencil, Square, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -14,6 +14,7 @@ import { command, refusal, SessionView, type Answer, type Session, type SessionS
 import { Conversation } from '../session/Conversation'
 import { FailureNote } from '../session/controls'
 import { cn } from '../lib'
+import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
 
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
@@ -45,6 +46,7 @@ export function SessionPage() {
   const online = host.status === 'ready'
   const { session, items } = snap
   const [draft, setDraft] = useState('')
+  const prefs = usePreferences()
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
@@ -111,7 +113,7 @@ export function SessionPage() {
   const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:px-6'
   return (
     <>
-      <div className="shrink-0 border-b border-border">
+      <div className="shrink-0 border-b border-border" data-session-status={session?.status}>
         <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
           <Link to="/sessions" aria-label="Sessions" className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
             <ChevronLeft className="size-4" />
@@ -125,7 +127,6 @@ export function SessionPage() {
               </p>
             )}
           </div>
-          {status && online && <StatusPill tone={status.tone}>{status.label}</StatusPill>}
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
           {session && canSteer && (
             <DropdownMenu>
@@ -135,6 +136,10 @@ export function SessionPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
+                  {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
                   <Pencil /> Rename
                 </DropdownMenuItem>
@@ -177,10 +182,10 @@ export function SessionPage() {
           )}
           {snap.phase === 'loading' && online && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
           {snap.phase === 'live' && items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
-          {working && (
+          {working && !items.some((i) => i.status === 'running') && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
               <LoaderCircle className="size-3.5 animate-spin" />
               {session?.status === 'starting' ? 'Starting…' : 'Working…'}
@@ -210,14 +215,13 @@ export function SessionPage() {
         }}
       >
         <div className={WIDTH}>
-          <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-card p-1.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
+          <div className="flex items-end gap-1.5 rounded-lg border border-border bg-card p-1 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
             <textarea
               rows={1}
               value={draft}
               disabled={!canSteer || !session}
               placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? 'Add to the queue…' : `Message ${session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
-              // 16px on a phone: anything smaller makes Safari zoom the page when the field is focused.
-              className="max-h-40 min-h-8 flex-1 resize-none bg-transparent px-2 py-1 text-base leading-6 outline-none placeholder:text-faint-foreground disabled:opacity-50 md:text-sm"
+              className="max-h-40 min-h-7 flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none placeholder:text-faint-foreground disabled:opacity-50"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

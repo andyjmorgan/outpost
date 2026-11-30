@@ -326,6 +326,26 @@ export function GalleryPage() {
           </div>
         </Section>
 
+        <Section title="Quiet mode" note="A run of steps folded into one line (work), finished and still going. Open it for the steps.">
+          <Conversation
+            quiet
+            items={[
+              item('user_message', 'completed', { text: 'Find out why the handshake fails.', images: [], intent: 'start' }),
+              { ...item('reasoning', 'completed', { text: 'Start with the prologue.', streaming: false }), startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:00:04Z' },
+              { ...item('tool', 'completed', { name: 'Grep', server: null, input: { pattern: 'Prologue' }, output: '3 matches', isError: false }), startedAt: '2026-11-30T12:00:04Z', endedAt: '2026-11-30T12:00:05Z' },
+              { ...item('command', 'completed', { command: 'go test ./internal/securechannel', description: '', background: false, output: 'ok', outputTruncated: false, exitCode: 0 }), startedAt: '2026-11-30T12:00:05Z', endedAt: '2026-11-30T12:01:08Z' },
+              item('assistant_message', 'completed', { text: 'The two sides build the prologue differently.', streaming: false }),
+              { ...item('command', 'failed', { command: 'go vet ./...', description: '', background: false, output: 'conn.go:41: unreachable code', outputTruncated: false, exitCode: 1 }), startedAt: '2026-11-30T12:01:10Z', endedAt: '2026-11-30T12:01:12Z' },
+              { ...item('tool', 'completed', { name: 'Read', server: null, input: { file_path: 'conn.go' }, output: '…', isError: false }), startedAt: '2026-11-30T12:01:12Z', endedAt: '2026-11-30T12:01:13Z' },
+              { ...item('command', 'running', { command: 'go test ./...', description: '', background: false, output: '', outputTruncated: false, exitCode: null }), startedAt: '2026-11-30T12:01:13Z' },
+            ].map((i, k) => ({ ...i, ordinal: k, turnId: 'quiet' }))}
+            turns={new Map()}
+            requests={new Map()}
+            canSteer
+            onAnswer={() => {}}
+          />
+        </Section>
+
         <div className="border-t border-border pt-8">
           <h2 className="text-lg font-semibold">Recorded sessions</h2>
           <p className="text-sm text-muted-foreground">Real sessions run through the Claude Code and Codex adapters. This is what the controls above look like with what the CLI really sends.</p>

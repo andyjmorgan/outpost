@@ -136,7 +136,7 @@ export function FolderPanel({
       setBase(to);
   };
   const tool =
-    "grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:cursor-default disabled:opacity-40";
+    "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:cursor-default disabled:opacity-40";
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
@@ -146,20 +146,20 @@ export function FolderPanel({
           onOpenAutoFocus={(e) => e.preventDefault()}
           className="fixed inset-0 z-[60] flex flex-col bg-card shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
         >
-          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
-            <DialogPrimitive.Title className="text-lg font-semibold tracking-tight">
+          <div className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
+            <DialogPrimitive.Title className="text-sm font-semibold">
               {title}
             </DialogPrimitive.Title>
             <Button
               variant="ghost"
-              size="icon"
+              size="iconSm"
               aria-label="Close"
               onClick={onClose}
             >
-              <X className="size-5" />
+              <X />
             </Button>
           </div>
-          <div className="space-y-3 border-b border-border px-4 py-3 sm:px-6">
+          <div className="space-y-2 border-b border-border px-4 py-2.5">
             <div className="flex items-center gap-2">
               <Input
                 aria-label="Folder path"
@@ -173,7 +173,7 @@ export function FolderPanel({
               <Button
                 variant="outline"
                 size="icon"
-                className="size-10 shrink-0"
+                className="shrink-0"
                 aria-label="Home folder"
                 title="Home folder"
                 onClick={() => (setBase(home || "/"), setPath(home || "/"))}
@@ -303,7 +303,7 @@ export function FolderPanel({
               file && "hidden",
             )}
           />
-          <div className="flex items-center gap-3 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+          <div className="flex items-center gap-3 border-t border-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
             <p
               className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
               title={chosen}

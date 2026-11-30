@@ -62,7 +62,12 @@ for (const engine of engines) {
     // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
     await page.getByRole('heading', { name: 'Sessions' }).waitFor()
-    await page.getByText(/No sessions yet|\d+ running/).first().waitFor()
+    // Every step is shown for most of this run; quiet mode, the default, has its own check.
+    const quiet = (on) => page.evaluate((q) => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quiet: q }) }).then((r) => r.status), on)
+    ok('preferences can be saved', (await quiet(false)) === 200)
+    await page.reload()
+    await page.getByRole('heading', { name: 'Sessions' }).waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('sessions are the home screen', page.url().endsWith('/sessions'))
     await shot('1-sessions-empty')
     await page.getByRole('link', { name: 'Machines' }).click()
@@ -76,7 +81,7 @@ for (const engine of engines) {
     // New session: the machine is already chosen, the agent is detected, and the folder is
     // picked by browsing the machine, not by typing a path.
     await page.getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
+    await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
     ok('the dialog shows the machine and both agents installed on it', await page.getByRole('radio', { name: /Codex/ }).isEnabled())
     // The folder is chosen in its own panel, by browsing the machine.
     const pick = async (name) => {
@@ -85,7 +90,7 @@ for (const engine of engines) {
       await page.getByLabel('Folder path').fill(home)
       await page.getByRole('treeitem', { name, exact: true }).click()
       await page.getByRole('button', { name: 'Use this folder' }).click()
-      await page.getByText(/Starts in/).filter({ hasText: '/' + name }).waitFor()
+      await page.getByRole('button', { name: 'Folder', exact: true }).filter({ hasText: '/' + name }).waitFor()
     }
     await pick('work')
     ok('full access is the default permission mode', (await page.getByLabel('Permissions').inputValue()) === 'full-access')
@@ -95,12 +100,12 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Create' }).click()
     await page.getByText('Looking at what is in this folder?').waitFor()
     await page.getByText('Run a command').waitFor()
-    await page.getByText('Needs you').waitFor()
+    await page.locator('[data-session-status="waiting"]').waitFor()
     ok('the machine started the session, streamed, and waits for approval', true)
     await shot('4-approval')
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
-    await page.getByText('Idle').waitFor()
+    await page.locator('[data-session-status="idle"]').waitFor()
     ok('approval reached the machine and the turn finished', true)
     await shot('5-done')
 
@@ -109,8 +114,21 @@ for (const engine of engines) {
     await page.keyboard.press('Enter')
     await page.getByRole('button', { name: 'Deny', exact: true }).click()
     await page.getByText('Denied', { exact: true }).first().waitFor()
-    await page.getByText('Idle').waitFor()
+    await page.locator('[data-session-status="idle"]').waitFor()
     ok('a denied command is not run', (await page.locator('[data-shape="command"][data-status="failed"], [data-shape="command"][data-status="declined"]').count()) > 0)
+
+    // Quiet mode folds each run of steps into one line, and opens on a tap.
+    await quiet(true)
+    await page.reload()
+    await page.getByText('Looking at again').waitFor()
+    await page.locator('[data-shape="work"]').first().waitFor()
+    ok('quiet mode folds the steps away', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 0 && (await page.locator('[data-shape="work"]').first().innerText()).includes('Worked'))
+    await page.locator('[data-shape="work"] > button').first().click()
+    ok('and a tap shows them', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
+    await shot('5a-quiet')
+    await quiet(false)
+    await page.reload()
+    await page.getByText('Looking at again').waitFor()
 
     // A second device opens the same session and sees the same conversation.
     const other = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage()
@@ -125,11 +143,11 @@ for (const engine of engines) {
 
     // A session in a new git worktree: the branch and folder are made on the machine.
     await page.goto(base + '/sessions')
-    await page.getByText(/\d+ running · \d+ in all/).waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
     await page.getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
+    await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
     await page.getByLabel('Folder path').fill(home)
@@ -139,16 +157,16 @@ for (const engine of engines) {
     await page.getByLabel('New branch').fill('claude/e2e-' + engine)
     await page.getByRole('button', { name: 'Create' }).click()
     await page.getByPlaceholder('Message Claude…').waitFor()
-    await page.getByText('Idle').waitFor()
+    await page.locator('[data-session-status="idle"]').waitFor()
     ok('a session started in a new git worktree', readdirSync(join(repo, '.claude/worktrees')).includes('e2e-' + engine))
 
     // Reload: the key survives, and the session is rejoined.
     await page.reload()
     await page.getByPlaceholder('Message Claude…').waitFor()
-    await page.getByText('Idle').waitFor()
+    await page.locator('[data-session-status="idle"]').waitFor()
     ok('reload reconnects with the stored key', true)
     await page.goto(base + '/sessions')
-    await page.getByText(/\d+ in all/).waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('no id is shown anywhere on the home screen', !(await page.locator('main').innerText()).includes('dev-'))
 
     // The same again with Codex: one contract, a different agent underneath.
@@ -169,12 +187,12 @@ for (const engine of engines) {
     await page.getByText('Looking at the codex files').waitFor()
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
-    await page.getByText('Idle').waitFor()
+    await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByPlaceholder('Message Codex…').waitFor()
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
     await shot('5d-codex')
     await page.goto(base + '/sessions')
-    await page.getByText(/\d+ in all/).waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
     // A session can be renamed, archived and brought back, and deleted.
     const menu = (item) => page.getByRole('button', { name: 'Session menu' }).click().then(() => page.getByRole('menuitem', { name: item }).click())
@@ -187,9 +205,9 @@ for (const engine of engines) {
     ok('a session can be renamed', true)
     await menu('Archive')
     await page.getByRole('heading', { name: 'Sessions' }).waitFor()
-    await page.getByRole('button', { name: /^Archived \(/ }).waitFor()
+    await page.getByRole('button', { name: /^Archived/ }).waitFor()
     ok('an archived session leaves the list', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    await page.getByRole('button', { name: /^Archived \(/ }).click()
+    await page.getByRole('button', { name: /^Archived/ }).click()
     await page.locator('main').getByText('Tidy the worktree ' + engine).locator('visible=true').first().click()
     await menu('Unarchive')
     await page.goto(base + '/sessions')
@@ -199,7 +217,7 @@ for (const engine of engines) {
     await menu('Delete')
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('heading', { name: 'Sessions' }).waitFor()
-    await page.getByText(/in all|No sessions/).first().waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
 
@@ -214,7 +232,7 @@ for (const engine of engines) {
     await prefs('ask', 'codex')
     await page.reload()
     await page.getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/ }).getByText('0.172.0').waitFor()
+    await page.getByRole('radio', { name: /Codex/, disabled: false }).waitFor()
     await page.getByLabel('Model').locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
     await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.value === 'gpt-fake')
     ok('the model last used with an agent is remembered', true)
@@ -244,7 +262,7 @@ for (const engine of engines) {
     await page.getByRole('switch', { name: /Report messages/ }).click()
     await page.getByRole('button', { name: 'Done' }).click()
     await page.goto(base + '/sessions')
-    await page.getByText(/\d+ in all/).waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
     // The machine page: its files can be browsed and read.
     await page.getByRole('link', { name: 'Machines' }).click()
@@ -271,7 +289,7 @@ for (const engine of engines) {
       unknown: document.querySelectorAll('[data-shape="unknown"]').length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
-    const wantShapes = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'failure', 'turn', 'session-status']
+    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
@@ -304,12 +322,12 @@ for (const engine of engines) {
     if (shots) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'light'))
       await page.goto(base + '/sessions')
-      await page.getByText(/\d+ in all/).waitFor()
+      await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
       await shot('6-sessions-light')
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('7-sessions-phone')
       await page.getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: /Claude Code/ }).getByText('2.1.300').waitFor()
+      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
       await page.waitForTimeout(500)
       await shot('8-new-session-phone')
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
@@ -322,12 +340,12 @@ for (const engine of engines) {
     }
     // The connection drops (the agent restarts): a toast says so, and it comes back by itself.
     await page.goto(base + '/sessions')
-    await page.getByText(/\d+ in all|No sessions/).first().waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     agent.kill()
     await page.getByText(/^Reconnecting to /).waitFor()
     agent = startAgent()
     await page.getByText(/^Reconnected to /).waitFor({ timeout: 40000 })
-    await page.getByText(/\d+ in all|No sessions/).first().waitFor()
+    await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('a dropped connection is announced and restored', true)
     if (engine === 'chromium') {
       // A machine that stays away: five tries, then it stops and offers to try again.

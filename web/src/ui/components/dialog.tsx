@@ -34,7 +34,7 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-border bg-card text-foreground shadow-2xl outline-none animate-dialog-in',
+        'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-card text-foreground shadow-2xl outline-none animate-dialog-in',
         className,
       )}
       {...props}
@@ -48,11 +48,11 @@ DialogContent.displayName = DialogPrimitive.Content.displayName
 /** Title band: title + optional description on the left, the close button on the right. */
 function DialogHeader({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('flex items-start justify-between gap-4 border-b border-border p-6', className)} {...props}>
+    <div className={cn('flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2', className)} {...props}>
       <div className="min-w-0 flex-1">{children}</div>
       <DialogPrimitive.Close asChild>
-        <Button variant="ghost" size="icon" className="-mr-2 -mt-1 shrink-0" aria-label="Close">
-          <X className="size-5" />
+        <Button variant="ghost" size="iconSm" className="shrink-0" aria-label="Close">
+          <X />
         </Button>
       </DialogPrimitive.Close>
     </div>
@@ -61,19 +61,19 @@ function DialogHeader({ className, children, ...props }: React.HTMLAttributes<HT
 
 /** The scrolling middle band. */
 function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto p-6', className)} {...props} />
+  return <div className={cn('min-h-0 flex-1 space-y-4 overflow-y-auto p-4', className)} {...props} />
 }
 
 /** Action band, right-aligned. Put a destructive action first with `mr-auto` to park it left. */
 function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-wrap items-center justify-end gap-3 border-t border-border p-6', className)} {...props} />
+  return <div className={cn('flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2.5', className)} {...props} />
 }
 
 const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn('text-xl font-semibold leading-7 tracking-tight', className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn('text-sm font-semibold leading-6', className)} {...props} />
 ))
 DialogTitle.displayName = DialogPrimitive.Title.displayName
 

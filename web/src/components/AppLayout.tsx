@@ -76,7 +76,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           collapsed && 'md:w-16',
         )}
       >
-        <div className={cn('flex h-14 items-center justify-between border-b border-border px-4', collapsed && 'md:justify-center md:px-0')}>
+        <div className={cn('flex h-11 items-center justify-between border-b border-border px-4', collapsed && 'md:justify-center md:px-0')}>
           <Logo className={cn(collapsed && 'md:hidden')} />
           {collapsed && <Logo compact className="hidden md:flex" />}
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Close navigation" onClick={() => setOpen(false)}>
@@ -136,9 +136,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-4 md:px-6">
+        <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background px-3 md:px-5">
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" onClick={() => setOpen(true)}>
-            <Menu className="size-5" />
+            <Menu />
           </Button>
           <div className="flex-1" />
           <Button variant="ghost" size="icon" onClick={() => toggleTheme()} aria-label="Toggle theme" title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
@@ -147,7 +147,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account menu">
-                <span className="grid size-8 place-items-center rounded-full bg-elevated text-xs font-semibold">{initials(me()?.name, me()?.email)}</span>
+                <span className="grid size-6 place-items-center rounded-full bg-elevated text-[10px] font-semibold">{initials(me()?.name, me()?.email)}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

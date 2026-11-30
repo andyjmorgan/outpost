@@ -28,12 +28,12 @@ export function FormField({
   )
 }
 
-/** A section heading inside a long form — mono-ish uppercase tracking like the list headers. */
+/** A section heading inside a long form: small and plain, so the controls are what is read. */
 export function FormSection({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="space-y-3">
+    <section className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{title}</h3>
+        <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
         {actions}
       </div>
       {children}

@@ -89,3 +89,20 @@ Asked for on 2026-11-30. Both live on the machine page.
   title bar. Port how Fabric does its floating CLI window (drag, resize, minimise) rather than
   inventing one. Deferred until after the folder browser; the agent already has the terminal and tmux
   services.
+
+## Density and shape (decided 2026-11-30)
+
+Outpost runs tighter and squarer than the am.ai family default, because the first design read as
+"bubbly": every field in its own rounded box, tracked uppercase labels, 40px controls and large icons.
+
+- **Corners:** 4 / 6 / 8 / 10px for md / lg / xl / 2xl (set once, in `index.css`). Only dots, switches
+  and avatars are fully round. A state is a dot and a word, with no capsule around it.
+- **Controls:** 32px buttons and inputs, 28px small, 14px icons, 13px text. Labels are small and
+  sentence case.
+- **Forms are settings lists:** a label, its value, a hairline. A field gets a box of its own only
+  when it is somewhere to write at length.
+- **The canvas:** 13px text. A step is a row down a rule, not a card. Cards are for containers (a
+  sub-agent) and for things waiting on you, which carry a coloured left edge.
+- **Lists:** sessions are grouped under folding headings (Active, Idle, Archived, the last folded),
+  and a row repeats the state only where the group does not already say it.
+- **No narration:** titles without subtitles; a section says something only when it is empty.

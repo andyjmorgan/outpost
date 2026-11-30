@@ -46,14 +46,14 @@ const firstLine = (s: string) => s.trim().split('\n')[0] ?? ''
 /** Markdown as the assistant writes it. Nothing here runs HTML from the text. */
 export function Prose({ text, className }: { text: string; className?: string }) {
   return (
-    <div className={cn('prose-outpost min-w-0 text-sm leading-[1.5]', className)}>
+    <div className={cn('prose-outpost min-w-0 text-[13px] leading-[1.55]', className)}>
       <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
     </div>
   )
 }
 
 function Code({ children, className }: { children: ReactNode; className?: string }) {
-  return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-code p-3 font-mono text-xs leading-5 text-code-foreground', className)}>{children}</pre>
+  return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{children}</pre>
 }
 
 /** How an item's state reads at the end of its row. Running is the spinner; done says nothing. */
@@ -96,34 +96,36 @@ function Step({
 }) {
   const [open, setOpen] = useState(startOpen)
   const has = Children.toArray(children).length > 0
+  // A step is a row, not a card: the turn it belongs to draws the rule down its left, and the
+  // detail hangs off that rule when the row is opened.
   return (
-    <div data-shape={shape} data-status={status} className="max-w-3xl rounded-lg border border-border bg-card text-sm">
+    <div data-shape={shape} data-status={status} className="max-w-3xl">
       <button
         type="button"
         disabled={!has}
         aria-expanded={has ? open : undefined}
         onClick={() => setOpen((o) => !o)}
-        className={cn('flex w-full items-center gap-2 px-2.5 py-2 text-left', has && 'cursor-pointer')}
+        className={cn('-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-1 text-left', has && 'cursor-pointer hover:bg-elevated/70')}
       >
-        <Icon className={cn('size-3.5 shrink-0', status === 'failed' ? 'text-danger' : 'text-muted-foreground')} />
-        <span className="shrink-0 text-xs font-semibold">{label}</span>
-        <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', mono && 'font-mono')}>{summary}</span>
+        <Icon className={cn('size-3.5 shrink-0', status === 'failed' ? 'text-danger' : 'text-faint-foreground')} />
+        <span className={cn('shrink-0 text-xs font-medium', status === 'failed' ? 'text-danger' : 'text-foreground')}>{label}</span>
+        <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
         <State status={status} />
-        {has && <ChevronRight className={cn('size-3.5 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
+        {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>
-      {has && open && <div className="space-y-2 border-t border-border p-2.5">{children}</div>}
+      {has && open && <div className="mb-1.5 ml-[6px] mt-1 space-y-1.5 border-l border-border pl-3">{children}</div>}
     </div>
   )
 }
 
 function Diff({ text }: { text: string }) {
   return (
-    <pre className="max-h-80 overflow-auto rounded-lg bg-code py-2 font-mono text-xs leading-5 text-code-foreground">
+    <pre className="max-h-80 overflow-auto rounded-md bg-code py-1.5 font-mono text-[11.5px] leading-[1.5] text-code-foreground">
       {text.split('\n').map((line, i) => (
         <div
           key={i}
           className={cn(
-            'px-3 whitespace-pre-wrap break-words',
+            'px-2.5 whitespace-pre-wrap break-words',
             line.startsWith('@@') && 'text-info',
             line.startsWith('+') && 'bg-success/10 text-success-strong',
             line.startsWith('-') && 'bg-danger/10 text-danger-strong',
@@ -144,7 +146,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
     case 'user_message':
       return (
         <div data-shape="user_message" data-status={item.status} className="flex flex-col items-end gap-1">
-          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-elevated px-3.5 py-2 text-sm leading-[1.45]">{str(b.text)}</div>
+          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{str(b.text)}</div>
           {(b.intent === 'queued' || b.intent === 'steer' || b.images?.length > 0) && (
             <span className="text-[11px] text-faint-foreground">
               {[b.images?.length ? `${b.images.length} image${b.images.length > 1 ? 's' : ''}` : '', b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : '']
@@ -294,10 +296,10 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
   const state = { running: 'Working', waiting: 'Waiting', completed: 'Completed', failed: 'Failed', interrupted: 'Stopped', declined: 'Denied' }[item.status]
   const line = item.status === 'running' ? (now ? describe(now) : 'Working') : ''
   return (
-    <div data-shape="subagent" data-status={item.status} className="max-w-3xl rounded-xl border border-border bg-card text-sm">
-      <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('flex w-full items-start gap-3 px-3 py-3 text-left', has && 'cursor-pointer')}>
-        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-plum/10 text-plum">
-          <Bot className="size-4" />
+    <div data-shape="subagent" data-status={item.status} className="max-w-3xl rounded-lg border border-border bg-card text-[13px]">
+      <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('flex w-full items-center gap-2.5 px-2.5 py-2 text-left', has && 'cursor-pointer')}>
+        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-plum/10 text-plum">
+          <Bot className="size-3.5" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
@@ -307,20 +309,20 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
             <span className="truncate font-semibold">{str(b.title) || 'Sub-agent'}</span>
             <span className="shrink-0 text-xs text-muted-foreground">{state}</span>
           </span>
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[str(b.agentType), line].filter(Boolean).join(' · ')}</span>
+          <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">{[str(b.agentType), line].filter(Boolean).join(' · ')}</span>
         </span>
-        {has && <ChevronRight className={cn('mt-1.5 size-3.5 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
+        {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>
       {has && open && (
-        <div className="space-y-3 border-t border-border p-3">
+        <div className="space-y-2 border-t border-border px-3 py-2.5">
           {/* What it was asked, as the first message of its conversation (Codex sends that message itself). */}
           {b.prompt && !kids.some((k) => k.type === 'user_message') && (
             <div className="flex justify-end">
-              <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-elevated px-3.5 py-2 text-sm leading-[1.45]">{str(b.prompt)}</div>
+              <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{str(b.prompt)}</div>
             </div>
           )}
           {kids.length > 0 && (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {kids.map((k) => (
                 <ItemControl key={k.id} item={k} ctx={ctx} />
               ))}
@@ -333,7 +335,7 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
 }
 
 /** One line for what an item is doing, for a sub-agent card. */
-function describe(item: Item): string {
+export function describe(item: Item): string {
   const b = item.body ?? {}
   switch (item.type) {
     case 'command':
@@ -388,9 +390,9 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
     // An answered question stays on the page as what was asked and what was said.
     if (isQuestion && r.resolution?.answers && r.questions.length > 0)
       return (
-        <div data-shape="request" data-kind="question" data-status={r.status} className="max-w-3xl rounded-lg border border-border px-2.5 py-2 text-xs [overflow-wrap:anywhere]">
+        <div data-shape="request" data-kind="question" data-status={r.status} className="max-w-3xl border-l border-border py-0.5 pl-3 text-xs [overflow-wrap:anywhere]">
           <div className="flex items-center gap-2">
-            <Icon className="size-4 shrink-0 text-muted-foreground" />
+            <Icon className="size-3.5 shrink-0 text-faint-foreground" />
             <span className="font-semibold">{what}</span>
           </div>
           <dl className="mt-2 space-y-1.5 pl-6">
@@ -404,8 +406,8 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
         </div>
       )
     return (
-      <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex max-w-3xl items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs">
-        <Icon className="size-4 shrink-0 text-muted-foreground" />
+      <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex max-w-3xl items-center gap-2 py-1 text-xs">
+        <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || d.command || d.paths?.[0] || r.title}</span>
         {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
@@ -441,7 +443,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
   const shown = !isQuestion ? [] : tabbed ? (onReview ? [] : [qs[tab]]) : qs
 
   return (
-    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-2xl border border-warning/25 bg-warning/5 p-3 [overflow-wrap:anywhere]">
+    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-lg border border-border border-l-2 border-l-warning bg-card p-3 [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         <Icon className="size-4 shrink-0 text-warning" />
         {r.title}
@@ -610,8 +612,8 @@ export function FailureNote({ failure }: { failure: Failure }) {
   const reset = failure.resetAt ? new Date(failure.resetAt) : null
   const title = { usage_limit: 'You have reached your usage limit', provider: 'The provider returned an error', transport: 'The connection to the provider failed', permission: 'Not permitted' }[failure.class] ?? 'The turn failed'
   return (
-    <div data-shape="failure" data-kind={failure.class} className="flex max-w-3xl gap-3 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm">
-      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" />
+    <div data-shape="failure" data-kind={failure.class} className="flex max-w-3xl gap-2.5 rounded-lg border border-border border-l-2 border-l-danger bg-card px-3 py-2.5 text-[13px]">
+      <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" />
       <div className="min-w-0">
         <p className="font-semibold">{title}</p>
         {failure.message && <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">{failure.message}</p>}

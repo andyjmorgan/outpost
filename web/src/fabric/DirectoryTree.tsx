@@ -1,5 +1,5 @@
 // Copied from Fabric (src/frontend/src/features/workspaces/workspaceRoom/DirectoryTree.tsx, 5db4ed95).
-// Changes: the import paths, and taller rows below the md breakpoint so a thumb can hit them.
+// Changes: the import paths, and slightly taller rows below the md breakpoint for a thumb.
 import { useEffect, useState, type ReactNode } from 'react'
 import { AlertTriangle, ChevronRight, File, Folder, FolderOpen, Loader2 } from 'lucide-react'
 import { cn } from '../lib'
@@ -128,7 +128,7 @@ export function DirectoryTree({
               } else onSelectFile?.(full)
             }}
             className={cn(
-              'flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 pr-2 text-left text-[12px] transition max-md:gap-2 max-md:py-2.5 max-md:text-sm',
+              'flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 pr-2 text-left text-[12px] transition max-md:gap-1.5 max-md:py-1.5 max-md:text-[13px]',
               isSelected
                 ? 'bg-accent/15 text-[var(--foreground)]'
                 : 'text-[var(--muted-foreground)] hover:bg-[var(--elevated)] hover:text-[var(--foreground)]',

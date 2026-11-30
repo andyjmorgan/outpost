@@ -107,17 +107,12 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
 
   return (
     <section aria-label="Performance" className="space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <p className="m-0 min-w-0 truncate text-xs text-muted-foreground" role="status">
-          <span className="font-semibold text-foreground">Performance</span> · {state.note}
-          {status === 'live' && r?.uptimeSeconds != null && `, up ${formatUptime(r.uptimeSeconds)}`}
+      {/* The tiles speak for themselves; only say something when there is nothing in them. */}
+      {status !== 'live' && (
+        <p className="m-0 text-xs text-muted-foreground" role="status">
+          {state.note}
         </p>
-        {status !== 'live' && (
-          <StatusPill tone={state.tone} className="shrink-0">
-            {state.label}
-          </StatusPill>
-        )}
-      </div>
+      )}
       {status !== 'unavailable' && (
         <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
           <Tile

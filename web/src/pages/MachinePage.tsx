@@ -57,13 +57,6 @@ export function MachinePage() {
       <BackLink to="/machines">Machines</BackLink>
       <PageHeader
         title={h?.hostname ?? (label || 'Machine')}
-        description={
-          h
-            ? `Signed in as ${h.user}. ${h.claude?.version ? `Claude Code ${h.claude.version.replace(/ \(.*\)$/, '')}` : 'Claude Code is not installed'}.`
-            : host.status === 'connecting'
-              ? 'Setting up a secure connection…'
-              : ' '
-        }
         actions={
           <Button variant="outline" disabled={!conn} onClick={() => setBrowsing(true)}>
             <FolderOpen /> <span>Files</span>
