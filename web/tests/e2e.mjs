@@ -215,6 +215,14 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByRole('img', { name: 'Attached image' }).waitFor()
     ok('the image is shown in the message it was sent with', (await page.getByRole('img', { name: 'Attached image' }).evaluate((el) => el.naturalWidth)) === 1)
+    // An image an agent points at in its reply is fetched from the machine and shown inline.
+    writeFileSync(join(home, 'work', 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
+    await page.getByPlaceholder('Message Codex…').fill('![the chart](chart.png) and ![elsewhere](https://example.invalid/x.png)')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('img', { name: 'the chart' }).waitFor()
+    ok('an image in a reply is read from the machine and shown', (await page.getByRole('img', { name: 'the chart' }).evaluate((el) => el.naturalWidth)) === 1 && (await page.getByRole('link', { name: 'elsewhere' }).count()) === 1)
+    await page.getByRole('button', { name: 'Allow', exact: true }).click().catch(() => {})
+    await page.locator('[data-session-status="idle"]').waitFor()
     const sent = readFileSync(join(home, 'codex.log'), 'utf8').split('\n').filter((l) => l.includes('localImage')).pop() ?? ''
     ok('the image reached the agent with the next turn\'s settings', sent.includes('/.cache/outpost/attachments/') && sent.includes('"effort": "high"') && sent.includes('dangerFullAccess'), sent.slice(0, 200))
     await shot('5d-codex')

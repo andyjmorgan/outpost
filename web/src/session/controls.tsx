@@ -2,8 +2,8 @@
 // Each item type and request kind has one here; anything else falls to <Unknown>, which the
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
-import { Children, useEffect, useState, type ReactNode } from 'react'
-import Markdown from 'react-markdown'
+import { Children, createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   Bot,
@@ -46,7 +46,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.s
 const firstLine = (s: string) => s.trim().split('\n')[0] ?? ''
 
 /** An image that was sent with a message. It lives on the machine, so it is fetched from there. */
-function SentImage({ path, load }: { path: string; load?: (path: string) => Promise<string> }) {
+function SentImage({ path, load, label, wide }: { path: string; load?: (path: string) => Promise<string>; label?: string; wide?: boolean }) {
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [big, setBig] = useState(false)
@@ -62,27 +62,57 @@ function SentImage({ path, load }: { path: string; load?: (path: string) => Prom
     }
   }, [path, load])
   const name = path.split('/').pop() ?? 'image'
-  if (failed) return <span className="rounded-md border border-border px-2 py-1 text-[11px] text-faint-foreground">Image</span>
-  if (!url) return <span className="size-20 animate-pulse rounded-md border border-border bg-elevated" />
+  if (failed) return <span className="rounded-md border border-border px-2 py-1 font-mono text-[11px] text-faint-foreground">{label || name}</span>
+  if (!url) return <span className="inline-block size-20 animate-pulse rounded-md border border-border bg-elevated" />
   return (
     <>
       <button type="button" onClick={() => setBig(true)} className="cursor-zoom-in" aria-label={`Open ${name}`}>
-        <img src={url} alt="Attached image" className="max-h-40 max-w-full rounded-md border border-border object-contain" />
+        <img src={url} alt={label || 'Attached image'} className={cn('max-w-full rounded-md border border-border object-contain', wide ? 'max-h-80' : 'max-h-40')} />
       </button>
       {big && (
         <button type="button" onClick={() => setBig(false)} aria-label="Close the image" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center bg-black/85 p-4">
-          <img src={url} alt="Attached image" className="max-h-full max-w-full rounded-md object-contain" />
+          <img src={url} alt={label || 'Attached image'} className="max-h-full max-w-full rounded-md object-contain" />
         </button>
       )}
     </>
   )
 }
 
+/**
+ * How an image on the machine is read: handed down from the session, so anything that draws
+ * Markdown can show a file the agent points at.
+ */
+export const MachineImages = createContext<((path: string) => Promise<string>) | undefined>(undefined)
+
+/**
+ * An image in an agent's reply. A path on the machine (absolute, in the home folder, or relative
+ * to the session's folder) is fetched from the machine and shown. An address on the web is not
+ * loaded: the page takes images from nowhere but the machine, so it is left as a link.
+ */
+function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
+  const load = useContext(MachineImages)
+  if (!src) return null
+  if (/^(https?:)?\/\//i.test(src) || src.startsWith('data:'))
+    return (
+      <a href={src} target="_blank" rel="noreferrer">
+        {alt || src}
+      </a>
+    )
+  return <SentImage path={decodeURI(src.replace(/^file:\/\//, ''))} load={load} label={alt} wide />
+}
+
 /** Markdown as the assistant writes it. Nothing here runs HTML from the text. */
 export function Prose({ text, className }: { text: string; className?: string }) {
   return (
     <div className={cn('prose-outpost min-w-0 text-[13px] leading-[1.55]', className)}>
-      <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        // Keep file paths as they are written; everything else goes through the usual filter.
+        urlTransform={(url, key) => (key === 'src' && !/^[a-z][a-z0-9+.-]*:/i.test(url.replace(/^file:/i, '')) ? url : defaultUrlTransform(url))}
+        components={{ img: ({ src, alt }) => <ReplyImage src={typeof src === 'string' ? src : undefined} alt={alt} /> }}
+      >
+        {text}
+      </Markdown>
     </div>
   )
 }

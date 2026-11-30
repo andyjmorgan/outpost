@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { cn } from '../lib'
 import type { Answer, Item, Request, Turn } from '../outpost/sessions'
-import { describe, ItemControl, TurnNote, type Ctx } from './controls'
+import { describe, ItemControl, MachineImages, TurnNote, type Ctx } from './controls'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
 // run down a rule, and in quiet mode each run is a single line until it is opened.
@@ -113,7 +113,7 @@ export function Conversation({
 
   const turnOf = (b: Block) => (b.kind === 'item' ? b.item.turnId : b.items[0].turnId)
   return (
-    <>
+    <MachineImages.Provider value={image}>
       {blocks.map((b, n) => {
         const id = turnOf(b)
         const turn = id ? turns.get(id) : undefined
@@ -125,6 +125,6 @@ export function Conversation({
           </div>
         )
       })}
-    </>
+    </MachineImages.Provider>
   )
 }

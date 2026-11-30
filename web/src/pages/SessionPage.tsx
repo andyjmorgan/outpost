@@ -53,8 +53,13 @@ export function SessionPage() {
   const [settings, setSettings] = useState(false)
   // Images sent with messages are on the machine; each is read once and kept for the page.
   const images = useRef(new Map<string, Promise<string>>())
+  const where = useRef({ home: '', cwd: '' })
+  where.current = { home: host.status === 'ready' ? (host.info.host.home ?? '') : '', cwd: snap.session?.cwd ?? '' }
   const loadImage = useCallback(
-    (path: string) => {
+    (given: string) => {
+      // An agent may name a file by its place in the session's folder or in the home folder.
+      const { home, cwd } = where.current
+      const path = given.startsWith('~/') ? home + given.slice(1) : given.startsWith('/') ? given : `${cwd.replace(/\/+$/, '')}/${given.replace(/^\.\//, '')}`
       let hit = images.current.get(path)
       if (!hit && conn) {
         hit = conn
@@ -62,7 +67,8 @@ export function SessionPage() {
           .then(async (r) => {
             if (!r.exists) throw new Error('gone')
             const bytes = Uint8Array.from(atob(r.content), (c) => c.charCodeAt(0))
-            const type = path.endsWith('.png') ? 'image/png' : path.endsWith('.webp') ? 'image/webp' : path.endsWith('.gif') ? 'image/gif' : 'image/jpeg'
+            const ext = path.split('.').pop()?.toLowerCase() ?? ''
+            const type = { png: 'image/png', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', avif: 'image/avif' }[ext] ?? 'image/jpeg'
             return URL.createObjectURL(new Blob([bytes], { type }))
           })
         hit.catch(() => images.current.delete(path))
