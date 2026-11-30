@@ -54,3 +54,24 @@ output, `/compact` for both agents, queueing, `/model` and `/clear` as Outpost's
 
 The agent now updates itself (docs/releases.md). Still to add: an "update available" marker when a
 machine's agent is older than the server ships, and an Update button that asks the agent to update now.
+
+## Direct mode: one machine, no control plane (discussed 2026-11-30, undecided)
+
+The agent serves the web app itself and speaks the session contract over a local WebSocket, as a
+second mode (`outpost-host serve`) beside the enrolled one. Open questions: how a browser is trusted
+without the sign-in server (a one-time code printed by the agent is the simplest, and is a pairing
+step), and HTTPS for anything but localhost (a certificate on the machine, or Tailscale). Across
+machines, WebRTC with the control plane introducing the two ends was the alternative.
+
+## Approve MCP access inside the OAuth flow (discussed 2026-11-30, undecided)
+
+Today claude.ai signs in, then is sent to /grant for the machine key. To make it one flow the MCP
+service would front OAuth itself: sign in at Keycloak, then /grant, then the code goes back. Cheaper
+first steps: remember the last choice on /grant, and longer idle and hard limits.
+
+## Found 2026-11-30
+
+- The agent on easternkingdoms did not update itself from v0.1.71; it reported that as the latest
+  just after v0.1.75 was published. Not diagnosed.
+- Fork, restart survival mid-turn, the sign-in link and Codex Auto are tested against stand-ins only.
+- minigpu is enrolled but has neither Claude Code nor Codex installed.
