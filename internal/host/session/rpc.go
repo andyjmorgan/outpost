@@ -129,6 +129,16 @@ func (s *Service) Register(r *rpc.Router) {
 		return page, wireErr(err)
 	}), false)
 
+	for method, full := range map[string]bool{MethodSessionRecent: false, MethodSessionRead: true} {
+		r.Handle(method, rpc.Typed(func(c *rpc.Call, p *struct {
+			SessionID string `json:"sessionId"`
+			Limit     int    `json:"limit"`
+		}) (any, error) {
+			recent, err := s.Recent(c.Ctx, p.SessionID, p.Limit, full)
+			return recent, wireErr(err)
+		}), false)
+	}
+
 	r.Handle(MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 	}) (any, error) {

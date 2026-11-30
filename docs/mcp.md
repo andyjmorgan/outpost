@@ -1,7 +1,14 @@
 # The MCP service
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
-`whoami`, `machines_list`, `sessions_list`. All read-only.
+`whoami`, `machines_list`, `sessions_list`, `session_read`. All read-only.
+
+`session_read` is how a client tells how a session is getting on: its status, what it is waiting on
+the person for, and the last few things said, each followed by what was done since. How much it
+tells follows the grant. With `steer` it calls `session.read` on the machine: each step with what
+came of it (what a command printed, what a tool answered, a diff) and the agent's thinking. A key
+that may steer can have the agent show it all of that anyway. With `view` only it calls
+`session.recent`: the messages and one line per step. Neither tells a login link a CLI opened.
 
 ## Trust
 
@@ -17,8 +24,9 @@ bounded the same way on every machine:
   limit (at most 90 days). Past either, the machine forgets the key and closes its channels with
   `grant_expired`. Only a browser can grant again.
 - **Narrow.** A grant may carry `view` and `steer`, never `files`, `terminal` or `admin`, and on
-  top of its scopes it reaches only the session list (`GrantMethods`): no files, git, processes or
-  metrics, and no session history yet, since history holds the login links a CLI opened. A granted key cannot call `grants.*`, so it cannot extend itself.
+  top of its scopes it reaches only the session list, `session.recent` and, with `steer`, `session.read` (`GrantMethods`): no
+  files, git, processes or metrics, and not a session's full history, which holds the login links
+  a CLI opened and what its commands printed. A granted key cannot call `grants.*`, so it cannot extend itself.
 - **Idle means used.** The idle timer restarts on the first record sealed with a new channel's
   keys, not on the handshake, so a relay replaying a handshake cannot keep a grant alive.
 - **Revocable.** From the approval page ("With access now"), or `outpost-host browsers forget <id>`.

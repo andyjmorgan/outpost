@@ -31,11 +31,13 @@ var GrantableScopes = []string{ScopeView, ScopeSteer}
 // view and steer scopes also cover files, git, processes and metrics for a browser; a grant
 // reaches sessions and nothing else, which is what the approval page says.
 //
-// Not session.subscribe or session.page yet: a session's history holds the login links its CLI
-// opened, which only the owner's browsers may see. Those come back once delegated responses
-// filter them out.
+// Not session.subscribe or session.page: a session's history holds the login links its CLI
+// opened. A grant reads a session through session.recent, or session.read when it may steer;
+// both tell only what they were written to tell, and neither a login link.
 var GrantMethods = map[string]bool{
 	"sessions.watch":      true,
+	"session.recent":      true,
+	"session.read":        true, // steer only, by its scope
 	"subscription.cancel": true,
 	"models.list":         true,
 	"usage.read":          true,

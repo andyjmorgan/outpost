@@ -338,6 +338,11 @@ func (s *Server) mcp() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
 		Description: "Coding sessions (Claude Code, Codex) on the user's machines: title, folder, status, and whether one is waiting on the user. " +
 			"Pass machine to ask one machine; otherwise every online machine that approved this connection is asked."}, s.sessionsList)
+	mcp.AddTool(srv, &mcp.Tool{Name: "session_read", Title: "Read a session", Annotations: readOnly(),
+		Description: "The newest end of one coding session, to tell how it is getting on: its status, what it is waiting on the user for, " +
+			"and the last few things said, each followed by one line per step the agent has taken since. " +
+			"Take machineId and id from sessions_list. With steer access each step also carries what came of it (what a command printed, " +
+			"what a tool answered) and the agent's thinking is included; with view access only, it is the messages and one line per step."}, s.sessionRead)
 	return srv
 }
 
@@ -636,23 +641,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 			if hs.ArchivedAt != nil && !in.Archived {
 				continue
 			}
-			row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.UpdatedAt,
-				ArchivedAt: hs.ArchivedAt, BackgroundN: len(hs.BackgroundTasks)}
-			if hs.Title != nil {
-				row.Title = *hs.Title
-			}
-			if hs.Git != nil && hs.Git.Branch != nil {
-				row.Branch = *hs.Git.Branch
-			}
-			if hs.Model != nil {
-				row.Model = *hs.Model
-			}
-			if hs.PendingRequest != nil {
-				row.NeedsYou = hs.PendingRequest.Kind
-			}
-			if hs.LastError != nil {
-				row.LastError = hs.LastError.Message
-			}
+			row := sessionRow(h, hs)
 			out = append(out, row)
 		}
 		return result{sessions: out}
@@ -677,4 +666,129 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	slices.SortFunc(out.Sessions, func(a, b Session) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	return nil, out, nil
+}
+
+// SessionReadInput is session_read's request.
+type SessionReadInput struct {
+	Machine  string `json:"machine" jsonschema:"the machine id (or name) the session is on, from sessions_list"`
+	Session  string `json:"session" jsonschema:"the session id from sessions_list"`
+	Messages int    `json:"messages,omitempty" jsonschema:"how many of the last messages to read; 10 when left out, 50 at most"`
+}
+
+// SessionEntry is one thing said or done in a session.
+type SessionEntry struct {
+	Kind    string    `json:"kind" jsonschema:"user, assistant, step, notice, or thought (the agent's thinking, with steer access)"`
+	At      time.Time `json:"at"`
+	Text    string    `json:"text"`
+	Status  string    `json:"status,omitempty" jsonschema:"for a step: running, completed, failed, interrupted or declined"`
+	Detail  string    `json:"detail,omitempty" jsonschema:"with steer access, what came of a step: what a command printed, what a tool was given and answered, a change as a diff"`
+	Clipped bool      `json:"clipped,omitempty" jsonschema:"the middle of a long text was left out"`
+}
+
+// SessionWaiting is what a session needs from the user before it goes on.
+type SessionWaiting struct {
+	ID        string            `json:"id"`
+	Kind      string            `json:"kind" jsonschema:"command, file_change, tool, question, elicitation or plan"`
+	Title     string            `json:"title"`
+	Command   string            `json:"command,omitempty"`
+	Paths     []string          `json:"paths,omitempty"`
+	Options   []json.RawMessage `json:"options,omitempty"`
+	Questions []json.RawMessage `json:"questions,omitempty"`
+	CreatedAt time.Time         `json:"createdAt"`
+}
+
+// SessionRead is session_read's answer.
+type SessionRead struct {
+	Session   Session         `json:"session"`
+	WaitingOn *SessionWaiting `json:"waitingOn,omitempty"`
+	Entries   []SessionEntry  `json:"entries" jsonschema:"oldest first"`
+	HasMore   bool            `json:"hasMore" jsonschema:"the session goes back further than entries"`
+	Detail    string          `json:"detailLevel,omitempty" jsonschema:"full with steer access, summary with view access only"`
+	// Access and ApproveURL are set instead of the rest when the machine did not answer.
+	Access     string `json:"access,omitempty"`
+	ApproveURL string `json:"approveUrl,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+func sessionRow(h relayHost, hs hostSession) Session {
+	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.UpdatedAt,
+		ArchivedAt: hs.ArchivedAt, BackgroundN: len(hs.BackgroundTasks)}
+	if hs.Title != nil {
+		row.Title = *hs.Title
+	}
+	if hs.Git != nil && hs.Git.Branch != nil {
+		row.Branch = *hs.Git.Branch
+	}
+	if hs.Model != nil {
+		row.Model = *hs.Model
+	}
+	if hs.PendingRequest != nil {
+		row.NeedsYou = hs.PendingRequest.Kind
+	}
+	if hs.LastError != nil {
+		row.LastError = hs.LastError.Message
+	}
+	return row
+}
+
+func (s *Server) sessionRead(ctx context.Context, req *mcp.CallToolRequest, in SessionReadInput) (*mcp.CallToolResult, SessionRead, error) {
+	u, err := userOf(req)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	if in.Machine == "" || in.Session == "" {
+		return nil, SessionRead{}, errors.New("pass the machine and the session id, both from sessions_list")
+	}
+	hosts, err := s.hosts(ctx, u)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	h, err := pick(hosts, in.Machine)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, perHost)
+	defer cancel()
+	c, access, err := s.dial(ctx, u, h)
+	if c == nil {
+		if access == AccessNeedsApproval {
+			if ask, err := s.approval(u, req); ask != nil || err != nil {
+				return ask, SessionRead{}, err
+			}
+			key, _ := s.key(u)
+			return nil, SessionRead{Entries: []SessionEntry{}, Access: access, ApproveURL: s.approveURL(u, key)}, nil
+		}
+		out := SessionRead{Entries: []SessionEntry{}, Access: access}
+		if err != nil {
+			out.Error = err.Error()
+		}
+		return nil, out, nil
+	}
+	defer c.Close()
+	var res struct {
+		Session   hostSession     `json:"session"`
+		WaitingOn *SessionWaiting `json:"waitingOn"`
+		Entries   []SessionEntry  `json:"entries"`
+		HasMore   bool            `json:"hasMore"`
+	}
+	// A key that may steer reads in full. One that may only look, or an agent from before the
+	// full read, is refused that and gets the summary.
+	args := map[string]any{"sessionId": in.Session, "limit": in.Messages}
+	level := "full"
+	err = c.Call(ctx, "session.read", args, &res)
+	if err != nil && (strings.Contains(err.Error(), "scope") || strings.Contains(err.Error(), "session.read")) {
+		level = "summary"
+		err = c.Call(ctx, "session.recent", args, &res)
+	}
+	if err != nil {
+		// An agent from before either call refuses it by name, as one a grant may not make.
+		if strings.Contains(err.Error(), "session.recent") || strings.Contains(strings.ToLower(err.Error()), "method not found") {
+			return nil, SessionRead{}, fmt.Errorf("the Outpost agent on %s is too old to read a session this way; update it", h.Name)
+		}
+		return nil, SessionRead{}, err
+	}
+	if res.Entries == nil {
+		res.Entries = []SessionEntry{}
+	}
+	return nil, SessionRead{Session: sessionRow(h, res.Session), WaitingOn: res.WaitingOn, Entries: res.Entries, HasMore: res.HasMore, Detail: level}, nil
 }

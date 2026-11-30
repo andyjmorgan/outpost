@@ -171,6 +171,8 @@ All of this runs inside the Noise channel as JSON-RPC.
 | `sessions.watch { after? }` | Stream of session rows: a snapshot, then `session.updated` / `session.removed`. The home screen. No message bodies. |
 | `session.subscribe { sessionId, after? }` | A snapshot or a replay, then `synchronized`, then live events. |
 | `session.page { sessionId, before, limit }` | Older items. |
+| `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
+| `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
 | `command { id, sessionId?, op, args }` | Every mutation. Returns `{ seq }`. |
 | `output.subscribe { itemId }` | Live output of a running command. |
 | `harness.list` | Installed harnesses, versions, account, capabilities. |
