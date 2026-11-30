@@ -163,7 +163,7 @@ func Argv(binary string, s session.Session, nativeID string, resume bool) []stri
 	argv := []string{binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio", "--permission-mode", CLIMode(s.Mode, s.Plan), "--allow-dangerously-skip-permissions",
-		"--setting-sources", "project"}
+		"--setting-sources", "project", "--append-system-prompt", session.ClientNotes}
 	if resume {
 		argv = append(argv, "--resume", nativeID)
 	} else {

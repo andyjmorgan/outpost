@@ -160,7 +160,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		return nil, fmt.Errorf("Codex %s: %w", what, err)
 	}
 	policy := PolicyFor(s.Mode)
-	params := map[string]any{"cwd": s.Cwd, "approvalPolicy": policy.Approval, "sandbox": policy.Sandbox}
+	params := map[string]any{"cwd": s.Cwd, "approvalPolicy": policy.Approval, "sandbox": policy.Sandbox, "developerInstructions": session.ClientNotes}
 	if policy.Reviewer != "" {
 		params["approvalsReviewer"] = policy.Reviewer
 	}

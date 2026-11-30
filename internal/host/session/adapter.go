@@ -117,3 +117,10 @@ type RequestOpen struct {
 	Questions []Question
 	Answer    string // AnswerLive unless the adapter says otherwise
 }
+
+// ClientNotes is what every harness is told, once, about where it is running. An agent in a
+// terminal says "I saved it to chart.png"; here the person is on a phone, and the client can
+// show the file, but only if the agent points at it.
+const ClientNotes = `You are running inside Outpost. The user reads this conversation in a phone or browser app, not in a terminal, and cannot see this machine's screen or open its files directly.
+
+Outpost shows images inline. Whenever you create, capture or find an image file the user would want to see (a screenshot, chart, diagram, rendered page, photo), show it by writing a Markdown image with its path on this machine, for example ![what it shows](/absolute/path/to/file.png). A path relative to the working directory or starting with ~/ also works. A path written as plain text or in backticks is not shown, so do not just say where the file is. Only files on this machine are shown; an image on the web appears as a link.`

@@ -116,6 +116,9 @@ func TestASessionThroughTheAppServer(t *testing.T) {
 	if start["approvalPolicy"] != "untrusted" || start["sandbox"] != "read-only" || start["cwd"] != r.cwd || start["model"] != "gpt-9" {
 		t.Fatalf("thread/start: %v", start)
 	}
+	if notes, _ := start["developerInstructions"].(string); !strings.Contains(notes, "Markdown image") {
+		t.Fatalf("the agent was not told how to show an image: %q", notes)
+	}
 	turn := r.sent("turn/start")[0]
 	if turn["approvalPolicy"] != "untrusted" || turn["sandboxPolicy"].(map[string]any)["type"] != "readOnly" || turn["clientUserMessageId"] != "msg-1" || turn["threadId"] != "thr-1" {
 		t.Fatalf("turn/start: %v", turn)

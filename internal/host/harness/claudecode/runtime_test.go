@@ -105,6 +105,7 @@ func TestASessionThroughTheCLI(t *testing.T) {
 	argv := strings.Join(toStrings(launch["argv"]), " ")
 	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose", "--include-partial-messages", "--replay-user-messages",
 		"--permission-prompt-tool stdio", "--permission-mode default", "--allow-dangerously-skip-permissions", "--setting-sources project",
+		"--append-system-prompt You are running inside Outpost.",
 		"--session-id " + *s.NativeID, "--model m-9"} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("argv lacks %q: %s", want, argv)
