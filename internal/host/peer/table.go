@@ -488,11 +488,14 @@ func (p *Peer) local(msg *wire.Message) bool {
 		if rec == nil {
 			return false
 		}
-		var info any
-		if p.t.Info != nil {
-			info = p.t.Info()
+		res := map[string]any{"hostId": p.t.HostID, "clientId": rec.ClientID, "scopes": rec.Scopes}
+		// The host description names the machine, its user and home directory, and the tools
+		// installed on it: that is reading the machine, so it needs view. A key without view
+		// learns only who it is talking to and what it may do.
+		if rec.Has(ScopeView) && p.t.Info != nil {
+			res["host"] = p.t.Info()
 		}
-		p.ep.Answer(msg, map[string]any{"hostId": p.t.HostID, "clientId": rec.ClientID, "scopes": rec.Scopes, "host": info}, nil)
+		p.ep.Answer(msg, res, nil)
 		return true
 	}
 	return false

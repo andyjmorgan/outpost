@@ -2,6 +2,7 @@ package peer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -92,5 +93,42 @@ func TestGrantRefusedPastItsDeadline(t *testing.T) {
 	b, _ := testPeer(t, &Record{ClientID: "browser", Scopes: AllScopes}, nil)
 	if err := b.allow("sessions.watch"); err != nil {
 		t.Fatalf("browser: %v", err)
+	}
+}
+
+// host.info describes the machine only to a key that may read it. A steer-only grant still
+// learns its own scopes, which is what it needs to go on.
+func TestHostInfoNeedsView(t *testing.T) {
+	info := func() any { return map[string]string{"hostname": "box", "user": "me", "home": "/home/me"} }
+	for _, c := range []struct {
+		scopes   []string
+		wantHost bool
+	}{
+		{[]string{ScopeSteer}, false},
+		{[]string{ScopeView}, true},
+		{[]string{ScopeView, ScopeSteer}, true},
+	} {
+		p, out := testPeer(t, grantRecord(c.scopes, time.Now().Add(time.Hour)), info)
+		if !p.local(request(t, MethodHostInfo)) {
+			t.Fatal("host.info fell through")
+		}
+		got := out.last(t)
+		if got.Error != nil {
+			t.Fatalf("%v: %v", c.scopes, got.Error)
+		}
+		var res struct {
+			HostID string          `json:"hostId"`
+			Scopes []string        `json:"scopes"`
+			Host   json.RawMessage `json:"host"`
+		}
+		if err := json.Unmarshal(got.Result, &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.HostID != "host-1" || len(res.Scopes) != len(c.scopes) {
+			t.Fatalf("%v: %s", c.scopes, got.Result)
+		}
+		if hasHost := len(res.Host) > 0 && string(res.Host) != "null"; hasHost != c.wantHost {
+			t.Fatalf("%v: host described = %v; want %v (%s)", c.scopes, hasHost, c.wantHost, got.Result)
+		}
 	}
 }
