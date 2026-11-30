@@ -66,8 +66,7 @@ func shortDir(t *testing.T) string {
 func startService(t *testing.T, binary string) (*Service, *notified) {
 	t.Helper()
 	n := &notified{}
-	s := &Service{Dir: filepath.Join(shortDir(t), "dws"), Binary: binary, Notify: n.notify,
-		Listeners: func([]int) []int { return nil }}
+	s := &Service{Dir: filepath.Join(shortDir(t), "dws"), Binary: binary, Notify: n.notify}
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -400,43 +399,22 @@ func TestLoopbackGetNothingListening(t *testing.T) {
 	}
 }
 
-// Without a redirect_uri, the opener's one loopback listener names the port.
-func TestNoRedirectUsesTheOpenersListener(t *testing.T) {
+// Without a redirect_uri there is no callback, even for an authorize request from a process
+// that listens on a loopback port: only the URL itself names where a replay may go.
+func TestNoRedirectIsNoCallback(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ln.Close()
 	port := ln.Addr().(*net.TCPAddr).Port
-	if got := LoopbackListeners([]int{os.Getpid()}); !contains(got, port) {
-		t.Skipf("no /proc listener table here (%v)", got)
-	}
 	n := &notified{}
-	var asked []int
-	s := &Service{Notify: n.notify, Listeners: func(pids []int) []int { asked = pids; return []int{port} }}
-	token := spawnedSelf(t, s, "claude:abc")
-	if _, err := s.Accept(Request{URL: "https://example.com/oauth/authorize?client_id=cli&response_type=code", Token: token}, os.Getpid()); err != nil {
-		t.Fatal(err)
-	}
-	if wire.Val(n.last(t).RedirectPort, 0) != int64(port) {
-		t.Fatalf("port not filled in: %+v", n.last(t))
-	}
-	if len(asked) == 0 || asked[0] != os.Getpid() {
-		t.Fatalf("the listeners were looked up for %v, not the kernel's caller chain", asked)
-	}
-}
-
-// A device-code page from a process that also listens on a port (the live stub, 2026-11-15) is no
-// callback: the listener fallback never names a port for it, nor for a URL that is no authorize
-// request.
-func TestDevicePageFromAListeningProcessIsNoCallback(t *testing.T) {
-	n := &notified{}
-	s := &Service{Notify: n.notify, Listeners: func([]int) []int { return []int{34605} }}
+	s := &Service{Notify: n.notify}
 	token := spawnedSelf(t, s, "claude:abc")
 	for _, u := range []string{
+		"https://example.com/oauth/authorize?client_id=cli&response_type=code",
 		"https://example.com/login/device?user_code=SHAPE-TEST",
 		"https://github.com/login/device",
-		"https://example.com/activate",
 		"https://example.com/docs/getting-started",
 	} {
 		if _, err := s.Accept(Request{URL: u, Token: token}, os.Getpid()); err != nil {
@@ -447,8 +425,8 @@ func TestDevicePageFromAListeningProcessIsNoCallback(t *testing.T) {
 			t.Fatalf("%s: classified as a callback on port %d", u, wire.Val(got.RedirectPort, 0))
 		}
 	}
-	if _, ok := s.announced(34605); ok {
-		t.Fatal("a device page announced the listener's port for replays")
+	if _, ok := s.announced(port); ok {
+		t.Fatal("the opener's listener was announced for replays")
 	}
 	// A device page whose URL names a loopback redirect_uri is still that callback.
 	if _, err := s.Accept(Request{URL: "https://example.com/device?redirect_uri=http://localhost:4100/cb", Token: token}, os.Getpid()); err != nil {
@@ -456,6 +434,38 @@ func TestDevicePageFromAListeningProcessIsNoCallback(t *testing.T) {
 	}
 	if wire.Val(n.last(t).RedirectPort, 0) != 4100 {
 		t.Fatalf("redirect_uri lost: %+v", n.last(t))
+	}
+}
+
+// A replay reaches only the delivered link's callback path, not anything else the CLI's server
+// answers on that port.
+func TestLoopbackGetOnlyToTheCallbackPath(t *testing.T) {
+	port, requests := listen(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
+	s, _ := startService(t, "/bin/false")
+	announce(t, s, port)
+	for _, other := range []string{"/", "/admin?x=1", "/cb/../admin", "/cbx?code=1", "/CB?code=1"} {
+		if _, err := s.LoopbackGet(nil, &wire.HTTPLoopbackGetParams{Port: int64(port), PathAndQuery: other}); !isCode(err, wire.CodeBadParams) {
+			t.Fatalf("path %q: %v", other, err)
+		}
+	}
+	if len(requests()) != 0 {
+		t.Fatalf("a refused replay reached the server: %v", requests())
+	}
+	if res, err := s.LoopbackGet(nil, &wire.HTTPLoopbackGetParams{Port: int64(port), PathAndQuery: "/cb?code=1"}); err != nil || res.Status != 200 {
+		t.Fatalf("the callback: %+v %v", res, err)
+	}
+}
+
+// A link that was never delivered opens no replay.
+func TestUndeliveredLinkAnnouncesNothing(t *testing.T) {
+	s, _ := startService(t, "/bin/false")
+	token := spawnedSelf(t, s, "claude:abc")
+	s.Notify = func(string, any) error { return errors.New("down") }
+	if _, err := s.Accept(Request{URL: "https://example.com/authorize?redirect_uri=http://localhost:4567/cb", Token: token}, os.Getpid()); err == nil {
+		t.Fatal("an undelivered link was accepted")
+	}
+	if _, ok := s.announced(4567); ok {
+		t.Fatal("an undelivered link announced its port")
 	}
 }
 

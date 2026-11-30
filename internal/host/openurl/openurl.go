@@ -10,10 +10,11 @@
 // (EnvToken), and the agent accepts a URL only when the kernel-reported caller (SO_PEERCRED, or
 // LOCAL_PEERPID on macOS) descends from a spawned process it still tracks and the presented token
 // is that spawn's. The session the link is attributed to comes from the agent's own records for
-// that spawn, never from the caller. The agent then reads the URL's redirect_uri, remembers its
-// loopback port for Window, and sends host.openUrl up the device socket. http.loopbackGet then GETs http://127.0.0.1:PORT/… for the control plane, only to a
-// port announced that way, so the browser's failed localhost page can be pasted back from any
-// device (docs/host-agent.md, "Login links").
+// that spawn, never from the caller. The agent then reads the URL's redirect_uri and sends
+// host.openUrl up the device socket; once the link is delivered it remembers the callback's
+// loopback port and path for Window. http.loopbackGet then GETs http://127.0.0.1:PORT/PATH?… for
+// a client, only to a port and path announced that way, so the browser's failed localhost page
+// can be pasted back from any device (docs/host-agent.md, "Login links").
 //
 // The callback's query holds a one-time code: nothing here logs it or keeps it.
 package openurl
@@ -77,8 +78,11 @@ type Reply struct {
 	Error string `json:"error,omitempty"`
 }
 
+// announced is the callback of one delivered login link: a replay may reach this port at this
+// path, and nothing else the CLI's server answers.
 type announced struct {
 	host  string
+	path  string
 	until time.Time
 }
 
@@ -93,8 +97,6 @@ type Service struct {
 	Notify func(method string, params any) error
 	// Now is the clock (tests).
 	Now func() time.Time
-	// Listeners finds the loopback ports the given processes listen on (default: Linux /proc).
-	Listeners func(pids []int) []int
 	// Parent reads a process's parent pid and start time (default: the kernel's; tests fake trees).
 	Parent func(pid int) (int, uint64, error)
 	// Peer reads the connecting process's pid (default: the kernel's; tests fake it).
@@ -237,7 +239,7 @@ func (s *Service) Accept(req Request, peer int) (wire.HostOpenURLParams, error) 
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return wire.HostOpenURLParams{}, errors.New("only http and https URLs are sent to the room")
 	}
-	hint, chain, err := s.Verify(peer, req.Token)
+	hint, _, err := s.Verify(peer, req.Token)
 	if err != nil {
 		// Never the query (nor the token): the host and path only.
 		log.Printf("open-url: refused a link to %s%s from pid %d: %v", u.Host, u.EscapedPath(), peer, err)
@@ -252,26 +254,10 @@ func (s *Service) Accept(req Request, peer int) (wire.HostOpenURLParams, error) 
 	if hint != "" {
 		params.SessionHint = wire.Ptr(hint)
 	}
+	// Only a redirect_uri the URL itself names is a callback. Guessing one from the CLI's
+	// loopback listeners would open a replay to whatever else that server answers.
 	if host, port, path, ok := ParseRedirect(u); ok {
 		params.RedirectHost, params.RedirectPort, params.RedirectPath = &host, wire.Ptr(int64(port)), &path
-	} else if !hasRedirect(u) && !IsDeviceCodePage(u) && LooksLikeAuthorize(u) {
-		// An authorize request without a redirect_uri: the CLI's own loopback listener names the
-		// port, when there is exactly one. Never for a device-code page (nothing is called back).
-		listeners := s.Listeners
-		if listeners == nil {
-			listeners = LoopbackListeners
-		}
-		if ports := listeners(chain); len(ports) == 1 {
-			params.RedirectHost, params.RedirectPort = wire.Ptr("localhost"), wire.Ptr(int64(ports[0]))
-		}
-	}
-	if params.RedirectPort != nil {
-		s.mu.Lock()
-		if s.ports == nil {
-			s.ports = map[int]announced{}
-		}
-		s.ports[int(*params.RedirectPort)] = announced{host: *params.RedirectHost, until: s.now().Add(Window)}
-		s.mu.Unlock()
 	}
 	if s.Notify == nil {
 		return params, errors.New("the agent is not connected to the control plane")
@@ -279,35 +265,20 @@ func (s *Service) Accept(req Request, peer int) (wire.HostOpenURLParams, error) 
 	if err := s.Notify(wire.MethodHostOpenUrl, params); err != nil {
 		return params, fmt.Errorf("the agent is not connected to the control plane: %w", err)
 	}
+	// Recorded only now: a link nobody received opens no replay.
+	if params.RedirectPort != nil {
+		s.mu.Lock()
+		if s.ports == nil {
+			s.ports = map[int]announced{}
+		}
+		s.ports[int(*params.RedirectPort)] = announced{host: *params.RedirectHost, path: *params.RedirectPath, until: s.now().Add(Window)}
+		s.mu.Unlock()
+	}
 	// The authorize URL carries no secret (the code comes back on the callback), but keep the log
 	// to its host anyway.
 	log.Printf("open-url: %s link to %s from %s (callback port %d)", source, u.Host, wire.Val(params.SessionHint, "an unknown process"),
 		wire.Val(params.RedirectPort, 0))
 	return params, nil
-}
-
-func hasRedirect(u *url.URL) bool { return u.Query().Get("redirect_uri") != "" }
-
-// IsDeviceCodePage: a device-code page (a user_code in the query, or a path ending /device,
-// /activate or /device/code). The control plane classifies the same way (LoginLinks.IsDeviceCodePage).
-func IsDeviceCodePage(u *url.URL) bool {
-	q := u.Query()
-	if q.Get("user_code") != "" || q.Get("userCode") != "" {
-		return true
-	}
-	p := strings.ToLower(strings.TrimRight(u.Path, "/"))
-	return strings.HasSuffix(p, "/device") || strings.HasSuffix(p, "/activate") || strings.HasSuffix(p, "/device/code")
-}
-
-// LooksLikeAuthorize: an OAuth authorize request (response_type or client_id in the query, or an
-// /authorize or /oauth path), the only kind whose callback port the listener fallback may name.
-func LooksLikeAuthorize(u *url.URL) bool {
-	q := u.Query()
-	if q.Get("response_type") != "" || q.Get("client_id") != "" {
-		return true
-	}
-	p := strings.ToLower(u.Path)
-	return strings.Contains(p, "authorize") || strings.Contains(p, "/oauth")
 }
 
 // ParseRedirect reads a login URL's redirect_uri: its host, port and path when it is an http
@@ -397,6 +368,11 @@ func (s *Service) LoopbackGet(c *rpc.Call, p *wire.HTTPLoopbackGetParams) (wire.
 	if !ok {
 		return wire.HTTPLoopbackGetResult{}, wire.Errorf(wire.CodeNotFound,
 			"no login link named port %d in the last %d minutes", port, int(Window.Minutes()))
+	}
+	// The replay goes to the link's callback and nowhere else on the CLI's server.
+	if path, _, _ := strings.Cut(p.PathAndQuery, "?"); path != a.path {
+		return wire.HTTPLoopbackGetResult{}, wire.Errorf(wire.CodeBadParams,
+			"the login link on port %d calls back to %s, not %s", port, a.path, path)
 	}
 	ctx := context.Background()
 	if c != nil && c.Ctx != nil {
