@@ -95,6 +95,9 @@ func NewOIDCAuth(ctx context.Context, issuer, audience, webClientID, hostClientI
 		http: &http.Client{Timeout: 15 * time.Second}}, nil
 }
 
+// accessTokenType is the typ claim Keycloak puts in an access token.
+const accessTokenType = "Bearer"
+
 func (a *OIDCAuth) verify(ctx context.Context, token, client string) (string, error) {
 	return a.verifyAny(ctx, token, func(azp string) bool { return azp == client }, client)
 }
@@ -109,9 +112,18 @@ func (a *OIDCAuth) verifyAny(ctx context.Context, token string, ok func(azp stri
 	}
 	var claims struct {
 		Azp string `json:"azp"`
+		Typ string `json:"typ"`
 	}
 	if err := t.Claims(&claims); err != nil {
 		return "", err
+	}
+	// Every caller here presents an access token. The browser hands its identity token to a
+	// machine when pairing, and that token carries the web client's id as both audience and
+	// azp, so without this check a machine could replay it here as the user. Keycloak names
+	// the kind in typ: "Bearer" for access tokens, "ID" and "Refresh" for the others. A token
+	// that does not say is refused too, since an access token from Keycloak always does.
+	if claims.Typ != accessTokenType {
+		return "", fmt.Errorf("token is of type %q, not an access token", claims.Typ)
 	}
 	if !ok(claims.Azp) {
 		return "", fmt.Errorf("token was issued to %q, not %q", claims.Azp, client)

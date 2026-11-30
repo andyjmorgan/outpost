@@ -232,17 +232,25 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	defer srv.Close()
 	issuer = srv.URL
 
-	mint := func(signWith *rsa.PrivateKey, iss, aud, azp, sub string, exp time.Time) string {
+	// mintTyp makes a token of the given Keycloak kind ("" leaves typ out); mint an access token.
+	mintTyp := func(typ string, signWith *rsa.PrivateKey, iss, aud, azp, sub string, exp time.Time) string {
 		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: signWith}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		tok, err := jwt.Signed(signer).Claims(map[string]any{"iss": iss, "aud": []string{aud, "account"}, "azp": azp, "sub": sub,
-			"exp": exp.Unix(), "iat": time.Now().Unix()}).Serialize()
+		claims := map[string]any{"iss": iss, "aud": []string{aud, "account"}, "azp": azp, "sub": sub,
+			"exp": exp.Unix(), "iat": time.Now().Unix()}
+		if typ != "" {
+			claims["typ"] = typ
+		}
+		tok, err := jwt.Signed(signer).Claims(claims).Serialize()
 		if err != nil {
 			t.Fatal(err)
 		}
 		return tok
+	}
+	mint := func(signWith *rsa.PrivateKey, iss, aud, azp, sub string, exp time.Time) string {
+		return mintTyp("Bearer", signWith, iss, aud, azp, sub, exp)
 	}
 	ctx := context.Background()
 	auth, err := NewOIDCAuth(ctx, issuer, "outpost", "outpost", "outpost-host")
@@ -266,11 +274,25 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		"no subject":                     mint(key, issuer, "outpost", "outpost", "", soon),
 		"empty":                          "",
 		"garbage":                        "not.a.token",
+		// The browser's identity token, as a machine receives it when pairing: same issuer,
+		// audience, azp and subject as an access token, but not one.
+		"an identity token":   mintTyp("ID", key, issuer, "outpost", "outpost", "alice", soon),
+		"a refresh token":     mintTyp("Refresh", key, issuer, "outpost", "outpost", "alice", soon),
+		"a token with no typ": mintTyp("", key, issuer, "outpost", "outpost", "alice", soon),
 	}
 	for name, tok := range bad {
 		if owner, err := auth.ClientToken(ctx, tok); err == nil {
 			t.Errorf("%s was accepted as %q", name, owner)
 		}
+	}
+	// Identity tokens are refused on every path, including the relay-only one, and a host's
+	// identity token does not pass as a host either.
+	idToken := mintTyp("ID", key, issuer, "outpost", "outpost", "alice", soon)
+	if _, err := auth.RelayToken(ctx, idToken); err == nil {
+		t.Error("an identity token was accepted for the relay")
+	}
+	if _, err := auth.HostToken(ctx, mintTyp("ID", key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
+		t.Error("an identity token was accepted as a host")
 	}
 	if _, err := auth.HostToken(ctx, mint(key, issuer, "outpost", "outpost", "alice", soon)); err == nil {
 		t.Error("a browser token was accepted as a host")
@@ -286,6 +308,9 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	auth.OtherClients = true
 	if owner, err := auth.RelayToken(ctx, dcr); err != nil || owner != "alice" {
 		t.Fatalf("another client's token with OtherClients: %q %v", owner, err)
+	}
+	if _, err := auth.RelayToken(ctx, idToken); err == nil {
+		t.Fatal("an identity token was accepted for the relay with OtherClients")
 	}
 	if _, err := auth.ClientToken(ctx, dcr); err == nil {
 		t.Fatal("another client's token was accepted for account changes")
