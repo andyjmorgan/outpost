@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Pick, Row } from '../components/SettingsList'
 import { listModels, type Model } from '../outpost/catalog'
 import type { Session } from '../outpost/sessions'
@@ -35,12 +35,21 @@ export function SessionSettings({ hostId, session, onConfigure, onClose }: { hos
   const known = !!models?.some((m) => m.id === session.model)
   const efforts = current?.efforts ?? []
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={undefined} className="sm:max-w-sm" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <DialogHeader>
-          <DialogTitle>This session</DialogTitle>
-        </DialogHeader>
-        <DialogBody className="space-y-0 divide-y divide-border p-0">
+    // A panel that flies up over the composer, not a dialog in the middle of the screen: the
+    // conversation stays in view above it, and a tap outside or a swipe of the thumb puts it away.
+    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 animate-overlay-in" />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-3xl rounded-t-xl border border-b-0 border-border bg-card pb-[env(safe-area-inset-bottom)] text-foreground shadow-2xl outline-none motion-safe:animate-[sheet-in_180ms_ease-out]"
+        >
+          <DialogPrimitive.Close aria-label="Close" className="mx-auto block cursor-pointer px-8 pb-1 pt-2">
+            <span className="block h-1 w-8 rounded-full bg-border-strong" />
+          </DialogPrimitive.Close>
+          <DialogPrimitive.Title className="sr-only">This session</DialogPrimitive.Title>
+          <div className="divide-y divide-border pb-1">
           <Row label="Model">
             <Pick
               label="Model"
@@ -72,8 +81,9 @@ export function SessionSettings({ hostId, session, onConfigure, onClose }: { hos
               options={modes.map((m) => [m.id, m.label])}
             />
           </Row>
-        </DialogBody>
-      </DialogContent>
-    </Dialog>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
+import { CircleAlert, CircleCheck } from 'lucide-react'
 import { Toaster } from 'sonner'
 import './index.css'
 import { App } from './App'
@@ -19,9 +20,13 @@ initAuth().then(
           <BrowserRouter>
             <App />
             <Toaster
-              position="bottom-right"
-              mobileOffset={{ bottom: 84 }}
-              toastOptions={{ classNames: { toast: '!rounded-xl !border-border !bg-card !text-foreground !shadow-2xl', description: '!text-muted-foreground' } }}
+              // At the top: the newest message is at the bottom of a conversation, and a toast
+              // must not sit on it or on the composer.
+              position="top-center"
+              offset={{ top: 52 }}
+              mobileOffset={{ top: 52 }}
+              icons={{ success: <CircleCheck className="size-4 text-success" />, error: <CircleAlert className="size-4 text-danger" /> }}
+              toastOptions={{ classNames: { toast: '!rounded-lg !border-border !bg-card !py-2.5 !text-[13px] !text-foreground !shadow-2xl', description: '!text-muted-foreground' } }}
             />
           </BrowserRouter>
         ) : (

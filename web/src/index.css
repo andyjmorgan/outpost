@@ -223,3 +223,9 @@ pre {
 
 /* The app is one fixed screen; only its own panes scroll. Stops the page rubber-banding on a phone. */
 html, body { overscroll-behavior: none; }
+
+/* A panel that flies up from the bottom edge (the session's settings). */
+@keyframes sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
