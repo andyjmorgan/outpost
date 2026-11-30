@@ -354,6 +354,25 @@ Usage { harness, checkedAt, plan: string | null, account: string | null,
 - Refreshed when a client is watching, at most every five minutes, and pushed live during a turn. A
   failed probe keeps the last good values.
 
+## 10a. User preferences
+
+Preferences belong to the account, not to a machine or a browser, so they follow you to every device.
+They are not session content, so the server stores them (one JSON document per account in Postgres) and
+serves them at `GET` / `PUT /api/v1/preferences`. Unknown keys are kept, so an older client does not
+erase a newer one's settings.
+
+```ts
+Preferences {
+  defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
+  quiet: boolean                                                 // default: true; see docs/ux.md
+  defaultHarness?: 'claude' | 'codex'
+  defaultModel?: { claude?: string, codex?: string }
+}
+```
+
+`defaultMode` is what the New session dialog starts on. The default is full access (YOLO): the user
+asked for it. It is still shown and changeable per session, and a session's own mode always wins.
+
 ## 11. SQLite schema
 
 One file in the agent's state directory, WAL mode, pure-Go driver (the agent is built without cgo).
