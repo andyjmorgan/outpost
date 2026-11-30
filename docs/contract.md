@@ -377,15 +377,24 @@ transaction; publishing to subscribers happens after the commit, in commit order
 Outbox effects are one of two kinds (T3):
 
 - **Process-bound** (start turn, steer, interrupt, answer a request): cancelled if the process they
-  were for is gone. Never resent.
+  were for is gone. Never resent, with one exception below.
 - **Replay-safe** (continue a session, capture git state): requeued.
 
-On agent start, per session:
+A prompt is never run twice. Starting a turn records `sending` on its outbox row just before the
+prompt is handed to the harness, so a restart can tell a prompt that never left from one that may
+have.
 
-1. A turn marked running whose prompt never reached the harness is rewound to queued.
-2. Other unfinished turns, items and background tasks are marked interrupted.
-3. Pending questions become `answer: 'message'`. Pending approvals become `expired`.
-4. If the session is eligible, queue a continuation.
+On agent start, per session, in one transaction with the cancellation of its effects:
+
+1. A starting turn whose prompt never left (its row still `pending`) is handed over again.
+2. A starting turn whose prompt was handed over, or may have been, but which the harness never
+   confirmed started, ends `interrupted` with a notice: it may or may not have started.
+3. A turn with an answer that was recorded but may not have reached the harness ends `interrupted`
+   with a notice, and the request becomes `expired`. It is not continued as if answered.
+4. Other unfinished turns, items (background sub-agents included) and background tasks are marked
+   interrupted.
+5. Pending questions become `answer: 'message'`. Pending approvals become `expired`.
+6. If the session is eligible, queue a continuation; otherwise start the oldest queued message.
 
 Eligible means: the latest turn was running; the user had not pressed stop; no request was pending;
 the session is not archived; the harness can resume it natively.

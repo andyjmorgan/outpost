@@ -66,6 +66,21 @@ type Effect struct {
 	Kind         string
 	ProcessBound bool
 	Payload      json.RawMessage
+	Status       string // pending | sending | done | failed | cancelled
+}
+
+// Effect statuses. Sending is recorded just before an instruction is handed to a harness: after
+// a restart it means the harness may have it, so it is never sent again.
+const (
+	EffectPending   = "pending"
+	EffectSending   = "sending"
+	EffectCancelled = "cancelled"
+)
+
+// Finished sets an outbox row's status as part of a write.
+type Finished struct {
+	ID     string
+	Status string
 }
 
 // Write is one transaction. Changes holds *Session, *Turn, *Item, *Request (upserts, in the
@@ -81,6 +96,8 @@ type Write struct {
 	Changes []any
 	Copies  []any
 	Effects []Effect
+	// Finish settles outbox rows in the same transaction as the rest.
+	Finish []Finished
 }
 
 // Removed deletes a session and everything in it.
@@ -143,8 +160,13 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		events = append(events, Event{Seq: seq, At: now, CommandID: commandID, Type: typ, SessionID: sessionID, Entity: payload})
 	}
 	for _, e := range w.Effects {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, session_id, kind, process_bound, status, payload, created_at) VALUES (?,?,?,?,'pending',?,?)`,
-			e.ID, e.SessionID, e.Kind, e.ProcessBound, string(e.Payload), ts(now)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, session_id, kind, process_bound, status, payload, created_at) VALUES (?,?,?,?,?,?,?)`,
+			e.ID, e.SessionID, e.Kind, e.ProcessBound, EffectPending, string(e.Payload), ts(now)); err != nil {
+			return nil, err
+		}
+	}
+	for _, f := range w.Finish {
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET status = ? WHERE id = ?`, f.Status, f.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -411,9 +433,9 @@ func (s *Store) PruneEvents(ctx context.Context, keep time.Duration) error {
 	return err
 }
 
-// PendingEffects returns the outbox rows not yet carried out.
+// PendingEffects returns the outbox rows not yet carried out, or being handed over.
 func (s *Store) PendingEffects(ctx context.Context) ([]Effect, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, session_id, kind, process_bound, payload FROM outbox WHERE status = 'pending' ORDER BY created_at, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, session_id, kind, process_bound, payload, status FROM outbox WHERE status IN ('pending','sending') ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +444,7 @@ func (s *Store) PendingEffects(ctx context.Context) ([]Effect, error) {
 	for rows.Next() {
 		var e Effect
 		var payload string
-		if err := rows.Scan(&e.ID, &e.SessionID, &e.Kind, &e.ProcessBound, &payload); err != nil {
+		if err := rows.Scan(&e.ID, &e.SessionID, &e.Kind, &e.ProcessBound, &payload, &e.Status); err != nil {
 			return nil, err
 		}
 		e.Payload = json.RawMessage(payload)

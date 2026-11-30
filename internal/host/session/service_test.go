@@ -45,7 +45,7 @@ func (f *fake) wait(kind string) {
 	}
 }
 
-func (f *fake) Harness() string            { return "fake" }
+func (f *fake) Harness() string { return "fake" }
 func (f *fake) Capabilities() Capabilities {
 	return Capabilities{Steer: f.steer, Fork: f.fork, EffortAtStart: f.effortAtStart}
 }
@@ -85,7 +85,7 @@ func (r *fakeRuntime) Calls() []string {
 	defer r.mu.Unlock()
 	return append([]string(nil), r.calls...)
 }
-func (r *fakeRuntime) Events() <-chan AdapterEvent  { return r.events }
+func (r *fakeRuntime) Events() <-chan AdapterEvent { return r.events }
 func (r *fakeRuntime) StartTurn(in TurnInput) error {
 	r.record("start:" + in.Text)
 	r.owner.wait("start")
@@ -96,7 +96,7 @@ func (r *fakeRuntime) Steer(in TurnInput) error {
 	r.owner.wait("steer")
 	return nil
 }
-func (r *fakeRuntime) Interrupt() error             { r.record("interrupt"); return nil }
+func (r *fakeRuntime) Interrupt() error { r.record("interrupt"); return nil }
 func (r *fakeRuntime) Answer(id string, a Answer) error {
 	r.mu.Lock()
 	r.answers = append(r.answers, a)

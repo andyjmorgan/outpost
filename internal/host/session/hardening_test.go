@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -376,5 +377,113 @@ func TestAQueuedMessageIsNeverStrandedOrSentEmpty(t *testing.T) {
 	r.restart()
 	if got := r.startedWith(sess.ID, nil, 1); got[0] != "start:"+ContinuationPrompt {
 		t.Fatalf("a continuation put back after a restart went as %q", got[0])
+	}
+}
+
+// notices returns the text of the session's notices.
+func (r *rig) notices(id string) []string {
+	r.t.Helper()
+	items, _ := r.store.Items(r.ctx, id, 0, 200)
+	var out []string
+	for _, it := range items {
+		if it.Type == "notice" {
+			var b struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(it.Body, &b)
+			out = append(out, b.Text)
+		}
+	}
+	return out
+}
+
+// quiet checks that nothing was handed to a harness after a restart.
+func (r *rig) quiet() {
+	r.t.Helper()
+	time.Sleep(50 * time.Millisecond) // give a wrong hand-over time to show up
+	r.fake.mu.Lock()
+	defer r.fake.mu.Unlock()
+	for _, rt := range r.fake.rts {
+		if calls := rt.Calls(); len(calls) > 0 {
+			r.t.Fatalf("after a restart the harness was sent %v", calls)
+		}
+	}
+}
+
+// A prompt that may already have reached the harness is never sent again after a restart: the
+// turn ends with a notice the user can act on.
+func TestAPromptThatMayHaveLeftIsNotSentTwice(t *testing.T) {
+	r := newRig(t, false)
+	gate := r.fake.gate("start")
+	defer close(gate)
+	id := r.start("migrate the database")
+	r.untilCalls(1) // the harness has it; the host dies before it says so
+	r.restart()
+	r.quiet()
+	s, _ := r.store.Session(r.ctx, id)
+	turns, _ := r.store.Turns(r.ctx, id)
+	if s.Status != StatusIdle || len(turns) != 1 || turns[0].Status != TurnInterrupted {
+		t.Fatalf("after a restart: %s with turn %s", s.Status, turns[0].Status)
+	}
+	if n := r.notices(id); len(n) != 1 || n[0] != noticeMaybeSent {
+		t.Fatalf("notices: %q", n)
+	}
+}
+
+// Recovery cancels the first attempt in the same write that hands the prompt over again, so a
+// failure between the two never strands a prompt that never left.
+func TestRecoveryNeverStrandsAnUnsentPrompt(t *testing.T) {
+	r := newRig(t, false)
+	now := time.Now().UTC()
+	sess := &Session{ID: "ses_unsent", Harness: "fake", Cwd: "/work", Mode: ModeFullAccess, Status: StatusStarting, ActiveTurnID: ptr("trn_unsent"),
+		BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now}
+	turn := &Turn{ID: "trn_unsent", SessionID: sess.ID, Ordinal: 1, Status: TurnStarting, Trigger: "user", StartedAt: now}
+	msg := &Item{ID: "msg_unsent", SessionID: sess.ID, TurnID: turn.ID, Ordinal: 1, Type: "user_message", Status: ItemCompleted, StartedAt: now, EndedAt: &now,
+		Body: body(map[string]any{"text": "ship it", "images": []string{}, "intent": "start"})}
+	r.seed([]any{sess, turn, msg}, Effect{ID: "eff_unsent", SessionID: sess.ID, Kind: "turn.start", ProcessBound: true, Payload: body(map[string]string{"turnId": turn.ID})})
+	if _, err := r.store.db.Exec(`CREATE TRIGGER full BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(r.store, &fake{}).Recover(r.ctx); err == nil {
+		t.Fatal("recovery wrote nothing and said it was fine")
+	}
+	if effects, _ := r.store.PendingEffects(r.ctx); len(effects) != 1 || effects[0].Status != EffectPending {
+		t.Fatalf("after a failed recovery the hand-over is %+v", effects)
+	}
+	if _, err := r.store.db.Exec(`DROP TRIGGER full`); err != nil {
+		t.Fatal(err)
+	}
+	r.restart()
+	if got := r.startedWith(sess.ID, nil, 1); len(got) != 1 || got[0] != "start:ship it" {
+		t.Fatalf("the prompt was sent as %v", got)
+	}
+}
+
+// An answer recorded but perhaps never delivered is not treated as given: the turn ends with a
+// notice and is not continued as if the agent had it.
+func TestAnAnswerLostInARestartIsNotTakenAsGiven(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("deploy")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-1")}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "n-req", Kind: "command", Title: "Run deploy",
+		Options: []Option{{Decision: "accept", Label: "Allow"}}}}
+	s := r.until(id, "waiting", func(s *Session) bool { return s.Status == StatusWaiting })
+	gate := r.fake.gate("answer")
+	defer close(gate)
+	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"}))
+	r.untilCalls(2) // on its way; the host dies before it is confirmed
+	reqID := s.PendingRequest.ID
+	r.restart()
+	r.quiet()
+	s, _ = r.store.Session(r.ctx, id)
+	turns, _ := r.store.Turns(r.ctx, id)
+	req, _ := r.store.Request(r.ctx, reqID)
+	if s.Status != StatusIdle || len(turns) != 1 || turns[0].Status != TurnInterrupted || req.Status != RequestExpired {
+		t.Fatalf("after a restart: %s, %d turns, the turn %s, the request %s", s.Status, len(turns), turns[0].Status, req.Status)
+	}
+	if n := r.notices(id); len(n) != 1 || n[0] != noticeAnswerLost {
+		t.Fatalf("notices: %q", n)
 	}
 }

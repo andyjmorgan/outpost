@@ -438,11 +438,17 @@ func pick(values ...string) string {
 // effect records a process-bound side effect in the write and returns the function that
 // carries it out after the commit.
 func (s *Service) effect(w *Write, sessionID, kind string, run func() error) func() {
+	return s.effectFor(w, sessionID, kind, struct{}{}, func(string) error { return run() })
+}
+
+// effectFor is effect with a payload that says what it is for (recovery reads it), and a run
+// that is given the effect's id.
+func (s *Service) effectFor(w *Write, sessionID, kind string, payload any, run func(id string) error) func() {
 	id := newID("eff")
-	w.Effects = append(w.Effects, Effect{ID: id, SessionID: sessionID, Kind: kind, ProcessBound: true, Payload: json.RawMessage(`{}`)})
+	w.Effects = append(w.Effects, Effect{ID: id, SessionID: sessionID, Kind: kind, ProcessBound: true, Payload: body(payload)})
 	return func() {
 		status := "done"
-		if err := run(); err != nil {
+		if err := run(id); err != nil {
 			status = "failed"
 			s.Logf("session %s: %s failed: %v", sessionID, kind, err)
 		}
@@ -535,7 +541,7 @@ func orEmpty(v []string) []string {
 
 // startTurn is the effect that opens the harness if needed and hands it the prompt.
 func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) func() {
-	return s.effect(w, sessionID, "turn.start", func() error {
+	return s.effectFor(w, sessionID, "turn.start", map[string]string{"turnId": turnID}, func(effectID string) error {
 		ctx := context.Background()
 		if empty(in) {
 			// A harness given an empty prompt does something nobody asked for.
@@ -547,6 +553,11 @@ func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) fu
 		l.mu.Lock()
 		rt, err := s.runtime(ctx, l, sessionID, turnID)
 		l.mu.Unlock()
+		if err == nil {
+			// Recorded before the prompt is handed over, so a restart can tell a prompt that
+			// never left (sent again) from one that may have (never sent twice).
+			err = s.store.FinishEffect(ctx, effectID, EffectSending)
+		}
 		if err == nil {
 			err = rt.StartTurn(in)
 		}
@@ -676,7 +687,7 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		return nil, err
 	}
 	rt, native := l.rt, req.NativeID
-	return []func(){s.effect(w, sess.ID, "request.answer", func() error {
+	return []func(){s.effectFor(w, sess.ID, "request.answer", map[string]string{"requestId": req.ID}, func(string) error {
 		return rt.Answer(native, Answer{Decision: a.Decision, Answers: a.Answers, Feedback: a.Feedback})
 	})}, nil
 }
