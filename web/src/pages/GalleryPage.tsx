@@ -73,6 +73,7 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
       item('assistant_message', 'completed', { text: MARKDOWN, streaming: false }),
       item('assistant_message', 'running', { text: 'Looking at the keystore now. The key is generated as non-extractable, which', streaming: true }),
       item('assistant_message', 'interrupted', { text: 'I will start by reading', streaming: false }),
+      item('assistant_message', 'running', { text: 'Here is the flow so far:\n\n```mermaid\nsequenceDiagram\n  Browser->>Machi', streaming: true }),
     ],
   },
   {

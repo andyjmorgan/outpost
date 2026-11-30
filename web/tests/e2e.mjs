@@ -401,6 +401,7 @@ for (const engine of engines) {
     ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 23, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
     await page.locator('[data-shape-part="diagram"] svg').first().waitFor({ timeout: 20000 })
     ok('a mermaid block in a reply is drawn as a diagram', (await page.locator('[data-shape-part="diagram"] svg').first().innerHTML()).includes('IK handshake'))
+    ok('a diagram still being written waits instead of drawing half of itself', (await page.locator('[data-shape-part="drawing-pending"]').count()) === 1 && (await page.locator('[data-shape-part="diagram"]').count()) === 1)
     ok('an svg block in a reply is drawn as a picture', (await page.locator('[data-shape-part="drawing"] img').first().evaluate((el) => el.complete && el.naturalWidth > 0)))
     // The floating control for what runs beside a conversation, and its tabbed panel.
     const pill = page.getByTestId('agents-pill')

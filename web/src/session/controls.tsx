@@ -3,7 +3,7 @@
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
 import { Diagram } from './Diagram'
-import { Children, createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Children, createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -109,20 +109,23 @@ function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
  * An SVG the agent wrote into its reply. It is shown through an <img>, where a browser draws
  * the picture and runs none of it: no script, no outside requests, no access to the page.
  */
-function Drawing({ source }: { source: string }) {
-  const [url, setUrl] = useState<string | null>(null)
+// One address per distinct drawing for the life of the page, so a drawing that leaves the
+// screen and comes back (scrolling, a re-render) is the same picture and does not blink.
+const drawings = new Map<string, string>()
+function drawingURL(source: string): string {
+  let url = drawings.get(source)
+  if (!url) drawings.set(source, (url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }))))
+  return url
+}
+
+const Drawing = memo(function Drawing({ source }: { source: string }) {
+  const url = drawingURL(source.trim())
   const [big, setBig] = useState(false)
   const [showSource, setShowSource] = useState(false)
-  useEffect(() => {
-    const u = URL.createObjectURL(new Blob([source.trim()], { type: 'image/svg+xml' }))
-    setUrl(u)
-    return () => URL.revokeObjectURL(u)
-  }, [source])
-  if (!url) return <pre>{source}</pre>
   return (
     <div className="my-2" data-shape-part="drawing">
       <button type="button" onClick={() => setBig(true)} aria-label="Open the drawing" className="block w-full cursor-zoom-in rounded-md border border-border bg-card p-3">
-        <img src={url} alt="A drawing in the reply" className="mx-auto max-h-96 max-w-full" />
+        <img src={url} alt="A drawing in the reply" decoding="sync" className="mx-auto max-h-96 max-w-full" />
       </button>
       {showSource && <pre>{source}</pre>}
       <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
@@ -135,33 +138,56 @@ function Drawing({ source }: { source: string }) {
       )}
     </div>
   )
+})
+
+// Where a reply's unfinished fenced block begins (Infinity when there is none). Handed down
+// rather than closed over, so the renderers below are the same functions on every render: a
+// drawing is then kept as it is, not thrown away and made again each time the page re-renders.
+const OpenFrom = createContext(Infinity)
+
+function Fenced({ children, node, ...rest }: { children?: ReactNode; node?: { position?: { end: { offset?: number } } } }) {
+  const unfinished = (node?.position?.end.offset ?? 0) >= useContext(OpenFrom)
+  const code = Children.toArray(children)[0] as { props?: { className?: string; children?: unknown } } | undefined
+  const lang = code?.props?.className ?? ''
+  const source = String(code?.props?.children ?? '')
+  if (unfinished && (lang.includes('language-mermaid') || lang.includes('language-svg')))
+    return (
+      <div data-shape-part="drawing-pending" className="my-2 flex items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+        <LoaderCircle className="size-3.5 animate-spin" /> Drawing…
+      </div>
+    )
+  // A fenced block marked as mermaid is drawn as the diagram it describes.
+  if (lang.includes('language-mermaid')) return <Diagram source={source} />
+  // An SVG written straight into the reply is drawn too, as a picture.
+  if (lang.includes('language-svg') && /<svg[\s>][\s\S]*<\/svg>/i.test(source)) return <Drawing source={source} />
+  return <pre {...rest}>{children}</pre>
+}
+
+const MARKDOWN = {
+  remarkPlugins: [remarkGfm],
+  // Keep file paths as they are written; everything else goes through the usual filter.
+  urlTransform: (url: string, key: string) => (key === 'src' && !/^[a-z][a-z0-9+.-]*:/i.test(url.replace(/^file:/i, '')) ? url : defaultUrlTransform(url)),
+  components: {
+    img: ({ src, alt }: { src?: unknown; alt?: string }) => <ReplyImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
+    pre: Fenced,
+  },
 }
 
 /** Markdown as the assistant writes it. Nothing here runs HTML from the text. */
-export function Prose({ text, className }: { text: string; className?: string }) {
+export const Prose = memo(function Prose({ text, className, streaming = false }: { text: string; className?: string; streaming?: boolean }) {
+  // While a reply is still being written, its last fenced block may be only half there. A
+  // half-written diagram or drawing is not drawn: it waits, as a quiet placeholder, until its
+  // closing fence has arrived.
+  const fences = streaming ? (text.match(/^[ \t]*(```|~~~)/gm)?.length ?? 0) : 0
+  const openFrom = fences % 2 === 1 ? text.trimEnd().length : Infinity
   return (
     <div className={cn('prose-outpost min-w-0 text-[13px] leading-[1.55]', className)}>
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        // Keep file paths as they are written; everything else goes through the usual filter.
-        urlTransform={(url, key) => (key === 'src' && !/^[a-z][a-z0-9+.-]*:/i.test(url.replace(/^file:/i, '')) ? url : defaultUrlTransform(url))}
-        components={{
-          img: ({ src, alt }) => <ReplyImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
-          // A fenced block marked as mermaid is drawn as the diagram it describes.
-          pre: ({ children, ...rest }) => {
-            const code = Children.toArray(children)[0] as { props?: { className?: string; children?: unknown } } | undefined
-            if (code?.props?.className?.includes('language-mermaid')) return <Diagram source={String(code.props.children ?? '')} />
-            // An SVG written straight into the reply is drawn too, as a picture.
-            if (code?.props?.className?.includes('language-svg') && /<svg[\s>]/i.test(String(code.props.children ?? ''))) return <Drawing source={String(code.props.children ?? '')} />
-            return <pre {...rest}>{children}</pre>
-          },
-        }}
-      >
-        {text}
-      </Markdown>
+      <OpenFrom.Provider value={openFrom}>
+        <Markdown {...MARKDOWN}>{text}</Markdown>
+      </OpenFrom.Provider>
     </div>
   )
-}
+})
 
 function Code({ children, className }: { children: ReactNode; className?: string }) {
   return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{children}</pre>
@@ -271,7 +297,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
     case 'assistant_message':
       return (
         <div data-shape="assistant_message" data-status={item.status} className="max-w-3xl">
-          <Prose text={str(b.text)} />
+          <Prose text={str(b.text)} streaming={item.status === 'running'} />
           {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle" aria-label="Writing" />}
           {item.status === 'interrupted' && <p className="mt-1 text-xs text-faint-foreground">Stopped before it finished.</p>}
         </div>
