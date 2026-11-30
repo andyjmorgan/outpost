@@ -259,7 +259,41 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.Handle(Path, auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: s.cfg.PublicURL + metadata + Path, Scopes: required, ClockSkew: 30 * time.Second})(h))
-	return mux
+	return logged(mux)
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// logged writes one line per request, health checks aside: what was asked, by what, and how it
+// went. Never the token or a body.
+func logged(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "z") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		start := time.Now()
+		next.ServeHTTP(sw, r)
+		log.Printf("http: %s %s %d in %s (%s, signed in: %t, protocol %q)", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Millisecond),
+			r.UserAgent(), r.Header.Get("Authorization") != "", r.Header.Get("Mcp-Protocol-Version"))
+	})
 }
 
 func readOnly() *mcp.ToolAnnotations {
