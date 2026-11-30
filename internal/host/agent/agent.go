@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -16,11 +17,13 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/fence"
 	"github.com/andyjmorgan/outpost/internal/host/files"
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
+	"github.com/andyjmorgan/outpost/internal/host/harness/claudecode"
 	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/metrics"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
 	"github.com/andyjmorgan/outpost/internal/host/process"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/terminal"
 	"github.com/andyjmorgan/outpost/internal/host/tmux"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -61,9 +64,13 @@ type Agent struct {
 	Metrics    *metrics.Service
 	Router     *rpc.Router
 	tools      map[string]string
+	tempDir    string
 	stop       context.CancelFunc
 	// OpenURL is the login-link service (nil when off).
 	OpenURL *openurl.Service
+	// Sessions owns coding sessions and serves the session contract (nil if its store could
+	// not be opened).
+	Sessions2 *session.Service
 }
 
 // New builds an agent.
@@ -124,6 +131,7 @@ func New(opts Options) *Agent {
 	// No legacy registry: Outpost never adopts another product's session state.
 	a.Sessions = registry.Open(stateDir, claudeHome, "")
 	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
+	a.startSessions(opts)
 	if opts.DetectTools {
 		env := opts.Env()
 		a.tools["codex"] = hostenv.Version(env, "codex")
@@ -131,6 +139,38 @@ func New(opts Options) *Agent {
 		a.tools["python"] = hostenv.Version(env, "python3")
 	}
 	return a
+}
+
+// startSessions opens the session store and serves the session contract. The record lives in
+// the state directory; without one (tests) it goes in a temporary directory.
+func (a *Agent) startSessions(opts Options) {
+	dir := opts.StateDir
+	if dir == "" {
+		tmp, err := os.MkdirTemp("", "outpost-sessions-")
+		if err != nil {
+			log.Printf("sessions are off: %v", err)
+			return
+		}
+		dir = tmp
+		a.tempDir = tmp
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		log.Printf("sessions are off: %v", err)
+		return
+	}
+	store, err := session.Open(filepath.Join(dir, "sessions.db"))
+	if err != nil {
+		log.Printf("sessions are off: %v", err)
+		return
+	}
+	shapes := &shapeLog{path: filepath.Join(dir, "shapes.jsonl"), seen: map[string]bool{}}
+	svc := session.New(store, &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record})
+	svc.Logf = log.Printf
+	if err := svc.Recover(context.Background()); err != nil {
+		log.Printf("sessions: recovering after a restart: %v", err)
+	}
+	svc.Register(a.Router)
+	a.Sessions2 = svc
 }
 
 // Capabilities lists the methods this agent answers (stream.* and host.* included).
@@ -183,5 +223,11 @@ func (a *Agent) Shutdown(grace time.Duration) {
 		a.OpenURL.Close()
 	}
 	a.codex.Close()
+	if a.Sessions2 != nil {
+		_ = a.Sessions2.Close()
+	}
+	if a.tempDir != "" {
+		_ = os.RemoveAll(a.tempDir)
+	}
 	a.Processes.Shutdown(grace)
 }

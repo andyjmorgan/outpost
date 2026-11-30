@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/hubtest"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 	"github.com/andyjmorgan/outpost/internal/server"
@@ -36,12 +38,16 @@ type rig struct {
 	hostID string
 }
 
+// fakeBin is where the stand-in harness CLIs come from. The default set is the inherited one;
+// the session contract's tests point it at the stand-in that speaks Claude's stream-json.
+var fakeBin = "../host/agent/testdata/fakebin"
+
 func newAgent(t *testing.T, home string) *agent.Agent {
-	fakes, err := filepath.Abs("../host/agent/testdata/fakebin")
+	fakes, err := filepath.Abs(fakeBin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"HOME=" + home, "PATH=" + fakes + ":/usr/bin:/bin", "CODEX_INSTALL_DIR=" + fakes, "SHELL=/bin/sh", "LANG=C.UTF-8", "TMUX_TMPDIR=" + home}
+	env := []string{"HOME=" + home, "FAKE_CLAUDE_LOG=" + filepath.Join(home, "cli.log"), "PATH=" + fakes + ":/usr/bin:/bin", "CODEX_INSTALL_DIR=" + fakes, "SHELL=/bin/sh", "LANG=C.UTF-8", "TMUX_TMPDIR=" + home}
 	a := agent.New(agent.Options{DeviceID: "host-e2e", Version: "test", Home: home, StateDir: filepath.Join(home, ".config", "outpost-host"),
 		Env: func() []string { return append([]string(nil), env...) }})
 	t.Cleanup(func() { a.Shutdown(2 * time.Second) })
@@ -351,5 +357,114 @@ func TestTheControlPlaneCannotCallTheHost(t *testing.T) {
 		if err := host.Call(ctx, method, map[string]any{"path": "/etc/passwd", "argv": []string{"id"}}, nil); code(err) != wire.CodeMethodNotFound {
 			t.Fatalf("the control plane called %s: %v", method, err)
 		}
+	}
+}
+
+// The session contract, from a client's side, through the relay: start a session, watch it
+// stream, approve a command, and pick it up again from a second device.
+func TestTheSessionContractThroughTheRelay(t *testing.T) {
+	fakeBin = "../host/harness/claudecode/testdata/fakecli"
+	defer func() { fakeBin = "../host/agent/testdata/fakebin" }()
+	r := start(t)
+	key := r.signIn()
+	c, err := r.dial(key, "KK")
+	must(t, err)
+
+	var watch struct {
+		Sub      string
+		Seq      int64
+		Sessions []session.Session
+	}
+	must(t, c.Call(r.ctx, session.MethodSessionsWatch, nil, &watch))
+	if len(watch.Sessions) != 0 || watch.Sub == "" {
+		t.Fatalf("watch on a new machine: %+v", watch)
+	}
+	command := func(conn *client.Conn, id, sessionID, op string, args any) error {
+		raw, _ := json.Marshal(args)
+		return conn.Call(r.ctx, session.MethodCommand, session.Command{ID: id, SessionID: sessionID, Op: op, Args: raw}, nil)
+	}
+	sid := "ses_e2e_1"
+	start := map[string]any{"sessionId": sid, "harness": "claude", "cwd": filepath.Join(r.home, "work"), "mode": session.ModeAsk, "prompt": canary}
+	must(t, command(c, "start-1", "", "session.start", start))
+	// Sent again, as after a dropped connection: accepted, and nothing happens twice.
+	must(t, command(c, "start-1", "", "session.start", start))
+
+	// next returns the events of the next notification of a kind.
+	next := func(conn *client.Conn, method string) []session.Event {
+		for {
+			select {
+			case msg := <-conn.Notifications:
+				if msg.Method != method {
+					continue
+				}
+				var p struct{ Events []session.Event }
+				_ = json.Unmarshal(msg.Params, &p)
+				return p.Events
+			case <-r.ctx.Done():
+				t.Fatalf("no %s arrived", method)
+			}
+		}
+	}
+	// The list of sessions updates by itself until this one is waiting on an approval.
+	var row session.Session
+	for row.Status != session.StatusWaiting {
+		for _, e := range next(c, session.NotifySessionsEvents) {
+			_ = json.Unmarshal(e.Entity, &row)
+		}
+	}
+	if row.ID != sid || row.PendingRequest == nil {
+		t.Fatalf("the waiting session: %+v", row)
+	}
+
+	// A second device signs in and opens the same session: it gets where things stand.
+	other := r.signIn()
+	c2, err := r.dial(other, "KK")
+	must(t, err)
+	var sub struct {
+		Sub      string
+		Mode     string
+		Snapshot session.Snapshot
+	}
+	must(t, c2.Call(r.ctx, session.MethodSessionSubscribe, map[string]any{"sessionId": sid}, &sub))
+	if sub.Mode != "snapshot" || sub.Snapshot.Session.Status != session.StatusWaiting || len(sub.Snapshot.Requests) != 1 || len(sub.Snapshot.Items) < 3 {
+		t.Fatalf("the second device's snapshot: mode %s, %d items, %d requests", sub.Mode, len(sub.Snapshot.Items), len(sub.Snapshot.Requests))
+	}
+	req := sub.Snapshot.Requests[0]
+
+	// It approves; the first device's answer then loses, and is told what was decided.
+	must(t, command(c2, "answer-1", sid, "request.answer", map[string]any{"requestId": req.ID, "decision": "accept"}))
+	err = command(c, "answer-2", sid, "request.answer", map[string]any{"requestId": req.ID, "decision": "decline"})
+	if code(err) != wire.CodeConflict {
+		t.Fatalf("a second answer: %v", err)
+	}
+	// The second device sees the rest of the turn live.
+	done := false
+	for !done {
+		for _, e := range next(c2, session.NotifySessionEvents) {
+			if e.Seq <= sub.Snapshot.Seq {
+				t.Fatalf("an event the snapshot already covered was sent again: %d", e.Seq)
+			}
+			if e.Type == session.EventSessionUpdated {
+				var s session.Session
+				_ = json.Unmarshal(e.Entity, &s)
+				done = done || s.Status == session.StatusIdle
+			}
+		}
+	}
+
+	// A key with only the view scope can watch and cannot act.
+	viewer, _ := sc.GenerateKeypair()
+	_, err = r.store.Add(sc.ClientID(viewer.Public), viewer.Public, "viewer", []string{peer.ScopeView})
+	must(t, err)
+	c3, err := r.dial(viewer, "KK")
+	must(t, err)
+	must(t, c3.Call(r.ctx, session.MethodSessionSubscribe, map[string]any{"sessionId": sid}, nil))
+	if err := command(c3, "viewer-1", sid, "turn.send", map[string]any{"text": "hello"}); code(err) != peer.CodeForbidden {
+		t.Fatalf("a view-only key sent a message: %v", err)
+	}
+
+	// The relay carried all of it and saw none of it.
+	if st := &r.srv.Stats; st.TransportFrames.Load() == 0 || st.CanaryHits.Load() != 0 {
+		t.Fatalf("the relay saw plaintext: %d records, %d canary hits", st.TransportFrames.Load(), st.CanaryHits.Load())
 	}
 }

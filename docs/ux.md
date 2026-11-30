@@ -37,6 +37,29 @@ A user preference (`quiet`, default on). T3 hides the mechanics of a turn until 
 Contract support: nothing extra. Grouping is a rendering choice over `item.updated` events; the host
 sends the same items either way.
 
+## A control for every shape, and a gallery to see them
+
+Asked for on 2026-11-30. Every shape the contract can send needs a control that is drawn, rendered and
+looked at, so we know it works and what it looks like before it turns up in a real session.
+
+- **One control per shape.** Each item type (`user_message`, `assistant_message`, `reasoning`,
+  `command`, `file_change`, `web_search`, `tool`, `plan`, `subagent`, `request`, `notice`,
+  `compaction`), in each status it can have (running, waiting, completed, failed, interrupted,
+  declined). Each request kind (`command`, `file_change`, `tool`, `question`, `elicitation`, `plan`),
+  pending and resolved. Each session and turn status, including failed with a usage limit.
+- **A gallery page** in the web client that renders all of them from fixed data, with no machine
+  needed. It shows each control in light and dark and at phone width, and is the first place a new
+  shape is drawn.
+- **Fed by real data.** The gallery's fixtures are items produced by running the recorded transcripts
+  through the adapters, so the controls are checked against what the harnesses really send, not
+  against invented examples.
+- **Checked in tests.** The browser tests open the gallery and fail if any shape renders as the
+  fallback "unknown" control or throws, so a shape cannot be added to the contract without a control.
+- **Unknown shapes** get a plain fallback control that shows what arrived, and are reported through
+  the shape flywheel (docs/contract.md, section 13).
+
+This is Fabric's shape-stories idea, applied to the new contract.
+
 ## Still to rebuild for the phone
 
 - The session view: markdown, text that streams as it arrives, a composer that behaves with the

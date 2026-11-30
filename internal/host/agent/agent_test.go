@@ -347,7 +347,14 @@ func TestFilesInline(t *testing.T) {
 	}
 	var ls wire.FilesListResult
 	must(t, r.host.Call(r.ctx, wire.MethodFilesList, wire.FilesListParams{Path: "~"}, &ls))
-	if len(ls.Entries) != 1 || ls.Entries[0].Name != "notes" || !ls.Entries[0].IsDir {
+	// The agent keeps its own state under ~/.config; everything else in the home is the test's.
+	var mine []wire.FileEntry
+	for _, e := range ls.Entries {
+		if e.Name != ".config" {
+			mine = append(mine, e)
+		}
+	}
+	if len(mine) != 1 || mine[0].Name != "notes" || !mine[0].IsDir {
 		t.Fatalf("list: %+v", ls)
 	}
 	var stat wire.FilesStatResult

@@ -71,8 +71,10 @@ type Conn struct {
 	mu      sync.Mutex
 	pending map[string]chan *wire.Message
 	streams map[int64]*Stream
-	err     error
-	done    chan struct{}
+	// Notifications carries every notification that is not part of a byte stream.
+	Notifications chan *wire.Message
+	err           error
+	done          chan struct{}
 }
 
 // Stream is the receiving side of one of the host's channels.
@@ -119,7 +121,8 @@ func Dial(ctx context.Context, o Options) (*Conn, error) {
 		return nil, err
 	}
 	ws.SetReadLimit(1 << 20)
-	c := &Conn{ws: ws, pending: map[string]chan *wire.Message{}, streams: map[int64]*Stream{}, done: make(chan struct{})}
+	c := &Conn{ws: ws, pending: map[string]chan *wire.Message{}, streams: map[int64]*Stream{}, done: make(chan struct{}),
+		Notifications: make(chan *wire.Message, 4096)}
 	fail := func(err error) (*Conn, error) {
 		ws.CloseNow()
 		return nil, err
@@ -247,6 +250,11 @@ func (c *Conn) dispatch(msg *wire.Message) {
 			s.eof = true
 			s.mu.Unlock()
 			s.wake()
+		}
+	default:
+		select {
+		case c.Notifications <- msg:
+		default: // a test that does not read them must not stall the channel
 		}
 	}
 }

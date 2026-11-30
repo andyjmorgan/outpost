@@ -29,6 +29,13 @@ var methodScope = map[string]string{
 	wire.MethodHostMetricsUnsubscribe: ScopeView,
 	wire.MethodHostMetricsSnapshot:    ScopeView,
 
+	// The session contract (docs/contract.md, section 5).
+	"sessions.watch":      ScopeView,
+	"session.subscribe":   ScopeView,
+	"session.page":        ScopeView,
+	"subscription.cancel": ScopeView,
+	"command":             ScopeSteer,
+
 	wire.MethodClaudeSpawn:          ScopeSteer,
 	wire.MethodClaudeSessionsUpdate: ScopeSteer,
 	wire.MethodClaudeSessionsImport: ScopeSteer,
