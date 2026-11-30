@@ -1,0 +1,401 @@
+package claudecode
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
+)
+
+// replay is one of T3 Code's recorded transcripts run through the translator.
+type replay struct {
+	events    []session.AdapterEvent
+	unknown   map[string]int
+	results   int // result lines in the recording
+	asked     int // permission requests in the recording
+	mismatch  []string
+	openTools []string
+}
+
+// run feeds a recording to a translator. The recordings are of the Agent SDK, which wraps the
+// same CLI: its inbound frames are the CLI's stdout lines, and its permission callbacks are the
+// CLI's can_use_tool control requests with the envelope removed, which is put back here.
+func run(t *testing.T, name string) *replay {
+	t.Helper()
+	f, err := os.Open(filepath.Join("testdata", "t3", name+".ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r := &replay{unknown: map[string]int{}}
+	tr := NewTranslator()
+	tr.OnUnknown = func(where string, _ json.RawMessage) { r.unknown[where]++ }
+	lastRequest, n := "", 0
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		var rec struct {
+			Type  string          `json:"type"`
+			Frame json.RawMessage `json:"frame"`
+		}
+		if json.Unmarshal(sc.Bytes(), &rec) != nil || len(rec.Frame) == 0 {
+			continue
+		}
+		var frame struct {
+			Type     string          `json:"type"`
+			ToolName string          `json:"toolName"`
+			Input    json.RawMessage `json:"input"`
+			Options  struct {
+				Suggestions json.RawMessage `json:"suggestions"`
+				BlockedPath string          `json:"blockedPath"`
+				ToolUseID   string          `json:"toolUseID"`
+			} `json:"options"`
+			Result struct {
+				Behavior     string          `json:"behavior"`
+				UpdatedInput json.RawMessage `json:"updatedInput"`
+				Interrupt    bool            `json:"interrupt"`
+			} `json:"result"`
+		}
+		_ = json.Unmarshal(rec.Frame, &frame)
+		line := []byte(rec.Frame)
+		switch {
+		case rec.Type == "expect_outbound" && frame.Type == "query.interrupt":
+			tr.Interrupting()
+			continue
+		case rec.Type == "expect_outbound" && frame.Type == "permission.response":
+			// What the recorded client answered: ours must come out the same.
+			decision := map[string]string{"allow": "accept", "deny": "decline"}[frame.Result.Behavior]
+			if frame.Result.Interrupt {
+				decision = "cancel"
+			}
+			reply, ok := tr.Answer(lastRequest, session.Answer{Decision: decision})
+			if !ok {
+				r.mismatch = append(r.mismatch, "no open request to answer")
+				continue
+			}
+			got := reply["response"].(map[string]any)["response"].(map[string]any)
+			if got["behavior"] != frame.Result.Behavior {
+				r.mismatch = append(r.mismatch, "behavior "+got["behavior"].(string)+" for a recorded "+frame.Result.Behavior)
+			}
+			if frame.Result.Behavior == "allow" {
+				var want any
+				_ = json.Unmarshal(frame.Result.UpdatedInput, &want)
+				gotInput, _ := json.Marshal(got["updatedInput"])
+				var have any
+				_ = json.Unmarshal(gotInput, &have)
+				if !reflect.DeepEqual(want, have) {
+					r.mismatch = append(r.mismatch, "updatedInput differs from the recording")
+				}
+			}
+			continue
+		case rec.Type != "emit_inbound":
+			continue
+		case frame.Type == "permission.request":
+			n++
+			r.asked++
+			lastRequest = "req-" + string(rune('0'+n))
+			line, _ = json.Marshal(map[string]any{"type": "control_request", "request_id": lastRequest, "request": map[string]any{
+				"subtype": "can_use_tool", "tool_name": frame.ToolName, "input": frame.Input, "tool_use_id": frame.Options.ToolUseID,
+				"blocked_path": frame.Options.BlockedPath, "permission_suggestions": frame.Options.Suggestions}})
+		case frame.Type == "result":
+			r.results++
+		}
+		r.events = append(r.events, tr.Line(line).Events...)
+	}
+	r.openTools = tr.OpenTools()
+	return r
+}
+
+func (r *replay) kinds(kind string) []session.AdapterEvent {
+	var out []session.AdapterEvent
+	for _, e := range r.events {
+		if e.Kind == kind {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// items returns the last state of each item, in the order they first appeared.
+func (r *replay) items() []*session.ItemUpdate {
+	var order []string
+	last := map[string]*session.ItemUpdate{}
+	for _, e := range r.kinds(session.EventItem) {
+		if _, ok := last[e.Item.Key]; !ok {
+			order = append(order, e.Item.Key)
+		}
+		last[e.Item.Key] = e.Item
+	}
+	out := make([]*session.ItemUpdate, 0, len(order))
+	for _, k := range order {
+		out = append(out, last[k])
+	}
+	return out
+}
+
+func (r *replay) ofType(typ string) []*session.ItemUpdate {
+	var out []*session.ItemUpdate
+	for _, it := range r.items() {
+		if it.Type == typ {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func field(it *session.ItemUpdate, name string) any {
+	var m map[string]any
+	_ = json.Unmarshal(it.Body, &m)
+	return m[name]
+}
+
+// Every recording goes through with nothing unrecognised, every turn ending, every permission
+// request surfacing, and every answer matching what the recorded client sent.
+func TestEveryRecordingTranslates(t *testing.T) {
+	files, _ := filepath.Glob("testdata/t3/*.ndjson")
+	if len(files) < 15 {
+		t.Fatalf("only %d recordings found", len(files))
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".ndjson")
+		t.Run(name, func(t *testing.T) {
+			r := run(t, name)
+			if len(r.unknown) > 0 {
+				keys := make([]string, 0, len(r.unknown))
+				for k, n := range r.unknown {
+					keys = append(keys, k+" x"+string(rune('0'+min(n, 9))))
+				}
+				sort.Strings(keys)
+				t.Errorf("shapes the translator does not know: %v", keys)
+			}
+			if got := len(r.kinds(session.EventTurnEnded)); got != r.results {
+				t.Errorf("%d turns ended for %d results", got, r.results)
+			}
+			if got := len(r.kinds(session.EventRequestOpened)); got != r.asked {
+				t.Errorf("%d requests opened for %d asked", got, r.asked)
+			}
+			for _, m := range r.mismatch {
+				t.Errorf("answer: %s", m)
+			}
+			for _, it := range r.items() {
+				if it.Key == "" || it.Type == "" || len(it.Body) == 0 {
+					t.Errorf("a malformed item: %+v", it)
+				}
+			}
+			for _, e := range r.kinds(session.EventRequestOpened) {
+				if len(e.Request.Options) < 2 {
+					t.Errorf("request %q cannot be declined: %+v", e.Request.Title, e.Request.Options)
+				}
+			}
+		})
+	}
+}
+
+func TestWhatTheRecordingsBecome(t *testing.T) {
+	// A plain answer.
+	r := run(t, "simple")
+	msgs := r.ofType("assistant_message")
+	if len(msgs) == 0 || field(msgs[len(msgs)-1], "text") == "" || field(msgs[len(msgs)-1], "streaming") != false || msgs[len(msgs)-1].Status != session.ItemCompleted {
+		t.Fatalf("simple: %d assistant messages, last %s", len(msgs), msgs[len(msgs)-1].Body)
+	}
+	if meta := r.kinds(session.EventMeta); len(meta) == 0 || meta[0].NativeSessionID == nil || meta[0].Model == nil {
+		t.Fatal("simple: the session id and model were not reported")
+	}
+	if r.events[0].Kind != session.EventMeta && r.events[0].Kind != session.EventTurnStarted {
+		t.Fatalf("simple: first event is %s", r.events[0].Kind)
+	}
+
+	// A command that needed approval.
+	r = run(t, "tool_call_read_only_on_request")
+	cmds := r.ofType("command")
+	if len(cmds) != 1 || cmds[0].Status != session.ItemCompleted || !strings.Contains(field(cmds[0], "command").(string), "printf") {
+		t.Fatalf("approval: commands %+v", cmds)
+	}
+	req := r.kinds(session.EventRequestOpened)[0].Request
+	var detail map[string]any
+	_ = json.Unmarshal(req.Detail, &detail)
+	decisions := []string{}
+	for _, o := range req.Options {
+		decisions = append(decisions, o.Decision)
+	}
+	if req.Kind != "command" || detail["command"] == "" || detail["blockedPath"] == "" || strings.Join(decisions, ",") != "accept,accept_session,decline,cancel" {
+		t.Fatalf("approval: request %s %v %v", req.Kind, detail, decisions)
+	}
+
+	// A denied write stays denied.
+	r = run(t, "tool_call_denied_write")
+	if len(r.kinds(session.EventRequestOpened)) == 0 && len(r.ofType("file_change"))+len(r.ofType("command")) == 0 {
+		t.Fatal("denied write: nothing to deny was seen")
+	}
+
+	// A sub-agent's work hangs under its card.
+	r = run(t, "subagent")
+	subs := r.ofType("subagent")
+	if len(subs) == 0 || subs[0].Status != session.ItemCompleted || field(subs[0], "result") == "" {
+		t.Fatalf("subagent: %+v", subs)
+	}
+	children := 0
+	for _, it := range r.items() {
+		if it.ParentKey == subs[0].Key {
+			children++
+		}
+	}
+	if children == 0 {
+		t.Fatal("subagent: none of its work is nested under it")
+	}
+
+	// A web search.
+	if r = run(t, "web_search"); len(r.ofType("web_search")) == 0 && len(r.ofType("tool")) == 0 {
+		t.Fatal("web search: no search item")
+	}
+
+	// A background task shows as running, then gone.
+	r = run(t, "claude_background_task_wake")
+	tasks := r.kinds(session.EventTasks)
+	if len(tasks) < 2 || len(tasks[0].Tasks) == 0 || len(tasks[len(tasks)-1].Tasks) != 0 {
+		t.Fatalf("background task: %d task updates", len(tasks))
+	}
+	if ends := r.kinds(session.EventTurnEnded); len(ends) < 2 {
+		t.Fatalf("background task: the wake-up turn is missing (%d turns)", len(ends))
+	}
+
+	// The three ways a turn goes wrong.
+	failed := func(name, class string) bool {
+		for _, e := range run(t, name).kinds(session.EventTurnEnded) {
+			if e.Status == session.TurnFailed && e.Failure != nil && e.Failure.Class == class && e.Failure.Message != "" {
+				return true
+			}
+		}
+		return false
+	}
+	if !failed("claude_result_is_error", "permission") {
+		t.Fatal("failed sign-in: no turn failed as a permission error")
+	}
+	if !failed("usage_limit", "usage_limit") {
+		t.Fatal("usage limit: no turn failed as a usage limit")
+	}
+	// An interrupt. In the recordings the CLI stops without a result line, so the runtime ends
+	// the turn itself; when a result does come, it is an interrupt and not a failure.
+	if r := run(t, "turn_interrupt_mid_tool"); len(r.kinds(session.EventTurnEnded)) != 0 || len(r.openTools) != 1 {
+		t.Fatalf("interrupt mid-tool: %d turn ends, open tools %v", len(r.kinds(session.EventTurnEnded)), r.openTools)
+	}
+	tr := NewTranslator()
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"working"}]}}`))
+	if !tr.InTurn() {
+		t.Fatal("not in a turn after output")
+	}
+	tr.Interrupting()
+	res := tr.Line([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true}`))
+	if e := res.Events[len(res.Events)-1]; e.Status != session.TurnInterrupted || e.Failure != nil || tr.InTurn() {
+		t.Fatalf("a result after an interrupt: %s %+v", e.Status, e.Failure)
+	}
+	// The same result with no interrupt asked for is a failure.
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"working"}]}}`))
+	res = tr.Line([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true}`))
+	if e := res.Events[len(res.Events)-1]; e.Status != session.TurnFailed {
+		t.Fatalf("an unasked-for error result: %s", e.Status)
+	}
+}
+
+func TestAnswers(t *testing.T) {
+	ask := func(tool string, input, suggestions string) (*Translator, session.AdapterEvent) {
+		tr := NewTranslator()
+		line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "r1", "request": map[string]any{
+			"subtype": "can_use_tool", "tool_name": tool, "input": json.RawMessage(input), "permission_suggestions": json.RawMessage(suggestions)}})
+		res := tr.Line(line)
+		return tr, res.Events[len(res.Events)-1]
+	}
+	inner := func(reply map[string]any) map[string]any {
+		return reply["response"].(map[string]any)["response"].(map[string]any)
+	}
+
+	// Allow for the session passes the CLI's own suggested rules back.
+	tr, _ := ask("Bash", `{"command":"ls"}`, `[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"session"}]`)
+	reply, _ := tr.Answer("r1", session.Answer{Decision: "accept_session"})
+	if got := inner(reply); got["behavior"] != "allow" || got["updatedPermissions"] == nil {
+		t.Fatalf("allow for session: %v", got)
+	}
+	if _, again := tr.Answer("r1", session.Answer{Decision: "accept"}); again {
+		t.Fatal("a request was answered twice")
+	}
+
+	// Deny with a reason, and deny-and-stop.
+	tr, _ = ask("Bash", `{"command":"rm -rf /"}`, `null`)
+	reply, _ = tr.Answer("r1", session.Answer{Decision: "decline", Feedback: "use trash"})
+	if got := inner(reply); got["behavior"] != "deny" || !strings.Contains(got["message"].(string), "use trash") || got["interrupt"] != nil {
+		t.Fatalf("decline: %v", got)
+	}
+	tr, _ = ask("Bash", `{"command":"x"}`, `null`)
+	reply, _ = tr.Answer("r1", session.Answer{Decision: "cancel"})
+	if got := inner(reply); got["behavior"] != "deny" || got["interrupt"] != true {
+		t.Fatalf("cancel: %v", got)
+	}
+
+	// Nothing at all is never an approval.
+	tr, _ = ask("Bash", `{"command":"x"}`, `null`)
+	reply, _ = tr.Answer("r1", session.Answer{})
+	if got := inner(reply); got["behavior"] != "deny" {
+		t.Fatalf("an empty answer allowed a tool call: %v", got)
+	}
+
+	// A question: answers go back keyed by the question's text.
+	tr, opened := ask("AskUserQuestion", `{"questions":[{"question":"Which database?","header":"DB","multiSelect":true,"options":[{"label":"Postgres"},{"label":"SQLite"}]}]}`, `null`)
+	q := opened.Request
+	if q.Kind != "question" || len(q.Questions) != 1 || !q.Questions[0].Multi || len(q.Questions[0].Options) != 2 {
+		t.Fatalf("question: %+v", q)
+	}
+	reply, _ = tr.Answer("r1", session.Answer{Answers: map[string][]string{"q0": {"Postgres", "SQLite"}}})
+	got := inner(reply)
+	answers := got["updatedInput"].(map[string]any)["answers"].(map[string]string)
+	if got["behavior"] != "allow" || answers["Which database?"] != "Postgres, SQLite" {
+		t.Fatalf("question answer: %v", got)
+	}
+
+	// A plan to approve.
+	_, opened = ask("ExitPlanMode", `{"plan":"1. do it"}`, `null`)
+	if opened.Request.Kind != "plan" || !strings.Contains(string(opened.Request.Detail), "do it") {
+		t.Fatalf("plan: %+v", opened.Request)
+	}
+
+	// A request the CLI withdraws.
+	tr, _ = ask("Bash", `{"command":"x"}`, `null`)
+	res := tr.Line([]byte(`{"type":"control_cancel_request","request_id":"r1"}`))
+	if len(res.Events) != 1 || res.Events[0].Kind != session.EventRequestClosed {
+		t.Fatalf("withdrawn request: %+v", res.Events)
+	}
+	// A control request this client never asked for gets an error, not silence.
+	res = tr.Line([]byte(`{"type":"control_request","request_id":"h1","request":{"subtype":"hook_callback"}}`))
+	if len(res.Replies) != 1 || !strings.Contains(string(mustJSON(res.Replies[0])), `"subtype":"error"`) {
+		t.Fatalf("unsupported control request: %+v", res.Replies)
+	}
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func TestModesAndLines(t *testing.T) {
+	for mode, want := range map[string]string{session.ModeAsk: "default", session.ModeAcceptEdits: "acceptEdits", session.ModeAuto: "auto", session.ModeFullAccess: "bypassPermissions", "": "default"} {
+		if got := CLIMode(mode, false); got != want {
+			t.Errorf("mode %q is %q, want %q", mode, got, want)
+		}
+	}
+	if CLIMode(session.ModeFullAccess, true) != "plan" {
+		t.Error("plan does not override the mode")
+	}
+	l := UserLine("s1", "u1", "hello", nil, "")
+	if string(mustJSON(l["message"])) != `{"content":"hello","role":"user"}` || l["uuid"] != "u1" || l["session_id"] != "s1" {
+		t.Errorf("user line: %s", mustJSON(l))
+	}
+	l = UserLine("s1", "u1", "look", []map[string]any{{"type": "image"}}, "next")
+	if !strings.Contains(string(mustJSON(l)), `[{"text":"look","type":"text"},{"type":"image"}]`) || l["priority"] != "next" {
+		t.Errorf("user line with an image: %s", mustJSON(l))
+	}
+}

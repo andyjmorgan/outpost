@@ -1,0 +1,189 @@
+package claudecode
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
+)
+
+type cliRig struct {
+	t     *testing.T
+	ctx   context.Context
+	store *session.Store
+	svc   *session.Service
+	log   string
+	n     int
+}
+
+func newCLIRig(t *testing.T) *cliRig {
+	t.Helper()
+	dir := t.TempDir()
+	fake, _ := filepath.Abs("testdata/fakecli")
+	store, err := session.Open(filepath.Join(dir, "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	log := filepath.Join(dir, "cli.log")
+	env := []string{"HOME=" + dir, "PATH=" + fake + ":/usr/bin:/bin", "FAKE_CLAUDE_LOG=" + log,
+		"ANTHROPIC_API_KEY=sk-should-never-reach-the-cli", "CLAUDE_CODE_OAUTH_TOKEN=nor-this"}
+	a := &Adapter{Env: func() []string { return env }, InterruptGrace: 150 * time.Millisecond, Logf: t.Logf,
+		OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown shape from the fake CLI: %s", where) }}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	if err := os.Mkdir(filepath.Join(dir, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &cliRig{t: t, ctx: ctx, store: store, svc: session.New(store, a), log: log}
+}
+
+func (r *cliRig) cmd(sessionID, op string, args any) {
+	r.t.Helper()
+	r.n++
+	raw, _ := json.Marshal(args)
+	if _, err := r.svc.Execute(r.ctx, session.Command{ID: op + string(rune('a'+r.n)), SessionID: sessionID, Op: op, Args: raw}); err != nil {
+		r.t.Fatalf("%s: %v", op, err)
+	}
+}
+
+func (r *cliRig) until(id, what string, pred func(*session.Session) bool) *session.Session {
+	r.t.Helper()
+	sub, _, _, err := r.svc.Watch(r.ctx)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer sub.Close()
+	for {
+		s, _ := r.store.Session(r.ctx, id)
+		if s != nil && pred(s) {
+			return s
+		}
+		select {
+		case <-sub.C:
+		case <-r.ctx.Done():
+			r.t.Fatalf("timed out waiting for %s; session is %+v", what, s)
+		}
+	}
+}
+
+func (r *cliRig) launches() []map[string]any {
+	data, _ := os.ReadFile(r.log)
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var m map[string]any
+		if json.Unmarshal([]byte(line), &m) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// The real adapter, a real process, and the session service on top: a prompt, a streamed reply,
+// an approval, and the end of the turn.
+func TestASessionThroughTheCLI(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_1"
+	cwd := filepath.Join(filepath.Dir(r.log), "work")
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": cwd, "mode": session.ModeAsk, "model": "m-9",
+		"prompt": "the files", "messageId": "11111111-2222-4333-8444-555555555555"})
+	s := r.until(id, "an approval to be needed", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	if s.NativeID == nil || s.PendingRequest == nil || s.PendingRequest.Kind != "command" {
+		t.Fatalf("waiting session: %+v", s)
+	}
+
+	launch := r.launches()[0]
+	argv := strings.Join(toStrings(launch["argv"]), " ")
+	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose", "--include-partial-messages", "--replay-user-messages",
+		"--permission-prompt-tool stdio", "--permission-mode default", "--allow-dangerously-skip-permissions", "--setting-sources project",
+		"--session-id " + *s.NativeID, "--model m-9"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("argv lacks %q: %s", want, argv)
+		}
+	}
+	if launch["cwd"] != cwd || len(toStrings(launch["leaked"])) != 0 {
+		t.Fatalf("launched in %v with keys %v", launch["cwd"], launch["leaked"])
+	}
+
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	items, _ := r.store.Items(r.ctx, id, 0, 50)
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Type+":"+it.Status)
+	}
+	want := "user_message:completed assistant_message:completed command:completed request:completed"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("items: %v", got)
+	}
+	var reply, command map[string]any
+	_ = json.Unmarshal(items[1].Body, &reply)
+	_ = json.Unmarshal(items[2].Body, &command)
+	if reply["text"] != "Looking at the files" || reply["streaming"] != false || command["output"] != "a.txt\nb.txt" {
+		t.Fatalf("reply %v, command %v", reply, command)
+	}
+	// The echo of our own prompt did not become a second message.
+	if items[0].ID != "11111111-2222-4333-8444-555555555555" {
+		t.Fatalf("the prompt is item %q", items[0].ID)
+	}
+	turns, _ := r.store.Turns(r.ctx, id)
+	if len(turns) != 1 || turns[0].Usage == nil || turns[0].Usage.Input != 7 {
+		t.Fatalf("turn: %+v", turns[0])
+	}
+
+	// A second turn uses the same process; a denied command is reported as failed.
+	r.cmd(id, "turn.send", map[string]any{"text": "again"})
+	s = r.until(id, "the second approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "decline", "feedback": "not now"})
+	r.until(id, "the second turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	if n := len(r.launches()); n != 1 {
+		t.Fatalf("%d processes for one session", n)
+	}
+	items, _ = r.store.Items(r.ctx, id, 0, 50)
+	if last := items[len(items)-2]; last.Type != "command" || last.Status != session.ItemFailed {
+		t.Fatalf("the denied command is %s:%s", last.Type, last.Status)
+	}
+}
+
+// An interrupt the CLI acknowledges and then says nothing about still ends the turn.
+func TestAnInterruptAlwaysEndsTheTurn(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_2"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": filepath.Join(filepath.Dir(r.log), "work"), "prompt": "hang"})
+	r.until(id, "the reply to arrive", func(s *session.Session) bool {
+		items, _ := r.store.Items(r.ctx, id, 0, 10)
+		return s.Status == session.StatusRunning && len(items) == 2 && items[1].Status == session.ItemCompleted
+	})
+	if argv := strings.Join(toStrings(r.launches()[0]["argv"]), " "); !strings.Contains(argv, "--permission-mode bypassPermissions") {
+		t.Fatalf("a session with no mode given is not full access: %s", argv)
+	}
+	r.cmd(id, "turn.interrupt", nil)
+	r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	turns, _ := r.store.Turns(r.ctx, id)
+	if turns[0].Status != session.TurnInterrupted {
+		t.Fatalf("the turn ended as %s", turns[0].Status)
+	}
+	// The process is still there for the next prompt, and deleting the session ends it.
+	r.cmd(id, "turn.send", map[string]any{"text": "next"})
+	r.until(id, "the next turn", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	if n := len(r.launches()); n != 1 {
+		t.Fatalf("%d processes after an interrupt", n)
+	}
+	r.cmd(id, "session.delete", nil)
+}
+
+func toStrings(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
