@@ -3,3 +3,7 @@ node_modules/
 web/dist/
 *.log
 *.tsbuildinfo
+
+# Local agent state and credentials
+.claude/
+authorized_tokens.json
