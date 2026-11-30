@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { HarnessIcon } from '../components/HarnessIcon'
@@ -6,8 +6,8 @@ import { Button } from '../ui/components/button'
 import type { HostConnection } from '../outpost/connection'
 import type { HostInfo } from '../outpost/hosts'
 
-// The coding agents on a machine and their versions, with a button that runs each one's own
-// updater there. A session already running keeps its version; the next one gets the new one.
+// The coding agents on a machine and their versions. When the machine finds a newer version
+// of one, a button runs that agent's own updater there. A session already running keeps its version; the next one gets the new one.
 
 const NAME = { claude: 'Claude Code', codex: 'Codex' } as const
 const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, '') ?? ''
@@ -15,6 +15,18 @@ const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, 
 export function Software({ conn, info, canSteer }: { conn: HostConnection; info: HostInfo; canSteer: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [versions, setVersions] = useState<Record<string, string>>({})
+  // What the machine found when it looked for newer versions. Update is only offered for one
+  // that has a newer version out.
+  const [newer, setNewer] = useState<Record<string, string>>({})
+  const check = () =>
+    conn.call<{ tools: { tool: string; latest?: string; available: boolean }[] }>('tools.check', undefined, 30000).then(
+      (r) => setNewer(Object.fromEntries(r.tools.filter((t) => t.available && t.latest).map((t) => [t.tool, t.latest!]))),
+      () => {},
+    )
+  useEffect(() => {
+    void check()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conn])
   const update = async (tool: 'claude' | 'codex') => {
     setBusy(tool)
     try {
@@ -27,6 +39,7 @@ export function Software({ conn, info, canSteer }: { conn: HostConnection; info:
       toast.error(`${NAME[tool]} was not updated`, { description: (e as Error).message })
     }
     setBusy(null)
+    void check()
   }
   const tools = (['claude', 'codex'] as const).filter((t) => info.host[t]?.version)
   if (tools.length === 0 && !info.host.agentVersion) return null
@@ -40,9 +53,11 @@ export function Software({ conn, info, canSteer }: { conn: HostConnection; info:
             <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground" data-testid={`version-${t}`}>
               {versions[t] ?? clean(info.host[t]?.version)}
             </span>
-            <Button size="sm" variant="outline" className="w-[4.5rem] shrink-0" disabled={!canSteer || busy !== null} onClick={() => void update(t)} aria-label={`Update ${NAME[t]}`}>
-              {busy === t ? <LoaderCircle className="animate-spin" /> : 'Update'}
-            </Button>
+            {(newer[t] || busy === t) && (
+              <Button size="sm" variant="outline" className="shrink-0" disabled={!canSteer || busy !== null} onClick={() => void update(t)} aria-label={`Update ${NAME[t]}`} title={newer[t] ? `Update to ${newer[t]}` : undefined}>
+                {busy === t ? <LoaderCircle className="animate-spin" /> : `Update to ${newer[t]}`}
+              </Button>
+            )}
           </li>
         ))}
         {info.host.agentVersion && (

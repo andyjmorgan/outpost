@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
+import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
@@ -31,7 +32,11 @@ const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '
 git('init', '-q', '-b', 'main')
 git('add', '.')
 git('commit', '-q', '-m', 'first')
-const env = { ...process.env, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+// A stand-in for the registry the machine asks for the newest version of each agent: a newer
+// Codex is out, Claude Code is current.
+const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
+await new Promise((r) => registry.once('listening', r))
+const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
 const procs = [
   spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
@@ -416,6 +421,8 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Files', exact: true }).waitFor()
 
     // The agents on the machine can be updated from here: the machine runs each one's own updater.
+    await page.getByRole('button', { name: 'Update Codex' }).waitFor()
+    ok('an update is offered only where a newer version is out', (await page.getByRole('button', { name: 'Update Codex' }).innerText()) === 'Update to 0.173.0' && (await page.getByRole('button', { name: 'Update Claude Code' }).count()) === 0)
     await page.getByRole('button', { name: 'Update Codex' }).click()
     await page.getByText('Codex is up to date').waitFor()
     ok('an agent on the machine is updated from its page', (await page.getByTestId('version-codex').innerText()) === '0.172.0')
@@ -550,4 +557,5 @@ for (const engine of engines) {
 }
 procs.forEach((p) => p.kill())
 agent.kill()
+registry.close()
 process.exit(failed ? 1 : 0)

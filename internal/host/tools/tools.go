@@ -4,7 +4,12 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -14,8 +19,22 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// MethodUpdate asks the machine to update one of its CLIs.
-const MethodUpdate = "tools.update"
+const (
+	// MethodUpdate asks the machine to update one of its CLIs.
+	MethodUpdate = "tools.update"
+	// MethodCheck asks which of its CLIs have a newer version out.
+	MethodCheck = "tools.check"
+)
+
+// Where each CLI's latest version is published. Both ship through npm, whichever way they were
+// installed, so the registry is the one place that names the newest of each.
+var packages = map[string]string{
+	"claude": "@anthropic-ai/claude-code",
+	"codex":  "@openai/codex",
+}
+
+// DefaultRegistry is the npm registry.
+const DefaultRegistry = "https://registry.npmjs.org"
 
 // Each CLI updates itself; this only knows which command to run.
 var updaters = map[string][]string{
@@ -31,9 +50,28 @@ type Service struct {
 	Refresh func(tool, version string)
 	// Timeout bounds one update (default 5 minutes).
 	Timeout time.Duration
+	// Registry is where latest versions are read (default the npm registry).
+	Registry string
+	// HTTP is the client for that (default a short-timeout one).
+	HTTP *http.Client
 
 	mu      sync.Mutex
 	running map[string]bool
+	latest  map[string]seen
+}
+
+type seen struct {
+	version string
+	at      time.Time
+}
+
+// Status is one CLI's version and whether a newer one is out.
+type Status struct {
+	Tool    string `json:"tool"`
+	Current string `json:"current"`
+	// Latest is empty when it could not be found out (the machine is offline).
+	Latest    string `json:"latest,omitempty"`
+	Available bool   `json:"available"`
 }
 
 // Result is what an update did.
@@ -47,6 +85,9 @@ type Result struct {
 }
 
 func (s *Service) Register(r *rpc.Router) {
+	r.Handle(MethodCheck, func(c *rpc.Call) (any, error) {
+		return map[string]any{"tools": s.Check(c.Ctx)}, nil
+	}, false)
 	r.Handle(MethodUpdate, rpc.Typed(func(c *rpc.Call, p *struct {
 		Tool string `json:"tool"`
 	}) (any, error) {
@@ -101,6 +142,9 @@ func (s *Service) Update(ctx context.Context, tool string) (*Result, error) {
 	res.Output = string(out)
 	res.After = hostenv.Version(env, argv[0])
 	res.Changed = res.After != "" && res.After != res.Before
+	s.mu.Lock()
+	delete(s.latest, tool) // what was newest is worth asking again
+	s.mu.Unlock()
 	if s.Refresh != nil && res.After != "" {
 		s.Refresh(tool, res.After)
 	}
@@ -126,4 +170,91 @@ func lastLine(out, fallback string) string {
 		return fallback
 	}
 	return out[start:end]
+}
+
+const latestFor = 30 * time.Minute
+
+// Check reports each installed CLI's version and whether the registry has a newer one.
+func (s *Service) Check(ctx context.Context) []Status {
+	env := s.Env()
+	out := []Status{}
+	for _, tool := range []string{"claude", "codex"} {
+		current := hostenv.Version(env, updaters[tool][0])
+		if current == "" {
+			continue
+		}
+		st := Status{Tool: tool, Current: current, Latest: s.latestVersion(ctx, tool)}
+		st.Available = st.Latest != "" && newer(st.Latest, current)
+		out = append(out, st)
+	}
+	return out
+}
+
+func (s *Service) latestVersion(ctx context.Context, tool string) string {
+	s.mu.Lock()
+	if hit, ok := s.latest[tool]; ok && time.Since(hit.at) < latestFor {
+		s.mu.Unlock()
+		return hit.version
+	}
+	s.mu.Unlock()
+	client := s.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 8 * time.Second}
+	}
+	base := s.Registry
+	if base == "" {
+		base = DefaultRegistry
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/"+packages[tool]+"/latest", nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Version string `json:"version"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body) != nil || body.Version == "" {
+		return ""
+	}
+	s.mu.Lock()
+	if s.latest == nil {
+		s.latest = map[string]seen{}
+	}
+	s.latest[tool] = seen{version: body.Version, at: time.Now()}
+	s.mu.Unlock()
+	return body.Version
+}
+
+// newer reports whether version a is later than b, comparing their dotted numbers.
+func newer(a, b string) bool {
+	pa, pb := numbers(a), numbers(b)
+	for i := 0; i < len(pa) || i < len(pb); i++ {
+		var x, y int
+		if i < len(pa) {
+			x = pa[i]
+		}
+		if i < len(pb) {
+			y = pb[i]
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+func numbers(v string) []int {
+	var out []int
+	for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r < '0' || r > '9' }) {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			break
+		}
+		out = append(out, n)
+	}
+	return out
 }

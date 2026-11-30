@@ -32,6 +32,7 @@ var methodScope = map[string]string{
 	// The session contract (docs/contract.md, section 5).
 	"sessions.watch":      ScopeView,
 	"shapes.list":         ScopeView,
+	"tools.check":         ScopeView,
 	"tools.update":        ScopeSteer,
 	"session.subscribe":   ScopeView,
 	"session.page":        ScopeView,

@@ -142,7 +142,7 @@ func New(opts Options) *Agent {
 	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
 	a.startSessions(opts)
 	// A client can ask for a CLI to be updated; host.info then reports the new version.
-	(&tools.Service{Env: opts.Env, Refresh: func(tool, version string) {
+	(&tools.Service{Env: opts.Env, Registry: os.Getenv("OUTPOST_TOOLS_REGISTRY"), Refresh: func(tool, version string) {
 		a.toolsMu.Lock()
 		a.tools[tool] = version
 		a.toolsMu.Unlock()

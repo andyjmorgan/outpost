@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,5 +53,47 @@ echo "Claude Code is up to date (1.1.0)"; exit 0`)
 	os.Remove(filepath.Join(dir, "codex"))
 	if _, err := s.Update(context.Background(), "codex"); err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("a CLI that is not there: %v", err)
+	}
+}
+
+func TestCheckSaysWhenANewerVersionIsOut(t *testing.T) {
+	dir := t.TempDir()
+	fakeCLI(t, dir, "claude", `echo "2.1.332 (Claude Code)"`)
+	fakeCLI(t, dir, "codex", `echo "codex-cli 0.172.0"`)
+	asked := 0
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		switch r.URL.Path {
+		case "/@anthropic-ai/claude-code/latest":
+			w.Write([]byte(`{"version":"2.1.340"}`))
+		case "/@openai/codex/latest":
+			w.Write([]byte(`{"version":"0.172.0"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer registry.Close()
+	s := &Service{Env: func() []string { return []string{"PATH=" + dir + ":/usr/bin:/bin"} }, Registry: registry.URL}
+	got := s.Check(context.Background())
+	if len(got) != 2 || got[0] != (Status{Tool: "claude", Current: "2.1.332", Latest: "2.1.340", Available: true}) || got[1] != (Status{Tool: "codex", Current: "0.172.0", Latest: "0.172.0"}) {
+		t.Fatalf("check: %+v", got)
+	}
+	// Asked again soon after, the registry is not.
+	s.Check(context.Background())
+	if asked != 2 {
+		t.Fatalf("the registry was asked %d times", asked)
+	}
+	// With the registry out of reach nothing is claimed either way.
+	off := &Service{Env: s.Env, Registry: "http://127.0.0.1:1"}
+	if got := off.Check(context.Background()); len(got) != 2 || got[0].Latest != "" || got[0].Available {
+		t.Fatalf("offline: %+v", got)
+	}
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"2.1.340", "2.1.332", true}, {"2.1.332", "2.1.332", false}, {"0.172.0", "0.173.0", false}, {"1.0.0", "0.99.9", true}, {"2.2", "2.1.9", true}} {
+		if newer(c.a, c.b) != c.want {
+			t.Errorf("newer(%s, %s) != %v", c.a, c.b, c.want)
+		}
 	}
 }
