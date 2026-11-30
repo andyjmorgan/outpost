@@ -1,198 +1,311 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ChevronRight, CornerLeftUp, Folder, GitBranch, Home, Loader2 } from 'lucide-react'
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { Button } from '../ui/components/button'
-import { Input, inputClassName } from '../ui/components/input'
-import { Callout } from '../components/Callout'
-import { HarnessIcon } from '../components/HarnessIcon'
-import { FormSection } from '../components/FormField'
-import type { HostConnection } from '../outpost/connection'
-import type { FreshSession } from '../outpost/claude'
-import { connect, explain, listRelayHosts, reasonOf, type HostInfo, type RelayHost } from '../outpost/hosts'
-import { pinnedHosts } from '../outpost/keystore'
-import { cn } from '../lib'
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Folder, GitBranch, Loader2 } from "lucide-react";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/components/dialog";
+import { Button } from "../ui/components/button";
+import { Input, inputClassName } from "../ui/components/input";
+import { Callout } from "../components/Callout";
+import { FolderPanel } from "./FolderPanel";
+import { HarnessIcon } from "../components/HarnessIcon";
+import { FormSection } from "../components/FormField";
+import type { HostConnection } from "../outpost/connection";
+import type { FreshSession } from "../outpost/claude";
+import {
+  connect,
+  explain,
+  listRelayHosts,
+  reasonOf,
+  type HostInfo,
+  type RelayHost,
+} from "../outpost/hosts";
+import { pinnedHosts } from "../outpost/keystore";
+import { cn } from "../lib";
 
 // Starting a session: which machine, which agent, how much it may do on its own, and where it
 // works. Everything below the machine comes from that machine over the encrypted channel.
 
 interface Mode {
-  id: string
-  label: string
-  hint: string
-  yolo?: boolean
+  id: string;
+  label: string;
+  hint: string;
+  yolo?: boolean;
 }
 
 const CLAUDE_MODES: Mode[] = [
-  { id: 'default', label: 'Ask', hint: 'Asks before the first use of each tool that can change things.' },
-  { id: 'acceptEdits', label: 'Accept edits', hint: 'File edits go through on their own. Other tools still ask.' },
-  { id: 'plan', label: 'Plan', hint: 'Reads and plans. Changes nothing until you say so.' },
-  { id: 'bypassPermissions', label: 'YOLO', hint: 'Never asks. Every tool call runs without approval.', yolo: true },
-]
+  {
+    id: "default",
+    label: "Ask",
+    hint: "Asks before the first use of each tool that can change things.",
+  },
+  {
+    id: "acceptEdits",
+    label: "Accept edits",
+    hint: "File edits go through on their own. Other tools still ask.",
+  },
+  {
+    id: "plan",
+    label: "Plan",
+    hint: "Reads and plans. Changes nothing until you say so.",
+  },
+  {
+    id: "bypassPermissions",
+    label: "YOLO",
+    hint: "Never asks. Every tool call runs without approval.",
+    yolo: true,
+  },
+];
 
 interface Harness {
-  id: 'claude' | 'codex'
-  name: string
-  version?: string
-  installed: boolean
+  id: "claude" | "codex";
+  name: string;
+  version?: string;
+  installed: boolean;
   /** Outpost can drive it today. */
-  supported: boolean
-  modes: Mode[]
+  supported: boolean;
+  modes: Mode[];
 }
 
 function harnessesOf(info: HostInfo | null): Harness[] {
-  const clean = (v?: string) => v?.replace(/ \(.*\)$/, '')
+  const clean = (v?: string) => v?.replace(/ \(.*\)$/, "");
   return [
-    { id: 'claude', name: 'Claude Code', version: clean(info?.host.claude?.version), installed: !!info?.host.claude?.version, supported: true, modes: CLAUDE_MODES },
-    { id: 'codex', name: 'Codex', version: clean(info?.host.codex?.version), installed: !!info?.host.codex?.version, supported: false, modes: [] },
-  ]
+    {
+      id: "claude",
+      name: "Claude Code",
+      version: clean(info?.host.claude?.version),
+      installed: !!info?.host.claude?.version,
+      supported: true,
+      modes: CLAUDE_MODES,
+    },
+    {
+      id: "codex",
+      name: "Codex",
+      version: clean(info?.host.codex?.version),
+      installed: !!info?.host.codex?.version,
+      supported: false,
+      modes: [],
+    },
+  ];
 }
 
-const WORKTREES_DIR = '.claude/worktrees'
-const worktreePath = (repo: string, branch: string) => `${repo.replace(/\/+$/, '')}/${WORKTREES_DIR}/${branch.replace(/\/+$/, '').split('/').pop() || branch}`
+const WORKTREES_DIR = ".claude/worktrees";
+const worktreePath = (repo: string, branch: string) =>
+  `${repo.replace(/\/+$/, "")}/${WORKTREES_DIR}/${branch.replace(/\/+$/, "").split("/").pop() || branch}`;
 const validBranch = (n: string) =>
-  /^[A-Za-z0-9._/-]+$/.test(n) && !n.startsWith('-') && !n.startsWith('/') && !n.endsWith('/') && !n.endsWith('.lock') && !n.includes('..') && !n.includes('//')
-const tilde = (path: string, home: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
-const parentOf = (path: string) => path.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/'
+  /^[A-Za-z0-9._/-]+$/.test(n) &&
+  !n.startsWith("-") &&
+  !n.startsWith("/") &&
+  !n.endsWith("/") &&
+  !n.endsWith(".lock") &&
+  !n.includes("..") &&
+  !n.includes("//");
+const tilde = (path: string, home: string) =>
+  home && (path === home || path.startsWith(home + "/"))
+    ? "~" + path.slice(home.length)
+    : path;
 
-const card = 'flex min-w-0 cursor-pointer rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50'
-const on = 'border-accent/60 bg-accent/10'
-const off = 'border-border hover:bg-elevated'
+const card =
+  "flex min-w-0 cursor-pointer rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+const on = "border-accent/60 bg-accent/10";
+const off = "border-border hover:bg-elevated";
 
 interface MachineRow extends RelayHost {
-  label: string
+  label: string;
 }
 
-export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: string; onClose: () => void }) {
-  const navigate = useNavigate()
-  const [machines, setMachines] = useState<MachineRow[] | null>(null)
-  const [hostId, setHostId] = useState<string | undefined>(initialHostId)
-  const [link, setLink] = useState<{ hostId: string; conn?: HostConnection; info?: HostInfo; error?: string }>()
-  const [harnessId, setHarnessId] = useState<'claude' | 'codex'>('claude')
-  const [modeId, setModeId] = useState('default')
-  const [path, setPath] = useState('')
-  const [dirs, setDirs] = useState<{ at: string; names: string[] | null; error?: boolean }>({ at: '', names: null })
-  const [recent, setRecent] = useState<string[]>([])
-  const [repo, setRepo] = useState<{ dir: string; root: string; current?: string; branches: string[] } | null>(null)
-  const [useWorktree, setUseWorktree] = useState(false)
-  const [short] = useState(() => Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0'))
-  const [worktreeName, setWorktreeName] = useState<string | null>(null)
-  const [source, setSource] = useState<string | null>(null)
-  const [name, setName] = useState('')
-  const [model, setModel] = useState('')
-  const [prompt, setPrompt] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+export function NewSessionDialog({
+  initialHostId,
+  onClose,
+}: {
+  initialHostId?: string;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const [machines, setMachines] = useState<MachineRow[] | null>(null);
+  const [hostId, setHostId] = useState<string | undefined>(initialHostId);
+  const [link, setLink] = useState<{
+    hostId: string;
+    conn?: HostConnection;
+    info?: HostInfo;
+    error?: string;
+  }>();
+  const [harnessId, setHarnessId] = useState<"claude" | "codex">("claude");
+  const [modeId, setModeId] = useState("default");
+  const [path, setPath] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
+  const [repo, setRepo] = useState<{
+    dir: string;
+    root: string;
+    current?: string;
+    branches: string[];
+  } | null>(null);
+  const [useWorktree, setUseWorktree] = useState(false);
+  const [short] = useState(() =>
+    Math.floor(Math.random() * 0x1000000)
+      .toString(16)
+      .padStart(6, "0"),
+  );
+  const [worktreeName, setWorktreeName] = useState<string | null>(null);
+  const [source, setSource] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [model, setModel] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // The machines on the account, online ones first.
   useEffect(() => {
-    let live = true
+    let live = true;
     Promise.all([listRelayHosts(), pinnedHosts()]).then(
       ([relay, pinned]) => {
-        if (!live) return
-        const local = new Map(pinned.map((p) => [p.hostId, p.name]))
+        if (!live) return;
+        const local = new Map(pinned.map((p) => [p.hostId, p.name]));
         const rows = relay
-          .map((r) => ({ ...r, label: local.get(r.hostId) || r.name || 'Unnamed machine' }))
-          .sort((a, b) => Number(b.online) - Number(a.online) || a.label.localeCompare(b.label))
-        setMachines(rows)
-        setHostId((cur) => cur ?? rows.find((r) => r.online)?.hostId)
+          .map((r) => ({
+            ...r,
+            label: local.get(r.hostId) || r.name || "Unnamed machine",
+          }))
+          .sort(
+            (a, b) =>
+              Number(b.online) - Number(a.online) ||
+              a.label.localeCompare(b.label),
+          );
+        setMachines(rows);
+        setHostId((cur) => cur ?? rows.find((r) => r.online)?.hostId);
       },
       () => live && setMachines([]),
-    )
+    );
     return () => {
-      live = false
-    }
-  }, [])
+      live = false;
+    };
+  }, []);
 
   // Choosing a machine opens its channel and asks what it has.
   useEffect(() => {
-    if (!hostId) return
-    let live = true
-    setLink({ hostId })
-    setRepo(null)
-    setUseWorktree(false)
-    setRecent([])
-    ;(async () => {
+    if (!hostId) return;
+    let live = true;
+    setLink({ hostId });
+    setRepo(null);
+    setUseWorktree(false);
+    setRecent([]);
+    (async () => {
       try {
-        const conn = await connect(hostId)
-        const info = await conn.call<HostInfo>('host.info')
-        if (!live) return
-        setLink({ hostId, conn, info })
-        setPath(info.host.home ?? '/')
-        const { sessions } = await conn.call<{ sessions: { cwd?: string; updatedAt?: string }[] }>('claude.sessions.list')
-        if (!live) return
-        const seen = new Set<string>()
+        const conn = await connect(hostId);
+        const info = await conn.call<HostInfo>("host.info");
+        if (!live) return;
+        setLink({ hostId, conn, info });
+        setPath(info.host.home ?? "/");
+        const { sessions } = await conn.call<{
+          sessions: { cwd?: string; updatedAt?: string }[];
+        }>("claude.sessions.list");
+        if (!live) return;
+        const seen = new Set<string>();
         const folders = [...sessions]
-          .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
+          .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
           .map((s) => s.cwd)
-          .filter((c): c is string => !!c && !c.includes(`/${WORKTREES_DIR}/`) && !seen.has(c) && !!seen.add(c))
-        setRecent(folders.slice(0, 5))
+          .filter(
+            (c): c is string =>
+              !!c &&
+              !c.includes(`/${WORKTREES_DIR}/`) &&
+              !seen.has(c) &&
+              !!seen.add(c),
+          );
+        setRecent(folders.slice(0, 5));
       } catch (e) {
-        if (live) setLink({ hostId, error: explain(reasonOf(e)) })
+        if (live) setLink({ hostId, error: explain(reasonOf(e)) });
       }
-    })()
+    })();
     return () => {
-      live = false
-    }
-  }, [hostId])
+      live = false;
+    };
+  }, [hostId]);
 
-  const here = link && link.hostId === hostId ? link : undefined
-  const conn = here?.conn
-  const info = here?.info ?? null
-  const home = info?.host.home ?? ''
-  const harnesses = useMemo(() => harnessesOf(info), [info])
-  const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0]
-  const usable = harness.installed && harness.supported
-  const mode = harness.modes.find((m) => m.id === modeId) ?? harness.modes[0]
-  const folder = path.trim()
+  const here = link && link.hostId === hostId ? link : undefined;
+  const conn = here?.conn;
+  const info = here?.info ?? null;
+  const home = info?.host.home ?? "";
+  const harnesses = useMemo(() => harnessesOf(info), [info]);
+  const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
+  const usable = harness.installed && harness.supported;
+  const mode = harness.modes.find((m) => m.id === modeId) ?? harness.modes[0];
+  const folder = path.trim();
 
   // The folders inside the chosen one, and whether it is a git repository.
   useEffect(() => {
-    if (!conn || !folder.startsWith('/')) return
-    let live = true
+    if (!conn || !folder.startsWith("/")) return;
+    let live = true;
     const timer = setTimeout(async () => {
       try {
-        const res = await conn.call<{ entries: { name: string; isDir: boolean }[] }>('files.list', { path: folder, allowOutsideHome: true })
-        if (live) setDirs({ at: folder, names: res.entries.filter((e) => e.isDir && !e.name.startsWith('.')).map((e) => e.name).sort((a, b) => a.localeCompare(b)) })
+        const git = await conn.call<{
+          isRepo: boolean;
+          mainWorktree?: string;
+          root?: string;
+        }>("git.info", { path: folder, allowOutsideHome: true });
+        const root = git.mainWorktree ?? git.root;
+        if (!git.isRepo || !root) throw new Error("not a repository");
+        const br = await conn.call<{ branches: string[]; current?: string }>(
+          "git.branches",
+          { cwd: folder, allowOutsideHome: true },
+        );
+        if (live)
+          setRepo({
+            dir: folder,
+            root,
+            current: br.current,
+            branches: br.branches ?? [],
+          });
       } catch {
-        if (live) setDirs({ at: folder, names: null, error: true })
+        if (live) setRepo(null);
       }
-      try {
-        const git = await conn.call<{ isRepo: boolean; mainWorktree?: string; root?: string }>('git.info', { path: folder, allowOutsideHome: true })
-        const root = git.mainWorktree ?? git.root
-        if (!git.isRepo || !root) throw new Error('not a repository')
-        const br = await conn.call<{ branches: string[]; current?: string }>('git.branches', { cwd: folder, allowOutsideHome: true })
-        if (live) setRepo({ dir: folder, root, current: br.current, branches: br.branches ?? [] })
-      } catch {
-        if (live) setRepo(null)
-      }
-    }, 200)
+    }, 200);
     return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [conn, folder])
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [conn, folder]);
 
-  const repoHere = repo?.dir === folder ? repo : null
-  const branch = worktreeName ?? `claude/session-${short}`
-  const sourceBranch = source ?? repoHere?.current ?? repoHere?.branches[0] ?? ''
-  const worktreeOn = useWorktree && !!repoHere
-  const branchError = worktreeOn && !validBranch(branch)
-  const cwd = worktreeOn ? worktreePath(repoHere!.root, branch) : folder
-  const canCreate = !!conn && usable && folder.startsWith('/') && !busy && !branchError && (!worktreeOn || !!sourceBranch)
+  const repoHere = repo?.dir === folder ? repo : null;
+  const branch = worktreeName ?? `claude/session-${short}`;
+  const sourceBranch =
+    source ?? repoHere?.current ?? repoHere?.branches[0] ?? "";
+  const worktreeOn = useWorktree && !!repoHere;
+  const branchError = worktreeOn && !validBranch(branch);
+  const cwd = worktreeOn ? worktreePath(repoHere!.root, branch) : folder;
+  const canCreate =
+    !!conn &&
+    usable &&
+    folder.startsWith("/") &&
+    !busy &&
+    !branchError &&
+    (!worktreeOn || !!sourceBranch);
 
   const create = async () => {
-    if (!canCreate || !conn || !hostId) return
-    setBusy(true)
-    setError(null)
+    if (!canCreate || !conn || !hostId) return;
+    setBusy(true);
+    setError(null);
     try {
       if (worktreeOn) {
         const made = await conn.call<{ success: boolean; error?: string }>(
-          'git.worktreeCreate',
-          { repo: repoHere!.root, branch, path: cwd, source: sourceBranch, allowOutsideHome: true },
+          "git.worktreeCreate",
+          {
+            repo: repoHere!.root,
+            branch,
+            path: cwd,
+            source: sourceBranch,
+            allowOutsideHome: true,
+          },
           120000,
-        )
-        if (!made.success) throw new Error(made.error || 'git could not create the worktree.')
+        );
+        if (!made.success)
+          throw new Error(made.error || "git could not create the worktree.");
       }
       const fresh: FreshSession = {
         cwd,
@@ -201,35 +314,55 @@ export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: s
         name: name.trim() || undefined,
         model: model.trim() || undefined,
         prompt: prompt.trim() || undefined,
-      }
-      onClose()
-      navigate(`/machines/${encodeURIComponent(hostId)}/sessions/${crypto.randomUUID()}`, { state: { fresh } })
+      };
+      onClose();
+      navigate(
+        `/machines/${encodeURIComponent(hostId)}/sessions/${crypto.randomUUID()}`,
+        { state: { fresh } },
+      );
     } catch (e) {
-      setError((e as Error).message || 'The session could not be started.')
-      setBusy(false)
+      setError((e as Error).message || "The session could not be started.");
+      setBusy(false);
     }
-  }
+  };
 
-  const listing = dirs.at === folder ? dirs : { at: folder, names: null as string[] | null, error: false }
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="sm:max-w-2xl" onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent
+        className="sm:max-w-2xl"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+      >
         <form
           className="contents"
           onSubmit={(e) => {
-            e.preventDefault()
-            void create()
+            e.preventDefault();
+            void create();
           }}
         >
           <DialogHeader>
             <DialogTitle>New session</DialogTitle>
-            <DialogDescription>Pick a machine, an agent, how much it may do on its own, and where it works.</DialogDescription>
+            <DialogDescription>
+              Pick a machine, an agent, how much it may do on its own, and where
+              it works.
+            </DialogDescription>
           </DialogHeader>
           <DialogBody>
             <FormSection title="Machine">
-              {machines === null && <p className="text-xs text-muted-foreground">Finding your machines…</p>}
-              {machines?.length === 0 && <Callout tone="info">You have no machines yet. Add one from the Machines page.</Callout>}
-              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Machine">
+              {machines === null && (
+                <p className="text-xs text-muted-foreground">
+                  Finding your machines…
+                </p>
+              )}
+              {machines?.length === 0 && (
+                <Callout tone="info">
+                  You have no machines yet. Add one from the Machines page.
+                </Callout>
+              )}
+              <div
+                className="grid gap-2 sm:grid-cols-2"
+                role="radiogroup"
+                aria-label="Machine"
+              >
                 {machines?.map((m) => (
                   <button
                     key={m.hostId}
@@ -238,12 +371,23 @@ export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: s
                     aria-checked={m.hostId === hostId}
                     disabled={!m.online}
                     onClick={() => setHostId(m.hostId)}
-                    className={cn(card, 'items-center justify-between gap-3', m.hostId === hostId ? on : off)}
+                    className={cn(
+                      card,
+                      "items-center justify-between gap-3",
+                      m.hostId === hostId ? on : off,
+                    )}
                   >
-                    <span className="min-w-0 truncate text-sm font-semibold">{m.label}</span>
-                    <span className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs', m.online ? 'text-success' : 'text-muted-foreground')}>
+                    <span className="min-w-0 truncate text-sm font-semibold">
+                      {m.label}
+                    </span>
+                    <span
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 text-xs",
+                        m.online ? "text-success" : "text-muted-foreground",
+                      )}
+                    >
                       <span className="size-1.5 rounded-full bg-current" />
-                      {m.online ? 'Online' : 'Offline'}
+                      {m.online ? "Online" : "Offline"}
                     </span>
                   </button>
                 ))}
@@ -252,7 +396,11 @@ export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: s
             </FormSection>
 
             <FormSection title="Agent">
-              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Agent">
+              <div
+                className="grid grid-cols-2 gap-2"
+                role="radiogroup"
+                aria-label="Agent"
+              >
                 {harnesses.map((h) => (
                   <button
                     key={h.id}
@@ -261,17 +409,31 @@ export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: s
                     aria-checked={h.id === harness.id}
                     disabled={!info || !h.installed || !h.supported}
                     onClick={() => {
-                      setHarnessId(h.id)
-                      setModeId(h.modes[0]?.id ?? '')
+                      setHarnessId(h.id);
+                      setModeId(h.modes[0]?.id ?? "");
                     }}
-                    className={cn(card, 'items-center gap-3', h.id === harness.id && info ? on : off)}
+                    className={cn(
+                      card,
+                      "flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3",
+                      h.id === harness.id && info ? on : off,
+                    )}
                   >
                     <HarnessIcon harness={h.id} size="lg" />
-                    <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">{h.name}</span>
-                    <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                      {!info ? (hostId ? 'asking the machine…' : '—') : !h.installed ? 'not installed' : !h.supported ? `${h.version} · not in Outpost yet` : h.version}
-                    </span>
+                    <span className="min-w-0 max-w-full">
+                      <span className="block truncate text-sm font-semibold">
+                        {h.name}
+                      </span>
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                        {!info
+                          ? hostId
+                            ? "asking the machine…"
+                            : "—"
+                          : !h.installed
+                            ? "not installed"
+                            : !h.supported
+                              ? `${h.version} · not in Outpost yet`
+                              : h.version}
+                      </span>
                     </span>
                   </button>
                 ))}
@@ -279,129 +441,160 @@ export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: s
             </FormSection>
 
             <FormSection title="Permissions">
-              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Permission mode">
+              <select
+                aria-label="Permissions"
+                className={cn(
+                  inputClassName,
+                  mode?.yolo && "border-danger/40 text-danger",
+                )}
+                value={mode?.id ?? ""}
+                onChange={(e) => setModeId(e.target.value)}
+                disabled={harness.modes.length === 0}
+              >
                 {harness.modes.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={m.id === mode?.id}
-                    onClick={() => setModeId(m.id)}
-                    className={cn(
-                      'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors',
-                      m.id === mode?.id ? (m.yolo ? 'border-danger/40 bg-danger/10 text-danger' : 'border-accent/60 bg-accent/10 text-foreground') : 'border-border text-muted-foreground hover:bg-elevated',
-                    )}
-                  >
-                    {m.label}
-                    {m.yolo && <span className="rounded bg-danger/15 px-1 text-[9px] uppercase tracking-wider text-danger">no approvals</span>}
-                  </button>
+                  <option key={m.id} value={m.id}>
+                    {m.yolo ? `${m.label} (no approvals)` : m.label}
+                  </option>
                 ))}
-              </div>
-              {mode && <p className="text-xs leading-5 text-muted-foreground">{mode.hint}</p>}
+              </select>
+              {mode && (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {mode.hint}
+                </p>
+              )}
             </FormSection>
 
             <FormSection title="Where">
-              {recent.length > 0 && (
-                <div className="flex flex-wrap gap-1.5" aria-label="Recent folders">
-                  {recent.map((dir) => (
-                    <button
-                      key={dir}
-                      type="button"
-                      title={dir}
-                      onClick={() => setPath(dir)}
-                      className="max-w-full cursor-pointer truncate rounded-md bg-elevated px-2 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      {tilde(dir, home)}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center gap-2">
-                <Input aria-label="Folder" className="font-mono text-xs" spellCheck={false} autoCapitalize="off" autoCorrect="off" value={path} onChange={(e) => setPath(e.target.value)} disabled={!conn} />
-                <Button variant="outline" size="icon" className="size-10 shrink-0" title="Home folder" aria-label="Home folder" disabled={!conn} onClick={() => setPath(home || '/')}>
-                  <Home />
-                </Button>
-              </div>
-              <div className="max-h-52 overflow-y-auto rounded-lg border border-border">
-                {!conn ? (
-                  <p className="px-3 py-3 text-xs text-muted-foreground">{hostId ? 'Connecting to the machine…' : 'Choose a machine first.'}</p>
-                ) : (
-                  <ul className="divide-y divide-border text-sm">
-                    {folder !== '/' && (
-                      <li>
-                        <button type="button" onClick={() => setPath(parentOf(folder))} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left text-muted-foreground hover:bg-elevated">
-                          <CornerLeftUp className="size-4 shrink-0" />
-                          <span className="truncate font-mono text-xs">{tilde(parentOf(folder), home)}</span>
-                        </button>
-                      </li>
-                    )}
-                    {listing.names?.map((n) => (
-                      <li key={n}>
-                        <button
-                          type="button"
-                          onClick={() => setPath(`${folder.replace(/\/+$/, '')}/${n}`)}
-                          className="flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-elevated"
-                        >
-                          <Folder className="size-4 shrink-0 text-accent" />
-                          <span className="min-w-0 flex-1 truncate">{n}</span>
-                          <ChevronRight className="size-4 shrink-0 text-faint-foreground" />
-                        </button>
-                      </li>
-                    ))}
-                    {listing.names === null && !listing.error && <li className="px-3 py-2.5 text-xs text-muted-foreground">Loading…</li>}
-                    {listing.error && <li className="px-3 py-2.5 text-xs text-muted-foreground">That folder cannot be opened.</li>}
-                    {listing.names?.length === 0 && <li className="px-3 py-2.5 text-xs text-muted-foreground">No folders inside this one.</li>}
-                  </ul>
+              <button
+                type="button"
+                disabled={!conn}
+                onClick={() => setBrowsing(true)}
+                aria-label="Folder"
+                className={cn(
+                  inputClassName,
+                  "h-auto min-h-11 cursor-pointer items-center gap-3 py-2 text-left disabled:cursor-not-allowed",
                 )}
-              </div>
+              >
+                <Folder className="size-4 shrink-0 text-accent" />
+                <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                  {conn
+                    ? tilde(folder, home) || "Choose a folder"
+                    : hostId
+                      ? "Connecting to the machine…"
+                      : "Choose a machine first"}
+                </span>
+                <span className="shrink-0 text-xs font-semibold text-muted-foreground">
+                  Change
+                </span>
+              </button>
               {repoHere && (
                 <div className="space-y-3 rounded-lg border border-border p-3">
-                  <button type="button" role="switch" aria-checked={useWorktree} onClick={() => setUseWorktree((v) => !v)} className="flex w-full cursor-pointer items-center gap-3 text-left">
-                    <span className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', useWorktree ? 'bg-accent' : 'bg-border-strong')}>
-                      <span className={cn('absolute top-0.5 size-4 rounded-full bg-card transition-all', useWorktree ? 'left-[18px]' : 'left-0.5')} />
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={useWorktree}
+                    onClick={() => setUseWorktree((v) => !v)}
+                    className="flex w-full cursor-pointer items-center gap-3 text-left"
+                  >
+                    <span
+                      className={cn(
+                        "relative h-5 w-9 shrink-0 rounded-full transition-colors",
+                        useWorktree ? "bg-accent" : "bg-border-strong",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-0.5 size-4 rounded-full bg-card transition-all",
+                          useWorktree ? "left-[18px]" : "left-0.5",
+                        )}
+                      />
                     </span>
                     <span className="min-w-0 text-sm">
                       <span className="flex items-center gap-1.5 font-medium">
-                        <GitBranch className="size-3.5 text-accent" /> Work in a new worktree
+                        <GitBranch className="size-3.5 text-accent" /> Work in a
+                        new worktree
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {tilde(repoHere.root, home)}
-                        {repoHere.current ? ` · on ${repoHere.current}` : ''}
+                        {repoHere.current ? ` · on ${repoHere.current}` : ""}
                       </span>
                     </span>
                   </button>
                   {useWorktree ? (
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="space-y-1.5">
-                        <span className="block text-xs font-semibold text-muted-foreground">New branch</span>
-                        <Input aria-label="New branch" className="font-mono text-xs" spellCheck={false} autoCapitalize="off" value={branch} onChange={(e) => setWorktreeName(e.target.value)} />
+                        <span className="block text-xs font-semibold text-muted-foreground">
+                          New branch
+                        </span>
+                        <Input
+                          aria-label="New branch"
+                          className="font-mono text-xs"
+                          spellCheck={false}
+                          autoCapitalize="off"
+                          value={branch}
+                          onChange={(e) => setWorktreeName(e.target.value)}
+                        />
                       </label>
                       <label className="space-y-1.5">
-                        <span className="block text-xs font-semibold text-muted-foreground">From branch</span>
-                        <select aria-label="From branch" className={cn(inputClassName, 'font-mono text-xs')} value={sourceBranch} onChange={(e) => setSource(e.target.value)}>
-                          {(repoHere.branches.length ? repoHere.branches : [sourceBranch]).filter(Boolean).map((b) => (
-                            <option key={b} value={b}>
-                              {b}
-                            </option>
-                          ))}
+                        <span className="block text-xs font-semibold text-muted-foreground">
+                          From branch
+                        </span>
+                        <select
+                          aria-label="From branch"
+                          className={cn(inputClassName, "font-mono text-xs")}
+                          value={sourceBranch}
+                          onChange={(e) => setSource(e.target.value)}
+                        >
+                          {(repoHere.branches.length
+                            ? repoHere.branches
+                            : [sourceBranch]
+                          )
+                            .filter(Boolean)
+                            .map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
                         </select>
                       </label>
                     </div>
                   ) : (
-                    <p className="text-xs leading-5 text-muted-foreground">Without a worktree the session works on the folder as it is checked out.</p>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      Without a worktree the session works on the folder as it
+                      is checked out.
+                    </p>
                   )}
-                  {branchError && <p className="text-xs text-danger">That is not a branch name git would take.</p>}
+                  {branchError && (
+                    <p className="text-xs text-danger">
+                      That is not a branch name git would take.
+                    </p>
+                  )}
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
-                Starts in <span className="break-all font-mono text-foreground">{cwd ? tilde(cwd, home) : '—'}</span>
+                Starts in{" "}
+                <span className="break-all font-mono text-foreground">
+                  {cwd ? tilde(cwd, home) : "—"}
+                </span>
               </p>
             </FormSection>
 
             <FormSection title="Optional">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Input aria-label="Name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-                <Input aria-label="Model" placeholder="Default model" className="font-mono text-xs" autoCapitalize="off" value={model} onChange={(e) => setModel(e.target.value)} />
+                <Input
+                  aria-label="Name"
+                  placeholder="Name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <Input
+                  aria-label="Model"
+                  placeholder="Default model"
+                  className="font-mono text-xs"
+                  autoCapitalize="off"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                />
               </div>
               <textarea
                 aria-label="First prompt"
@@ -414,6 +607,19 @@ export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: s
             </FormSection>
             {error && <Callout tone="danger">{error}</Callout>}
           </DialogBody>
+          {browsing && conn && (
+            <FolderPanel
+              conn={conn}
+              home={home}
+              initial={folder || home || "/"}
+              recent={recent}
+              onClose={() => setBrowsing(false)}
+              onChoose={(p) => {
+                setPath(p);
+                setBrowsing(false);
+              }}
+            />
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={onClose} disabled={busy}>
               Cancel
@@ -426,5 +632,5 @@ export function NewSessionDialog({ initialHostId, onClose }: { initialHostId?: s
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

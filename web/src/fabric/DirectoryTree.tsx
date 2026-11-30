@@ -1,0 +1,180 @@
+// Copied from Fabric (src/frontend/src/features/workspaces/workspaceRoom/DirectoryTree.tsx, 5db4ed95).
+// Changes: the import paths, and taller rows below the md breakpoint so a thumb can hit them.
+import { useEffect, useState, type ReactNode } from 'react'
+import { AlertTriangle, ChevronRight, File, Folder, FolderOpen, Loader2 } from 'lucide-react'
+import { cn } from '../lib'
+import { joinPath, visibleEntries, type DirNode } from './host'
+
+export interface DirectoryTreeProps {
+  /** The folder the tree starts at (the workspace cwd, a thread's cwd). */
+  root: string
+  /** Listings read so far, by absolute path; folders not in it are read on expand. */
+  dirs: Record<string, DirNode>
+  /** Reads a folder (`fs/readDirectory`); called for the root and each folder as it opens. */
+  onLoad: (path: string, force?: boolean) => void
+  showHidden: boolean
+  /** The highlighted path: a folder in the picker, a file in the browser. */
+  selected?: string
+  onSelectDir?: (path: string) => void
+  onSelectFile?: (path: string) => void
+  /** Folders open from the start besides the root (the home folder inside a tree from `/`). */
+  initialOpen?: string[]
+  /** A badge after an entry's name (git status in the Files drawer). */
+  badge?: (path: string) => ReactNode
+  className?: string
+}
+
+const INDENT = 14
+
+/**
+ * A lazy directory tree after the prototype's: the root open, folders first, a folder reads
+ * its listing the first time it opens, hidden entries behind the toggle. Which folders are
+ * open is this component's; what they hold is the controller's cache, shared with any other
+ * tree of the same host.
+ */
+export function DirectoryTree({
+  root,
+  dirs,
+  onLoad,
+  showHidden,
+  selected,
+  onSelectDir,
+  onSelectFile,
+  initialOpen,
+  badge,
+  className,
+}: DirectoryTreeProps) {
+  const [open, setOpen] = useState<Set<string>>(() => new Set([root, ...(initialOpen ?? [])]))
+  // A new root (another thread's cwd) starts the tree over, during the render that sees it.
+  const [lastRoot, setLastRoot] = useState(root)
+  if (lastRoot !== root) {
+    setLastRoot(root)
+    setOpen(new Set([root, ...(initialOpen ?? [])]))
+  }
+  const initialKey = (initialOpen ?? []).join('\n')
+  useEffect(() => {
+    onLoad(root)
+    for (const path of initialKey ? initialKey.split('\n') : []) onLoad(path)
+  }, [root, onLoad, initialKey])
+
+  const toggle = (path: string) => {
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else {
+        next.add(path)
+        onLoad(path)
+      }
+      return next
+    })
+  }
+
+  const branch = (path: string, depth: number) => {
+    const node = dirs[path]
+    const pad = { paddingLeft: `${8 + depth * INDENT}px` }
+    if (!node || (node.loading && !node.entries))
+      return (
+        <p
+          key={`${path}:loading`}
+          style={pad}
+          className="flex items-center gap-1.5 py-1 text-[11px] text-[var(--muted-foreground)]"
+          role="status"
+        >
+          <Loader2 className="size-3 animate-spin" /> Listing…
+        </p>
+      )
+    if (node.error && !node.entries)
+      return (
+        <p
+          key={`${path}:error`}
+          style={pad}
+          className="flex items-start gap-1.5 py-1 text-[11px] text-danger"
+          role="alert"
+          title={node.error}
+        >
+          <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+          <span className="min-w-0 break-words">{node.error}</span>
+        </p>
+      )
+    const entries = visibleEntries(node.entries ?? [], showHidden)
+    if (entries.length === 0)
+      return (
+        <p
+          key={`${path}:empty`}
+          style={pad}
+          className="py-1 text-[11px] text-[var(--faint-foreground)]"
+        >
+          {showHidden ? 'Empty' : 'Nothing here (hidden entries are off)'}
+        </p>
+      )
+    return entries.map((entry) => {
+      const full = joinPath(path, entry.fileName)
+      const isOpen = entry.isDirectory && open.has(full)
+      const isSelected = selected === full
+      return (
+        <div key={full} role="none">
+          <button
+            type="button"
+            role="treeitem"
+            aria-expanded={entry.isDirectory ? isOpen : undefined}
+            aria-selected={isSelected}
+            data-path={full}
+            data-kind={entry.isDirectory ? 'dir' : 'file'}
+            style={pad}
+            onClick={() => {
+              if (entry.isDirectory) {
+                toggle(full)
+                onSelectDir?.(full)
+              } else onSelectFile?.(full)
+            }}
+            className={cn(
+              'flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 pr-2 text-left text-[12px] transition max-md:gap-2 max-md:py-2.5 max-md:text-sm',
+              isSelected
+                ? 'bg-accent/15 text-[var(--foreground)]'
+                : 'text-[var(--muted-foreground)] hover:bg-[var(--elevated)] hover:text-[var(--foreground)]',
+            )}
+            title={full}
+          >
+            {entry.isDirectory ? (
+              <ChevronRight
+                className={cn(
+                  'size-3 shrink-0 text-[var(--faint-foreground)] transition-transform',
+                  isOpen && 'rotate-90',
+                )}
+              />
+            ) : (
+              <span className="inline-block size-3 shrink-0" />
+            )}
+            {entry.isDirectory ? (
+              isOpen ? (
+                <FolderOpen className="size-3.5 shrink-0 text-accent" />
+              ) : (
+                <Folder className="size-3.5 shrink-0 text-accent" />
+              )
+            ) : (
+              <File className="size-3.5 shrink-0 text-[var(--faint-foreground)]" />
+            )}
+            <span className="min-w-0 truncate">{entry.fileName}</span>
+            {badge?.(full)}
+          </button>
+          {isOpen && (
+            <div role="group" aria-label={entry.fileName}>
+              {branch(full, depth + 1)}
+            </div>
+          )}
+        </div>
+      )
+    })
+  }
+
+  return (
+    <div
+      role="tree"
+      aria-label={`Files under ${root}`}
+      data-testid="directory-tree"
+      className={cn('min-w-0 font-mono', className)}
+    >
+      {branch(root, 0)}
+    </div>
+  )
+}

@@ -177,3 +177,16 @@ pre {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* The folder panel: slides in from the right on a desktop, rises on a phone. Opacity and
+   translate only, so it does not fight the layout. */
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
