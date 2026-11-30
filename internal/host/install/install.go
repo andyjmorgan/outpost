@@ -187,8 +187,16 @@ func Install(s Spec, start bool, run Runner) ([]string, error) {
 		if out, err := run("systemctl", "--user", "daemon-reload"); err != nil {
 			return notes, fmt.Errorf("systemctl --user daemon-reload: %v: %s", err, out)
 		}
+		// Already running means this is an upgrade: enable --now would leave the old binary
+		// running, so restart it afterwards.
+		_, activeErr := run("systemctl", "--user", "is-active", "--quiet", SystemdUnit)
 		if out, err := run("systemctl", "--user", "enable", "--now", SystemdUnit); err != nil {
 			return notes, fmt.Errorf("systemctl --user enable --now: %v: %s", err, out)
+		}
+		if activeErr == nil {
+			if out, err := run("systemctl", "--user", "restart", SystemdUnit); err != nil {
+				return notes, fmt.Errorf("systemctl --user restart: %v: %s", err, out)
+			}
 		}
 		notes = append(notes, "enabled and started "+SystemdUnit)
 		user := os.Getenv("USER")

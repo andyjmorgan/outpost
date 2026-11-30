@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS devices (
 	agent_version text NOT NULL DEFAULT '',
 	enrolled_at   timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS devices_owner ON devices (owner);`
+CREATE INDEX IF NOT EXISTS devices_owner ON devices (owner);
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';`
 
 // OpenPostgres connects and applies the schema (idempotent).
 func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
@@ -42,9 +43,9 @@ func (p *PostgresStore) Ping(ctx context.Context) error { return p.pool.Ping(ctx
 func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 	// The owner never changes on conflict: the WHERE makes a foreign owner update zero rows.
 	tag, err := p.pool.Exec(ctx, `
-		INSERT INTO devices (id, owner, os, arch, agent_version) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO UPDATE SET os = EXCLUDED.os, arch = EXCLUDED.arch, agent_version = EXCLUDED.agent_version
-		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion)
+		INSERT INTO devices (id, owner, os, arch, agent_version, name) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (id) DO UPDATE SET os = EXCLUDED.os, arch = EXCLUDED.arch, agent_version = EXCLUDED.agent_version, name = EXCLUDED.name
+		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion, d.Name)
 	if err != nil {
 		return err
 	}
@@ -56,8 +57,8 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 
 func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
 	var d Device
-	err := p.pool.QueryRow(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at FROM devices WHERE id = $1`, id).
-		Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt)
+	err := p.pool.QueryRow(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name FROM devices WHERE id = $1`, id).
+		Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -68,13 +69,13 @@ func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
 }
 
 func (p *PostgresStore) List(ctx context.Context, owner string) ([]Device, error) {
-	rows, err := p.pool.Query(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
+	rows, err := p.pool.Query(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Device, error) {
 		var d Device
-		err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt)
+		err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name)
 		return d, err
 	})
 }

@@ -63,7 +63,8 @@ func start(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	table := &peer.Table{HostID: "host-e2e", Static: static, Store: store, Router: a.Router, Info: func() any { return a.Hello() }, Logf: t.Logf}
+	table := &peer.Table{HostID: "host-e2e", Static: static, Store: store, Router: a.Router, Info: func() any { return a.Hello() }, Logf: t.Logf,
+		Owner: "alice", Verifier: fakeIssuer{}}
 	ws := "ws" + strings.TrimPrefix(hs.URL, "http")
 	// The production wiring: no Router for the control plane, clients through Peers.
 	c := conn.New(conn.Config{URL: ws + "/api/v1/hosts/connect", DeviceID: "host-e2e", Peers: table, Hello: a.SafeHello,
@@ -90,16 +91,30 @@ func (r *rig) dial(static noiseKey, pattern string, mod ...func(*client.Options)
 	return client.Dial(r.ctx, o)
 }
 
-// pair mints a token on the host and spends it from a new client key.
-func (r *rig) pair(scopes []string) noiseKey {
+// fakeIssuer stands in for the identity provider: a token is "<subject>|<nonce>", and anything
+// else does not verify.
+type fakeIssuer struct{}
+
+func (fakeIssuer) Verify(_ context.Context, token string) (peer.Identity, error) {
+	sub, nonce, ok := strings.Cut(token, "|")
+	if !ok || sub == "" {
+		return peer.Identity{}, errors.New("bad signature")
+	}
+	return peer.Identity{Subject: sub, Nonce: nonce, Name: sub + "'s browser"}, nil
+}
+
+// tokenFor is the token the issuer would give subject when they sign in on the browser
+// holding key.
+func tokenFor(subject string, key noiseKey) string { return subject + "|" + peer.KeyNonce(key.Public) }
+
+// signIn makes a new browser key and has the machine trust it, as the owner signing in does.
+func (r *rig) signIn() noiseKey {
 	r.t.Helper()
 	key, _ := sc.GenerateKeypair()
-	token, err := r.store.NewToken(scopes, time.Minute)
-	must(r.t, err)
 	c, err := r.dial(key, "IK")
 	must(r.t, err)
 	defer c.Close()
-	must(r.t, c.Call(r.ctx, peer.MethodPairClaim, map[string]string{"token": token, "name": "test browser"}, nil))
+	must(r.t, c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
 	return key
 }
 
@@ -129,11 +144,11 @@ func code(err error) int {
 	return 0
 }
 
-func TestPairThenDriveAClaudeSession(t *testing.T) {
+func TestSignInThenDriveAClaudeSession(t *testing.T) {
 	r := start(t)
-	key := r.pair(peer.AllScopes)
+	key := r.signIn()
 
-	// Paired: KK from now on, no token.
+	// Trusted: from now on the stored key is enough, with no token.
 	c, err := r.dial(key, "KK")
 	must(t, err)
 	var info struct {
@@ -190,49 +205,55 @@ func TestCanaryScanFires(t *testing.T) {
 	}
 }
 
-func TestAnUnapprovedKeyGetsNothing(t *testing.T) {
+func TestOnlyTheOwnersBrowsersAreTrusted(t *testing.T) {
 	r := start(t)
 	key, _ := sc.GenerateKeypair()
 
 	if _, err := r.dial(key, "KK"); reason(err) != sc.ReasonUnknownClient {
-		t.Fatalf("KK before pairing: %v", err)
+		t.Fatalf("an unknown key: %v", err)
 	}
-	// A completed IK handshake still opens no method.
+	// A completed handshake opens no method until the owner has proven themselves.
 	c, err := r.dial(key, "IK")
 	must(t, err)
 	if err := c.Call(r.ctx, wire.MethodClaudeSessionsList, nil, nil); reason(err) != sc.ReasonApprovalRequired {
-		t.Fatalf("a call before pairing: %v", err)
+		t.Fatalf("a call before signing in: %v", err)
 	}
-	// A wrong token ends the channel, and a spent token cannot be used again.
-	c, err = r.dial(key, "IK")
-	must(t, err)
-	err = c.Call(r.ctx, peer.MethodPairClaim, map[string]string{"token": "not-a-token"}, nil)
-	if code(err) != peer.CodeForbidden && reason(err) != sc.ReasonPairingFailed {
-		t.Fatalf("bad token: %v", err)
-	}
-	<-c.Done()
-	token, _ := r.store.NewToken(peer.AllScopes, time.Minute)
 	other, _ := sc.GenerateKeypair()
-	c, err = r.dial(other, "IK")
-	must(t, err)
-	must(t, c.Call(r.ctx, peer.MethodPairClaim, map[string]string{"token": token}, nil))
-	c, err = r.dial(key, "IK")
-	must(t, err)
-	if err := c.Call(r.ctx, peer.MethodPairClaim, map[string]string{"token": token}, nil); err == nil {
-		t.Fatal("a spent token paired a second key")
+	refused := map[string]string{
+		"a token that does not verify":         "not-a-token",
+		"another account's token for this key": tokenFor("bob", key),
+		"the owner's token for another key":    tokenFor("alice", other),
+		"no token":                             "",
+	}
+	for name, token := range refused {
+		c, err := r.dial(key, "IK")
+		must(t, err)
+		err = c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": token}, nil)
+		if code(err) != peer.CodeForbidden && reason(err) != sc.ReasonNotTrusted {
+			t.Fatalf("%s: %v", name, err)
+		}
+		<-c.Done()
+		if r.store.Lookup(sc.ClientID(key.Public)) != nil {
+			t.Fatalf("%s got the key trusted", name)
+		}
 	}
 
-	// Approval by hand, with one scope: it can list, it cannot spawn.
-	_, pending := r.store.List()
-	found := false
-	for _, p := range pending {
-		found = found || p.ClientID == sc.ClientID(key.Public)
-	}
-	if !found {
-		t.Fatalf("the key is not listed for approval: %+v", pending)
-	}
-	must(t, r.store.Approve(sc.ClientID(key.Public), "viewer", []string{peer.ScopeView}))
+	// The owner's token for this key: trusted at once, and remembered.
+	c, err = r.dial(key, "IK")
+	must(t, err)
+	must(t, c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
+	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, nil, nil))
+	c.Close()
 	c, err = r.dial(key, "KK")
+	must(t, err)
+	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, nil, nil))
+	c.Close()
+
+	// A key trusted with fewer scopes is held to them.
+	limited, _ := sc.GenerateKeypair()
+	_, err = r.store.Add(sc.ClientID(limited.Public), limited.Public, "viewer", []string{peer.ScopeView})
+	must(t, err)
+	c, err = r.dial(limited, "KK")
 	must(t, err)
 	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, nil, nil))
 	if err := c.Call(r.ctx, wire.MethodClaudeSpawn, wire.ClaudeSpawnParams{Cwd: "work"}, nil); code(err) != peer.CodeForbidden {
@@ -243,9 +264,21 @@ func TestAnUnapprovedKeyGetsNothing(t *testing.T) {
 	}
 }
 
+// A machine that is not enrolled to an account trusts nobody.
+func TestAnUnenrolledMachineTrustsNobody(t *testing.T) {
+	r := start(t)
+	r.table.Owner = ""
+	key, _ := sc.GenerateKeypair()
+	c, err := r.dial(key, "IK")
+	must(t, err)
+	if err := c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": tokenFor("", key)}, nil); err == nil {
+		t.Fatal("a machine with no owner trusted a browser")
+	}
+}
+
 func TestWrongKeysAndTamperingAreRefused(t *testing.T) {
 	r := start(t)
-	key := r.pair(peer.AllScopes)
+	key := r.signIn()
 	wrong, _ := sc.GenerateKeypair()
 
 	for _, pattern := range []string{"IK", "KK"} {
@@ -280,7 +313,7 @@ func TestWrongKeysAndTamperingAreRefused(t *testing.T) {
 		t.Fatalf("replayed record: %v", c.Err())
 	}
 
-	// Revoking on the host closes the live channel and refuses the next one.
+	// Forgetting a browser on the host closes its live channel and its stored key stops working.
 	c, err = r.dial(key, "KK")
 	must(t, err)
 	must(t, c.Call(r.ctx, peer.MethodHostInfo, nil, nil))

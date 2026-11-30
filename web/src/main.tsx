@@ -3,12 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import './index.css'
-import { App, takePairingFromUrl } from './App'
+import { App } from './App'
 import { LoginPage } from './pages/LoginPage'
 import { initAuth } from './auth'
-
-// First, before anything else runs: a pairing link's secret leaves the address bar.
-takePairingFromUrl()
 
 const root = createRoot(document.getElementById('root')!)
 

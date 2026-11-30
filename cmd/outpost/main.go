@@ -27,6 +27,7 @@ func env(key, def string) string {
 func main() {
 	addr := flag.String("addr", env("OUTPOST_ADDR", "127.0.0.1:8080"), "listen address")
 	web := flag.String("web", env("OUTPOST_WEB", ""), "directory of the built web client to serve")
+	downloads := flag.String("downloads", env("OUTPOST_DOWNLOADS", ""), "directory of agent binaries to serve with the install script")
 	dev := flag.Bool("dev", false, "no sign-in: every host and browser is one account (loopback only)")
 	issuer := flag.String("oidc-issuer", env("OUTPOST_OIDC_ISSUER", ""), "OpenID Connect issuer URL")
 	audience := flag.String("oidc-audience", env("OUTPOST_OIDC_AUDIENCE", "outpost"), "audience access tokens must carry")
@@ -76,6 +77,11 @@ func main() {
 		}
 		w.Write([]byte("ok\n"))
 	})
+	if *downloads != "" {
+		inst := server.Installer(*downloads)
+		mux.Handle("GET /install.sh", inst)
+		mux.Handle("GET /download/", inst)
+	}
 	mux.Handle("/", s.Handler())
 	log.Printf("outpost %s listening on %s", version, *addr)
 	log.Fatal((&http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe())

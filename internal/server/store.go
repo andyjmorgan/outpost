@@ -7,11 +7,12 @@ import (
 	"time"
 )
 
-// Device is an enrolled machine. The server knows which account owns it and what it runs, and
-// deliberately not its hostname or user: those are shown from the encrypted channel.
+// Device is an enrolled machine: which account owns it, what to call it, and what it runs.
 type Device struct {
-	ID           string    `json:"hostId"`
-	Owner        string    `json:"-"`
+	ID    string `json:"hostId"`
+	Owner string `json:"-"`
+	// Name is the label the owner chose at enrolment (the hostname unless they said otherwise).
+	Name         string    `json:"name,omitempty"`
 	OS           string    `json:"os,omitempty"`
 	Arch         string    `json:"arch,omitempty"`
 	AgentVersion string    `json:"agentVersion,omitempty"`

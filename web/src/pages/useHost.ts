@@ -5,10 +5,10 @@ import { connect, explain, reasonOf, type HostInfo } from '../outpost/hosts'
 export type HostState =
   | { status: 'connecting' }
   | { status: 'ready'; conn: HostConnection; info: HostInfo }
-  | { status: 'error'; message: string; retrying: boolean }
+  | { status: 'error'; reason: string; message: string; retrying: boolean }
 
 // Reasons that reconnecting cannot fix: the person has to do something on the machine.
-const FINAL = new Set(['unknown_client', 'not_paired', 'revoked', 'host_key_mismatch', 'handshake_failed', 'approval_required'])
+const FINAL = new Set(['not_yours', 'not_trusted', 'host_key_changed', 'host_key_mismatch', 'handshake_failed', 'approval_required', 'signed_out'])
 
 /** The shared encrypted connection to one machine, reopened when it drops. */
 export function useHost(hostId: string): HostState {
@@ -32,7 +32,7 @@ export function useHost(hostId: string): HostState {
     }
     const failed = (reason: string) => {
       const final = FINAL.has(reason)
-      setState({ status: 'error', message: explain(reason), retrying: !final })
+      setState({ status: 'error', reason, message: explain(reason), retrying: !final })
       if (final) return
       timer = setTimeout(attempt, delay)
       delay = Math.min(delay * 2, 15000)

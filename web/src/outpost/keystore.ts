@@ -82,7 +82,7 @@ export function loadIdentity(): Promise<Identity> {
   }))
 }
 
-/** A host this browser has paired with: its id and the key pinned at pairing. */
+/** A machine this browser has connected to: its key, pinned the first time it was seen. */
 export interface PinnedHost {
   hostId: string
   hostKey: string // hex

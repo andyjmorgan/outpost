@@ -3,20 +3,40 @@
 Drive coding sessions on your own machines from a browser, with content
 end-to-end encrypted between the browser and the machine.
 
-Status: early. A browser can pair with a machine, start a Claude Code session on it, prompt
-it and approve tool calls, all through a relay that only sees ciphertext. Sign-in is not built
-yet, so the server only runs in `--dev` mode on a loopback address.
+Status: early, and running. Add a machine with one command, sign in, and start and steer Claude
+Code sessions on it from a browser, through a relay that only sees ciphertext.
 
 ## Layout
 
-- `cmd/outpost`: the server. Hosts dial out to it, browsers connect to it, it relays between them.
-- `cmd/outpost-host`: the host agent. Runs as you, dials out, serves sessions to paired browsers.
-- `internal/securechannel`: the Noise layer (IK to pair, KK once paired) and its record format.
-- `internal/host`: the agent's packages. `peer` holds the host key, approved keys and scopes.
-- `internal/server`: the relay. It holds no keys and has no method it can run on a host.
+- `cmd/outpost`: the server. Machines dial out to it, browsers connect to it, it relays between them.
+- `cmd/outpost-host`: the host agent. Runs as you, dials out, serves sessions to your browsers.
+- `internal/securechannel`: the Noise layer and its record format.
+- `internal/host`: the agent's packages. `peer` holds the host key and the browser keys it trusts.
+- `internal/server`: the relay, sign-in, enrolment and the installer. It holds no content keys.
 - `internal/client`: reference client in Go, the same contract the browser speaks.
 - `web`: the browser client (React). `web/src/outpost` is the encrypted transport.
 - `wire/host.openrpc.json`: the application wire contract.
+
+## How trust works
+
+There is no pairing step. Two sign-ins do everything.
+
+1. A machine runs `outpost-host enrol` and signs in (device flow). It now knows which account
+   owns it, and the server will route to it for that account.
+2. A browser signs in. The request carries a fingerprint of the browser's own key as the
+   OpenID Connect nonce, so the identity token that comes back says "this account, on this key".
+3. The first time that browser opens a machine, it shows the machine that token inside a Noise
+   handshake. The machine checks the issuer's signature itself, that the token is for its
+   owner, and that it was issued for exactly the key in the handshake. Then it remembers the key.
+4. Later connections are a mutual-key handshake with no token.
+
+The server relays all of this and cannot produce a token, so it cannot add a browser to a
+machine. It can see who talks to which machine, sizes and timing.
+
+What is taken on trust: the identity provider (whoever can sign in as you reaches your
+machines), and the server for a machine's key on first contact (the browser pins it and refuses
+a different one later). The page's own JavaScript is trusted too: whoever serves the web client
+can change it.
 
 ## Run it locally
 
@@ -24,18 +44,8 @@ yet, so the server only runs in `--dev` mode on a loopback address.
     (cd web && npm install && npm run build)
     bin/outpost --dev --addr 127.0.0.1:8080 --web web/dist
     bin/outpost-host run --insecure-no-auth --hub ws://127.0.0.1:8080/api/v1/hosts/connect
-    bin/outpost-host pair --web http://127.0.0.1:8080     # open the link it prints
 
-`outpost-host peers` lists paired browsers; `peers revoke <id>` removes one.
-
-## Trust model in one paragraph
-
-A pairing link carries the host's public key and a single-use token in its URL fragment, which
-browsers never send to a server. The browser pins that key and proves the token to the host
-inside a Noise handshake; the host then stores the browser's key with a set of scopes. Every
-later connection is a mutual-key handshake. The server routes frames and can see who talks to
-which machine, sizes and timing. It cannot read content, forge it, or run anything on a host.
-The page's own JavaScript is still trusted: whoever serves the web client can change it.
+Then open http://127.0.0.1:8080. `outpost-host browsers` lists the browsers a machine trusts.
 
 ## Origin
 

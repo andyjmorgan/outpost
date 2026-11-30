@@ -3,6 +3,9 @@ package peer
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -20,9 +23,13 @@ import (
 
 // Methods a channel answers itself, before the router.
 const (
-	// MethodPairClaim spends a pairing token: the only call an unapproved key may make.
-	MethodPairClaim = "pair.claim"
-	// MethodHostInfo tells a paired client who it is talking to and what it may do.
+	// MethodAuthToken presents the owner's identity token: the only call an untrusted key may
+	// make.
+	MethodAuthToken = "auth.token"
+	// MethodHostKey is the notification that tells the control plane this machine's public
+	// key, for browsers to open a channel with.
+	MethodHostKey = "host.key"
+	// MethodHostInfo tells a trusted client who it is talking to and what it may do.
 	MethodHostInfo = "host.info"
 )
 
@@ -43,6 +50,10 @@ type Table struct {
 	Store  *Store
 	// Router is the agent's methods. Clients reach it; the control plane does not.
 	Router *rpc.Router
+	// Owner is the account this machine was enrolled to (the identity provider's subject).
+	Owner string
+	// Verifier checks identity tokens. Without one, or without an Owner, no new key is trusted.
+	Verifier Verifier
 	// Info is the host description host.info returns.
 	Info func() any
 	Logf func(format string, args ...any)
@@ -52,6 +63,36 @@ type Table struct {
 	cancel context.CancelFunc
 	ctx    context.Context
 	peers  map[uint32]*Peer
+}
+
+// Identity is what a verified identity token says.
+type Identity struct {
+	Subject string
+	// Nonce is the value the client put in its sign-in request: the fingerprint of its key.
+	Nonce string
+	Name  string
+}
+
+// Verifier checks that a token was signed by the identity provider, for the web client, and
+// has not expired.
+type Verifier interface {
+	Verify(ctx context.Context, idToken string) (Identity, error)
+}
+
+// DevVerifier is the stand-in for a development server with no identity provider: the token
+// is the key's own nonce, and the account is "dev". It proves nothing and is never used when a
+// machine is enrolled.
+type DevVerifier struct{}
+
+func (DevVerifier) Verify(_ context.Context, token string) (Identity, error) {
+	return Identity{Subject: "dev", Nonce: token, Name: "Development browser"}, nil
+}
+
+// KeyNonce is the nonce a client must sign in with for its key to be trusted: a fingerprint
+// of the key, so a token is only good for the key it was issued for.
+func KeyNonce(pub []byte) string {
+	sum := sha256.Sum256(pub)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 type frame struct {
@@ -139,7 +180,7 @@ func (t *Table) Revoke(clientID string) error {
 	return err
 }
 
-// Notify sends a notification to every paired client holding scope (a login link, say).
+// Notify sends a notification to every trusted client holding scope (a login link, say).
 func (t *Table) Notify(scope, method string, params any) error {
 	t.mu.Lock()
 	peers := make([]*Peer, 0, len(t.peers))
@@ -156,7 +197,7 @@ func (t *Table) Notify(scope, method string, params any) error {
 		}
 	}
 	if !sent {
-		return errors.New("no paired client is connected")
+		return errors.New("no client is connected")
 	}
 	return nil
 }
@@ -305,11 +346,9 @@ func (p *Peer) run(open []byte) string {
 			return sc.ReasonHandshakeFailed
 		}
 		p.rec.Store(known)
-	} else {
-		// An authenticated but unapproved key. It may spend a pairing token and nothing
-		// else; it is also listed for approval by hand.
-		t.Store.AddPending(o.ClientID, p.pub)
 	}
+	// Otherwise this is an authenticated key the machine has not seen. It may present its
+	// owner's identity token and nothing else.
 	msg2, cs1, cs2, err := hs.WriteMessage(nil, nil)
 	if err != nil || cs1 == nil {
 		return sc.ReasonHandshakeFailed
@@ -352,7 +391,7 @@ func (p *Peer) run(open []byte) string {
 		if json.Unmarshal(raw, &msg) != nil || msg.JSONRPC != wire.Version {
 			return sc.ReasonProtocolError
 		}
-		if p.rec.Load() == nil && msg.Method != MethodPairClaim {
+		if p.rec.Load() == nil && msg.Method != MethodAuthToken {
 			return sc.ReasonApprovalRequired
 		}
 		p.ep.Dispatch(&msg)
@@ -382,28 +421,24 @@ func (p *Peer) writeMessage(msg *wire.Message) error {
 
 func (p *Peer) local(msg *wire.Message) bool {
 	switch msg.Method {
-	case MethodPairClaim:
+	case MethodAuthToken:
 		if p.rec.Load() != nil {
-			p.ep.Answer(msg, nil, wire.Errorf(wire.CodeConflict, "this client is already paired"))
+			p.ep.Answer(msg, map[string]any{"clientId": p.clientID, "scopes": p.rec.Load().Scopes}, nil)
 			return true
 		}
 		var params struct {
-			Token string `json:"token"`
-			Name  string `json:"name"`
+			IDToken string `json:"idToken"`
 		}
 		_ = json.Unmarshal(msg.Params, &params)
-		if len(params.Name) > 80 {
-			params.Name = params.Name[:80]
-		}
-		rec, err := p.t.Store.Claim(params.Token, p.clientID, p.pub, params.Name)
+		rec, err := p.trust(params.IDToken)
 		if err != nil {
-			p.t.logf("pairing refused for client %s", p.clientID)
-			p.ep.Answer(msg, nil, wire.Errorf(CodeForbidden, "pairing token is not valid"))
-			p.close(sc.ReasonPairingFailed)
+			p.t.logf("client %s was not trusted: %v", p.clientID, err)
+			p.ep.Answer(msg, nil, wire.Errorf(CodeForbidden, "%s", err.Error()))
+			p.close(sc.ReasonNotTrusted)
 			return true
 		}
 		p.rec.Store(rec)
-		p.t.logf("paired client %s (%s) with scopes %v", p.clientID, rec.Name, rec.Scopes)
+		p.t.logf("trusted client %s (%s)", p.clientID, rec.Name)
 		p.ep.Answer(msg, map[string]any{"clientId": rec.ClientID, "scopes": rec.Scopes}, nil)
 		return true
 	case MethodHostInfo:
@@ -421,10 +456,38 @@ func (p *Peer) local(msg *wire.Message) bool {
 	return false
 }
 
+// trust decides whether this channel's key belongs to the machine's owner. The key itself was
+// proven by the handshake; the token proves who holds it. Three things must line up: the
+// identity provider signed the token, it names the account this machine is enrolled to, and
+// it was issued for exactly this key.
+func (p *Peer) trust(idToken string) (*Record, error) {
+	t := p.t
+	if t.Verifier == nil || t.Owner == "" {
+		return nil, errors.New("this machine is not enrolled to an account")
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, 15*time.Second)
+	defer cancel()
+	id, err := t.Verifier.Verify(ctx, idToken)
+	if err != nil {
+		return nil, errors.New("the sign-in token is not valid")
+	}
+	if id.Subject != t.Owner {
+		return nil, errors.New("this machine belongs to another account")
+	}
+	if subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(KeyNonce(p.pub))) != 1 {
+		return nil, errors.New("the sign-in token was not issued for this browser")
+	}
+	name := id.Name
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	return t.Store.Add(p.clientID, p.pub, name, AllScopes)
+}
+
 func (p *Peer) allow(method string) error {
 	rec := p.rec.Load()
 	if rec == nil {
-		return wire.Errorf(CodeForbidden, "this client is not paired")
+		return wire.Errorf(CodeForbidden, "this client is not trusted yet")
 	}
 	if scope := ScopeFor(method); !rec.Has(scope) {
 		return wire.Errorf(CodeForbidden, "this client's key lacks the %q scope that %s needs", scope, method)

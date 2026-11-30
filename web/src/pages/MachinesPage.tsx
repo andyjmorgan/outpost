@@ -1,161 +1,178 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Link2, Server } from 'lucide-react'
+import { Check, Copy, Plus, Server } from 'lucide-react'
+import { toast } from 'sonner'
 import { PageHeader } from '../components/PageHeader'
 import { Cell, ListBar, ListCard, ListEmpty, ListHead, ListRow, ListRows, Primary } from '../components/ListCard'
 import { IconTile } from '../components/IconTile'
 import { StatusPill } from '../components/StatusPill'
 import { Callout } from '../components/Callout'
-import { FormField } from '../components/FormField'
 import { Button } from '../ui/components/button'
-import { Input } from '../ui/components/input'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { listRelayHosts, parsePairing, type Pairing, type RelayHost } from '../outpost/hosts'
-import { pinnedHosts, type PinnedHost } from '../outpost/keystore'
+import { listRelayHosts, type RelayHost } from '../outpost/hosts'
+import { pinnedHosts } from '../outpost/keystore'
 import { relativeTime, absoluteTime } from '../lib'
 
-const COLS = 'minmax(0,1.6fr) 130px 150px minmax(0,1fr)'
+const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px'
 
-interface Row {
-  hostId: string
-  name: string
-  paired?: PinnedHost
-  relay?: RelayHost
+interface Row extends RelayHost {
+  label: string
 }
 
-export function MachinesPage({ onPair }: { onPair: (p: Pairing) => void }) {
+const systems: Record<string, string> = { linux: 'Linux', darwin: 'macOS', windows: 'Windows' }
+const system = (r: RelayHost) => (r.os ? `${systems[r.os] ?? r.os} · ${r.arch}` : '—')
+
+export function MachinesPage() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const seen = useRef<Set<string> | null>(null)
   const navigate = useNavigate()
 
   useEffect(() => {
     let live = true
     const load = async () => {
       try {
-        const [pinned, relay] = await Promise.all([pinnedHosts(), listRelayHosts()])
+        const [relay, pinned] = await Promise.all([listRelayHosts(), pinnedHosts()])
         if (!live) return
-        const byId = new Map<string, Row>()
-        for (const p of pinned) byId.set(p.hostId, { hostId: p.hostId, name: p.name, paired: p })
-        for (const r of relay) byId.set(r.hostId, { ...(byId.get(r.hostId) ?? { hostId: r.hostId, name: r.hostId }), relay: r })
-        setRows([...byId.values()].sort((a, b) => a.name.localeCompare(b.name)))
+        // A machine's own name for itself, learned over the encrypted channel, wins over the
+        // label it enrolled with.
+        const local = new Map(pinned.map((p) => [p.hostId, p.name]))
+        const next = relay
+          .map((r) => ({ ...r, label: local.get(r.hostId) || r.name || 'Unnamed machine' }))
+          .sort((a, b) => Number(b.online) - Number(a.online) || a.label.localeCompare(b.label))
+        // A machine that enrols while this page is open simply appears. Say so, once.
+        if (seen.current) {
+          for (const r of next) {
+            if (!seen.current.has(r.hostId)) {
+              toast.success(`${r.label} was added`)
+              setAdding(false)
+            }
+          }
+        }
+        seen.current = new Set(next.map((r) => r.hostId))
+        setRows(next)
         setError(null)
       } catch (e) {
         if (live) setError((e as Error).message)
       }
     }
     void load()
-    const timer = setInterval(load, 5000)
+    const timer = setInterval(load, 4000)
     return () => {
       live = false
       clearInterval(timer)
     }
   }, [])
 
+  const online = rows?.filter((r) => r.online).length ?? 0
   return (
     <>
       <PageHeader
         title="Machines"
-        description="Your computers running the Outpost agent. Pair this browser with one to start and steer coding sessions on it."
+        description="Your computers. Open one to start a coding session on it, or pick up one that is already running."
         actions={
           <Button variant="primary" onClick={() => setAdding(true)}>
-            <Link2 /> Pair a machine
+            <Plus /> Add a machine
           </Button>
         }
       />
-      {error && <Callout tone="danger">Could not load machines: {error}</Callout>}
+      {error && <Callout tone="danger">Your machines could not be loaded. Trying again.</Callout>}
       <ListCard>
         <ListBar>
-          <span>{rows ? `${rows.length} ${rows.length === 1 ? 'machine' : 'machines'}` : 'Loading…'}</span>
+          <span>{rows ? (rows.length === 0 ? 'No machines' : `${online} of ${rows.length} online`) : 'Loading…'}</span>
         </ListBar>
         <ListHead cols={COLS}>
           <span>Machine</span>
           <span>Status</span>
-          <span>This browser</span>
-          <span>Agent</span>
+          <span>System</span>
+          <span>Added</span>
         </ListHead>
         <ListRows>
           {rows?.length === 0 && (
             <ListEmpty
               icon={Server}
-              title="No machines yet"
-              hint={
-                <>
-                  Install the agent on a computer and run <span className="font-mono text-xs">outpost-host enrol</span>, then{' '}
-                  <span className="font-mono text-xs">outpost-host pair</span> and open the link it prints.
-                </>
+              title="Add your first machine"
+              hint="One command on the computer you want to reach. It appears here as soon as it is done."
+              action={
+                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                  Show me how
+                </Button>
               }
             />
           )}
           {rows?.map((row) => (
-            <ListRow key={row.hostId} cols={COLS} onClick={row.paired ? () => navigate(`/machines/${encodeURIComponent(row.hostId)}`) : undefined}>
+            <ListRow key={row.hostId} cols={COLS} onClick={() => navigate(`/machines/${encodeURIComponent(row.hostId)}`)}>
               <div className="flex min-w-0 items-center gap-3">
-                <IconTile icon={Server} tone={row.relay?.online ? 'accent' : 'muted'} />
-                <Primary title={row.name} subtitle={row.paired ? row.hostId : undefined} mono={!row.paired} />
+                <IconTile icon={Server} tone={row.online ? 'accent' : 'muted'} />
+                <Primary title={row.label} subtitle={row.agentVersion ? `Agent ${row.agentVersion}` : undefined} />
               </div>
               <Cell label="Status">
-                <StatusPill tone={row.relay?.online ? 'success' : 'muted'}>{row.relay?.online ? 'Online' : 'Offline'}</StatusPill>
+                <StatusPill tone={row.online ? 'success' : 'muted'}>{row.online ? 'Online' : 'Offline'}</StatusPill>
               </Cell>
-              <Cell label="This browser">
-                {row.paired ? (
-                  <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(row.paired.pairedAt)}>
-                    paired {relativeTime(row.paired.pairedAt)}
-                  </span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">Not paired</span>
-                )}
+              <Cell label="System">
+                <span className="text-sm text-muted-foreground">{system(row)}</span>
               </Cell>
-              <Cell label="Agent">
-                <span className="font-mono text-xs text-muted-foreground">
-                  {row.relay?.agentVersion ? `${row.relay.agentVersion} · ${row.relay.os}/${row.relay.arch}` : '—'}
+              <Cell label="Added">
+                <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(row.enrolledAt)}>
+                  {relativeTime(row.enrolledAt)}
                 </span>
               </Cell>
             </ListRow>
           ))}
         </ListRows>
       </ListCard>
-      {adding && <AddDialog onClose={() => setAdding(false)} onPair={onPair} />}
+      {adding && <AddMachineDialog onClose={() => setAdding(false)} />}
     </>
   )
 }
 
-function AddDialog({ onClose, onPair }: { onClose: () => void; onPair: (p: Pairing) => void }) {
-  const [link, setLink] = useState('')
-  const hash = link.includes('#') ? link.slice(link.indexOf('#')) : ''
-  const pairing = parsePairing(hash.trim())
+function AddMachineDialog({ onClose }: { onClose: () => void }) {
+  const command = `curl -fsSL ${location.origin}/install.sh | sh`
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.error('Could not copy. Select the command and copy it by hand.')
+    }
+  }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <form
-          className="contents"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!pairing) return
-            onClose()
-            onPair(pairing)
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Pair a machine</DialogTitle>
-            <DialogDescription>Access is granted on the machine itself, never from here.</DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            <p className="text-sm leading-6 text-muted-foreground">On the machine you want to reach, run:</p>
-            <pre className="rounded-lg bg-code px-3 py-2.5 font-mono text-xs text-code-foreground">outpost-host pair</pre>
-            <FormField label="Pairing link" hint="Opening the link in this browser does the same thing. It works once.">
-              <Input autoFocus className="font-mono text-xs" placeholder="https://…/#pair=…" value={link} onChange={(e) => setLink(e.target.value)} />
-            </FormField>
-            {link.trim() !== '' && !pairing && <Callout tone="warning">That does not look like a pairing link.</Callout>}
-          </DialogBody>
-          <DialogFooter>
-            <Button variant="outline" onClick={onClose}>
-              Cancel
+      <DialogContent onOpenAutoFocus={(e) => e.preventDefault()}>
+        <DialogHeader>
+          <DialogTitle>Add a machine</DialogTitle>
+          <DialogDescription>Run this in a terminal on the computer you want to reach.</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <div className="flex items-center gap-2 rounded-lg bg-code py-1.5 pl-3 pr-1.5">
+            <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-code-foreground">{command}</code>
+            <Button variant="ghost" size="iconSm" onClick={copy} aria-label="Copy the command" title="Copy">
+              {copied ? <Check className="text-success" /> : <Copy />}
             </Button>
-            <Button variant="primary" type="submit" disabled={!pairing}>
-              Continue
-            </Button>
-          </DialogFooter>
-        </form>
+          </div>
+          <ol className="space-y-2 text-sm leading-6 text-muted-foreground">
+            <li>
+              <span className="font-semibold text-foreground">1.</span> It installs the Outpost agent for your user. No administrator rights are needed.
+            </li>
+            <li>
+              <span className="font-semibold text-foreground">2.</span> It shows a link. Open it and sign in, to confirm the machine is yours.
+            </li>
+            <li>
+              <span className="font-semibold text-foreground">3.</span> The machine appears in this list, ready to use.
+            </li>
+          </ol>
+          <p className="text-xs leading-5 text-faint-foreground">
+            Works on macOS and Linux. Sessions stay encrypted between your browser and the machine; this server passes them along and cannot read them.
+          </p>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Done
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

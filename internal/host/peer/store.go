@@ -1,16 +1,13 @@
 // Package peer is the host's side of clients' encrypted channels: the host's Noise identity,
-// the list of client keys this machine has approved, pairing, and the table that turns the
-// relay socket's opaque frames into one JSON-RPC endpoint per client.
+// the client keys this machine trusts, and the table that turns the relay socket's opaque
+// frames into one JSON-RPC endpoint per client.
 //
-// Approval lives here, on the machine. A sign-in to the control plane lets a client reach this
-// host's socket; only a key in this store lets it read or run anything.
+// Trust is decided here, on the machine. A client key is trusted when its owner proves, with a
+// token signed by the identity provider and bound to that key, that they are the account this
+// machine was enrolled to. The control plane relays the proof and cannot make one.
 package peer
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -50,23 +47,8 @@ type Record struct {
 // Has reports whether the key holds scope.
 func (r *Record) Has(scope string) bool { return slices.Contains(r.Scopes, scope) }
 
-// Pending is a key that completed a handshake but is not approved.
-type Pending struct {
-	ClientID  string    `json:"clientId"`
-	PublicKey string    `json:"publicKey"`
-	SeenAt    time.Time `json:"seenAt"`
-}
-
-type pairingToken struct {
-	Hash      string    `json:"hash"` // sha256 of the token; the token itself is never stored
-	Scopes    []string  `json:"scopes"`
-	ExpiresAt time.Time `json:"expiresAt"`
-}
-
 type state struct {
-	Peers   []*Record      `json:"peers"`
-	Pending []*Pending     `json:"pending,omitempty"`
-	Tokens  []pairingToken `json:"pairingTokens,omitempty"`
+	Peers []*Record `json:"peers"`
 }
 
 // Store keeps the host key and the approved keys under Dir (peers.json and noise.json, both
@@ -79,11 +61,6 @@ type Store struct {
 	mem state
 	key *noise.DHKey
 }
-
-// ErrBadToken: the pairing token is unknown, used or expired.
-var ErrBadToken = errors.New("pairing token is not valid")
-
-const maxPending = 32
 
 func (s *Store) update(fn func(st *state) error) error {
 	s.mu.Lock()
@@ -217,103 +194,32 @@ func (s *Store) Lookup(clientID string) *Record {
 	return out
 }
 
-// List returns the approved and the pending keys.
-func (s *Store) List() (peers []Record, pending []Pending) {
+// List returns the trusted keys.
+func (s *Store) List() (peers []Record) {
 	_ = s.update(func(st *state) error {
 		for _, r := range st.Peers {
 			peers = append(peers, *r)
-		}
-		for _, p := range st.Pending {
-			pending = append(pending, *p)
 		}
 		return nil
 	})
 	return
 }
 
-// NewToken mints a single-use pairing token. Only its hash is stored.
-func (s *Store) NewToken(scopes []string, ttl time.Duration) (string, error) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
-	sum := sha256.Sum256([]byte(token))
+// Add trusts a client key (again replaces the earlier record).
+func (s *Store) Add(clientID string, pub []byte, name string, scopes []string) (*Record, error) {
+	var rec Record
 	err := s.update(func(st *state) error {
-		now := time.Now()
-		st.Tokens = slices.DeleteFunc(st.Tokens, func(t pairingToken) bool { return now.After(t.ExpiresAt) })
-		st.Tokens = append(st.Tokens, pairingToken{Hash: hex.EncodeToString(sum[:]), Scopes: scopes, ExpiresAt: now.Add(ttl).UTC()})
+		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
+		r := &Record{ClientID: clientID, PublicKey: hex.EncodeToString(pub), Name: name, Scopes: scopes, AddedAt: time.Now().UTC()}
+		st.Peers = append(st.Peers, r)
+		rec = *r
 		return nil
 	})
-	return token, err
+	return &rec, err
 }
 
-func approve(st *state, clientID string, pub []byte, name string, scopes []string) *Record {
-	st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
-	st.Pending = slices.DeleteFunc(st.Pending, func(p *Pending) bool { return p.ClientID == clientID })
-	rec := &Record{ClientID: clientID, PublicKey: hex.EncodeToString(pub), Name: name, Scopes: scopes, AddedAt: time.Now().UTC()}
-	st.Peers = append(st.Peers, rec)
-	return rec
-}
-
-// Claim spends a pairing token and approves the key that presented it. The key has already
-// been authenticated by the handshake; the token is what proves the person at the client is
-// the person at this machine.
-func (s *Store) Claim(token, clientID string, pub []byte, name string) (*Record, error) {
-	sum := sha256.Sum256([]byte(token))
-	want := hex.EncodeToString(sum[:])
-	var rec *Record
-	err := s.update(func(st *state) error {
-		for i, t := range st.Tokens {
-			if subtle.ConstantTimeCompare([]byte(t.Hash), []byte(want)) != 1 {
-				continue
-			}
-			st.Tokens = slices.Delete(st.Tokens, i, i+1) // spent either way
-			if time.Now().After(t.ExpiresAt) {
-				return ErrBadToken
-			}
-			cp := *approve(st, clientID, pub, name, t.Scopes)
-			rec = &cp
-			return nil
-		}
-		return ErrBadToken
-	})
-	if rec == nil && err == nil {
-		err = ErrBadToken
-	}
-	return rec, err
-}
-
-// AddPending records a key that asked to pair, for approval by hand.
-func (s *Store) AddPending(clientID string, pub []byte) {
-	_ = s.update(func(st *state) error {
-		st.Pending = slices.DeleteFunc(st.Pending, func(p *Pending) bool { return p.ClientID == clientID })
-		st.Pending = append(st.Pending, &Pending{ClientID: clientID, PublicKey: hex.EncodeToString(pub), SeenAt: time.Now().UTC()})
-		if len(st.Pending) > maxPending {
-			st.Pending = st.Pending[len(st.Pending)-maxPending:]
-		}
-		return nil
-	})
-}
-
-// Approve moves a pending key to the approved list.
-func (s *Store) Approve(clientID, name string, scopes []string) error {
-	return s.update(func(st *state) error {
-		for _, p := range st.Pending {
-			if p.ClientID == clientID {
-				pub, err := hex.DecodeString(p.PublicKey)
-				if err != nil {
-					return err
-				}
-				approve(st, clientID, pub, name, scopes)
-				return nil
-			}
-		}
-		return errors.New("no pending client with that id")
-	})
-}
-
-// Revoke removes an approved key; it reports whether there was one.
+// Revoke forgets a client key and reports whether there was one. The same browser is trusted
+// again the next time its owner signs in on it: this ends a session, it does not ban a key.
 func (s *Store) Revoke(clientID string) (bool, error) {
 	found := false
 	err := s.update(func(st *state) error {

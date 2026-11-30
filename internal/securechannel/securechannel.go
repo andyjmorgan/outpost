@@ -29,7 +29,7 @@ const (
 const (
 	ReasonUnknownClient    = "unknown_client"
 	ReasonApprovalRequired = "approval_required"
-	ReasonPairingFailed    = "pairing_failed"
+	ReasonNotTrusted       = "not_trusted"
 	ReasonHandshakeFailed  = "handshake_failed"
 	ReasonDecryptFailed    = "decrypt_failed"
 	ReasonProtocolError    = "protocol_error"

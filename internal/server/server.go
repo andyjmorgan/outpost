@@ -85,6 +85,7 @@ type hostConn struct {
 	ws          *websocket.Conn
 	wmu         sync.Mutex
 	hello       atomic.Pointer[safeHello]
+	key         atomic.Pointer[string] // the machine's Noise public key (hex), as it announced it
 	connectedAt time.Time
 
 	mu      sync.Mutex
@@ -169,6 +170,8 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 		Device
 		Online      bool       `json:"online"`
 		ConnectedAt *time.Time `json:"connectedAt,omitempty"`
+		// HostKey is the key the machine announced. Browsers pin it the first time they see it.
+		HostKey string `json:"hostKey,omitempty"`
 	}
 	rows := make([]row, 0, len(devices))
 	s.mu.Lock()
@@ -176,6 +179,13 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 		rw := row{Device: d}
 		if h := s.hosts[d.ID]; h != nil && h.owner == owner {
 			rw.Online, rw.ConnectedAt = true, &h.connectedAt
+			if k := h.key.Load(); k != nil {
+				rw.HostKey = *k
+			}
+			// What the agent reports now is fresher than what it enrolled with.
+			if hello := h.hello.Load(); hello != nil {
+				rw.OS, rw.Arch, rw.AgentVersion = hello.OS, hello.Arch, hello.AgentVersion
+			}
 		}
 		rows = append(rows, rw)
 	}
@@ -197,7 +207,7 @@ func validDeviceID(id string) bool {
 }
 
 // enrolDevice is what `outpost-host enrol` calls after the device sign-in: it ties the machine's
-// id to the signed-in account. Anything the agent sends beyond id, OS and version is ignored.
+// id to the signed-in account, with the name the owner will see it under.
 func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
 	if err != nil {
@@ -206,6 +216,7 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		DeviceID     string `json:"deviceId"`
+		Name         string `json:"name"`
 		OS           string `json:"os"`
 		Arch         string `json:"arch"`
 		AgentVersion string `json:"agentVersion"`
@@ -215,7 +226,8 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clip := func(v string) string { return v[:min(len(v), 64)] }
-	err = s.Devices.Enrol(r.Context(), Device{ID: body.DeviceID, Owner: owner, OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion)})
+	err = s.Devices.Enrol(r.Context(), Device{ID: body.DeviceID, Owner: owner, Name: clip(strings.TrimSpace(body.Name)),
+		OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion)})
 	switch {
 	case errors.Is(err, ErrOtherOwner):
 		http.Error(w, "this device id belongs to another account", http.StatusConflict)
@@ -223,7 +235,11 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		s.logf("enrolling a device: %v", err)
 		http.Error(w, "storage error", http.StatusInternalServerError)
 	default:
-		writeJSON(w, map[string]string{"deviceId": body.DeviceID, "name": body.DeviceID})
+		name := clip(strings.TrimSpace(body.Name))
+		if name == "" {
+			name = body.DeviceID
+		}
+		writeJSON(w, map[string]string{"deviceId": body.DeviceID, "name": name})
 	}
 }
 
@@ -469,6 +485,13 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		var hello safeHello
 		if json.Unmarshal(msg.Params, &hello) == nil {
 			h.hello.Store(&hello)
+		}
+	case "host.key":
+		var p struct {
+			PublicKey string `json:"publicKey"`
+		}
+		if json.Unmarshal(msg.Params, &p) == nil && len(p.PublicKey) == 64 {
+			h.key.Store(&p.PublicKey)
 		}
 	case wire.MethodHostPing:
 		if msg.IsRequest() {

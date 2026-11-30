@@ -1,7 +1,7 @@
 // Drives the built web client in real browsers against the real server and host agent, with a
 // fake `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -29,7 +29,6 @@ procs.push(
   spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env', '--no-open-url'], { env, stdio: 'ignore' }),
 )
 await new Promise((r) => setTimeout(r, 1500))
-const pairLink = () => /https?:\/\/\S+#pair=\S+/.exec(execFileSync(join(root, 'bin/outpost-host'), ['pair', '--web', base], { env }).toString())[0]
 
 let failed = 0
 for (const engine of engines) {
@@ -44,21 +43,19 @@ for (const engine of engines) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`) }))
   try {
-    // Before pairing: the machine is listed as online, and this browser has no way in.
+    // The machine is simply there. Opening it sets up the secure channel with nothing to do.
     await page.goto(base + '/')
-    await page.getByText('Not paired').waitFor()
-    ok('an unpaired machine is listed, not openable', true)
-    await shot('1-machines-unpaired')
-
-    // The link's fragment leaves the address bar before anything else happens.
-    await page.goto(pairLink())
-    await page.getByRole('heading', { name: 'Pair this browser' }).waitFor()
-    ok('pairing secret removed from the URL', !page.url().includes('pair='), page.url())
-    await shot('2-pair-dialog')
-    await page.getByRole('button', { name: 'Pair', exact: true }).click()
+    await page.getByText('1 of 1 online').waitFor()
+    await shot('1-machines')
+    await page.getByRole('button', { name: 'Add a machine' }).click()
+    await page.getByText(`curl -fsSL ${base}/install.sh | sh`).waitFor()
+    ok('adding a machine is one command', true)
+    await shot('2-add-machine')
+    await page.getByRole('button', { name: 'Done' }).click()
+    await page.getByText('Online', { exact: true }).click()
     await page.getByRole('button', { name: 'New session' }).waitFor()
-    await page.getByText(/\d+ Claude sessions?/).waitFor()
-    ok('paired and connected to the machine', /\/machines\/dev-/.test(page.url()))
+    await page.getByText(/\d+ sessions?/).waitFor()
+    ok('opening a machine connects with no extra step', /\/machines\/dev-/.test(page.url()))
     await shot('3-machine')
 
     await page.getByRole('button', { name: 'New session' }).click()
@@ -89,11 +86,14 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message Claude…').waitFor()
     await page.getByText('Idle').or(page.getByText('Working')).first().waitFor()
     ok('reload reconnects with the stored key', true)
+    await page.goto(base + '/machines')
+    await page.getByText(/^(?!Unnamed).+/).first().waitFor()
+    ok('the list shows the machine by name, never an id', !(await page.locator('main').innerText()).includes('dev-'))
 
     if (shots) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'light'))
       await page.goto(base + '/machines')
-      await page.getByText('Online').waitFor()
+      await page.getByText('Online', { exact: true }).waitFor()
       await shot('6-machines-light')
       await page.setViewportSize({ width: 420, height: 800 })
       await shot('7-machines-420')

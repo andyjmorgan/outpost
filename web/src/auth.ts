@@ -1,10 +1,13 @@
 // Sign-in. The server says who the identity provider is; the browser does the OpenID Connect
 // code flow with PKCE against it and sends the resulting access token as a bearer.
 //
-// Signing in gets this browser onto the relay as you. It does not let it read a machine: that
-// takes the separate pairing, which the identity provider and the server are no part of.
+// The sign-in is also what makes your machines trust this browser. The request carries a
+// fingerprint of this browser's key (the OpenID Connect nonce), so the identity token that
+// comes back says "this account, on this key". A machine checks that token itself; the Outpost
+// server only carries it.
 
 import { User, UserManager, WebStorageStateStore } from 'oidc-client-ts'
+import { loadIdentity } from './outpost/keystore'
 
 export interface Me {
   name?: string
@@ -71,9 +74,46 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
 
 export const isDev = () => dev
 
+/** The fingerprint of this browser's key that a sign-in is bound to. */
+export async function keyNonce(): Promise<string> {
+  const pub = (await loadIdentity()).pub
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', pub as BufferSource))
+  return btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
 /** Starts a sign-in; `idp` picks a provider on the identity provider's side (kc_idp_hint). */
-export function login(returnTo?: string, idp?: string) {
-  void manager?.signinRedirect({ state: { returnTo: returnTo ?? location.pathname }, extraQueryParams: idp ? { kc_idp_hint: idp } : {} })
+export async function login(returnTo?: string, idp?: string) {
+  await manager?.signinRedirect({
+    nonce: await keyNonce(),
+    state: { returnTo: returnTo ?? location.pathname + location.search },
+    extraQueryParams: idp ? { kc_idp_hint: idp } : {},
+  })
+}
+
+function claims(jwt: string): { nonce?: string; exp?: number } {
+  try {
+    return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * The identity token a machine will accept from this browser: issued for this browser's key and
+ * not about to expire. When the current one will not do, this signs in again. With a live
+ * session at the identity provider that is a redirect there and straight back, with nothing to
+ * type; the promise then never resolves because the page is leaving.
+ */
+export async function identityToken(): Promise<string> {
+  const nonce = await keyNonce()
+  if (dev) return nonce
+  const good = (u: User | null) => {
+    const c = u?.id_token ? claims(u.id_token) : {}
+    return !!u?.id_token && c.nonce === nonce && (c.exp ?? 0) * 1000 > Date.now() + 20_000
+  }
+  if (good(user)) return user!.id_token!
+  await login()
+  return new Promise<string>(() => {})
 }
 
 export function logout() {

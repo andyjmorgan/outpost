@@ -11,6 +11,7 @@ import { Button } from '../ui/components/button'
 import { Input, inputClassName } from '../ui/components/input'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { absoluteTime, relativeTime } from '../lib'
+import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
 import { useHost } from './useHost'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
@@ -42,6 +43,14 @@ export function MachinePage() {
   const navigate = useNavigate()
   const [sessions, setSessions] = useState<Session[] | null>(null)
   const [creating, setCreating] = useState(false)
+  const [label, setLabel] = useState('')
+  useEffect(() => {
+    // The name to show while the secure connection is still being set up.
+    listRelayHosts().then(
+      (hosts) => setLabel(hosts.find((h) => h.hostId === hostId)?.name ?? ''),
+      () => {},
+    )
+  }, [hostId])
   const conn = host.status === 'ready' ? host.conn : null
 
   const load = useCallback(async () => {
@@ -67,11 +76,13 @@ export function MachinePage() {
     <>
       <BackLink to="/machines">Machines</BackLink>
       <PageHeader
-        title={h?.hostname ?? hostId}
+        title={h?.hostname ?? (label || 'Machine')}
         description={
           h
-            ? `${h.user}@${h.hostname} · ${h.os}/${h.arch} · Claude Code ${h.claude?.version ?? 'not found'} · agent ${h.agentVersion}`
-            : 'Opening an encrypted connection to this machine.'
+            ? `Signed in as ${h.user}. ${h.claude?.version ? `Claude Code ${h.claude.version.replace(/ \(.*\)$/, '')}` : 'Claude Code is not installed'}.`
+            : host.status === 'connecting'
+              ? 'Setting up a secure connection…'
+              : ' '
         }
         actions={
           <Button variant="primary" disabled={!canSteer} onClick={() => setCreating(true)}>
@@ -79,7 +90,27 @@ export function MachinePage() {
           </Button>
         }
       />
-      {host.status === 'error' && (
+      {host.status === 'error' && host.reason === 'host_key_changed' && (
+        <Callout tone="danger">
+          <p className="font-semibold">This machine’s identity has changed</p>
+          <p className="mt-1 text-muted-foreground">
+            It is using a different key than the last time this browser connected. That is expected if you reinstalled the agent on it. If you did not,
+            do not continue.
+          </p>
+          <Button
+            variant="danger"
+            size="sm"
+            className="mt-3"
+            onClick={async () => {
+              await acceptNewKey(hostId)
+              location.reload()
+            }}
+          >
+            I reinstalled it, connect anyway
+          </Button>
+        </Callout>
+      )}
+      {host.status === 'error' && host.reason !== 'host_key_changed' && (
         <Callout tone={host.retrying ? 'warning' : 'danger'}>
           {host.message} {host.retrying && 'Trying again.'}
         </Callout>
@@ -87,7 +118,13 @@ export function MachinePage() {
       {info && !canSteer && <Callout tone="info">This browser can view this machine but not start or steer sessions.</Callout>}
       <ListCard>
         <ListBar>
-          <span>{sessions ? `${sessions.length} Claude ${sessions.length === 1 ? 'session' : 'sessions'}` : host.status === 'ready' ? 'Loading…' : 'Not connected'}</span>
+          <span>
+            {sessions
+              ? `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}`
+              : host.status === 'error' && !host.retrying
+                ? 'Not connected'
+                : 'Connecting…'}
+          </span>
         </ListBar>
         <ListHead cols={COLS}>
           <span>Session</span>

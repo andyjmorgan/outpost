@@ -72,13 +72,13 @@ export function LoginPage() {
                 className="size-12 px-0"
                 title={`Sign in with ${provider.name}`}
                 aria-label={`Sign in with ${provider.name}`}
-                onClick={() => login(returnTo, provider.id)}
+                onClick={() => void login(returnTo, provider.id)}
               >
                 <provider.icon className="!size-6" />
               </Button>
             ))}
           </div>
-          <Button variant="ghost" size="sm" className="text-sm" onClick={() => login(returnTo)}>
+          <Button variant="ghost" size="sm" className="text-sm" onClick={() => void login(returnTo)}>
             Sign in with a username and password
           </Button>
         </div>

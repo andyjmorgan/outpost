@@ -237,10 +237,13 @@ func Revoke(ctx context.Context, client *http.Client, ep Endpoints, clientID, re
 
 // Registration is the body of POST /api/v1/devices/enrol.
 //
-// It names the device and what it runs, and nothing about the machine or its user: the hostname
-// and username stay on the host and reach paired clients through host.info.
+// It carries the device id, a display name and what the agent runs. The username, home
+// directory and capabilities stay on the host and reach trusted clients through host.info.
 type Registration struct {
-	DeviceID     string `json:"deviceId"`
+	DeviceID string `json:"deviceId"`
+	// Name is what the owner sees in their list of machines before any browser has connected
+	// to it. It defaults to the hostname and can be set or left empty at enrolment.
+	Name         string `json:"name"`
 	OS           string `json:"os"`
 	Arch         string `json:"arch"`
 	AgentVersion string `json:"agentVersion"`

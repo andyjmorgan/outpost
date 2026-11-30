@@ -73,7 +73,9 @@ type Config struct {
 	// Peers receives the binary frames of clients' encrypted channels (nil: refused).
 	Peers PeerFrames
 	// Hello builds host.hello for each connection.
-	Hello     func() wire.HostHelloParams
+	Hello func() wire.HostHelloParams
+	// Announce, when set, sends further notifications right after host.hello.
+	Announce  func(notify func(method string, params any) error)
 	UserAgent string
 
 	Backoff   []time.Duration
@@ -271,6 +273,9 @@ func (c *Client) once(ctx context.Context) (connected bool, err error) {
 
 	if err := s.Notify(wire.MethodHostHello, c.cfg.Hello()); err != nil {
 		return true, err
+	}
+	if c.cfg.Announce != nil {
+		c.cfg.Announce(s.Notify)
 	}
 	go s.ep.Run()
 	go s.pingLoop()

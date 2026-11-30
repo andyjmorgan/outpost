@@ -120,7 +120,7 @@ func TestEnrolmentTiesADeviceToOneAccount(t *testing.T) {
 	if code, _ := h.do("POST", "/api/v1/devices/enrol", "web:alice", `{"deviceId":"box1"}`); code != 401 {
 		t.Fatalf("enrol with a browser token: %d", code)
 	}
-	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","os":"linux","hostname":"secret-name","user":"alice"}`); code != 200 {
+	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","name":"studio","os":"linux","user":"secret-user"}`); code != 200 {
 		t.Fatalf("enrol: %d", code)
 	}
 	if code, _ := h.do("POST", "/api/v1/devices/enrol", "host:bob", `{"deviceId":"box1"}`); code != 409 {
@@ -135,14 +135,19 @@ func TestEnrolmentTiesADeviceToOneAccount(t *testing.T) {
 	if _, code := h.host("", "box1"); code != 401 {
 		t.Fatalf("no token: %d", code)
 	}
-	if _, code := h.host("host:alice", "box1"); code != 101 {
+	ws, code := h.host("host:alice", "box1")
+	if code != 101 {
 		t.Fatalf("the owner's host: %d", code)
 	}
+	key := strings.Repeat("ab", 32)
+	ws.Write(context.Background(), websocket.MessageText, []byte(`{"jsonrpc":"2.0","method":"host.key","params":{"publicKey":"`+key+`"}}`))
 	time.Sleep(50 * time.Millisecond)
 
-	// The owner sees it online; nothing the agent said about the machine's name was kept.
+	// The owner sees it online under its name, with the key it announced; nothing else the
+	// agent sent was kept.
 	code, body := h.do("GET", "/api/v1/hosts", "web:alice", "")
-	if code != 200 || !strings.Contains(body, `"hostId":"box1"`) || !strings.Contains(body, `"online":true`) || strings.Contains(body, "secret-name") {
+	if code != 200 || !strings.Contains(body, `"name":"studio"`) || !strings.Contains(body, `"online":true`) ||
+		!strings.Contains(body, `"hostKey":"`+key+`"`) || strings.Contains(body, "secret-user") {
 		t.Fatalf("alice's list: %d %s", code, body)
 	}
 	if _, body := h.do("GET", "/api/v1/hosts", "web:bob", ""); strings.Contains(body, "box1") {

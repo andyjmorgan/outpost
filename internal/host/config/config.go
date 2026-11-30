@@ -21,8 +21,11 @@ const (
 	DefaultIssuer       = "https://auth.donkeywork.dev/realms/Agents"
 	DefaultControlPlane = "https://outpost.andrewmorgan.ai"
 	DefaultClientID     = "outpost-host"
-	DefaultScope        = "openid profile email offline_access"
-	keyringService      = "outpost-host"
+	// DefaultWebClientID is the OAuth client browsers sign in with. A browser proves it belongs
+	// to this machine's owner with an identity token issued to that client.
+	DefaultWebClientID = "outpost"
+	DefaultScope       = "openid profile email offline_access"
+	keyringService     = "outpost-host"
 )
 
 // Dir returns the state directory.

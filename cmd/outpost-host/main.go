@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -42,8 +43,7 @@ Usage:
   outpost-host enrol      sign this machine in (device code) and register it
   outpost-host install    run the agent as a user service (systemd --user / launchd)
   outpost-host run        run the agent in the foreground
-  outpost-host pair       print a single-use link that pairs one browser with this machine
-  outpost-host peers      list paired browsers; "peers approve <id>" and "peers revoke <id>"
+  outpost-host browsers   list the browsers this machine trusts; "browsers forget <id>" ends one
   outpost-host status     enrolment, service and connection state
   outpost-host logs       the service's log (-f to follow)
   outpost-host unenrol    revoke the sign-in, remove the service and local state
@@ -71,10 +71,8 @@ func main() {
 		err = cmdInstall(args)
 	case "uninstall":
 		err = cmdUninstall(args)
-	case "pair":
-		err = cmdPair(args)
-	case "peers":
-		err = cmdPeers(args)
+	case "browsers":
+		err = cmdBrowsers(args)
 	case "status":
 		err = cmdStatus(args)
 	case "logs":
@@ -118,6 +116,8 @@ func cmdEnrol(args []string) error {
 	clientID := fs.String("client-id", config.DefaultClientID, "OAuth client id")
 	store := fs.String("store", "auto", "where the refresh token goes: auto, keychain or file")
 	force := fs.Bool("force", false, "sign in again even when the stored sign-in still works")
+	name := fs.String("name", "", "what to call this machine in your list (default: its hostname)")
+	noName := fs.Bool("no-name", false, "do not send a name: the server only ever sees the device id")
 	_ = fs.Parse(args)
 
 	dir, err := config.Dir()
@@ -184,8 +184,12 @@ func cmdEnrol(args []string) error {
 	}
 	fmt.Printf("Signed in. Device %s; refresh token in the %s store.\n", dev.DeviceID, dev.CredentialStore)
 
+	label := pick(*name, hostenv.Host().Hostname)
+	if *noName {
+		label = ""
+	}
 	reg, err := enrol.Register(ctx, httpClient, dev.ControlPlane, tokens.AccessToken, enrol.Registration{
-		DeviceID: dev.DeviceID, OS: runtime.GOOS, Arch: runtime.GOARCH, AgentVersion: version,
+		DeviceID: dev.DeviceID, Name: label, OS: runtime.GOOS, Arch: runtime.GOARCH, AgentVersion: version,
 	})
 	switch {
 	case errors.Is(err, enrol.ErrNotSupported):
@@ -305,8 +309,32 @@ func cmdRun(args []string) error {
 	}
 	peers := &peer.Table{HostID: dev.DeviceID, Static: static, Store: store, Router: a.Router,
 		Info: func() any { return a.Hello() }, Logf: log.Printf}
+	if tokens != nil {
+		// A browser is trusted when its owner proves, with a token from the identity provider,
+		// that they are the account this machine signed in as. The account comes from this
+		// machine's own sign-in; the control plane has no say in it.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		token, _, err := tokens.Token(ctx)
+		cancel()
+		if err != nil {
+			return err
+		}
+		if peers.Owner = enrol.Subject(token); peers.Owner == "" {
+			return errors.New("the sign-in token names no account: run `outpost-host enrol --force`")
+		}
+		issuer := pick(os.Getenv("OUTPOST_ISSUER"), dev.Issuer, config.DefaultIssuer)
+		peers.Verifier = peer.NewOIDCVerifier(context.Background(), issuer, pick(os.Getenv("OUTPOST_WEB_CLIENT_ID"), config.DefaultWebClientID))
+	} else {
+		// Dev mode has no identity provider: the dev server's single account owns everything.
+		peers.Owner, peers.Verifier = "dev", peer.DevVerifier{}
+	}
 	client := conn.New(conn.Config{
 		URL: target, DeviceID: dev.DeviceID, Tokens: tokens, Peers: peers, Hello: a.SafeHello, UserAgent: userAgent(),
+		// The machine's public key, so browsers can open a channel to it. They pin it on first
+		// use; the control plane could lie about it once, and never unnoticed after that.
+		Announce: func(notify func(string, any) error) {
+			_ = notify(peer.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
+		},
 		Fatal: func(err error) bool { return errors.Is(err, enrol.ErrRevoked) || errors.Is(err, config.ErrNoToken) },
 		Logf:  log.Printf,
 		OnState: func(state string, err error) {
@@ -496,109 +524,32 @@ func devDeviceID(dir string, create bool) (string, error) {
 	return id, os.WriteFile(path, []byte(id+"\n"), 0o600)
 }
 
-// localDevice is this machine's device id and control plane, enrolled or dev.
-func localDevice(dir string) (id, controlPlane string, err error) {
-	if dev, derr := config.LoadDevice(dir); derr == nil {
-		return dev.DeviceID, pick(os.Getenv("OUTPOST_CONTROL_PLANE"), dev.ControlPlane, config.DefaultControlPlane), nil
-	}
-	id, err = devDeviceID(dir, false)
-	return id, pick(os.Getenv("OUTPOST_CONTROL_PLANE"), config.DefaultControlPlane), err
-}
-
-func parseScopes(s string) ([]string, error) {
-	if s == "" || s == "all" {
-		return peer.AllScopes, nil
-	}
-	var out []string
-	for _, part := range strings.Split(s, ",") {
-		part = strings.TrimSpace(part)
-		ok := false
-		for _, known := range peer.AllScopes {
-			ok = ok || part == known
-		}
-		if !ok {
-			return nil, fmt.Errorf("unknown scope %q (have: %s)", part, strings.Join(peer.AllScopes, ", "))
-		}
-		out = append(out, part)
-	}
-	return out, nil
-}
-
-func cmdPair(args []string) error {
-	fs := flag.NewFlagSet("pair", flag.ExitOnError)
-	scopes := fs.String("scopes", "all", "what the paired browser may do: a comma list of "+strings.Join(peer.AllScopes, ", "))
-	ttl := fs.Duration("ttl", 10*time.Minute, "how long the link stays valid")
-	web := fs.String("web", "", "base URL of the web client (default: the control plane)")
-	_ = fs.Parse(args)
-	dir, err := config.Dir()
-	if err != nil {
-		return err
-	}
-	id, controlPlane, err := localDevice(dir)
-	if err != nil {
-		return err
-	}
-	granted, err := parseScopes(*scopes)
-	if err != nil {
-		return err
-	}
-	store := &peer.Store{Dir: dir}
-	static, err := store.Identity()
-	if err != nil {
-		return err
-	}
-	token, err := store.NewToken(granted, *ttl)
-	if err != nil {
-		return err
-	}
-	// The link's fragment carries the host key and the token. Browsers never send a fragment
-	// to the server, so the control plane sees neither.
-	fmt.Printf("Open this link in the browser you want to pair. It works once and expires in %s.\n\n  %s\n\n",
-		ttl.String(), peer.PairingLink(pick(*web, controlPlane), id, static.Public, token))
-	fmt.Printf("It grants: %s\n", strings.Join(granted, ", "))
-	return nil
-}
-
-func cmdPeers(args []string) error {
+func cmdBrowsers(args []string) error {
 	dir, err := config.Dir()
 	if err != nil {
 		return err
 	}
 	store := &peer.Store{Dir: dir}
 	if len(args) == 0 || args[0] == "list" {
-		peers, pending := store.List()
-		if len(peers) == 0 && len(pending) == 0 {
-			fmt.Println("No paired browsers. Run `outpost-host pair` to add one.")
+		peers := store.List()
+		if len(peers) == 0 {
+			fmt.Println("No browser has connected to this machine yet. Sign in at the web app and open it.")
 			return nil
 		}
 		for _, p := range peers {
-			fmt.Printf("paired   %s  %-24s %s  (%s)\n", p.ClientID, p.Name, strings.Join(p.Scopes, ","), p.AddedAt.Format("2006-01-02"))
-		}
-		for _, p := range pending {
-			fmt.Printf("pending  %s  asked %s\n", p.ClientID, p.SeenAt.Local().Format("2006-01-02 15:04"))
+			fmt.Printf("%s  %-28s since %s\n", p.ClientID, p.Name, p.AddedAt.Local().Format("2006-01-02 15:04"))
 		}
 		return nil
 	}
-	fs := flag.NewFlagSet("peers "+args[0], flag.ExitOnError)
-	scopes := fs.String("scopes", "all", "scopes to grant")
-	name := fs.String("name", "", "a label for this browser")
-	_ = fs.Parse(args[1:])
-	if fs.NArg() != 1 {
-		return errors.New("usage: outpost-host peers approve|revoke <client id>")
+	if args[0] != "forget" || len(args) != 2 {
+		return errors.New("usage: outpost-host browsers [list] | forget <id>")
 	}
-	switch args[0] {
-	case "approve":
-		granted, err := parseScopes(*scopes)
-		if err != nil {
-			return err
-		}
-		return store.Approve(fs.Arg(0), *name, granted)
-	case "revoke":
-		found, err := store.Revoke(fs.Arg(0))
-		if err == nil && !found {
-			err = errors.New("no paired browser with that id")
-		}
-		return err
+	found, err := store.Revoke(args[1])
+	if err == nil && !found {
+		err = errors.New("no browser with that id")
 	}
-	return errors.New("usage: outpost-host peers [list] | approve <client id> | revoke <client id>")
+	if err == nil {
+		fmt.Println("Forgotten. Its open sessions close within a few seconds. It is trusted again the next time you sign in on it.")
+	}
+	return err
 }
