@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { KeyRound, Server } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { Callout } from '../components/Callout'
@@ -42,8 +43,8 @@ const limitOptions: [string, string][] = [
   [String(90 * DAY), '90 days'],
 ]
 
-function readAsk(): Ask | null {
-  const q = new URLSearchParams(location.hash.slice(1))
+function readAsk(hash: string): Ask | null {
+  const q = new URLSearchParams(hash.slice(1))
   const key = q.get('key') ?? ''
   const id = q.get('id') ?? ''
   if (!/^[0-9a-f]{64}$/.test(key) || !id) return null
@@ -53,7 +54,10 @@ function readAsk(): Ask | null {
 const label = (h: RelayHost) => h.name || h.hostId
 
 export function GrantPage() {
-  const ask = useMemo(readAsk, [])
+  // Read through the router, so opening another approval link in this tab (a fragment-only
+  // navigation) replaces the request rather than approving the old one.
+  const { hash } = useLocation()
+  const ask = useMemo(() => readAsk(hash), [hash])
   const [keyId, setKeyId] = useState('')
   const [hosts, setHosts] = useState<RelayHost[] | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -82,7 +86,11 @@ export function GrantPage() {
     setGrants(out)
   }
 
+  // An approval is for the request and settings it was made with: any change asks again.
+  useEffect(() => setResults({}), [ask, steer, idle, limit, picked])
+
   useEffect(() => {
+    setKeyId('')
     if (ask) void clientIdOf(unhex(ask.key)).then(setKeyId)
     listRelayHosts()
       .then((list) => {
@@ -197,7 +205,7 @@ export function GrantPage() {
           )}
         </>
       )}
-      {!ask && location.hash && <Callout tone="danger">This approval link is incomplete. Ask for a new one.</Callout>}
+      {!ask && hash && <Callout tone="danger">This approval link is incomplete. Ask for a new one.</Callout>}
       {existing.length > 0 && (
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">With access now</h2>

@@ -24,9 +24,11 @@ func NewKeys(secret []byte) (*Keys, error) {
 	return &Keys{secret: secret}, nil
 }
 
-// For returns the key for one grant: an account (sub) and its sign-in session (grant).
-func (k *Keys) For(sub, grant string) (noise.DHKey, error) {
-	priv, err := hkdf.Key(sha256.New, k.secret, []byte("outpost-mcp/1"), sub+"\x00"+grant, 32)
+// For returns the key for one grant: an account (sub), the OAuth client it signed in through
+// (azp), and its sign-in session (grant). Two clients sharing one identity-provider session get
+// different keys, so approving one does not approve the other.
+func (k *Keys) For(sub, client, grant string) (noise.DHKey, error) {
+	priv, err := hkdf.Key(sha256.New, k.secret, []byte("outpost-mcp/1"), sub+"\x00"+client+"\x00"+grant, 32)
 	if err != nil {
 		return noise.DHKey{}, err
 	}

@@ -27,6 +27,20 @@ const (
 // GrantableScopes are the scopes a grant may carry.
 var GrantableScopes = []string{ScopeView, ScopeSteer}
 
+// GrantMethods are the only routed methods a delegated key may call, on top of its scopes. The
+// view and steer scopes also cover files, git, processes and metrics for a browser; a grant
+// reaches sessions and nothing else, which is what the approval page says.
+var GrantMethods = map[string]bool{
+	"sessions.watch":      true,
+	"session.subscribe":   true,
+	"session.page":        true,
+	"session.inspect":     true,
+	"subscription.cancel": true,
+	"models.list":         true,
+	"usage.read":          true,
+	"command":             true, // steer only, by its scope
+}
+
 // GrantParams is grants.add's request.
 type GrantParams struct {
 	PublicKey   string    `json:"publicKey"` // hex X25519

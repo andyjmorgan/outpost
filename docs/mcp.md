@@ -16,16 +16,20 @@ bounded the same way on every machine:
 - **Time-boxed on the machine's clock.** An idle limit (restarted by each connection) and a hard
   limit (at most 90 days). Past either, the machine forgets the key and closes its channels with
   `grant_expired`. Only a browser can grant again.
-- **Narrow.** A grant may carry `view` and `steer`, never `files`, `terminal` or `admin`, and a
-  granted key cannot call `grants.*`, so it cannot extend itself.
+- **Narrow.** A grant may carry `view` and `steer`, never `files`, `terminal` or `admin`, and on
+  top of its scopes it reaches only the session methods (`GrantMethods`): no files, git, processes
+  or metrics. A granted key cannot call `grants.*`, so it cannot extend itself.
+- **Idle means used.** The idle timer restarts on the first record sealed with a new channel's
+  keys, not on the handshake, so a relay replaying a handshake cannot keep a grant alive.
 - **Revocable.** From the approval page ("With access now"), or `outpost-host browsers forget <id>`.
 
 ## Keys without state
 
 The service stores one secret, `OUTPOST_MCP_SECRET` (32 bytes, hex). A grant's key is
-`HKDF-SHA256(secret, "outpost-mcp/1", sub ‖ sid)`, re-derived on every call and never written
+`HKDF-SHA256(secret, "outpost-mcp/1", sub ‖ azp ‖ sid)`, re-derived on every call and never written
 down. `sid` is the Keycloak sign-in session, which refreshes keep, so claude.ai's refresh tokens
-keep the same key until the grant runs out. A token with no `sid` falls back to one key per account.
+keep the same key until the grant runs out. `azp` (the OAuth client) is in it too, so another
+client sharing the same Keycloak session gets a different key and needs its own approval. A token with no `sid` falls back to one key per account.
 Leaking the secret exposes every live grant until its limits; rotating it voids them all.
 
 ## Calls

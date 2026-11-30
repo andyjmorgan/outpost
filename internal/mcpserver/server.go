@@ -53,9 +53,9 @@ type Config struct {
 
 // Identity is what a verified token says about the caller.
 type Identity struct {
-	Subject, Session, Name, Email, Username string
-	Scopes                                  []string
-	Expiry                                  time.Time
+	Subject, Client, Session, Name, Email, Username string
+	Scopes                                          []string
+	Expiry                                          time.Time
 }
 
 // Server is the MCP service.
@@ -85,6 +85,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 type user struct {
 	Token    string
 	Subject  string
+	Client   string // the OAuth client the token was issued to (azp)
 	Session  string // the sign-in session (sid), or "" when the token has none
 	Name     string
 	Email    string
@@ -104,7 +105,7 @@ func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*au
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
 		}
-		u := user{Token: token, Subject: id.Subject, Session: id.Session, Name: id.Name, Email: id.Email, Username: id.Username}
+		u := user{Token: token, Subject: id.Subject, Client: id.Client, Session: id.Session, Name: id.Name, Email: id.Email, Username: id.Username}
 		return &auth.TokenInfo{UserID: id.Subject, Scopes: id.Scopes, Expiration: id.Expiry, Extra: map[string]any{"user": u}}, nil
 	}
 	t, err := s.verifier.Verify(ctx, token)
@@ -125,11 +126,15 @@ func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*au
 	if !slices.Contains(t.Audience, s.cfg.Audience) {
 		return nil, fmt.Errorf("%w: token audience %v does not include %q", auth.ErrInvalidToken, t.Audience, s.cfg.Audience)
 	}
-	if t.Subject == "" {
-		return nil, fmt.Errorf("%w: token has no subject", auth.ErrInvalidToken)
+	if t.Subject == "" || c.Azp == "" {
+		return nil, fmt.Errorf("%w: token has no subject or client", auth.ErrInvalidToken)
 	}
-	u := user{Token: token, Subject: t.Subject, Session: c.Sid, Name: c.Name, Email: c.Email, Username: c.Username}
+	u := user{Token: token, Subject: t.Subject, Client: c.Azp, Session: c.Sid, Name: c.Name, Email: c.Email, Username: c.Username}
 	return &auth.TokenInfo{UserID: t.Subject, Scopes: strings.Fields(c.Scope), Expiration: t.Expiry, Extra: map[string]any{"user": u}}, nil
+}
+
+func (s *Server) key(u user) (noise.DHKey, error) {
+	return s.cfg.Keys.For(u.Subject, u.Client, u.grantID())
 }
 
 func userOf(req *mcp.CallToolRequest) (user, error) {
@@ -214,7 +219,7 @@ func (s *Server) whoami(_ context.Context, req *mcp.CallToolRequest, _ any) (*mc
 	if err != nil {
 		return nil, WhoAmI{}, err
 	}
-	key, err := s.cfg.Keys.For(u.Subject, u.grantID())
+	key, err := s.key(u)
 	if err != nil {
 		return nil, WhoAmI{}, err
 	}
@@ -278,7 +283,7 @@ func (s *Server) dial(ctx context.Context, u user, h relayHost) (*client.Conn, s
 	if err != nil || len(hostKey) != 32 {
 		return nil, AccessError, errors.New("the machine has not announced its key")
 	}
-	key, err := s.cfg.Keys.For(u.Subject, u.grantID())
+	key, err := s.key(u)
 	if err != nil {
 		return nil, AccessError, err
 	}
@@ -353,7 +358,7 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		return m
 	})}
 	if slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessNeedsApproval }) {
-		key, _ := s.cfg.Keys.For(u.Subject, u.grantID())
+		key, _ := s.key(u)
 		out.ApproveURL = s.approveURL(u, key)
 	}
 	return nil, out, nil
@@ -482,7 +487,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 		if r.skipped != nil {
 			out.Skipped = append(out.Skipped, *r.skipped)
 			if r.skipped.Access == AccessNeedsApproval && out.ApproveURL == "" {
-				key, _ := s.cfg.Keys.For(u.Subject, u.grantID())
+				key, _ := s.key(u)
 				out.ApproveURL = s.approveURL(u, key)
 			}
 		}

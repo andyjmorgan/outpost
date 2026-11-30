@@ -366,12 +366,6 @@ func (p *Peer) run(open []byte) string {
 		if !bytes.Equal(want, p.pub) {
 			return sc.ReasonHandshakeFailed
 		}
-		if known.Grant != nil {
-			// The key is proven, so this use restarts the grant's idle timer.
-			if known = t.Store.Use(o.ClientID, time.Now()); known == nil {
-				return sc.ReasonGrantExpired
-			}
-		}
 		p.rec.Store(known)
 	}
 	// Otherwise this is an authenticated key the machine has not seen. It may present its
@@ -391,6 +385,7 @@ func (p *Peer) run(open []byte) string {
 	go p.ep.Run()
 
 	started := time.Now()
+	used := false
 	for {
 		wait := time.Duration(0)
 		if p.rec.Load() == nil {
@@ -410,6 +405,19 @@ func (p *Peer) run(open []byte) string {
 		raw, err := p.sess.Open(f.payload)
 		if err != nil {
 			return sc.ReasonDecryptFailed
+		}
+		if !used {
+			// A grant's idle timer restarts on the first record sealed with this channel's
+			// keys: a replayed first handshake message cannot produce one, so a relay cannot keep
+			// a grant alive on its own.
+			used = true
+			if rec := p.rec.Load(); rec != nil && rec.Grant != nil {
+				fresh := t.Store.Use(p.clientID, time.Now())
+				if fresh == nil {
+					return sc.ReasonGrantExpired
+				}
+				p.rec.Store(fresh)
+			}
 		}
 		if raw == nil {
 			continue
@@ -521,6 +529,9 @@ func (p *Peer) allow(method string) error {
 	}
 	if scope := ScopeFor(method); !rec.Has(scope) {
 		return wire.Errorf(CodeForbidden, "this client's key lacks the %q scope that %s needs", scope, method)
+	}
+	if rec.Grant != nil && !GrantMethods[method] {
+		return wire.Errorf(CodeForbidden, "a delegated key may only reach sessions, not %s", method)
 	}
 	return nil
 }

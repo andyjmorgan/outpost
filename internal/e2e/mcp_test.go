@@ -49,14 +49,18 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	must(t, err)
 	svc, err := mcpserver.New(r.ctx, mcpserver.Config{Audience: "outpost", PublicURL: "http://mcp.test", RequiredScope: "outpost-audience", Outpost: r.url, WebURL: "https://outpost.test",
 		Keys: keys, Version: "test", Verify: func(_ context.Context, token string) (mcpserver.Identity, error) {
-			if token != "claude-token" && token != "claude-token-unscoped" {
+			if token != "claude-token" && token != "claude-token-unscoped" && token != "other-client-token" {
 				return mcpserver.Identity{}, errors.New("bad token")
 			}
 			scopes := []string{"openid", "outpost-audience"}
+			client := "claude-dcr"
+			if token == "other-client-token" {
+				client = "other-dcr"
+			}
 			if token == "claude-token-unscoped" {
 				scopes = scopes[:1]
 			}
-			return mcpserver.Identity{Subject: "alice", Session: "sid-claude", Name: "Alice", Scopes: scopes, Expiry: time.Now().Add(time.Hour)}, nil
+			return mcpserver.Identity{Subject: "alice", Client: client, Session: "sid-claude", Name: "Alice", Scopes: scopes, Expiry: time.Now().Add(time.Hour)}, nil
 		}})
 	must(t, err)
 	hs := httptest.NewServer(svc.Handler())
@@ -97,7 +101,7 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	}
 
 	// The browser approves what the link names.
-	key, err := keys.For("alice", "sid-claude")
+	key, err := keys.For("alice", "claude-dcr", "sid-claude")
 	must(t, err)
 	if who.KeyID != mcpserver.ClientID(key) || !strings.Contains(who.ApproveURL, hex.EncodeToString(key.Public)) {
 		t.Fatalf("the approval link names another key: %+v", who)
@@ -118,5 +122,14 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	}
 	if res, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "sessions_list", Arguments: map[string]any{"machine": "nope"}}); err == nil && !res.IsError {
 		t.Fatal("an unknown machine was not an error")
+	}
+
+	// Another OAuth client in the same sign-in session is a different key, not yet approved.
+	other, err := mcp.NewClient(&mcp.Implementation{Name: "other"}, nil).Connect(r.ctx,
+		&mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{Transport: bearer{"other-client-token"}}}, nil)
+	must(t, err)
+	defer other.Close()
+	if ms := callTool[mcpserver.Machines](t, r.ctx, other, "machines_list", map[string]any{}); ms.Machines[0].Access != mcpserver.AccessNeedsApproval {
+		t.Fatalf("another client rode on the grant: %+v", ms)
 	}
 }

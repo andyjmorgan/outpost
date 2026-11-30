@@ -56,6 +56,12 @@ func TestABrowserGrantsAServiceATimeBoxedKey(t *testing.T) {
 		t.Fatalf("grant scopes: %v", info.Scopes)
 	}
 	must(t, s.Call(r.ctx, "sessions.watch", nil, nil))
+	// View reaches sessions, not the machine's files or git.
+	for _, m := range []string{wire.MethodFilesRead, wire.MethodFilesPull, wire.MethodFilesList, wire.MethodGitDiff, wire.MethodProcessList} {
+		if err := s.Call(r.ctx, m, map[string]any{"path": "work"}, nil); code(err) != peer.CodeForbidden {
+			t.Fatalf("a grant reached %s: %v", m, err)
+		}
+	}
 	if err := s.Call(r.ctx, wire.MethodClaudeSpawn, wire.ClaudeSpawnParams{Cwd: "work"}, nil); code(err) != peer.CodeForbidden {
 		t.Fatalf("a view grant could steer: %v", err)
 	}
@@ -120,10 +126,21 @@ func TestAnIdleGrantRunsOut(t *testing.T) {
 	g := peer.Grant{ID: "sid-2", ExpiresAt: time.Now().Add(time.Hour), IdleSeconds: 60}
 	_, err := r.store.AddGrant(sc.ClientID(svc.Public), svc.Public, "svc", []string{peer.ScopeView}, g)
 	must(t, err)
+	before := r.store.Lookup(sc.ClientID(svc.Public)).Grant.LastUsed
+	time.Sleep(20 * time.Millisecond)
+	// A handshake alone does not count as use: a relay could replay one.
 	c, err := r.dial(svc, "KK")
 	must(t, err)
+	time.Sleep(100 * time.Millisecond)
+	if !r.store.Lookup(sc.ClientID(svc.Public)).Grant.LastUsed.Equal(before) {
+		t.Fatal("the handshake alone restarted the idle timer")
+	}
+	must(t, c.Call(r.ctx, peer.MethodHostInfo, nil, nil))
 	c.Close()
 	rec := r.store.Lookup(sc.ClientID(svc.Public))
+	if !rec.Grant.LastUsed.After(before) {
+		t.Fatal("a sealed record did not restart the idle timer")
+	}
 	if rec == nil || time.Since(rec.Grant.LastUsed) > 5*time.Second {
 		t.Fatalf("use did not restart the idle timer: %+v", rec)
 	}
