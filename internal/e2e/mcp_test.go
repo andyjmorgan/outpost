@@ -47,12 +47,12 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	secret := make([]byte, 32)
 	keys, err := mcpserver.NewKeys(secret)
 	must(t, err)
-	svc, err := mcpserver.New(r.ctx, mcpserver.Config{Audience: "outpost", PublicURL: "http://mcp.test", RequiredScope: "outpost-audience", Outpost: r.url, WebURL: "https://outpost.test",
+	svc, err := mcpserver.New(r.ctx, mcpserver.Config{Audience: "outpost", PublicURL: "http://mcp.test", RequiredScope: "mcp:outpost", Outpost: r.url, WebURL: "https://outpost.test",
 		Keys: keys, Version: "test", Verify: func(_ context.Context, token string) (mcpserver.Identity, error) {
 			if token != "claude-token" && token != "claude-token-unscoped" && token != "other-client-token" {
 				return mcpserver.Identity{}, errors.New("bad token")
 			}
-			scopes := []string{"openid", "outpost-audience"}
+			scopes := []string{"openid", "mcp:outpost"}
 			client := "claude-dcr"
 			if token == "other-client-token" {
 				client = "other-dcr"
@@ -71,7 +71,7 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	resp, err := http.Post(endpoint, "application/json", strings.NewReader(`{}`))
 	must(t, err)
 	resp.Body.Close()
-	if ch := resp.Header.Get("WWW-Authenticate"); resp.StatusCode != 401 || !strings.Contains(ch, `resource_metadata="http://mcp.test/.well-known/oauth-protected-resource/mcp"`) || !strings.Contains(ch, `scope="outpost-audience"`) {
+	if ch := resp.Header.Get("WWW-Authenticate"); resp.StatusCode != 401 || !strings.Contains(ch, `resource_metadata="http://mcp.test/.well-known/oauth-protected-resource/mcp"`) || !strings.Contains(ch, `scope="mcp:outpost"`) {
 		t.Fatalf("challenge: %d %q", resp.StatusCode, ch)
 	}
 	resp, err = http.Get(hs.URL + "/.well-known/oauth-protected-resource/mcp")

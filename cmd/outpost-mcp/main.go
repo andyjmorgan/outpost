@@ -44,8 +44,8 @@ func main() {
 	cfg := mcpserver.Config{
 		Issuer:        must("OAUTH_ISSUER"),
 		Audience:      env("OAUTH_AUDIENCE", "outpost"),
-		Scopes:        strings.Split(env("OAUTH_SCOPES", "openid,profile,email,offline_access,outpost-audience"), ","),
-		RequiredScope: env("OAUTH_REQUIRED_SCOPE", "outpost-audience"),
+		Scopes:        strings.Split(env("OAUTH_SCOPES", "openid,profile,email,offline_access,mcp:outpost"), ","),
+		RequiredScope: env("OAUTH_REQUIRED_SCOPE", "mcp:outpost"),
 		PublicURL:     strings.TrimSuffix(must("MCP_PUBLIC_URL"), "/"),
 		Outpost:       strings.TrimSuffix(must("OUTPOST_URL"), "/"),
 		WebURL:        strings.TrimSuffix(must("OUTPOST_WEB_URL"), "/"),

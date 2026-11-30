@@ -35,7 +35,8 @@ type Config struct {
 	Audience string
 	Scopes   []string
 	// RequiredScope must be in every token, and is what an unauthenticated caller is told to ask
-	// for. outpost-audience: the scope that puts the server's audience in the token.
+	// for. mcp:outpost in the lab: its mappers put this service's URL and the server's audience in
+	// the token.
 	RequiredScope string
 	// PublicURL is this service's external origin; the protected resource is PublicURL + /mcp.
 	PublicURL string

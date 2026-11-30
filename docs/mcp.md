@@ -55,8 +55,8 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 |---|---|
 | `OAUTH_ISSUER` | `https://auth.donkeywork.dev/realms/Agents` |
 | `OAUTH_AUDIENCE` | `outpost` (tokens are forwarded to the server, which needs this audience) |
-| `OAUTH_SCOPES` | advertised scopes; default `openid,profile,email,offline_access,outpost-audience` |
-| `OAUTH_REQUIRED_SCOPE` | `outpost-audience`: every token must carry it, and the 401 challenge names it |
+| `OAUTH_SCOPES` | advertised scopes; default `openid,profile,email,offline_access,mcp:outpost` |
+| `OAUTH_REQUIRED_SCOPE` | `mcp:outpost`: every token must carry it, and the 401 challenge names it. In Keycloak it is a realm default-optional scope whose mappers add `https://outpost-mcp.andrewmorgan.ai/mcp` and `outpost` to `aud` |
 | `MCP_PUBLIC_URL` | this service's public origin; MCP is at `/mcp` (Bifrost's layout) |
 | `OUTPOST_URL` | the server, for the API and the relay (in-cluster is fine) |
 | `OUTPOST_WEB_URL` | where approval links point |
