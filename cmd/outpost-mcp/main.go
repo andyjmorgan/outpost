@@ -42,14 +42,15 @@ func main() {
 		log.Fatal(err)
 	}
 	cfg := mcpserver.Config{
-		Issuer:    must("OAUTH_ISSUER"),
-		Audience:  env("OAUTH_AUDIENCE", "outpost"),
-		Scopes:    strings.Split(env("OAUTH_SCOPES", "openid,profile,email,offline_access,outpost-audience"), ","),
-		PublicURL: strings.TrimSuffix(must("MCP_PUBLIC_URL"), "/"),
-		Outpost:   strings.TrimSuffix(must("OUTPOST_URL"), "/"),
-		WebURL:    strings.TrimSuffix(must("OUTPOST_WEB_URL"), "/"),
-		Keys:      keys,
-		Version:   version,
+		Issuer:        must("OAUTH_ISSUER"),
+		Audience:      env("OAUTH_AUDIENCE", "outpost"),
+		Scopes:        strings.Split(env("OAUTH_SCOPES", "openid,profile,email,offline_access,outpost-audience"), ","),
+		RequiredScope: env("OAUTH_REQUIRED_SCOPE", "outpost-audience"),
+		PublicURL:     strings.TrimSuffix(must("MCP_PUBLIC_URL"), "/"),
+		Outpost:       strings.TrimSuffix(must("OUTPOST_URL"), "/"),
+		WebURL:        strings.TrimSuffix(must("OUTPOST_WEB_URL"), "/"),
+		Keys:          keys,
+		Version:       version,
 	}
 	ctx := context.Background()
 	s, err := mcpserver.New(ctx, cfg)

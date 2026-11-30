@@ -52,7 +52,8 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 | `OAUTH_ISSUER` | `https://auth.donkeywork.dev/realms/Agents` |
 | `OAUTH_AUDIENCE` | `outpost` (tokens are forwarded to the server, which needs this audience) |
 | `OAUTH_SCOPES` | advertised scopes; default `openid,profile,email,offline_access,outpost-audience` |
-| `MCP_PUBLIC_URL` | this service's public URL |
+| `OAUTH_REQUIRED_SCOPE` | `outpost-audience`: every token must carry it, and the 401 challenge names it |
+| `MCP_PUBLIC_URL` | this service's public origin; MCP is at `/mcp` (Bifrost's layout) |
 | `OUTPOST_URL` | the server, for the API and the relay (in-cluster is fine) |
 | `OUTPOST_WEB_URL` | where approval links point |
 | `OUTPOST_MCP_SECRET` | 32+ bytes, hex |

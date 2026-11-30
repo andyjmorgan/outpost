@@ -34,7 +34,10 @@ type Config struct {
 	Issuer   string
 	Audience string
 	Scopes   []string
-	// PublicURL is this service's external URL (the protected resource).
+	// RequiredScope must be in every token, and is what an unauthenticated caller is told to ask
+	// for. outpost-audience: the scope that puts the server's audience in the token.
+	RequiredScope string
+	// PublicURL is this service's external origin; the protected resource is PublicURL + /mcp.
 	PublicURL string
 	// Outpost is the server's base URL for the API and the relay; WebURL is where a person
 	// opens the approval page.
@@ -51,6 +54,7 @@ type Config struct {
 // Identity is what a verified token says about the caller.
 type Identity struct {
 	Subject, Session, Name, Email, Username string
+	Scopes                                  []string
 	Expiry                                  time.Time
 }
 
@@ -101,7 +105,7 @@ func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*au
 			return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
 		}
 		u := user{Token: token, Subject: id.Subject, Session: id.Session, Name: id.Name, Email: id.Email, Username: id.Username}
-		return &auth.TokenInfo{UserID: id.Subject, Expiration: id.Expiry, Extra: map[string]any{"user": u}}, nil
+		return &auth.TokenInfo{UserID: id.Subject, Scopes: id.Scopes, Expiration: id.Expiry, Extra: map[string]any{"user": u}}, nil
 	}
 	t, err := s.verifier.Verify(ctx, token)
 	if err != nil {
@@ -146,19 +150,31 @@ func (s *Server) approveURL(u user, key noise.DHKey) string {
 	return strings.TrimSuffix(s.cfg.WebURL, "/") + "/grant#" + q.Encode()
 }
 
-// Handler serves MCP at /, the protected-resource metadata, and health.
+// Path is where MCP is served, as Bifrost does.
+const Path = "/mcp"
+
+// Handler serves MCP at /mcp, its RFC 9728 metadata (at the root and the path-suffixed
+// well-known), and health.
 func (s *Server) Handler() http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp() }, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux := http.NewServeMux()
 	ok := func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") }
-	mux.HandleFunc("/livez", ok)
-	mux.HandleFunc("/readyz", ok)
-	mux.HandleFunc("/healthz", ok)
+	mux.HandleFunc("GET /livez", ok)
+	mux.HandleFunc("GET /readyz", ok)
+	mux.HandleFunc("GET /healthz", ok)
 	const metadata = "/.well-known/oauth-protected-resource"
-	mux.Handle(metadata, auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
-		Resource: s.cfg.PublicURL, AuthorizationServers: []string{s.cfg.Issuer}, ScopesSupported: s.cfg.Scopes,
-		BearerMethodsSupported: []string{"header"}}))
-	mux.Handle("/", auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{ResourceMetadataURL: s.cfg.PublicURL + metadata})(h))
+	prm := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+		Resource: s.cfg.PublicURL + Path, ResourceName: "Outpost", AuthorizationServers: []string{s.cfg.Issuer},
+		ScopesSupported: s.cfg.Scopes, BearerMethodsSupported: []string{"header"}})
+	mux.Handle(metadata, prm)
+	mux.Handle(metadata+Path, prm)
+	// The one scope a token must carry is also what the challenge asks for (Bifrost's mcp:gateway).
+	var required []string
+	if s.cfg.RequiredScope != "" {
+		required = []string{s.cfg.RequiredScope}
+	}
+	mux.Handle(Path, auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{
+		ResourceMetadataURL: s.cfg.PublicURL + metadata + Path, Scopes: required, ClockSkew: 30 * time.Second})(h))
 	return mux
 }
 
