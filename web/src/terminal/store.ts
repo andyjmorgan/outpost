@@ -1,5 +1,6 @@
 // The terminals open in this browser, kept outside any page so they stay up while you move
-// around the app. One floating window per machine, a tab per shell in it.
+// around the app. One window per machine, a tab per shell in it. A window is either docked,
+// filling the main area at its own address, or detached, floating over whatever page is open.
 
 import { useSyncExternalStore } from 'react'
 
@@ -17,7 +18,9 @@ export interface MachineTerminals {
   machine: string
   shells: Shell[]
   active: string
-  minimized: boolean
+  mode: 'docked' | 'floating'
+  /** A floating window put away; it is brought back from the sidebar. */
+  hidden: boolean
 }
 
 let windows: MachineTerminals[] = []
@@ -34,14 +37,25 @@ export function useTerminals(): MachineTerminals[] {
   )
 }
 
-/** Opens a shell on a machine (or shows the one already open for the same tmux session). */
-export function openShell(hostId: string, machine: string, shell: Omit<Shell, 'id'>) {
+/** Where a machine's terminal sits when it is docked. */
+export const terminalPath = (hostId: string) => `/terminals/${encodeURIComponent(hostId)}`
+
+const attachOf = (s: Pick<Shell, 'command'>) => s.command?.join(' ')
+
+/**
+ * Opens a shell on a machine, or shows the one already open for the same tmux session. Returns
+ * the address to go to when the window is docked, and nothing when it floats.
+ */
+export function openShell(hostId: string, machine: string, shell: Omit<Shell, 'id'>): string | undefined {
   const win = windows.find((w) => w.hostId === hostId)
-  const same = win?.shells.find((s) => s.command && shell.command && s.command.join(' ') === shell.command.join(' '))
-  if (win && same) return set(windows.map((w) => (w === win ? { ...w, active: same.id, minimized: false } : w)))
-  const added: Shell = { ...shell, id: 'term-' + crypto.randomUUID() }
-  if (win) set(windows.map((w) => (w === win ? { ...w, shells: [...w.shells, added], active: added.id, minimized: false } : w)))
-  else set([...windows, { hostId, machine, shells: [added], active: added.id, minimized: false }])
+  const same = win?.shells.find((s) => s.command && attachOf(s) === attachOf(shell))
+  if (win && same) set(windows.map((w) => (w === win ? { ...w, active: same.id, hidden: false } : w)))
+  else {
+    const added: Shell = { ...shell, id: 'term-' + crypto.randomUUID() }
+    if (win) set(windows.map((w) => (w === win ? { ...w, shells: [...w.shells, added], active: added.id, hidden: false } : w)))
+    else set([...windows, { hostId, machine, shells: [added], active: added.id, mode: 'docked', hidden: false }])
+  }
+  return (win?.mode ?? 'docked') === 'docked' ? terminalPath(hostId) : undefined
 }
 
 export function closeShell(hostId: string, id: string) {
@@ -57,4 +71,4 @@ export function closeShell(hostId: string, id: string) {
 }
 
 export const closeWindow = (hostId: string) => set(windows.filter((w) => w.hostId !== hostId))
-export const patchWindow = (hostId: string, patch: Partial<Pick<MachineTerminals, 'active' | 'minimized'>>) => set(windows.map((w) => (w.hostId === hostId ? { ...w, ...patch } : w)))
+export const patchWindow = (hostId: string, patch: Partial<Pick<MachineTerminals, 'active' | 'mode' | 'hidden'>>) => set(windows.map((w) => (w.hostId === hostId ? { ...w, ...patch } : w)))

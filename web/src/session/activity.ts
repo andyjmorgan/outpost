@@ -19,13 +19,16 @@ export interface Activity {
   /** Sessions that needs you first, then working, then the rest by when each last moved. */
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
+  /** The machines being watched, and whether this browser may open a terminal on each. */
+  hosts: { hostId: string; machine: string; terminal: boolean }[]
 }
 
 const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 
 const RANK: Record<string, number> = { waiting: 0, running: 1, starting: 1, failed: 2, idle: 3 }
 
-let state: Activity = { loaded: false, rows: [], machines: null }
+let state: Activity = { loaded: false, rows: [], machines: null, hosts: [] }
+let known: Record<string, Activity['hosts'][number]> = {}
 let byHost: Record<string, ActivityRow[]> = {}
 const listeners = new Set<() => void>()
 let stop: (() => void) | undefined
@@ -56,6 +59,7 @@ function start(): () => void {
       if (!live || !watches.has(hostId)) return
       failed.delete(hostId)
       const machine = info.host.hostname || name || 'Unnamed machine'
+      known = { ...known, [hostId]: { hostId, machine, terminal: info.scopes?.includes('terminal') ?? false } }
       const off = watchSessions(conn, (sessions) => {
         if (!live) return
         byHost = { ...byHost, [hostId]: sessions.map((s) => ({ hostId, machine, session: s, title: sessionTitle(s), folder: tilde(s.cwd, info.host.home) })) }
@@ -80,7 +84,9 @@ function start(): () => void {
       await Promise.all(online.filter((h) => !watches.has(h.hostId)).map((h) => watch(h.hostId, h.name)))
       if (!live) return
       byHost = Object.fromEntries(Object.entries(byHost).filter(([id]) => watches.has(id)))
-      publish({ loaded: true, machines: { total: hosts.length, online: online.length, unreachable: failed.size } })
+      known = Object.fromEntries(Object.entries(known).filter(([id]) => watches.has(id)))
+      const seen = Object.values(known)
+      publish({ hosts: sameHosts(seen, state.hosts) ? state.hosts : seen, loaded: true, machines: { total: hosts.length, online: online.length, unreachable: failed.size } })
       return
     } catch {
       // The server could not be asked; what is on screen stays.
@@ -95,6 +101,8 @@ function start(): () => void {
     watches.forEach((off) => off())
   }
 }
+
+const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal)
 
 function subscribe(fn: () => void) {
   listeners.add(fn)

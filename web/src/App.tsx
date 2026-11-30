@@ -1,11 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { TerminalPage } from './terminal/FloatingTerminals'
 import { AppLayout } from './components/AppLayout'
 import { SessionsPage } from './pages/SessionsPage'
 import { MachinesPage } from './pages/MachinesPage'
 import { MachinePage } from './pages/MachinePage'
 import { SessionPage } from './pages/SessionPage'
 import { GalleryPage } from './pages/GalleryPage'
-import { UsagePage } from './pages/UsagePage'
 
 export function App() {
   return (
@@ -17,7 +17,8 @@ export function App() {
         <Route path="/machines" element={<MachinesPage />} />
         <Route path="/machines/:hostId" element={<MachinePage />} />
         <Route path="/machines/:hostId/sessions/:sessionId" element={<SessionPage />} />
-        <Route path="/usage" element={<UsagePage />} />
+        <Route path="/usage" element={<Navigate to="/activity" replace />} />
+        <Route path="/terminals/:hostId" element={<TerminalPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
         <Route path="*" element={<Navigate to="/activity" replace />} />
       </Routes>

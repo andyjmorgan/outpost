@@ -30,7 +30,6 @@ const ASKS: Record<string, string> = { question: 'Question', elicitation: 'Quest
 /** What the agent is doing, in a word or two: busy, at rest, or held up and on what. */
 export function sessionState(s: Session): { tone: Tone; label: string; live: boolean } {
   if (s.archivedAt) return { tone: 'muted', label: 'Complete', live: false }
-  const tasks = s.backgroundTasks?.length ?? 0
   switch (s.status) {
     case 'waiting':
       return { tone: 'warning', label: ASKS[s.pendingRequest?.kind ?? ''] ?? 'Approval', live: false }
@@ -41,7 +40,7 @@ export function sessionState(s: Session): { tone: Tone; label: string; live: boo
     case 'failed':
       return { tone: 'danger', label: s.lastError?.class === 'usage_limit' ? 'Usage limit' : 'Failed', live: false }
     default:
-      return tasks > 0 ? { tone: 'info', label: `${tasks} in background`, live: true } : { tone: 'muted', label: SESSION_STATUS[s.status]?.label ?? s.status, live: false }
+      return { tone: 'muted', label: SESSION_STATUS[s.status]?.label ?? s.status, live: false }
   }
 }
 
@@ -70,6 +69,7 @@ export function SessionRow({
 }) {
   const st = sessionState(s)
   const quiet = s.status === 'idle'
+  const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
   const archive = onArchive && (
     <button
       type="button"
@@ -88,7 +88,7 @@ export function SessionRow({
     <>
       <div className="flex items-center md:hidden">
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 pl-4 pr-2 text-left active:bg-elevated">
-        <HarnessIcon harness={s.harness} size="xs" dim={quiet} />
+        <HarnessIcon harness={s.harness} size="xs" dim={quiet} working={st.live} count={tasks} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold leading-5">{title}</span>
           <span className="block truncate text-xs leading-4 text-muted-foreground">{[machine, folder].filter(Boolean).join(' · ')}</span>
@@ -106,7 +106,7 @@ export function SessionRow({
       <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>
           <div className="flex min-w-0 items-center gap-3">
-            <HarnessIcon harness={s.harness} dim={quiet} />
+            <HarnessIcon harness={s.harness} dim={quiet} working={st.live} count={tasks} />
             <Primary title={title} subtitle={machine ?? (s.git?.branch || undefined)} />
           </div>
           <Cell label="Where">

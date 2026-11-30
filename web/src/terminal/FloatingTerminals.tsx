@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Maximize2, Minimize2, Minus, Plus, SquareTerminal, X } from 'lucide-react'
 import { cn } from '../lib'
-import { closeShell, closeWindow, openShell, patchWindow, useTerminals, type MachineTerminals } from './store'
+import { closeShell, closeWindow, openShell, patchWindow, terminalPath, useTerminals, type MachineTerminals } from './store'
 import { TerminalView } from './TerminalView'
 
-// The floating terminal, after Fabric's: a window you can drag, resize, maximise, and minimise
-// to a tile that carries the machine's name. Desktop only: a phone has no room and no keys for it.
+// A machine's terminal. Docked, it fills the main area at its own address; detached, it is a
+// window you can drag and resize over whatever page is open, so the agents stay in reach. Either
+// way the shells live here, outside any page, so moving around the app never ends one.
+// Desktop only: a phone has no room and no keys for it.
 
 const WIDTH = 820
 const HEIGHT = 480
 
-function Window({ win, index }: { win: MachineTerminals; index: number }) {
+function Window({ win, index, here }: { win: MachineTerminals; index: number; here: boolean }) {
+  const navigate = useNavigate()
+  const max = win.mode === 'docked'
+  const shown = max ? here : !win.hidden
   const [pos, setPos] = useState(() => ({ x: Math.max(16, window.innerWidth - WIDTH - 32 - index * 28), y: Math.max(16, window.innerHeight - HEIGHT - 96 - index * 28) }))
-  const [max, setMax] = useState(false)
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null)
   const panel = useRef<HTMLDivElement>(null)
   // Keep the window reachable when the browser itself is resized.
@@ -27,7 +32,8 @@ function Window({ win, index }: { win: MachineTerminals; index: number }) {
       <div
         ref={panel}
         data-testid="floating-terminal"
-        className={cn('z-40 flex-col overflow-hidden rounded-lg border border-white/10 bg-[#0b0f13] shadow-2xl shadow-black/50', win.minimized ? 'hidden' : 'flex', max ? 'fixed inset-3' : 'fixed')}
+        data-mode={win.mode}
+        className={cn('flex-col overflow-hidden bg-[#0b0f13]', shown ? 'flex' : 'hidden', max ? 'absolute inset-0 z-10' : 'fixed z-40 rounded-lg border border-white/10 shadow-2xl shadow-black/50')}
         style={max ? undefined : { left: pos.x, top: pos.y, width: WIDTH, height: HEIGHT, maxWidth: 'calc(100vw - 1.5rem)', maxHeight: 'calc(100vh - 1.5rem)', minWidth: 360, minHeight: 200, resize: 'both' }}
       >
         <header
@@ -45,7 +51,6 @@ function Window({ win, index }: { win: MachineTerminals; index: number }) {
           }}
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
-          onDoubleClick={(e) => !(e.target as HTMLElement).closest('button') && setMax((m) => !m)}
         >
           <SquareTerminal className="size-3.5 shrink-0 text-accent" />
           <span className="mr-1 shrink-0 truncate text-xs font-semibold">{win.machine}</span>
@@ -60,23 +65,40 @@ function Window({ win, index }: { win: MachineTerminals; index: number }) {
                 </button>
               </span>
             ))}
-            <button type="button" aria-label="New shell" title="New shell" onClick={() => openShell(win.hostId, win.machine, { title: 'shell' })} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-100">
+            <button type="button" aria-label="New shell" title="New shell" onClick={() => void openShell(win.hostId, win.machine, { title: 'shell' })} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-100">
               <Plus className="size-3" />
             </button>
           </div>
-          <button type="button" className={button} title="Minimize" aria-label="Minimize" onClick={() => patchWindow(win.hostId, { minimized: true })}>
-            <Minus className="size-3.5" />
-          </button>
-          <button type="button" className={button} title={max ? 'Restore size' : 'Maximize'} aria-label={max ? 'Restore size' : 'Maximize'} onClick={() => setMax((m) => !m)}>
-            {max ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-          </button>
+          {max ? (
+            <button type="button" className={button} title="Detach" aria-label="Minimize" onClick={() => patchWindow(win.hostId, { mode: 'floating', hidden: false })}>
+              <Minimize2 className="size-3.5" />
+            </button>
+          ) : (
+            <>
+              <button type="button" className={button} title="Hide" aria-label="Hide" onClick={() => patchWindow(win.hostId, { hidden: true })}>
+                <Minus className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                className={button}
+                title="Dock"
+                aria-label="Maximize"
+                onClick={() => {
+                  patchWindow(win.hostId, { mode: 'docked', hidden: false })
+                  navigate(terminalPath(win.hostId))
+                }}
+              >
+                <Maximize2 className="size-3.5" />
+              </button>
+            </>
+          )}
           <button type="button" className={button} title="Close" aria-label="Close the terminal" onClick={() => closeWindow(win.hostId)}>
             <X className="size-3.5" />
           </button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col">
           {win.shells.map((s) => (
-            <TerminalView key={s.id} hostId={win.hostId} shell={s} visible={!win.minimized && s.id === win.active} onExit={() => closeShell(win.hostId, s.id)} />
+            <TerminalView key={s.id} hostId={win.hostId} shell={s} visible={shown && s.id === win.active} onExit={() => closeShell(win.hostId, s.id)} />
           ))}
         </div>
       </div>
@@ -84,32 +106,23 @@ function Window({ win, index }: { win: MachineTerminals; index: number }) {
   )
 }
 
-/** Every open terminal window, and a tile for each one that is minimised. */
+/** Every open terminal. Sits in the main area so a docked one can fill it. */
 export function FloatingTerminals() {
   const windows = useTerminals()
+  const path = decodeURIComponent(useLocation().pathname)
   if (windows.length === 0) return null
-  const tiles = windows.filter((w) => w.minimized)
   return (
     <div className="hidden md:block">
       {windows.map((w, i) => (
-        <Window key={w.hostId} win={w} index={i} />
+        <Window key={w.hostId} win={w} index={i} here={path === decodeURIComponent(terminalPath(w.hostId))} />
       ))}
-      {tiles.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
-          {tiles.map((w) => (
-            <div key={w.hostId} data-testid="terminal-tile" className="flex items-center overflow-hidden rounded-lg border border-white/10 bg-[#111821] text-slate-100 shadow-2xl shadow-black/50">
-              <button type="button" onClick={() => patchWindow(w.hostId, { minimized: false })} title={`Show the terminal on ${w.machine}`} className="flex cursor-pointer items-center gap-2 py-1.5 pl-2.5 pr-2 text-xs font-semibold hover:bg-white/5">
-                <SquareTerminal className="size-3.5 text-accent" />
-                {w.machine}
-                {w.shells.length > 1 && <span className="font-mono text-[11px] font-normal text-slate-400">{w.shells.length}</span>}
-              </button>
-              <button type="button" aria-label={`Close the terminal on ${w.machine}`} onClick={() => closeWindow(w.hostId)} className="grid size-7 cursor-pointer place-items-center text-slate-400 hover:bg-white/10 hover:text-slate-100">
-                <X className="size-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
+}
+
+/** The address a docked terminal fills. With nothing docked there, it is not a place to be. */
+export function TerminalPage() {
+  const { hostId = '' } = useParams()
+  const win = useTerminals().find((w) => w.hostId === hostId)
+  return win?.mode === 'docked' ? null : <Navigate to="/activity" replace />
 }

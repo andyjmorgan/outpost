@@ -8,7 +8,6 @@ import { Button } from '../ui/components/button'
 import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
 import { MachineDetails, PerformanceSection } from '../machine/Performance'
 import { Software } from '../machine/Software'
-import { Tmux } from '../machine/Tmux'
 import { openShell } from '../terminal/store'
 import { useHostMetrics } from '../machine/useHostMetrics'
 import { watchSessions, type Session } from '../outpost/sessions'
@@ -64,7 +63,10 @@ export function MachinePage() {
         actions={
           <>
             {/* The terminal is for a desktop: a phone has neither the room nor the keys. */}
-            <Button variant="outline" className="hidden md:inline-flex" disabled={!conn || !canTerminal} onClick={() => openShell(hostId, h?.hostname ?? (label || 'Machine'), { title: 'shell' })}>
+            <Button variant="outline" className="hidden md:inline-flex" disabled={!conn || !canTerminal} onClick={() => {
+              const to = openShell(hostId, h?.hostname ?? (label || 'Machine'), { title: 'shell' })
+              if (to) navigate(to)
+            }}>
               <SquareTerminal /> <span>Terminal</span>
             </Button>
             <Button variant="outline" disabled={!conn} onClick={() => setBrowsing(true)}>
@@ -124,7 +126,6 @@ export function MachinePage() {
           ))}
         </ListRows>
       </ListCard>
-      {conn && info && canTerminal && <Tmux conn={conn} hostId={hostId} machine={h?.hostname ?? (label || 'Machine')} />}
       {conn && info && <Software conn={conn} info={info} canSteer={canSteer} />}
       <MachineDetails metrics={metrics} />
       {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h?.hostname ?? 'this machine'}`} onClose={() => setBrowsing(false)} />}

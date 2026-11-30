@@ -15,15 +15,42 @@ const MARK: Record<Harness, { dark: string; light: string }> = {
   claude: { dark: 'claude', light: 'claude' },
   codex: { dark: 'openai', light: 'openai-ink' },
 }
-const TILE = { xs: 'size-7 rounded-lg', md: 'size-9 rounded-xl', lg: 'size-10 rounded-xl' }
-const PX = { xs: 14, md: 18, lg: 24 }
+const TILE = { sm: 'size-6 rounded-md', xs: 'size-7 rounded-lg', md: 'size-9 rounded-xl', lg: 'size-10 rounded-xl' }
+const PX = { sm: 12, xs: 14, md: 18, lg: 24 }
 
-export function HarnessIcon({ harness, size = 'md', dim = false, className }: { harness: Harness; size?: keyof typeof TILE; dim?: boolean; className?: string }) {
+/** Three bouncing dots: the agent is working. */
+export function PulseDots({ className = 'bg-accent', size = 'size-1' }: { className?: string; size?: string }) {
+  return (
+    <span className="dot-bounce inline-flex shrink-0 items-center gap-[2px]" role="status" aria-label="working">
+      <span className={cn('rounded-full', className, size)} />
+      <span className={cn('rounded-full', className, size)} />
+      <span className={cn('rounded-full', className, size)} />
+    </span>
+  )
+}
+
+export function HarnessIcon({
+  harness,
+  size = 'md',
+  dim = false,
+  working = false,
+  count = 0,
+  className,
+}: {
+  harness: Harness
+  size?: keyof typeof TILE
+  dim?: boolean
+  /** Shows the dots along the bottom of the tile, as Fabric does. */
+  working?: boolean
+  /** What it has running in the background, as a chip on the corner. */
+  count?: number
+  className?: string
+}) {
   const px = PX[size]
   const mark = MARK[harness]
   const img = (name: string, cls?: string) => <img src={`/harness/${name}.svg`} alt="" width={px} height={px} style={{ width: px, height: px }} draggable={false} className={cls} />
   return (
-    <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className={cn('grid shrink-0 place-items-center', TILE[size], TINT[harness], dim && 'opacity-60', className)}>
+    <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className={cn('relative grid shrink-0 place-items-center', working && 'pb-1', TILE[size], TINT[harness], dim && '[&>img]:opacity-60', className)}>
       {mark.dark === mark.light ? (
         img(mark.dark)
       ) : (
@@ -31,6 +58,16 @@ export function HarnessIcon({ harness, size = 'md', dim = false, className }: { 
           {img(mark.light, 'dark:hidden')}
           {img(mark.dark, 'hidden dark:block')}
         </>
+      )}
+      {count > 0 && (
+        <span data-testid="background-count" title={`${count} in background`} className="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-info px-[3px] font-mono text-[9px] font-semibold leading-none text-white ring-2 ring-background">
+          {count}
+        </span>
+      )}
+      {working && (
+        <span className="pointer-events-none absolute inset-x-0 bottom-[2px] flex justify-center">
+          <PulseDots className="bg-current" size="size-[3px]" />
+        </span>
       )}
     </span>
   )

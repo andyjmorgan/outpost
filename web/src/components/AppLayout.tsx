@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
-import { Activity, Gauge, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, Sun, X } from 'lucide-react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Activity, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -18,31 +18,36 @@ import { loadPreferences } from '../preferences'
 import { PreferencesDialog } from './PreferencesDialog'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { useActivity } from '../session/activity'
+import { openShell, patchWindow, terminalPath, useTerminals } from '../terminal/store'
+import { useTmux } from '../terminal/tmux'
+import { HarnessIcon } from './HarnessIcon'
+import { SidebarUsage } from './SidebarUsage'
 import { sessionState } from '../session/SessionRow'
 
 export const REPO = 'https://github.com/andyjmorgan/outpost'
 
 type NavItem = { name: string; href: string; icon: typeof Server; color: string }
 
-// Activity has the menu to itself; where the work runs and what it costs sit in the footer.
+// Activity has the menu to itself; what the work is costing and where it runs sit in the footer.
 const ACTIVITY: NavItem = { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' }
 const FOOTER: NavItem[] = [
   { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
-  { name: 'Usage', href: '/usage', icon: Gauge, color: 'text-plum' },
 ]
 
 const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors'
 const ROW_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
 
-const DOT: Record<string, string> = { warning: 'bg-warning', info: 'bg-info', danger: 'bg-danger', success: 'bg-success', accent: 'bg-accent', muted: 'bg-faint-foreground' }
+const RING: Record<string, string> = { warning: 'outline outline-1 outline-offset-1 outline-warning', danger: 'outline outline-1 outline-offset-1 outline-danger' }
+const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors'
+const SUB_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
 
-/** Under Activity on a desktop: the ten sessions still in play, each with what its agent is doing. */
-function CurrentSessions() {
+/** Under Activity on a desktop: the ten sessions still in play, each agent's mark showing what it is doing. */
+function CurrentSessions({ collapsed }: { collapsed: boolean }) {
   const { rows } = useActivity()
   const current = rows.filter((r) => !r.session.archivedAt).slice(0, 10)
   if (current.length === 0) return null
   return (
-    <div data-current-sessions className="ml-[19px] hidden border-l border-border pl-2 md:block">
+    <div data-current-sessions className="hidden space-y-px md:block">
       {current.map((r) => {
         const st = sessionState(r.session)
         return (
@@ -50,15 +55,69 @@ function CurrentSessions() {
             key={r.hostId + r.session.id}
             to={`/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`}
             title={`${r.title} · ${st.label} · ${r.machine}`}
-            className={({ isActive }) =>
-              cn('flex items-center gap-2 rounded-md px-2 py-1 text-xs transition-colors', isActive ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:bg-elevated hover:text-foreground')
-            }
+            aria-label={r.title}
+            data-state={r.session.status}
+            className={({ isActive }) => cn(SUB, collapsed && 'justify-center px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
           >
-            <span aria-label={st.label} className={cn('size-1.5 shrink-0 rounded-full', DOT[st.tone], st.live && 'animate-pulse')} />
-            <span className="truncate">{r.title}</span>
+            <HarnessIcon harness={r.session.harness} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={RING[st.tone]} />
+            {!collapsed && <span className="truncate">{r.title}</span>}
           </NavLink>
         )
       })}
+    </div>
+  )
+}
+
+/** Below the agents on a desktop: the tmux sessions on your machines, and any shell left open. */
+function Terminals({ collapsed }: { collapsed: boolean }) {
+  const tmux = useTmux()
+  const windows = useTerminals()
+  const navigate = useNavigate()
+  const path = decodeURIComponent(useLocation().pathname)
+  const attach = (name: string) => ['tmux', 'attach-session', '-t', name]
+  const rows = [
+    ...tmux.map((t) => ({ key: t.hostId + '\ntmux\n' + t.name, hostId: t.hostId, machine: t.machine, title: t.name, command: attach(t.name) as string[] | undefined, shellId: '' })),
+    // Shells that are not a listed tmux session: plain ones, and a tmux session that has since gone.
+    ...windows.flatMap((w) =>
+      w.shells
+        .filter((s) => !tmux.some((t) => t.hostId === w.hostId && attach(t.name).join(' ') === s.command?.join(' ')))
+        .map((s) => ({ key: s.id, hostId: w.hostId, machine: w.machine, title: s.title, command: s.command, shellId: s.id })),
+    ),
+  ]
+  if (rows.length === 0) return null
+  return (
+    <div data-terminals className="hidden pt-3 md:block">
+      {collapsed ? <div aria-hidden className="mx-2 mb-2 border-t border-border" /> : <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-faint-foreground">tmux</p>}
+      <div className="space-y-px">
+        {rows.map((r) => {
+          const win = windows.find((w) => w.hostId === r.hostId)
+          const shell = win?.shells.find((s) => (r.shellId ? s.id === r.shellId : s.command?.join(' ') === r.command?.join(' ')))
+          const showing = !!win && !!shell && win.active === shell.id && (win.mode === 'docked' ? path === decodeURIComponent(terminalPath(r.hostId)) : !win.hidden)
+          return (
+            <button
+              key={r.key}
+              type="button"
+              title={`${r.title} · ${r.machine}`}
+              onClick={() => {
+                if (shell) patchWindow(r.hostId, { active: shell.id, hidden: false })
+                const to = shell ? (win?.mode === 'docked' ? terminalPath(r.hostId) : undefined) : openShell(r.hostId, r.machine, { title: r.title, command: r.command })
+                if (to) navigate(to)
+              }}
+              className={cn(SUB, 'w-full', collapsed && 'justify-center px-0', showing ? 'bg-elevated text-foreground' : SUB_REST)}
+            >
+              <span className={cn('grid size-6 shrink-0 place-items-center rounded-md', shell ? 'bg-accent/10 text-accent' : 'bg-elevated text-muted-foreground')}>
+                <SquareTerminal className="size-3" />
+              </span>
+              {!collapsed && (
+                <>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">{r.title}</span>
+                  <span className="max-w-[45%] shrink-0 truncate text-[11px] text-faint-foreground">{r.machine}</span>
+                </>
+              )}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -87,7 +146,7 @@ function useCollapsed() {
 }
 
 export function AppLayout({ children }: { children: ReactNode }) {
-  const fill = /\/sessions\/[^/]+$/.test(useLocation().pathname)
+  const fill = /\/sessions\/[^/]+$|^\/terminals\//.test(useLocation().pathname)
   const [prefsOpen, setPrefsOpen] = useState(false)
   useEffect(() => {
     void loadPreferences()
@@ -127,8 +186,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
             <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
           </NavLink>
-          {!collapsed && <CurrentSessions />}
+          <CurrentSessions collapsed={collapsed} />
+          <Terminals collapsed={collapsed} />
         </nav>
+        <SidebarUsage collapsed={collapsed} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
           {FOOTER.map((item) => (
             <NavLink
@@ -203,6 +264,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {fill ? (
           // A session fills the screen: the conversation scrolls, the composer stays put.
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
@@ -211,9 +273,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 md:space-y-6 md:p-6 lg:p-8">{children}</div>
           </main>
         )}
+        <FloatingTerminals />
+        </div>
       </div>
       {prefsOpen && <PreferencesDialog onClose={() => setPrefsOpen(false)} />}
-      <FloatingTerminals />
     </div>
   )
 }
