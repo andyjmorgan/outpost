@@ -15,7 +15,15 @@ import (
 type Fence struct {
 	// Home as given (paths are reported under it) and its canonical form (for the check).
 	Home, realHome string
+	// protected are directories no request may reach, even with allowOutside.
+	protected []protectedDir
 }
+
+// protectedDir is one directory the fence refuses, as given and in its canonical form.
+type protectedDir struct{ path, real string }
+
+// codeForbidden answers a path the fence will never hand out.
+const codeForbidden = 403
 
 // New returns a fence for home.
 func New(home string) Fence {
@@ -25,6 +33,26 @@ func New(home string) Fence {
 		real = home
 	}
 	return Fence{Home: home, realHome: real}
+}
+
+// Protect returns a copy of f that also refuses every path inside dirs (and the directories
+// themselves), whatever allowOutside says. The agent's state directory goes here: it holds the
+// machine's private key and the records of which client keys it trusts, so a client that could
+// read it could impersonate the machine, and one that could write it could trust itself.
+func (f Fence) Protect(dirs ...string) Fence {
+	out := f
+	out.protected = append([]protectedDir(nil), f.protected...)
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		d = filepath.Clean(d)
+		if abs, err := filepath.Abs(d); err == nil {
+			d = abs
+		}
+		out.protected = append(out.protected, protectedDir{path: d, real: realish(d)})
+	}
+	return out
 }
 
 // Resolve expands ~, makes p absolute (relative to home) and, unless allowOutside, refuses a path
@@ -45,6 +73,9 @@ func (f Fence) Resolve(p string, allowOutside bool) (string, error) {
 		p = filepath.Join(f.Home, p)
 	}
 	p = filepath.Clean(p)
+	if err := f.guard(p); err != nil {
+		return "", err
+	}
 	if allowOutside {
 		return p, nil
 	}
@@ -55,6 +86,56 @@ func (f Fence) Resolve(p string, allowOutside bool) (string, error) {
 		return "", outside(p)
 	}
 	return p, nil
+}
+
+// guard refuses p when it is, or through a symlink leads, inside a protected directory. The
+// path is compared as written and with its symlinks resolved, and each existing directory on
+// the resolved path is also compared by identity, so a differently cased name on a
+// case-insensitive disk or a bind mount of the directory cannot slip past a string compare.
+func (f Fence) guard(p string) error {
+	if len(f.protected) == 0 {
+		return nil
+	}
+	real := realish(p)
+	for _, d := range f.protected {
+		if within(d.path, p) || within(d.real, p) || within(d.path, real) || within(d.real, real) || sameAsAncestor(d.real, real) {
+			return protected(p)
+		}
+	}
+	return nil
+}
+
+// Encloses refuses p when a protected directory lies inside it, so removing p would remove
+// that directory too. p is a path Resolve returned.
+func (f Fence) Encloses(p string) error {
+	real := realish(p)
+	for _, d := range f.protected {
+		if within(p, d.path) || within(real, d.real) || within(p, d.real) || within(real, d.path) || sameAsAncestor(real, d.real) {
+			return protected(p)
+		}
+	}
+	return nil
+}
+
+// sameAsAncestor reports whether dir, or any directory above it, is the same file as target.
+func sameAsAncestor(target, dir string) bool {
+	want, err := os.Stat(target)
+	if err != nil {
+		return false
+	}
+	for cur := dir; ; cur = filepath.Dir(cur) {
+		if st, err := os.Stat(cur); err == nil && os.SameFile(st, want) {
+			return true
+		}
+		if parent := filepath.Dir(cur); parent == cur {
+			return false
+		}
+	}
+}
+
+func protected(p string) error {
+	return &wire.Error{Code: codeForbidden, Message: "path is inside the agent's own state directory, which no client may reach: " + p,
+		Data: map[string]string{"reason": "protected", "path": p}}
 }
 
 func outside(p string) error {

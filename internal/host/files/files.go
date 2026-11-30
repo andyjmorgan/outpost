@@ -224,6 +224,10 @@ func (s *Service) Remove(_ *rpc.Call, p *wire.FilesRemoveParams) (wire.FilesRemo
 	if path == s.Fence.Home || path == "/" {
 		return wire.FilesRemoveResult{}, wire.Errorf(wire.CodeBadParams, "refusing to remove %s", path)
 	}
+	// Removing a directory that holds the agent's state directory would remove that too.
+	if err := s.Fence.Encloses(path); err != nil {
+		return wire.FilesRemoveResult{}, err
+	}
 	st, err := os.Lstat(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

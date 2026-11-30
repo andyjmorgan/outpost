@@ -114,7 +114,9 @@ func New(opts Options) *Agent {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stop = cancel
 	go a.Processes.RunIdleSweeper(ctx)
-	f := fence.New(opts.Home)
+	// No client reaches the agent's own state through a path: it holds the machine's key and
+	// the trust records.
+	f := fence.New(opts.Home).Protect(opts.StateDir, opts.OpenURLDir)
 	a.Metrics = &metrics.Service{}
 	a.Metrics.Register(a.Router)
 	go a.Metrics.Keep(ctx)

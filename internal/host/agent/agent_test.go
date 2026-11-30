@@ -509,3 +509,14 @@ func TestCloseCodes(t *testing.T) {
 		t.Fatal("agent did not stop after 4409")
 	}
 }
+
+// The agent hands its state directory to the fence: the trust records and the host key are out
+// of reach of the file methods.
+func TestFilesRefuseTheAgentsState(t *testing.T) {
+	r := start(t)
+	var rd wire.FilesReadResult
+	err := r.host.Call(r.ctx, wire.MethodFilesRead, wire.FilesReadParams{Path: "~/.config/outpost-host/sessions.db"}, &rd)
+	if err == nil || !strings.Contains(err.Error(), "state directory") {
+		t.Fatalf("read of the state directory: %v", err)
+	}
+}
