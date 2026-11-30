@@ -456,7 +456,11 @@ for (const engine of engines) {
     // Usage sits in the sidebar: each agent's limits, whichever machine they were read from.
     await page.getByTestId('usage-card').nth(1).waitFor()
     ok('usage shows each agent\'s limits once', (await page.getByTestId('usage-card').count()) === 2 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
+    await page.getByRole('button', { name: 'Usage', exact: true }).click()
+    await page.getByTestId('usage-detail').nth(1).waitFor()
+    ok('opening usage says when each limit resets', /Resets in \d/.test(await page.getByRole('dialog').innerText()), (await page.getByRole('dialog').innerText()).slice(0, 200))
     await shot('5e-usage')
+    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('collapsed, usage is a wheel per account', (await page.getByTestId('usage-wheel').count()) === 2 && !(await page.getByTestId('usage-card').first().isVisible()))
     ok('with a ring for each limit', (await page.getByTestId('usage-wheel').first().locator('[data-ring]').count()) === 2)
