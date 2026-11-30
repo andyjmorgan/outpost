@@ -72,3 +72,15 @@ This is Fabric's shape-stories idea, applied to the new contract.
   on-screen keyboard, approvals reachable with a thumb.
 - The New session dialog uses Fabric's directory tree; the machine cards, the worktree section and the
   frame are still Outpost's own.
+
+## Machine view: folder browser and floating terminal
+
+Asked for on 2026-11-30. Both live on the machine page.
+
+- **Folder browser.** Browse the machine's folders and files from its page, using the directory tree
+  already ported from Fabric (`web/src/fabric/DirectoryTree.tsx`) in the full-screen panel the New
+  session dialog uses.
+- **Floating terminal.** A terminal on the machine in a floating window with the machine's name in its
+  title bar. Port how Fabric does its floating CLI window (drag, resize, minimise) rather than
+  inventing one. Deferred until after the folder browser; the agent already has the terminal and tmux
+  services.
