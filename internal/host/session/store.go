@@ -22,6 +22,7 @@ CREATE INDEX IF NOT EXISTS turns_session ON turns (session_id, ordinal);
 CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, ordinal INTEGER NOT NULL, native_id TEXT, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS items_session ON items (session_id, ordinal);
 CREATE INDEX IF NOT EXISTS items_native ON items (session_id, native_id);
+CREATE INDEX IF NOT EXISTS items_turn ON items (turn_id, ordinal);
 CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, native_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS requests_session ON requests (session_id, status);
 CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, session_id TEXT NOT NULL, type TEXT NOT NULL, command_id TEXT, payload TEXT NOT NULL);
@@ -297,6 +298,12 @@ func (s *Store) Item(ctx context.Context, id string) (*Item, error) {
 
 func (s *Store) ItemByNative(ctx context.Context, sessionID, nativeID string) (*Item, error) {
 	return one(queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE session_id = ? AND native_id = ?`, sessionID, nativeID))
+}
+
+// TurnMessage returns the first user message of a turn, however much the session has said
+// since: what a queued turn is to send.
+func (s *Store) TurnMessage(ctx context.Context, turnID string) (*Item, error) {
+	return one(queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE turn_id = ? AND json_extract(payload, '$.type') = 'user_message' ORDER BY ordinal LIMIT 1`, turnID))
 }
 
 func (s *Store) OpenItems(ctx context.Context, sessionID string) ([]*Item, error) {

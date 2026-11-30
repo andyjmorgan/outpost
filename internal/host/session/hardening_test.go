@@ -256,3 +256,125 @@ func TestABackgroundSubAgentEndsWithItsProcess(t *testing.T) {
 		t.Fatalf("after a restart the card is %s", got)
 	}
 }
+
+// queueBehind starts a turn, queues a second message behind it, and returns the runtime.
+func queueBehind(r *rig) (string, *fakeRuntime) {
+	r.t.Helper()
+	id := r.start("first")
+	rt := r.runtimeOf(r.fake, id)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "second"}))
+	return id, rt
+}
+
+// startedWith waits for a runtime of the session other than not to be handed a prompt.
+func (r *rig) startedWith(id string, not *fakeRuntime, calls int) []string {
+	r.t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		r.fake.mu.Lock()
+		var rt *fakeRuntime
+		for _, x := range r.fake.rts {
+			if x.session.ID == id && x != not {
+				rt = x
+			}
+		}
+		r.fake.mu.Unlock()
+		if rt != nil && len(rt.Calls()) >= calls {
+			return rt.Calls()
+		}
+		select {
+		case <-deadline:
+			r.t.Fatalf("no prompt reached a process of %s", id)
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+}
+
+// seed writes a session as a crash left it.
+func (r *rig) seed(changes []any, effects ...Effect) {
+	r.t.Helper()
+	if _, err := r.store.Commit(r.ctx, Write{Changes: changes, Effects: effects}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) restart() {
+	r.t.Helper()
+	f := &fake{}
+	svc := New(r.store, f)
+	if err := svc.Recover(r.ctx); err != nil {
+		r.t.Fatal(err)
+	}
+	r.svc, r.fake = svc, f
+}
+
+// A message waiting behind a turn goes next however that turn ends, with its own text however
+// much was said in between, and nothing is ever handed to a harness empty.
+func TestAQueuedMessageIsNeverStrandedOrSentEmpty(t *testing.T) {
+	r := newRig(t, false)
+
+	// The turn ahead fails.
+	id, rt := queueBehind(r)
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnFailed, Failure: &Failure{Class: "provider", Message: "overloaded"}}
+	r.until(id, "the queued turn", func(s *Session) bool { return s.Status == StatusStarting })
+	if got := r.untilCalls(2).Calls()[1]; got != "start:second" {
+		t.Fatalf("after a failed turn the queued message went as %q", got)
+	}
+
+	// The process ahead exits.
+	id, rt = queueBehind(r)
+	close(rt.events)
+	if got := r.startedWith(id, rt, 1)[0]; got != "start:second" {
+		t.Fatalf("after an exit the queued message went as %q", got)
+	}
+
+	// The turn ahead says a great deal.
+	id, rt = queueBehind(r)
+	for i := range 600 {
+		rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "x" + string(rune(0x100+i)), Type: "command", Status: ItemCompleted, Body: body(map[string]string{"output": "ok"})}}
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "the queued turn", func(s *Session) bool { return s.Status == StatusStarting })
+	if got := r.untilCalls(2).Calls()[1]; got != "start:second" {
+		t.Fatalf("after a long turn the queued message went as %q", got)
+	}
+
+	// A restart left messages queued with nothing running, the first with its text lost: it is
+	// failed, the next is sent, and a new message goes behind it.
+	now := time.Now().UTC()
+	sess := &Session{ID: "ses_left", Harness: "fake", Cwd: "/work", Mode: ModeFullAccess, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now}
+	lost := &Turn{ID: "trn_lost", SessionID: sess.ID, Ordinal: 1, Status: TurnQueued, Trigger: "user", StartedAt: now}
+	kept := &Turn{ID: "trn_kept", SessionID: sess.ID, Ordinal: 2, Status: TurnQueued, Trigger: "user", StartedAt: now}
+	msg := &Item{ID: "msg_kept", SessionID: sess.ID, TurnID: kept.ID, Ordinal: 1, Type: "user_message", Status: ItemCompleted, StartedAt: now, EndedAt: &now,
+		Body: body(map[string]any{"text": "kept", "images": []string{}, "intent": "queued"})}
+	r.seed([]any{sess, lost, kept, msg})
+	r.must(r.cmd(sess.ID, "turn.send", map[string]any{"text": "newer"}))
+	if got := r.startedWith(sess.ID, nil, 1); len(got) != 1 || got[0] != "start:kept" {
+		t.Fatalf("with messages left queued the harness got %v", got)
+	}
+	turns, _ := r.store.Turns(r.ctx, sess.ID)
+	if len(turns) != 3 || turns[0].Status != TurnFailed || turns[1].Status != TurnStarting || turns[2].Status != TurnQueued {
+		t.Fatalf("turns: %s %s %s", turns[0].Status, turns[1].Status, turns[2].Status)
+	}
+
+	// And a restart picks such a queue up by itself.
+	r = newRig(t, false)
+	r.seed([]any{sess, kept, msg})
+	r.restart()
+	if got := r.startedWith(sess.ID, nil, 1); got[0] != "start:kept" {
+		t.Fatalf("after a restart the queued message went as %q", got[0])
+	}
+
+	// A continuation that never left is sent with its prompt, not empty.
+	r = newRig(t, false)
+	cont := &Turn{ID: "trn_cont", SessionID: sess.ID, Ordinal: 2, Status: TurnStarting, Trigger: "continuation", StartedAt: now}
+	s2 := *sess
+	s2.Status, s2.ActiveTurnID = StatusStarting, &cont.ID
+	r.seed([]any{&s2, cont}, Effect{ID: "eff_cont", SessionID: sess.ID, Kind: "turn.start", ProcessBound: true, Payload: body(map[string]string{"turnId": cont.ID})})
+	r.restart()
+	if got := r.startedWith(sess.ID, nil, 1); got[0] != "start:"+ContinuationPrompt {
+		t.Fatalf("a continuation put back after a restart went as %q", got[0])
+	}
+}

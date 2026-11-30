@@ -490,6 +490,22 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
 		return nil, nil
 	}
+	// Nothing is running, but messages are still waiting (left behind by a restart): this one
+	// goes behind them and the oldest goes now, so nothing is overtaken.
+	if queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued); err != nil {
+		return nil, err
+	} else if len(queued) > 0 {
+		next, err := s.startQueued(ctx, sess, w)
+		if err != nil {
+			return nil, err
+		}
+		if next != nil {
+			l.turnOrd++
+			turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnQueued, Trigger: "user", StartedAt: now}
+			w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
+			return []func(){next}, nil
+		}
+	}
 	l.turnOrd++
 	turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnStarting, Trigger: "user", StartedAt: now}
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
@@ -521,6 +537,12 @@ func orEmpty(v []string) []string {
 func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) func() {
 	return s.effect(w, sessionID, "turn.start", func() error {
 		ctx := context.Background()
+		if empty(in) {
+			// A harness given an empty prompt does something nobody asked for.
+			err := errf("invalid", "there was nothing to send")
+			s.failTurn(ctx, sessionID, turnID, &Failure{Class: "unknown", Message: err.Message})
+			return err
+		}
 		l := s.session(sessionID)
 		l.mu.Lock()
 		rt, err := s.runtime(ctx, l, sessionID, turnID)
@@ -639,6 +661,11 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		}
 		if a.Feedback != "" {
 			parts = append(parts, a.Feedback)
+		}
+		if len(parts) == 0 {
+			// Dismissed with nothing to say: there is no message to send.
+			w.Changes = append(w.Changes, touch(sess))
+			return nil, nil
 		}
 		return s.planSend(ctx, l, sess, w, TurnInput{Text: strings.Join(parts, "\n")}, "")
 	}
@@ -908,13 +935,13 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if err := s.settle(ctx, sess, &w, status, ev.Failure, ev.Usage, exited); err != nil {
 			return err
 		}
-		// A message that was waiting behind this turn goes next.
-		if ev.Kind == EventTurnEnded && status != TurnFailed {
-			if f, err := s.startQueued(ctx, sess, &w); err != nil {
-				return err
-			} else if f != nil {
-				after = append(after, f)
-			}
+		// A message that was waiting behind this turn goes next, however the turn ended: left
+		// queued with nothing running, it would never be sent, and the next message would go
+		// ahead of it.
+		if f, err := s.startQueued(ctx, sess, &w); err != nil {
+			return err
+		} else if f != nil {
+			after = append(after, f)
 		}
 	}
 	if len(w.Changes) == 0 {
@@ -997,38 +1024,53 @@ func (s *Service) closeItems(ctx context.Context, sessionID string, w *Write, st
 	return nil
 }
 
-// startQueued promotes the oldest queued turn, if there is one.
+// startQueued promotes the oldest queued turn, if there is one. A queued turn with nothing to
+// send (its message is missing) is failed, never handed over empty, and the next one is tried.
 func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (func(), error) {
-	turns, err := s.store.Turns(ctx, sess.ID)
+	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
 	if err != nil {
 		return nil, err
 	}
-	for _, turn := range turns {
-		if turn.Status != TurnQueued {
-			continue
-		}
-		items, err := s.store.Items(ctx, sess.ID, 0, 500)
+	for _, turn := range queued {
+		in, err := s.turnInput(ctx, turn)
 		if err != nil {
 			return nil, err
 		}
-		var in TurnInput
-		for _, item := range items {
-			if item.TurnID == turn.ID && item.Type == "user_message" {
-				var b struct {
-					Text   string   `json:"text"`
-					Images []string `json:"images"`
-				}
-				_ = json.Unmarshal(item.Body, &b)
-				in = TurnInput{MessageID: item.ID, Text: b.Text, Images: b.Images}
-			}
+		now := time.Now().UTC()
+		if empty(in) {
+			turn.Status, turn.EndedAt = TurnFailed, &now
+			turn.Failure = &Failure{Class: "unknown", Message: "This message was lost before it could be sent."}
+			w.Changes = append(w.Changes, turn)
+			continue
 		}
-		turn.Status, turn.StartedAt = TurnStarting, time.Now().UTC()
-		sess.Status, sess.ActiveTurnID = StatusStarting, &turn.ID
+		turn.Status, turn.StartedAt = TurnStarting, now
+		sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 		w.Changes = append(w.Changes, turn, touch(sess))
 		return s.startTurn(w, sess.ID, turn.ID, in), nil
 	}
 	return nil, nil
 }
+
+// turnInput is what a turn hands the harness: a continuation's standing prompt, or the user
+// message the turn was made for, looked up by the turn (not in a window of recent items, which
+// a long running turn ahead of it can push the message out of).
+func (s *Service) turnInput(ctx context.Context, turn *Turn) (TurnInput, error) {
+	if turn.Trigger == "continuation" {
+		return TurnInput{Text: ContinuationPrompt}, nil
+	}
+	item, err := s.store.TurnMessage(ctx, turn.ID)
+	if err != nil || item == nil {
+		return TurnInput{}, err
+	}
+	var b struct {
+		Text   string   `json:"text"`
+		Images []string `json:"images"`
+	}
+	_ = json.Unmarshal(item.Body, &b)
+	return TurnInput{MessageID: item.ID, Text: b.Text, Images: b.Images}, nil
+}
+
+func empty(in TurnInput) bool { return strings.TrimSpace(in.Text) == "" && len(in.Images) == 0 }
 
 // failTurn ends a turn that could not be handed to the harness.
 func (s *Service) failTurn(ctx context.Context, sessionID, turnID string, failure *Failure) {
@@ -1040,8 +1082,16 @@ func (s *Service) failTurn(ctx context.Context, sessionID, turnID string, failur
 		return
 	}
 	var w Write
-	if err := s.settle(ctx, sess, &w, TurnFailed, failure, nil, false); err == nil {
-		_, _ = s.commit(ctx, w)
+	if err := s.settle(ctx, sess, &w, TurnFailed, failure, nil, false); err != nil {
+		return
+	}
+	// The next message still goes; it may well fail the same way, but it is not left behind.
+	next, err := s.startQueued(ctx, sess, &w)
+	if err != nil {
+		return
+	}
+	if _, err := s.commit(ctx, w); err == nil && next != nil {
+		l.effects.push(next)
 	}
 }
 

@@ -39,7 +39,11 @@ func (s *Service) Recover(ctx context.Context) error {
 		}
 		// An idle session can still have something open: a sub-agent its process was keeping
 		// in the background, which went with the process.
-		if sess.ActiveTurnID == nil && len(pending) == 0 && len(sess.BackgroundTasks) == 0 && !isActive(sess.Status) && len(open) == 0 {
+		queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
+		if err != nil {
+			return err
+		}
+		if sess.ActiveTurnID == nil && len(pending) == 0 && len(sess.BackgroundTasks) == 0 && !isActive(sess.Status) && len(open) == 0 && len(queued) == 0 {
 			continue
 		}
 		var w Write
@@ -99,7 +103,7 @@ func (s *Service) Recover(ctx context.Context) error {
 		if _, err := s.commit(ctx, w); err != nil {
 			return err
 		}
-		if resume == nil && !rewound {
+		if resume == nil && !rewound && len(queued) == 0 {
 			continue
 		}
 		// A second write, so the interruption and the pick-up are two things a client sees.
@@ -108,7 +112,8 @@ func (s *Service) Recover(ctx context.Context) error {
 		err = l.load(ctx, s.store, sess.ID)
 		var w2 Write
 		var run func()
-		if err == nil && rewound {
+		if err == nil && resume == nil {
+			// The turn put back in the queue, or one that was waiting behind the turn cut short.
 			run, err = s.startQueued(ctx, sess, &w2)
 		} else if err == nil {
 			l.turnOrd++
@@ -125,11 +130,14 @@ func (s *Service) Recover(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if len(w2.Changes) == 0 {
+			continue
+		}
 		if _, err := s.commit(ctx, w2); err != nil {
 			return err
 		}
 		if run != nil {
-			go run()
+			l.effects.push(run)
 		}
 	}
 	return nil
