@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""A fake `codex` for the agent tests.
+
+  codex --version                                   prints a version
+  codex -c … app-server --listen unix://            (Desktop's boot) records that it ran, exits
+  codex app-server proxy                            a WebSocket server on stdio, modelled on
+                                                    codex_remote.py's framing: answers the upgrade,
+                                                    pings first, echoes each text message as
+                                                    {"id", "result": {"echo": msg, "pongs": n}},
+                                                    answers method "big" with a fragmented message
+                                                    and method "crash" by exiting
+  codex app-server --listen stdio://                echoes JSON lines
+"""
+import base64
+import hashlib
+import json
+import os
+import struct
+import sys
+
+args = sys.argv[1:]
+home = os.environ.get('CODEX_HOME') or os.path.join(os.environ['HOME'], '.codex')
+
+
+def log(event):
+    os.makedirs(home, exist_ok=True)
+    with open(os.path.join(home, 'fake-codex.log'), 'a') as f:
+        f.write(event + '\n')
+
+
+if args == ['--version']:
+    print('codex-cli 0.99.1')
+    sys.exit(0)
+
+if 'app-server' in args and '--listen' in args and args[args.index('--listen') + 1] == 'unix://':
+    log('boot')
+    sys.exit(0)
+
+if args[-2:] == ['--listen', 'stdio://']:
+    log('stdio')
+    for line in sys.stdin:
+        line = line.strip()
+        if line:
+            sys.stdout.write(json.dumps({'echo': json.loads(line)}) + '\n')
+            sys.stdout.flush()
+    sys.exit(0)
+
+if args == ['app-server', 'proxy']:
+    log('proxy')
+    rd, wr = sys.stdin.buffer, sys.stdout.buffer
+    head = b''
+    while not head.endswith(b'\r\n\r\n'):
+        c = rd.read(1)
+        if not c:
+            sys.exit(1)
+        head += c
+    key = [l.split(b':', 1)[1].strip() for l in head.split(b'\r\n') if l.lower().startswith(b'sec-websocket-key')][0]
+    accept = base64.b64encode(hashlib.sha1(key + b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest())
+    wr.write(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + b'\r\n\r\n')
+
+    def frame(payload, op=1, fin=True):
+        n = len(payload)
+        b0 = (0x80 if fin else 0) | op
+        if n < 126:
+            h = bytes([b0, n])
+        elif n < 65536:
+            h = bytes([b0, 126]) + struct.pack('>H', n)
+        else:
+            h = bytes([b0, 127]) + struct.pack('>Q', n)
+        wr.write(h + payload)
+        wr.flush()
+
+    def read_frame():
+        h = rd.read(2)
+        if len(h) < 2:
+            return None, None
+        op, masked, n = h[0] & 0xF, h[1] >> 7, h[1] & 0x7F
+        if n == 126:
+            n = struct.unpack('>H', rd.read(2))[0]
+        elif n == 127:
+            n = struct.unpack('>Q', rd.read(8))[0]
+        if not masked:
+            log('unmasked client frame')
+            sys.exit(2)
+        m = rd.read(4)
+        data = rd.read(n)
+        return op, bytes(c ^ m[i & 3] for i, c in enumerate(data))
+
+    frame(b'hello?', op=0x9)
+    pongs = 0
+    while True:
+        op, data = read_frame()
+        if op is None or op == 0x8:
+            log('closed')
+            sys.exit(0)
+        if op == 0xA:
+            pongs += 1
+            continue
+        if op != 1:
+            continue
+        msg = json.loads(data)
+        if msg.get('method') == 'crash':
+            sys.stderr.write('fake proxy crashed\n')
+            sys.exit(3)
+        if msg.get('method') == 'big':
+            body = json.dumps({'id': msg.get('id'), 'result': {'big': 'x' * 200000}}).encode()
+            frame(body[:70000], op=1, fin=False)
+            frame(body[70000:], op=0, fin=True)
+            continue
+        frame(json.dumps({'id': msg.get('id'), 'result': {'echo': msg, 'pongs': pongs}}).encode())
+
+sys.stderr.write('fake codex: unexpected args %r\n' % (args,))
+sys.exit(64)

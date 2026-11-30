@@ -1,0 +1,177 @@
+// Package agent assembles the host agent: the process manager (which outlives connections),
+// the method router, and host.hello.
+package agent
+
+import (
+	"context"
+	"log"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/claude"
+	"github.com/andyjmorgan/outpost/internal/host/codex"
+	"github.com/andyjmorgan/outpost/internal/host/registry"
+
+	"github.com/andyjmorgan/outpost/internal/host/fence"
+	"github.com/andyjmorgan/outpost/internal/host/files"
+	"github.com/andyjmorgan/outpost/internal/host/gitops"
+	"github.com/andyjmorgan/outpost/internal/host/hostenv"
+	"github.com/andyjmorgan/outpost/internal/host/metrics"
+	"github.com/andyjmorgan/outpost/internal/host/openurl"
+	"github.com/andyjmorgan/outpost/internal/host/process"
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/terminal"
+	"github.com/andyjmorgan/outpost/internal/host/tmux"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+)
+
+// Options configure an Agent.
+type Options struct {
+	DeviceID string
+	Version  string
+	// Home is the fence's root (default: the user's home directory).
+	Home string
+	// Env is the children's base environment (default: the login environment).
+	Env func() []string
+	// DetectTools runs codex/claude/python3 --version for host.hello (off in tests).
+	DetectTools bool
+	// StateDir keeps the Claude session registry (<StateDir>/claude/sessions.json); empty keeps
+	// it in memory.
+	StateDir string
+	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
+	// negative: never).
+	TerminalIdle time.Duration
+	// OpenURLDir turns on login links: BROWSER and an xdg-open shim for every child, which send
+	// the URL to this agent over <OpenURLDir>/open-url.sock (empty: off).
+	OpenURLDir string
+	// Binary is the agent's executable, which those shims run as `open-url`.
+	Binary string
+}
+
+// Agent is one agent run.
+type Agent struct {
+	opts       Options
+	instanceID string
+	startedAt  time.Time
+	facts      hostenv.Facts
+	Processes  *process.Manager
+	Sessions   *registry.Registry
+	codex      *codex.Service
+	Metrics    *metrics.Service
+	Router     *rpc.Router
+	tools      map[string]string
+	stop       context.CancelFunc
+	// OpenURL is the login-link service (nil when off).
+	OpenURL *openurl.Service
+}
+
+// New builds an agent.
+func New(opts Options) *Agent {
+	facts := hostenv.Host()
+	if opts.Home == "" {
+		opts.Home = facts.Home
+	}
+	if opts.Env == nil {
+		login := &hostenv.Login{}
+		opts.Env = login.Env
+	}
+	a := &Agent{opts: opts, instanceID: wire.NewUUID(), startedAt: time.Now().UTC(), facts: facts,
+		Processes: process.NewManager(), Router: rpc.NewRouter(), tools: map[string]string{}}
+	switch {
+	case opts.TerminalIdle == 0:
+		a.Processes.TerminalIdle = process.DefaultTerminalIdle
+	case opts.TerminalIdle > 0:
+		a.Processes.TerminalIdle = opts.TerminalIdle
+	}
+	if opts.OpenURLDir != "" && opts.Binary != "" {
+		svc := &openurl.Service{Dir: opts.OpenURLDir, Binary: opts.Binary}
+		if err := svc.Start(); err != nil {
+			log.Printf("open-url: login links are off: %v", err)
+		} else {
+			a.OpenURL = svc
+			opts.Env = svc.WrapEnv(opts.Env)
+			a.opts.Env = opts.Env
+			svc.Register(a.Router)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.stop = cancel
+	go a.Processes.RunIdleSweeper(ctx)
+	f := fence.New(opts.Home)
+	a.Metrics = &metrics.Service{}
+	a.Metrics.Register(a.Router)
+	if a.OpenURL != nil {
+		// A spawned process's login-link token dies with it.
+		links := a.OpenURL
+		a.Processes.OnExit(func(p *process.Process) { links.RevokePID(p.PID) })
+	}
+	(&process.Service{Manager: a.Processes, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
+	(&terminal.Service{Manager: a.Processes, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
+	(&tmux.Service{Env: opts.Env}).Register(a.Router)
+	(&files.Service{Fence: f}).Register(a.Router)
+	(&gitops.Service{Fence: f, Env: opts.Env}).Register(a.Router)
+	a.codex = &codex.Service{Fence: f, Env: opts.Env, Links: a.OpenURL}
+	a.codex.Register(a.Router)
+	claudeHome := filepath.Join(opts.Home, ".claude")
+	if dir := hostenv.Get(opts.Env(), "CLAUDE_CONFIG_DIR"); dir != "" {
+		claudeHome = dir
+	}
+	stateDir := ""
+	if opts.StateDir != "" {
+		stateDir = filepath.Join(opts.StateDir, "claude")
+	}
+	// No legacy registry: Outpost never adopts another product's session state.
+	a.Sessions = registry.Open(stateDir, claudeHome, "")
+	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
+	if opts.DetectTools {
+		env := opts.Env()
+		a.tools["codex"] = hostenv.Version(env, "codex")
+		a.tools["claude"] = hostenv.Version(env, "claude")
+		a.tools["python"] = hostenv.Version(env, "python3")
+	}
+	return a
+}
+
+// Capabilities lists the methods this agent answers (stream.* and host.* included).
+func (a *Agent) Capabilities() []string {
+	methods := a.Router.Methods()
+	return append([]string{wire.MethodHostPing, wire.MethodHostAuth, wire.MethodStreamData, wire.MethodStreamEof,
+		wire.MethodStreamError, wire.MethodStreamAck, metrics.Capability}, methods...)
+}
+
+// Hello builds host.hello.
+func (a *Agent) Hello() wire.HostHelloParams {
+	h := wire.HostHelloParams{
+		DeviceID: a.opts.DeviceID, InstanceID: a.instanceID, StartedAt: a.startedAt.Format(time.RFC3339Nano),
+		Hostname: a.facts.Hostname, OS: runtime.GOOS, Arch: runtime.GOARCH, User: a.facts.User, Home: a.opts.Home,
+		AgentVersion: a.opts.Version, Protocol: wire.Protocol, Capabilities: a.Capabilities(),
+	}
+	if v := a.tools["codex"]; v != "" {
+		h.Codex = &wire.ToolVersion{Version: v}
+	}
+	if v := a.tools["claude"]; v != "" {
+		h.Claude = &wire.ToolVersion{Version: v}
+	}
+	if v := a.tools["python"]; v != "" {
+		h.Python = &wire.ToolVersion{Version: v}
+	}
+	return h
+}
+
+// SetNotifier gives the login-link service the device socket to send host.openUrl on.
+func (a *Agent) SetNotifier(notify func(method string, params any) error) {
+	if a.OpenURL != nil {
+		a.OpenURL.Notify = notify
+	}
+}
+
+// Shutdown ends the agent's processes (TERM, then KILL after grace).
+func (a *Agent) Shutdown(grace time.Duration) {
+	a.stop()
+	if a.OpenURL != nil {
+		a.OpenURL.Close()
+	}
+	a.codex.Close()
+	a.Processes.Shutdown(grace)
+}

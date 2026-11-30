@@ -1,0 +1,1555 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Outpost host agent wire",
+    "version": "1.0.0",
+    "description": "The socket between outpost-host (the agent on a user's machine) and the control plane. One WebSocket per device, text frames only, each frame one JSON-RPC 2.0 message. Requests carry string ids `<method>:<uuid>`; notifications carry none. Byte streams (process output, stdin, file transfers, terminals) are channels: integer ids allocated by the side that opens them (odd by the agent, even by the control plane), carried by the stream.* notifications with absolute per-direction byte offsets and base64 data of at most 65536 raw bytes per message. A sender keeps at most 1 MiB unacknowledged per channel; the receiver acknowledges consumed offsets with stream.ack. This document is the source of truth: scripts/gen-host-wire.sh generates the Go, C# and TypeScript types and the method-name tables from it. x-direction says who sends: `agent` (agent to control plane), `plane` (control plane to agent) or `both`. x-notification marks notifications (no id, no answer)."
+  },
+  "x-protocol": 1,
+  "x-limits": {
+    "streamChunkBytes": 65536,
+    "streamWindowBytes": 1048576,
+    "processRingBytes": 16777216,
+    "messageBytes": 33554432
+  },
+  "x-reserved-methods": [
+    "host.update"
+  ],
+  "methods": [
+    {
+      "name": "host.hello",
+      "summary": "First message on every connection: who the device is and what it can do.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostHelloParams" } }]
+    },
+    {
+      "name": "host.ping",
+      "summary": "Keep-alive, every 15 s from the agent. The result is the pong. Either side may send it.",
+      "x-direction": "both",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostPingParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostPingResult" } }
+    },
+    {
+      "name": "host.auth",
+      "summary": "A refreshed access token for a long-lived socket. An invalid token closes the socket with 4401.",
+      "x-direction": "agent",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostAuthParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostAuthResult" } }
+    },
+    {
+      "name": "stream.data",
+      "summary": "Bytes on a channel, starting at `offset` (absolute, per channel and direction).",
+      "x-direction": "both",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/StreamDataParams" } }]
+    },
+    {
+      "name": "stream.eof",
+      "summary": "The sender's direction of the channel is finished at `offset`.",
+      "x-direction": "both",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/StreamEofParams" } }]
+    },
+    {
+      "name": "stream.error",
+      "summary": "The channel failed; both directions are closed.",
+      "x-direction": "both",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/StreamErrorParams" } }]
+    },
+    {
+      "name": "stream.ack",
+      "summary": "The receiver has consumed the channel's bytes up to `offset`; the sender may have 1 MiB in flight past it.",
+      "x-direction": "both",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/StreamAckParams" } }]
+    },
+    {
+      "name": "process.spawn",
+      "summary": "Start a process. Its output streams on new channels; it outlives the socket.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessSpawnParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessSpawnResult" } },
+      "errors": [{ "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "process.stdin",
+      "summary": "Write to a process's stdin without a channel. Idempotent by offset: bytes before the process's stdin position are skipped.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessStdinParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessStdinResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "process.stdin.close",
+      "summary": "Close a process's stdin (the same as stream.eof on its stdin channel).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessRef" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }]
+    },
+    {
+      "name": "process.resize",
+      "summary": "Resize a pty process or terminal.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessResizeParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }]
+    },
+    {
+      "name": "process.kill",
+      "summary": "Signal a process's group (default TERM).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessKillParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "process.reattach",
+      "summary": "Re-open a process's channels on this connection and replay its output from the given offsets (16 MiB ring per stream).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessReattachParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessReattachResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "process.list",
+      "summary": "Every process and terminal the agent holds, running or recently exited.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessListResult" } }
+    },
+    {
+      "name": "process.exited",
+      "summary": "A process exited. Sent after its output channels reached eof on this connection; repeated after a reattach.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessExitedParams" } }]
+    },
+    {
+      "name": "terminal.open",
+      "summary": "A login shell (or the given command) on a pty. One bidirectional channel; resize with process.resize; reattach with process.reattach.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TerminalOpenParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TerminalOpenResult" } },
+      "errors": [{ "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "tmux.list",
+      "summary": "The tmux sessions on the default server (or a named socket), newest activity first. tmux not installed, or no server running, is an empty list, not an error. Read only: it never starts a server or touches a session.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TmuxListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TmuxListResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.list",
+      "summary": "One directory level, sorted by name.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesListResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.stat",
+      "summary": "Whether a path exists and what it is.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPathParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesStatResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "files.read",
+      "summary": "A small file inline (default 1 MiB), as utf-8 text or base64.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesReadParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesReadResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.write",
+      "summary": "A small file inline (base64, at most 8 MiB decoded), written atomically. Larger files use files.push.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesWriteParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesWriteResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.mkdir",
+      "summary": "Create a directory (with parents by default).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesMkdirParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesMkdirResult" } },
+      "errors": [{ "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.remove",
+      "summary": "Remove a file, or a directory (recursive: true for a non-empty one). The home directory itself is refused.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesRemoveParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesRemoveResult" } },
+      "errors": [{ "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.realpath",
+      "summary": "The canonical path (symlinks resolved).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPathParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesRealpathResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "files.pull",
+      "summary": "Stream a file to the control plane on a new channel; the result carries its size and sha256 (computed before streaming).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPullParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesPullResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.push",
+      "summary": "Open a channel the control plane streams a file into. On its eof the agent checks size and sha256, renames the file into place and sends files.push.done.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPushParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesPushResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "files.push.done",
+      "summary": "A files.push finished: written and verified, or failed (error set, nothing renamed into place).",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPushDoneParams" } }]
+    },
+    {
+      "name": "git.info",
+      "summary": "Whether a path is in a repository, and the repository's name, branch, root, slug and default branch.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitPathParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitInfoResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "git.status",
+      "summary": "The working tree's status (porcelain v1, untracked files included).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitCwdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitStatusResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "git.diff",
+      "summary": "A unified diff (renames detected), optionally for one path; text, cut at maxBytes (default 1 MiB). Without base or head: the working tree against HEAD (staged and unstaged). With head only: that commit against its parent (the empty tree for a root commit). With base only: the working tree against base. With both: base against head. stat adds per-file counts (numstat).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitDiffParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitDiffResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "git.revs",
+      "summary": "Resolves revisions to full SHAs: HEAD, its upstream (@{u}), the default branch and HEAD's merge-base with it, plus any refs asked for (null when one does not resolve).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitRevsParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitRevsResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "git.branches",
+      "summary": "Local branches and the current one.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitCwdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitBranchesResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "git.worktreeCreate",
+      "summary": "git worktree add -b <branch> <path> <source>. A git failure is success: false with git's message, not a JSON-RPC error.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitWorktreeCreateParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitWorktreeResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "git.worktreeRemove",
+      "summary": "git worktree remove [--force] <path>. A git failure is success: false with git's message.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitWorktreeRemoveParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitWorktreeResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "codex.attach",
+      "summary": "Open a channel carrying the Codex app-server's JSON-RPC, one message per line, both ways. shared: boot Codex Desktop's daemon unless one runs, then `codex app-server proxy`, its WebSocket-over-stdio unwrapped by the agent. process: a private `codex app-server --listen stdio://`. The control plane sends initialize. Steps arrive as codex.step before the answer.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/CodexAttachParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/CodexAttachResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "codex.detach",
+      "summary": "Close a codex.attach channel and end its exec (the shared daemon keeps running).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/CodexDetachParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }]
+    },
+    {
+      "name": "codex.step",
+      "summary": "A codex.attach step: probe, version, boot, connect, ready (like the system/workspace steps of the ssh relay).",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/CodexStepParams" } }]
+    },
+    {
+      "name": "claude.spawn",
+      "summary": "Start the Claude Code CLI in stream-json mode for a session (new or resumed) as a process with stdin; records it in the session registry with its owner.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeSpawnParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSpawnResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "claude.sessions.list",
+      "summary": "The sessions this agent started or imported, newest first.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionsResult" } }
+    },
+    {
+      "name": "claude.sessions.get",
+      "summary": "One registry session.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeSessionRef" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }]
+    },
+    {
+      "name": "claude.sessions.update",
+      "summary": "Set a session's name, cwd, model or permissionMode (null clears), or its lastOffset.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeSessionUpdateParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "claude.sessions.hostList",
+      "summary": "Every Claude session the host knows (ours, live in a terminal, idle transcripts), newest first. Read only.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeHostListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeHostListResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "claude.sessions.import",
+      "summary": "Adopt an idle host session into the registry (owner = the importer). One live in a terminal is refused (409).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeImportParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "claude.sessions.history",
+      "summary": "A page of a session's history, oldest first: the transcript's messages and its sub-agents' in one order, each with its uuid and its position in that order. The last limit messages, or with before the limit messages just before that one (404 when no message has that uuid). Strings cut at 4000 characters, at most 1 MiB filled from the newest, truncated when older messages exist.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeHistoryParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeHistoryResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "claude.sessions.remove",
+      "summary": "Drop a session from the registry; delete its transcript (~/.claude/projects/<slug>/<id>.jsonl) only when deleteTranscript is true. Refused (409) while a process of this agent runs it or it is live in a terminal.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeRemoveParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeRemoveResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "host.openUrl",
+      "summary": "A process the agent spawned opened a URL (its BROWSER or xdg-open is the agent's open-url helper): a login link to show in the room of the session it is attributed to. Only callers that descend from a process the agent spawned, presenting that spawn's token, get here. redirectPort is the loopback port the URL's redirect_uri names (the only port http.loopbackGet then accepts, for 10 minutes). The URL never carries the callback's one-time code.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostOpenUrlParams" } }]
+    },
+    {
+      "name": "http.loopbackGet",
+      "summary": "Replay a login callback: GET http://127.0.0.1:port<pathAndQuery> (then [::1]) on the machine, without a proxy and without following redirects. Only to a port a host.openUrl announced in the last 10 minutes; a 2xx or 3xx answer uses the port up. Answers the status and the start of the body, never headers. The agent does not log pathAndQuery.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HttpLoopbackGetParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HttpLoopbackGetResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "host.metrics.subscribe",
+      "summary": "Start host.metrics notifications on this connection every intervalSeconds (default 5, at least 1); the first one follows the answer at once. Ends with the socket.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostMetricsSubscribeParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostMetricsSubscribeResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "host.metrics.unsubscribe",
+      "summary": "Stop a metrics subscription.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostMetricsUnsubscribeParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }]
+    },
+    {
+      "name": "host.metrics.snapshot",
+      "summary": "One metrics sample now (CPU percentages measured over 250 ms).",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostMetrics" } },
+      "errors": [{ "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "host.metrics",
+      "summary": "A metrics sample for a subscription. Byte counters are cumulative; the control plane derives rates.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostMetrics" } }]
+    }
+  ],
+  "components": {
+    "errors": {
+      "NotFound": { "code": 404, "message": "not found (no such process, file or channel)" },
+      "Conflict": { "code": 409, "message": "conflict or busy (an id in use, stdin closed, an offset no longer buffered)" },
+      "BadParams": { "code": 422, "message": "bad params (missing or malformed fields, a path outside the home directory: data.reason = outsideHome)" },
+      "AgentError": { "code": 500, "message": "agent error (the operation failed on the host)" },
+      "ParseError": { "code": -32700, "message": "parse error" },
+      "InvalidRequest": { "code": -32600, "message": "invalid request" },
+      "MethodNotFound": { "code": -32601, "message": "method not found (or reserved and not implemented by this agent version)" }
+    },
+    "schemas": {
+      "ChannelId": { "type": "integer", "minimum": 1, "description": "Odd when the agent opened the channel, even when the control plane did." },
+      "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
+      "ToolVersion": {
+        "type": "object",
+        "properties": { "version": { "type": "string" } },
+        "required": ["version"],
+        "additionalProperties": false
+      },
+      "HostHelloParams": {
+        "type": "object",
+        "properties": {
+          "deviceId": { "type": "string", "description": "uuid v4 minted at enrolment" },
+          "instanceId": { "type": "string", "description": "uuid of this agent run; a new one means processes from an earlier run are gone" },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "hostname": { "type": "string" },
+          "os": { "type": "string", "description": "GOOS: linux, darwin" },
+          "arch": { "type": "string", "description": "GOARCH: amd64, arm64" },
+          "user": { "type": "string" },
+          "home": { "type": "string" },
+          "agentVersion": { "type": "string" },
+          "protocol": { "type": "integer", "description": "Wire protocol version (1)." },
+          "capabilities": { "type": "array", "items": { "type": "string" }, "description": "The methods this agent answers." },
+          "codex": { "$ref": "#/components/schemas/ToolVersion" },
+          "claude": { "$ref": "#/components/schemas/ToolVersion" },
+          "python": { "$ref": "#/components/schemas/ToolVersion" }
+        },
+        "required": ["deviceId", "instanceId", "startedAt", "hostname", "os", "arch", "user", "home", "agentVersion", "protocol", "capabilities"],
+        "additionalProperties": false
+      },
+      "HostPingParams": {
+        "type": "object",
+        "properties": { "at": { "type": "string", "format": "date-time" } },
+        "required": ["at"],
+        "additionalProperties": false
+      },
+      "HostPingResult": {
+        "type": "object",
+        "properties": { "at": { "type": "string", "format": "date-time" } },
+        "required": ["at"],
+        "additionalProperties": false
+      },
+      "HostAuthParams": {
+        "type": "object",
+        "properties": { "token": { "type": "string", "description": "A fresh access token. Never logged." } },
+        "required": ["token"],
+        "additionalProperties": false
+      },
+      "HostAuthResult": {
+        "type": "object",
+        "properties": { "ok": { "type": "boolean" } },
+        "required": ["ok"],
+        "additionalProperties": false
+      },
+      "StreamDataParams": {
+        "type": "object",
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "offset": { "$ref": "#/components/schemas/Offset" },
+          "data": { "type": "string", "contentEncoding": "base64", "description": "At most 65536 raw bytes." }
+        },
+        "required": ["channel", "offset", "data"],
+        "additionalProperties": false
+      },
+      "StreamEofParams": {
+        "type": "object",
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "offset": { "$ref": "#/components/schemas/Offset" }
+        },
+        "required": ["channel", "offset"],
+        "additionalProperties": false
+      },
+      "StreamErrorParams": {
+        "type": "object",
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "message": { "type": "string" },
+          "code": { "type": "integer", "description": "One of the error codes, when one applies." }
+        },
+        "required": ["channel", "message"],
+        "additionalProperties": false
+      },
+      "StreamAckParams": {
+        "type": "object",
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "offset": { "$ref": "#/components/schemas/Offset" }
+        },
+        "required": ["channel", "offset"],
+        "additionalProperties": false
+      },
+      "PtySize": {
+        "type": "object",
+        "properties": {
+          "cols": { "type": "integer", "minimum": 1 },
+          "rows": { "type": "integer", "minimum": 1 },
+          "term": { "type": "string", "description": "TERM for the child (default xterm-256color)." }
+        },
+        "required": ["cols", "rows"],
+        "additionalProperties": false
+      },
+      "ProcessSpawnParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Minted by the control plane; unique among the agent's processes." },
+          "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "cwd": { "type": "string", "description": "Default: the home directory." },
+          "env": { "type": "object", "additionalProperties": { "type": ["string", "null"] }, "description": "Over the login environment; null removes a name." },
+          "pty": { "$ref": "#/components/schemas/PtySize" },
+          "stdin": { "type": "boolean", "description": "Open a stdin channel (default false: stdin is /dev/null). A pty always has input." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["id", "argv"],
+        "additionalProperties": false
+      },
+      "ProcessChannels": {
+        "type": "object",
+        "description": "Channel ids of a process on this connection: stdout and stderr (agent to plane), stdin (plane to agent), or one bidirectional tty for a pty.",
+        "properties": {
+          "stdout": { "$ref": "#/components/schemas/ChannelId" },
+          "stderr": { "$ref": "#/components/schemas/ChannelId" },
+          "stdin": { "$ref": "#/components/schemas/ChannelId" },
+          "tty": { "$ref": "#/components/schemas/ChannelId" }
+        },
+        "additionalProperties": false
+      },
+      "ProcessOffsets": {
+        "type": "object",
+        "description": "Byte offsets per stream. In a reattach request: where to replay from. In answers: where each stream stands.",
+        "properties": {
+          "stdout": { "$ref": "#/components/schemas/Offset" },
+          "stderr": { "$ref": "#/components/schemas/Offset" },
+          "tty": { "$ref": "#/components/schemas/Offset" },
+          "stdin": { "$ref": "#/components/schemas/Offset" }
+        },
+        "additionalProperties": false
+      },
+      "ProcessSpawnResult": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "pid": { "type": "integer" },
+          "channels": { "$ref": "#/components/schemas/ProcessChannels" }
+        },
+        "required": ["id", "pid", "channels"],
+        "additionalProperties": false
+      },
+      "ProcessRef": {
+        "type": "object",
+        "properties": { "id": { "type": "string" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "OkResult": {
+        "type": "object",
+        "properties": { "ok": { "type": "boolean" } },
+        "required": ["ok"],
+        "additionalProperties": false
+      },
+      "ProcessStdinParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "data": { "type": "string", "contentEncoding": "base64" },
+          "offset": { "$ref": "#/components/schemas/Offset" },
+          "eof": { "type": "boolean", "description": "Close stdin after writing." }
+        },
+        "required": ["id", "data"],
+        "additionalProperties": false
+      },
+      "ProcessStdinResult": {
+        "type": "object",
+        "properties": {
+          "applied": { "type": "integer", "description": "Bytes written (a resend skips what already landed)." },
+          "offset": { "$ref": "#/components/schemas/Offset" }
+        },
+        "required": ["applied", "offset"],
+        "additionalProperties": false
+      },
+      "ProcessResizeParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "cols": { "type": "integer", "minimum": 1 },
+          "rows": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["id", "cols", "rows"],
+        "additionalProperties": false
+      },
+      "ProcessKillParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "signal": { "type": "string", "description": "TERM (default), KILL, INT, HUP, QUIT, USR1, USR2, with or without SIG, or a number." }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "ProcessReattachParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "offsets": { "$ref": "#/components/schemas/ProcessOffsets" }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "ProcessReattachResult": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "pid": { "type": "integer" },
+          "running": { "type": "boolean" },
+          "exitCode": { "type": "integer" },
+          "channels": { "$ref": "#/components/schemas/ProcessChannels" },
+          "offsets": { "$ref": "#/components/schemas/ProcessOffsets", "description": "Where each replay starts; stdin is the process's stdin position." }
+        },
+        "required": ["id", "pid", "running", "channels", "offsets"],
+        "additionalProperties": false
+      },
+      "ProcessInfo": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string", "description": "process, terminal or claude" },
+          "command": { "type": "string", "description": "argv[0]" },
+          "argv": { "type": "array", "items": { "type": "string" } },
+          "cwd": { "type": "string" },
+          "pid": { "type": "integer" },
+          "pty": { "type": "boolean" },
+          "running": { "type": "boolean" },
+          "exitCode": { "type": "integer" },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "exitedAt": { "type": "string", "format": "date-time" },
+          "attached": { "type": "boolean", "description": "Its channels are open on the current connection." },
+          "offsets": { "$ref": "#/components/schemas/ProcessOffsets", "description": "End of each stream so far." }
+        },
+        "required": ["id", "kind", "command", "argv", "cwd", "pid", "pty", "running", "startedAt", "attached", "offsets"],
+        "additionalProperties": false
+      },
+      "ProcessListResult": {
+        "type": "object",
+        "properties": { "processes": { "type": "array", "items": { "$ref": "#/components/schemas/ProcessInfo" } } },
+        "required": ["processes"],
+        "additionalProperties": false
+      },
+      "ProcessExitedParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "pid": { "type": "integer" },
+          "exitCode": { "type": "integer", "description": "-1 when a signal ended it." },
+          "signal": { "type": "string" },
+          "offsets": { "$ref": "#/components/schemas/ProcessOffsets" }
+        },
+        "required": ["id", "pid", "exitCode", "offsets"],
+        "additionalProperties": false
+      },
+      "TerminalOpenParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Default: minted by the agent (term-<uuid>)." },
+          "cols": { "type": "integer", "minimum": 1 },
+          "rows": { "type": "integer", "minimum": 1 },
+          "cwd": { "type": "string", "description": "Default: the home directory." },
+          "shell": { "type": "string", "description": "Default: $SHELL, else /bin/sh. Run as a login shell." },
+          "env": { "type": "object", "additionalProperties": { "type": ["string", "null"] } },
+          "allowOutsideHome": { "type": "boolean" },
+          "command": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "description": "Run this argv on the pty instead of the login shell (argv[0] looked up on the login PATH); shell is then ignored. Used for tmux attach."
+          }
+        },
+        "required": ["cols", "rows"],
+        "additionalProperties": false
+      },
+      "TerminalOpenResult": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "pid": { "type": "integer" },
+          "channel": { "$ref": "#/components/schemas/ChannelId" }
+        },
+        "required": ["id", "pid", "channel"],
+        "additionalProperties": false
+      },
+      "TmuxListParams": {
+        "type": "object",
+        "properties": {
+          "socket": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "A named server socket (tmux -L). Default: the user's default server." }
+        },
+        "additionalProperties": false
+      },
+      "TmuxListResult": {
+        "type": "object",
+        "properties": {
+          "installed": { "type": "boolean", "description": "tmux is on the login PATH." },
+          "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/TmuxSession" } }
+        },
+        "required": ["installed", "sessions"],
+        "additionalProperties": false
+      },
+      "TmuxSession": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "windows": { "type": "integer" },
+          "attached": { "type": "integer", "description": "Clients attached to it now." },
+          "activity": { "type": "string", "format": "date-time", "description": "Its last activity." },
+          "created": { "type": "string", "format": "date-time" }
+        },
+        "required": ["name", "windows", "attached", "activity"],
+        "additionalProperties": false
+      },
+      "FilesPathParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "description": "Absolute, or relative to the home directory; ~ expands." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "FilesListParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "includeDotNames": { "type": "boolean", "description": "Default true." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "FileEntry": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "path": { "type": "string" },
+          "isDir": { "type": "boolean" },
+          "isSymlink": { "type": "boolean" },
+          "size": { "type": "integer" },
+          "mtime": { "type": "string", "format": "date-time" }
+        },
+        "required": ["name", "path", "isDir", "isSymlink", "size", "mtime"],
+        "additionalProperties": false
+      },
+      "FilesListResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "entries": { "type": "array", "items": { "$ref": "#/components/schemas/FileEntry" } }
+        },
+        "required": ["path", "entries"],
+        "additionalProperties": false
+      },
+      "FilesStatResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "exists": { "type": "boolean" },
+          "isDir": { "type": "boolean" },
+          "size": { "type": "integer" },
+          "mode": { "type": "string", "description": "ls style, e.g. -rw-r--r--" },
+          "mtime": { "type": "string", "format": "date-time" }
+        },
+        "required": ["path", "exists", "isDir", "size", "mode"],
+        "additionalProperties": false
+      },
+      "FilesReadParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "maxBytes": { "type": "integer", "minimum": 1, "description": "Default 1 MiB, at most 8 MiB." },
+          "encoding": { "type": "string", "description": "utf8 (default; invalid sequences replaced) or base64." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "FilesReadResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "exists": { "type": "boolean" },
+          "content": { "type": "string" },
+          "encoding": { "type": "string" },
+          "size": { "type": "integer" },
+          "truncated": { "type": "boolean" }
+        },
+        "required": ["path", "exists", "content", "encoding", "size", "truncated"],
+        "additionalProperties": false
+      },
+      "FilesWriteParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "data": { "type": "string", "contentEncoding": "base64" },
+          "mode": { "type": "integer", "description": "Permission bits, e.g. 420 (0644). Default 0644 for a new file, else the existing file's." },
+          "mkdirs": { "type": "boolean", "description": "Create missing parent directories." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path", "data"],
+        "additionalProperties": false
+      },
+      "FilesWriteResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "written": { "type": "integer" },
+          "sha256": { "type": "string" }
+        },
+        "required": ["path", "written", "sha256"],
+        "additionalProperties": false
+      },
+      "FilesMkdirParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "parents": { "type": "boolean", "description": "Default true." },
+          "mode": { "type": "integer", "description": "Default 0755 (493)." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "FilesMkdirResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "created": { "type": "boolean" }
+        },
+        "required": ["path", "created"],
+        "additionalProperties": false
+      },
+      "FilesRemoveParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "recursive": { "type": "boolean" },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "FilesRemoveResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "existed": { "type": "boolean" }
+        },
+        "required": ["path", "existed"],
+        "additionalProperties": false
+      },
+      "FilesRealpathResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "exists": { "type": "boolean" }
+        },
+        "required": ["path", "exists"],
+        "additionalProperties": false
+      },
+      "FilesPullParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "FilesPullResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "size": { "type": "integer" },
+          "sha256": { "type": "string" }
+        },
+        "required": ["path", "channel", "size", "sha256"],
+        "additionalProperties": false
+      },
+      "FilesPushParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "description": "Lower-case hex." },
+          "mode": { "type": "integer" },
+          "mkdirs": { "type": "boolean" },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path", "size", "sha256"],
+        "additionalProperties": false
+      },
+      "FilesPushResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "channel": { "$ref": "#/components/schemas/ChannelId" }
+        },
+        "required": ["path", "channel"],
+        "additionalProperties": false
+      },
+      "WireError": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "integer" },
+          "message": { "type": "string" }
+        },
+        "required": ["code", "message"],
+        "additionalProperties": false
+      },
+      "FilesPushDoneParams": {
+        "type": "object",
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "path": { "type": "string" },
+          "ok": { "type": "boolean" },
+          "written": { "type": "integer" },
+          "sha256": { "type": "string" },
+          "error": { "$ref": "#/components/schemas/WireError" }
+        },
+        "required": ["channel", "path", "ok", "written", "sha256"],
+        "additionalProperties": false
+      },
+      "GitPathParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "GitCwdParams": {
+        "type": "object",
+        "properties": {
+          "cwd": { "type": "string" },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["cwd"],
+        "additionalProperties": false
+      },
+      "GitInfoResult": {
+        "type": "object",
+        "properties": {
+          "isRepo": { "type": "boolean" },
+          "repo": { "type": "string" },
+          "branch": { "type": "string" },
+          "root": { "type": "string" },
+          "repoSlug": { "type": "string", "description": "owner/name from the origin remote" },
+          "defaultBranch": { "type": "string" },
+          "worktree": { "type": ["string", "null"], "description": "The linked worktree containing path (null in the main checkout)." },
+          "mainWorktree": { "type": "string", "description": "The main checkout of the repository." }
+        },
+        "required": ["isRepo"],
+        "additionalProperties": false
+      },
+      "GitFile": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "index": { "type": "string", "description": "Porcelain X" },
+          "worktree": { "type": "string", "description": "Porcelain Y" },
+          "oldPath": { "type": "string" }
+        },
+        "required": ["path", "index", "worktree"],
+        "additionalProperties": false
+      },
+      "GitStatusResult": {
+        "type": "object",
+        "properties": {
+          "isRepo": { "type": "boolean" },
+          "root": { "type": "string" },
+          "branch": { "type": "string" },
+          "clean": { "type": "boolean" },
+          "files": { "type": "array", "items": { "$ref": "#/components/schemas/GitFile" } },
+          "status": { "type": "string", "description": "git status --porcelain text" }
+        },
+        "required": ["isRepo"],
+        "additionalProperties": false
+      },
+      "GitDiffParams": {
+        "type": "object",
+        "properties": {
+          "cwd": { "type": "string" },
+          "path": { "type": "string", "description": "One file, relative to the repository root or absolute." },
+          "maxBytes": { "type": "integer", "minimum": 1 },
+          "base": { "type": "string", "description": "The revision to diff from (a SHA, a ref, or A...B); never starts with '-'." },
+          "head": { "type": "string", "description": "The revision to diff to; alone, that commit against its parent." },
+          "stat": { "type": "boolean", "description": "Also return files: per-file added and deleted line counts." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["cwd"],
+        "additionalProperties": false
+      },
+      "GitDiffResult": {
+        "type": "object",
+        "properties": {
+          "isRepo": { "type": "boolean" },
+          "root": { "type": "string" },
+          "diff": { "type": "string" },
+          "truncated": { "type": "boolean" },
+          "base": { "type": "string", "description": "The base actually diffed from (a commit's parent, or the empty tree), when head was given." },
+          "files": { "type": "array", "items": { "$ref": "#/components/schemas/GitDiffStat" }, "description": "With stat: one entry per file, never truncated." }
+        },
+        "required": ["isRepo"],
+        "additionalProperties": false
+      },
+      "GitDiffStat": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "oldPath": { "type": "string", "description": "A renamed or copied file's previous path." },
+          "additions": { "type": "integer" },
+          "deletions": { "type": "integer" },
+          "binary": { "type": "boolean" }
+        },
+        "required": ["path", "additions", "deletions"],
+        "additionalProperties": false
+      },
+      "GitRevsParams": {
+        "type": "object",
+        "properties": {
+          "cwd": { "type": "string" },
+          "refs": { "type": "array", "items": { "type": "string" }, "description": "Extra revisions to resolve (each never starts with '-')." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["cwd"],
+        "additionalProperties": false
+      },
+      "GitRevsResult": {
+        "type": "object",
+        "properties": {
+          "isRepo": { "type": "boolean" },
+          "root": { "type": "string" },
+          "branch": { "type": "string", "description": "The current branch (absent when detached)." },
+          "head": { "type": ["string", "null"], "description": "HEAD's SHA (null before the first commit)." },
+          "upstream": { "type": ["string", "null"], "description": "@{u}'s SHA (null without an upstream)." },
+          "upstreamRef": { "type": "string", "description": "The upstream's name, e.g. origin/main." },
+          "defaultBranch": { "type": "string", "description": "origin/HEAD's branch, else main or master when one exists." },
+          "mergeBase": { "type": ["string", "null"], "description": "The merge-base of HEAD and the default branch (its remote-tracking ref when there is one)." },
+          "refs": { "type": "array", "items": { "$ref": "#/components/schemas/GitRev" } }
+        },
+        "required": ["isRepo"],
+        "additionalProperties": false
+      },
+      "GitRev": {
+        "type": "object",
+        "properties": {
+          "ref": { "type": "string" },
+          "sha": { "type": ["string", "null"] }
+        },
+        "required": ["ref", "sha"],
+        "additionalProperties": false
+      },
+      "GitBranchesResult": {
+        "type": "object",
+        "properties": {
+          "isRepo": { "type": "boolean" },
+          "current": { "type": "string" },
+          "branches": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["isRepo", "branches"],
+        "additionalProperties": false
+      },
+      "GitWorktreeCreateParams": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": "string" },
+          "path": { "type": "string" },
+          "source": { "type": "string", "description": "Default HEAD." },
+          "timeoutMs": { "type": "integer", "minimum": 1 },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["repo", "branch", "path"],
+        "additionalProperties": false
+      },
+      "GitWorktreeRemoveParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "repo": { "type": "string", "description": "Default: the worktree itself." },
+          "force": { "type": "boolean" },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "GitWorktreeResult": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean" },
+          "path": { "type": "string" },
+          "branch": { "type": "string" },
+          "sourceBranch": { "type": "string" },
+          "error": { "type": "string" }
+        },
+        "required": ["success"],
+        "additionalProperties": false
+      },
+      "CodexAttachParams": {
+        "type": "object",
+        "properties": {
+          "daemon": { "type": "string", "description": "shared (default: Codex Desktop's per-host daemon, shared with every client) or process (a private app-server that ends with the channel)." },
+          "id": { "type": "string", "description": "Echoed in this attach's codex.step notifications, which come before the answer." },
+          "cwd": { "type": "string", "description": "Working directory of the exec (default: home)." },
+          "env": { "type": "object", "additionalProperties": { "type": ["string", "null"] } },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "CodexAttachResult": {
+        "type": "object",
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "daemon": { "type": "string" },
+          "version": { "type": "string", "description": "codex --version on the host." },
+          "pid": { "type": "integer", "description": "The proxy's (shared) or the app-server's (process) pid." }
+        },
+        "required": ["channel", "daemon", "version", "pid"],
+        "additionalProperties": false
+      },
+      "CodexDetachParams": {
+        "type": "object",
+        "properties": { "channel": { "$ref": "#/components/schemas/ChannelId" } },
+        "required": ["channel"],
+        "additionalProperties": false
+      },
+      "CodexStepParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "channel": { "$ref": "#/components/schemas/ChannelId" },
+          "daemon": { "type": "string" },
+          "step": { "type": "string", "description": "probe, version, boot, connect, ready" },
+          "detail": { "type": "string" }
+        },
+        "required": ["step", "detail"],
+        "additionalProperties": false
+      },
+      "ClaudeOwner": {
+        "type": "object",
+        "description": "The platform user who started or imported a session.",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" }
+        }
+      },
+      "ClaudeGateway": {
+        "type": "object",
+        "description": "Route the CLI through a gateway: ANTHROPIC_BASE_URL=baseUrl and ANTHROPIC_CUSTOM_HEADERS='<identityHeader>: <identityValue>'. Never logged.",
+        "properties": {
+          "baseUrl": { "type": "string" },
+          "identityHeader": { "type": "string" },
+          "identityValue": { "type": "string" }
+        },
+        "required": ["baseUrl", "identityHeader", "identityValue"],
+        "additionalProperties": false
+      },
+      "ClaudeSpawnParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string", "description": "Required to resume; minted (uuid) for a new session when absent." },
+          "resume": { "type": "boolean", "description": "--resume <sessionId> instead of --session-id <sessionId>." },
+          "cwd": { "type": "string" },
+          "model": { "type": "string" },
+          "permissionMode": { "type": "string" },
+          "dangerouslySkipPermissions": { "type": "boolean", "description": "Start the CLI with --dangerously-skip-permissions, without which it refuses to switch a running session to bypassPermissions. Absent: true exactly when permissionMode is bypassPermissions." },
+          "includePartialMessages": { "type": "boolean", "description": "--include-partial-messages (token streaming as stream_event messages). Default false." },
+          "name": { "type": "string" },
+          "processId": { "type": "string", "description": "Default claude-<sessionId>-<random>." },
+          "env": { "type": "object", "additionalProperties": { "type": ["string", "null"] } },
+          "owner": { "$ref": "#/components/schemas/ClaudeOwner" },
+          "gateway": { "$ref": "#/components/schemas/ClaudeGateway" },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["cwd"],
+        "additionalProperties": false
+      },
+      "ClaudeSpawnResult": {
+        "type": "object",
+        "properties": {
+          "processId": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "pid": { "type": "integer" },
+          "channels": { "$ref": "#/components/schemas/ProcessChannels" },
+          "dangerouslySkipPermissions": { "type": "boolean", "description": "Whether the CLI was started with --dangerously-skip-permissions." },
+          "resumed": { "type": "boolean", "description": "The CLI was started with --resume. False for a new session, and for resume: true when the session has no transcript yet (it never ran a turn; Claude Code writes the transcript on the first user message), which starts with --session-id instead." }
+        },
+        "required": ["processId", "sessionId", "pid", "channels", "dangerouslySkipPermissions", "resumed"],
+        "additionalProperties": false
+      },
+      "ClaudeSession": {
+        "type": "object",
+        "description": "A registry record (docs/claude-workspaces.md Thread, without open). status: busy (a child of this agent runs it), idle (one ran in this agent's lifetime), notLoaded.",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "name": { "type": "string", "description": "The name given at spawn or by claude.sessions.update; else the transcript's title (latest custom-title, then latest ai-title, then summary), else its first real prompt." },
+          "cwd": { "type": "string" },
+          "model": { "type": "string" },
+          "permissionMode": { "type": "string" },
+          "owner": { "$ref": "#/components/schemas/ClaudeOwner" },
+          "createdAt": { "type": "string" },
+          "updatedAt": { "type": "string" },
+          "lastOffset": { "type": "integer" },
+          "pid": { "type": "integer" },
+          "processId": { "type": "string" },
+          "imported": { "type": "boolean" },
+          "dangerouslySkipPermissions": { "type": "boolean", "description": "The last spawn of this session passed --dangerously-skip-permissions." },
+          "hasTranscript": { "type": "boolean", "description": "~/.claude/projects/<slug>/<id>.jsonl exists (the session has run at least one turn and can be resumed)." },
+          "status": { "type": "string" }
+        },
+        "required": ["sessionId", "lastOffset", "status"],
+        "additionalProperties": false
+      },
+      "ClaudeSessionsResult": {
+        "type": "object",
+        "properties": { "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/ClaudeSession" } } },
+        "required": ["sessions"],
+        "additionalProperties": false
+      },
+      "ClaudeSessionRef": {
+        "type": "object",
+        "properties": { "sessionId": { "type": "string" } },
+        "required": ["sessionId"],
+        "additionalProperties": false
+      },
+      "ClaudeSessionResult": {
+        "type": "object",
+        "properties": { "session": { "$ref": "#/components/schemas/ClaudeSession" } },
+        "required": ["session"],
+        "additionalProperties": false
+      },
+      "ClaudeSessionUpdateParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "name": { "type": ["string", "null"] },
+          "cwd": { "type": ["string", "null"] },
+          "model": { "type": ["string", "null"] },
+          "permissionMode": { "type": ["string", "null"] },
+          "lastOffset": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["sessionId"],
+        "additionalProperties": false
+      },
+      "ClaudeHostListParams": {
+        "type": "object",
+        "properties": { "limit": { "type": "integer", "minimum": 1, "description": "Transcripts looked at, newest first (default 200)." } },
+        "additionalProperties": false
+      },
+      "ClaudeHostSession": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "cwd": { "type": "string" },
+          "version": { "type": "string" },
+          "gitBranch": { "type": "string" },
+          "preview": { "type": "string", "description": "The first user prompt that does not start with '<'." },
+          "summary": { "type": "string", "description": "The transcript's title: the latest custom-title (/rename), else the latest ai-title, else the latest summary line." },
+          "updatedAt": { "type": "string" },
+          "ours": { "type": "boolean" },
+          "live": { "type": "boolean" },
+          "pid": { "type": "integer" },
+          "status": { "type": "string" },
+          "importable": { "type": "boolean" }
+        },
+        "required": ["sessionId", "ours", "live", "status", "importable"],
+        "additionalProperties": false
+      },
+      "ClaudeHostListResult": {
+        "type": "object",
+        "properties": { "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/ClaudeHostSession" } } },
+        "required": ["sessions"],
+        "additionalProperties": false
+      },
+      "ClaudeImportParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "owner": { "$ref": "#/components/schemas/ClaudeOwner" }
+        },
+        "required": ["sessionId"],
+        "additionalProperties": false
+      },
+      "ClaudeHistoryParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "description": "Default 200, at most 1000." },
+          "before": { "type": "string", "description": "A message's uuid: the page is the limit messages just before it in the session's history. Absent or empty: the newest messages. 404 when no message has it." }
+        },
+        "required": ["sessionId"],
+        "additionalProperties": false
+      },
+      "ClaudeHistoryMessage": {
+        "type": "object",
+        "properties": {
+          "role": { "type": "string", "description": "user or assistant" },
+          "content": { "description": "The transcript's string, or its content blocks in the API's shape: text, thinking (no signature), tool_use {id, name, input}, tool_result {tool_use_id, content, is_error}." },
+          "at": { "type": "string" },
+          "uuid": { "type": "string", "description": "The transcript line's uuid; for a line without one, a stand-in derived from its file and byte offset, the same on every call. Usable as before." },
+          "position": { "type": "integer", "minimum": 0, "description": "The message's index in the session's whole history (its transcript's messages and its sub-agents', merged by time), 0 for the oldest: the same on every call while the transcripts only grow, whatever limit and before." },
+          "model": { "type": "string" },
+          "parentToolUseId": { "type": "string", "description": "A sub-agent's message: the Agent (Task) tool_use id that spawned it, from <session>/subagents/agent-<id>.meta.json." }
+        },
+        "required": ["role", "content", "uuid", "position"],
+        "additionalProperties": false
+      },
+      "ClaudeHistoryResult": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "messages": { "type": "array", "items": { "$ref": "#/components/schemas/ClaudeHistoryMessage" } },
+          "truncated": { "type": "boolean", "description": "Messages older than the first one returned exist (left out by limit or by the 1 MiB budget): before = that message's uuid reads the page before." }
+        },
+        "required": ["sessionId", "messages", "truncated"],
+        "additionalProperties": false
+      },
+      "ClaudeRemoveParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "deleteTranscript": { "type": "boolean", "description": "Also delete the transcript on the host (default false)." }
+        },
+        "required": ["sessionId"],
+        "additionalProperties": false
+      },
+      "ClaudeRemoveResult": {
+        "type": "object",
+        "properties": {
+          "removed": { "type": "boolean", "description": "A registry entry was dropped." },
+          "transcriptDeleted": { "type": "boolean" }
+        },
+        "required": ["removed", "transcriptDeleted"],
+        "additionalProperties": false
+      },
+      "HostMetricsSubscribeParams": {
+        "type": "object",
+        "properties": { "intervalSeconds": { "type": "integer", "minimum": 1, "description": "Default 5; below 1 is raised to 1, above 3600 lowered to 3600." } },
+        "additionalProperties": false
+      },
+      "HostMetricsSubscribeResult": {
+        "type": "object",
+        "properties": {
+          "subscriptionId": { "type": "string" },
+          "intervalSeconds": { "type": "integer", "description": "The interval in effect." }
+        },
+        "required": ["subscriptionId", "intervalSeconds"],
+        "additionalProperties": false
+      },
+      "HostOpenUrlParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "uuid the agent minted for this link" },
+          "url": { "type": "string", "description": "The URL as the process passed it (http or https)." },
+          "source": { "type": "string", "description": "BROWSER or xdg-open" },
+          "sessionHint": { "type": "string", "description": "The spawned process the opener descends from, from the agent's own records (kernel-verified caller and the spawn's token, never the caller's word): claude:<sessionId>, codex, terminal:<processId> or process:<processId>." },
+          "redirectHost": { "type": "string", "description": "The redirect_uri's host when it is loopback (localhost, 127.0.0.1, ::1)." },
+          "redirectPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "redirectPath": { "type": "string" },
+          "at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "url", "source", "at"],
+        "additionalProperties": false
+      },
+      "HttpLoopbackGetParams": {
+        "type": "object",
+        "properties": {
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "pathAndQuery": { "type": "string", "description": "Starts with /; no scheme, host or fragment. Holds a one-time code: never logged." }
+        },
+        "required": ["port", "pathAndQuery"],
+        "additionalProperties": false
+      },
+      "HttpLoopbackGetResult": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "integer" },
+          "body": { "type": "string", "description": "The first 512 bytes of the body as text." },
+          "address": { "type": "string", "description": "127.0.0.1 or ::1, whichever answered." }
+        },
+        "required": ["status", "body", "address"],
+        "additionalProperties": false
+      },
+      "HostMetricsUnsubscribeParams": {
+        "type": "object",
+        "properties": { "subscriptionId": { "type": "string" } },
+        "required": ["subscriptionId"],
+        "additionalProperties": false
+      },
+      "HostMetricsCpu": {
+        "type": "object",
+        "description": "Percentages of CPU time since the previous sample (0 to 100, all cores together); cores is each core's idle percentage.",
+        "properties": {
+          "user": { "type": "number" },
+          "system": { "type": "number" },
+          "iowait": { "type": "number" },
+          "idle": { "type": "number" },
+          "cores": { "type": "array", "items": { "type": "number" } }
+        },
+        "required": ["user", "system", "iowait", "idle", "cores"],
+        "additionalProperties": false
+      },
+      "HostMetricsMemory": {
+        "type": "object",
+        "description": "Bytes.",
+        "properties": {
+          "total": { "type": "integer" },
+          "used": { "type": "integer" },
+          "free": { "type": "integer" },
+          "cached": { "type": "integer" },
+          "buffers": { "type": "integer" },
+          "swapTotal": { "type": "integer" },
+          "swapUsed": { "type": "integer" }
+        },
+        "required": ["total", "used", "free", "cached", "buffers", "swapTotal", "swapUsed"],
+        "additionalProperties": false
+      },
+      "HostMetricsNet": {
+        "type": "object",
+        "description": "Cumulative bytes since boot for one interface (loopback left out).",
+        "properties": {
+          "iface": { "type": "string" },
+          "rxBytes": { "type": "integer" },
+          "txBytes": { "type": "integer" }
+        },
+        "required": ["iface", "rxBytes", "txBytes"],
+        "additionalProperties": false
+      },
+      "HostMetricsDisk": {
+        "type": "object",
+        "description": "One mounted filesystem (pseudo, read-only image and zero-size filesystems left out). Bytes.",
+        "properties": {
+          "mount": { "type": "string" },
+          "fs": { "type": "string" },
+          "total": { "type": "integer" },
+          "used": { "type": "integer" }
+        },
+        "required": ["mount", "fs", "total", "used"],
+        "additionalProperties": false
+      },
+      "HostMetricsProcess": {
+        "type": "object",
+        "description": "cpu: percent of one core since the previous sample (lifetime average on the first); mem: percent of total memory; rss: resident bytes.",
+        "properties": {
+          "pid": { "type": "integer" },
+          "name": { "type": "string" },
+          "cpu": { "type": "number" },
+          "mem": { "type": "number" },
+          "rss": { "type": "integer" },
+          "user": { "type": "string" }
+        },
+        "required": ["pid", "name", "cpu", "mem", "rss", "user"],
+        "additionalProperties": false
+      },
+      "HostMetrics": {
+        "type": "object",
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "uptimeSeconds": { "type": "integer" },
+          "load": { "type": "array", "items": { "type": "number" }, "description": "1, 5 and 15 minute load averages." },
+          "processes": { "type": "integer" },
+          "cpu": { "$ref": "#/components/schemas/HostMetricsCpu" },
+          "memory": { "$ref": "#/components/schemas/HostMetricsMemory" },
+          "net": { "type": "array", "items": { "$ref": "#/components/schemas/HostMetricsNet" } },
+          "disks": { "type": "array", "items": { "$ref": "#/components/schemas/HostMetricsDisk" } },
+          "top": { "type": "array", "items": { "$ref": "#/components/schemas/HostMetricsProcess" }, "description": "The top 10 by cpu, then the top 10 by mem not already listed." }
+        },
+        "required": ["at", "uptimeSeconds", "load", "processes", "cpu", "memory", "net", "disks", "top"],
+        "additionalProperties": false
+      }
+    }
+  }
+}

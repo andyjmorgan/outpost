@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""A fake `claude` for the agent tests: --version, and stream-json mode that reports its argv
+and which identity variables it can see (names and the gateway values only), echoes every input
+line, and ends with a result on stdin's eof."""
+import json
+import os
+import sys
+
+if sys.argv[1:] == ['--version']:
+    print('2.1.300 (Claude Code)')
+    sys.exit(0)
+
+env = {k: os.environ.get(k) for k in ('ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_ENTRYPOINT', 'EXTRA')}
+present = sorted(k for k in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN') if k in os.environ)
+print(json.dumps({'type': 'system', 'subtype': 'init', 'argv': sys.argv[1:], 'cwd': os.getcwd(), 'env': env, 'secrets': present}), flush=True)
+for line in sys.stdin:
+    if line.strip():
+        print(json.dumps({'type': 'echo', 'line': json.loads(line)}), flush=True)
+print(json.dumps({'type': 'result', 'subtype': 'success'}), flush=True)

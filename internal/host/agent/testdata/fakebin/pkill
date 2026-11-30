@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for pkill during the tests, so Codex Desktop's boot payload never signals a real
+# process on the machine running them. Records its arguments.
+echo "pkill $*" >>"${CODEX_HOME:-$HOME/.codex}/fake-codex.log"
+exit 1
