@@ -350,6 +350,9 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
       )
     case 'link':
       return <LoginLink body={b} ctx={ctx} />
+    case 'unknown':
+      // Something the agent said that Outpost has no control for yet: shown as it arrived.
+      return <Unknown what={`${str(b.where)}${b.count > 1 ? `, ${b.count} times` : ''}`} value={pretty(b.sample)} />
     case 'compaction':
       return (
         <div data-shape="compaction" data-status={item.status} className="flex max-w-3xl items-center gap-3 text-xs text-faint-foreground">
@@ -797,6 +800,16 @@ export function TurnNote({ turn }: { turn: Turn }) {
       </p>
     )
   return null
+}
+
+/** A raw sample as readable JSON where it is JSON. */
+function pretty(sample: unknown): unknown {
+  if (typeof sample !== 'string') return sample
+  try {
+    return JSON.parse(sample)
+  } catch {
+    return sample
+  }
 }
 
 /** The fallback for a shape with no control yet: it shows what arrived instead of hiding it. */

@@ -207,6 +207,7 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByPlaceholder('Message Codex…').waitFor()
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
+    ok('something the agent said that has no control is shown, not dropped', (await page.locator('[data-shape="unknown"]').innerText()).includes('notification something/new'))
 
     // The session's sheet: what fills its context and which tool servers it has, asked of the
     // machine when the sheet opens.

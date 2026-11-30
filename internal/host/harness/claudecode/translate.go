@@ -30,6 +30,12 @@ type Translator struct {
 	requests     map[string]*request // by control request id
 	tasks        []session.BackgroundTask
 	seq          int
+	// A sub-agent is a task with a life of its own: it can outlast the tool call that started
+	// it (run in the background), so its card follows the task and not the call.
+	taskOpen map[string]bool  // tool_use ids whose task has started and not ended
+	detached map[string]*tool // sub-agents whose tool call returned while the task ran on
+	strays   []session.AdapterEvent
+	unknowns map[string]int
 }
 
 type message struct {
@@ -110,6 +116,7 @@ type line struct {
 	Response        json.RawMessage `json:"response"`
 	Tasks           json.RawMessage `json:"tasks"`
 	TaskID          string          `json:"task_id"`
+	ToolUseID       string          `json:"tool_use_id"`
 	Status          string          `json:"status"`
 
 	// result
@@ -137,12 +144,15 @@ var quietSystem = map[string]bool{
 var quietTypes = map[string]bool{"rate_limit_event": true, "keep_alive": true, "tool_progress": true, "command_lifecycle": true}
 
 // Line translates one line of the CLI's stdout.
-func (t *Translator) Line(raw []byte) Result {
+func (t *Translator) Line(raw []byte) (res Result) {
 	var l line
 	if json.Unmarshal(raw, &l) != nil || l.Type == "" {
 		return Result{}
 	}
-	var res Result
+	defer func() {
+		res.Events = append(res.Events, t.strays...)
+		t.strays = nil
+	}()
 	emit := func(e session.AdapterEvent) { res.Events = append(res.Events, e) }
 	working := func() {
 		if !t.inTurn {
@@ -183,7 +193,29 @@ func (t *Translator) Line(raw []byte) Result {
 				t.tasks = append(t.tasks, session.BackgroundTask{ID: task.ID, Kind: kind, Title: task.Description})
 			}
 			emit(session.AdapterEvent{Kind: session.EventTasks, Tasks: append([]session.BackgroundTask(nil), t.tasks...)})
+		case l.Subtype == "task_started":
+			if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "subagent" {
+				if t.taskOpen == nil {
+					t.taskOpen = map[string]bool{}
+				}
+				t.taskOpen[l.ToolUseID] = true
+			}
 		case l.Subtype == "task_notification":
+			// A sub-agent's task ended. If its tool call had already returned (it was running in
+			// the background), this is when its card stops saying it is working.
+			delete(t.taskOpen, l.ToolUseID)
+			if tl := t.detached[l.ToolUseID]; tl != nil {
+				delete(t.detached, l.ToolUseID)
+				tl.body["background"] = false
+				status := session.ItemCompleted
+				switch l.Status {
+				case "failed":
+					status = session.ItemFailed
+				case "stopped", "killed", "cancelled":
+					status = session.ItemInterrupted
+				}
+				emit(tl.event(status))
+			}
 			// A task that ended. The list normally follows, but a task can also just vanish.
 			for i, task := range t.tasks {
 				if task.ID == l.TaskID {
@@ -368,10 +400,23 @@ func (t *Translator) Line(raw []byte) Result {
 	return res
 }
 
+// unknown reports a shape this code has no mapping for. It is recorded for the flywheel and
+// also put in the conversation, so nothing the CLI said disappears: one card per kind of
+// shape, counting how often it has come.
 func (t *Translator) unknown(where string, raw json.RawMessage) {
 	if t.OnUnknown != nil {
 		t.OnUnknown(where, raw)
 	}
+	if t.unknowns == nil {
+		t.unknowns = map[string]int{}
+	}
+	t.unknowns[where]++
+	sample := raw
+	if len(sample) > 4096 {
+		sample = append(append(json.RawMessage{}, raw[:4096]...), []byte("…")...)
+	}
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": string(sample), "count": t.unknowns[where]})
+	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 func pick(values ...string) string {
@@ -532,6 +577,17 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		return session.AdapterEvent{}, false
 	}
 	delete(t.tools, id)
+	if tl.kind == "subagent" && t.taskOpen[id] {
+		// The call came back and the sub-agent is still going: it was sent to the background.
+		// What came back is only "it has started", so the card stays as working until the task
+		// itself says otherwise.
+		if t.detached == nil {
+			t.detached = map[string]*tool{}
+		}
+		t.detached[id] = tl
+		tl.body["background"] = true
+		return tl.event(session.ItemRunning), true
+	}
 	text, cut := tail(contentText(content))
 	var extra struct {
 		Type            string `json:"type"`

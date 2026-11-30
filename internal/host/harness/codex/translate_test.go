@@ -276,7 +276,9 @@ func TestAnswers(t *testing.T) {
 	}
 	// Something no client of ours can do is refused, not left hanging.
 	res := NewTranslator().Frame([]byte(`{"id":9,"method":"attestation/generate","params":{}}`))
-	if len(res.Replies) != 1 || len(res.Events) != 0 {
+	// It is also put in the conversation as an unknown shape, not dropped.
+	if len(res.Replies) != 1 || len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "unknown" ||
+		body(t, res.Events[0].Item.Body)["where"] != "request attestation/generate" {
 		t.Fatalf("an unsupported request: %+v", res)
 	}
 }
@@ -340,5 +342,21 @@ func TestAMessageToASubAgent(t *testing.T) {
 	}
 	if res = tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"c2","status":"completed"}}}`)); res.Events[0].Item.Status != session.ItemCompleted || tr.InTurn() {
 		t.Fatalf("the end of a sub-agent's turn: %+v", res.Events)
+	}
+}
+
+// A notification nobody has a mapping for is shown, once per kind, counting how often it came.
+func TestAnUnknownNotificationIsShown(t *testing.T) {
+	tr := NewTranslator()
+	var seen []string
+	tr.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
+	first := tr.Frame([]byte(`{"method":"something/new","params":{"secret":"s3","depth":3}}`))
+	again := tr.Frame([]byte(`{"method":"something/new","params":{"secret":"s4","depth":4}}`))
+	if len(first.Events) != 1 || len(again.Events) != 1 || first.Events[0].Item.Key != again.Events[0].Item.Key {
+		t.Fatalf("an unknown notification twice: %+v %+v", first.Events, again.Events)
+	}
+	b := body(t, again.Events[0].Item.Body)
+	if b["where"] != "notification something/new" || b["count"] != float64(2) || !strings.Contains(b["sample"].(string), `"depth":4`) || len(seen) != 2 {
+		t.Fatalf("the card: %v (reported %v)", b, seen)
 	}
 }

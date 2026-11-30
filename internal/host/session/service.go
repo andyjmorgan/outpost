@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -672,6 +673,17 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if err != nil {
 			return err
 		}
+		if item == nil && u.Type == "unknown" && sess.ActiveTurnID == nil {
+			// Something unrecognised said between turns is noted on the last turn. It is not
+			// the harness starting to work again.
+			turns, err := s.store.Turns(ctx, sessionID)
+			if err != nil || len(turns) == 0 {
+				return err
+			}
+			l.itemOrd++
+			item = &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turns[len(turns)-1].ID, Ordinal: l.itemOrd, StartedAt: now, NativeID: &u.Key}
+			l.keys[u.Key] = item.ID
+		}
 		if item == nil {
 			turn, err := activeTurn()
 			if err != nil || turn == nil {
@@ -838,6 +850,9 @@ func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status st
 		return err
 	}
 	for _, item := range open {
+		if item.Type == "subagent" && bytes.Contains(item.Body, []byte(`"background":true`)) {
+			continue // still working in the background; its own task says when it ends
+		}
 		item.Status, item.EndedAt = ItemInterrupted, &now
 		if status == TurnCompleted && item.Type != "request" {
 			item.Status = ItemCompleted

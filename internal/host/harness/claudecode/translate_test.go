@@ -399,3 +399,56 @@ func TestModesAndLines(t *testing.T) {
 		t.Errorf("user line with an image: %s", mustJSON(l))
 	}
 }
+
+// A sub-agent sent to the background outlives the tool call that started it: its card keeps
+// saying it is working until its task ends, however the call itself came back.
+func TestABackgroundSubAgentFollowsItsTask(t *testing.T) {
+	tr := NewTranslator()
+	last := func(res Result) *session.ItemUpdate {
+		var it *session.ItemUpdate
+		for _, e := range res.Events {
+			if e.Kind == session.EventItem && e.Item.Type == "subagent" {
+				it = e.Item
+			}
+		}
+		return it
+	}
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_bg","name":"Agent","input":{"description":"Survey the tests","prompt":"List them","subagent_type":"Explore","run_in_background":true}}]}}`))
+	tr.Line([]byte(`{"type":"system","subtype":"task_started","task_id":"t1","tool_use_id":"toolu_bg","task_type":"local_agent","is_backgrounded":true}`))
+	launched := last(tr.Line([]byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg","content":"Async agent launched successfully."}]}}`)))
+	if launched == nil || launched.Status != session.ItemRunning {
+		t.Fatalf("after the call returned: %+v", launched)
+	}
+	var b map[string]any
+	_ = json.Unmarshal(launched.Body, &b)
+	if b["background"] != true || b["result"] != "" {
+		t.Fatalf("the card while it works in the background: %v", b)
+	}
+	// The turn that started it can end; nothing about that finishes the sub-agent.
+	tr.Line([]byte(`{"type":"result","subtype":"success","is_error":false}`))
+	done := last(tr.Line([]byte(`{"type":"system","subtype":"task_notification","task_id":"t1","tool_use_id":"toolu_bg","status":"completed","summary":"done"}`)))
+	if done == nil || done.Status != session.ItemCompleted || done.Key != launched.Key {
+		t.Fatalf("after its task ended: %+v", done)
+	}
+	// One that was not in the background finishes with its call, as before.
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"toolu_fg","name":"Agent","input":{"description":"Quick look","prompt":"Look"}}]}}`))
+	tr.Line([]byte(`{"type":"system","subtype":"task_started","task_id":"t2","tool_use_id":"toolu_fg","task_type":"local_agent","is_backgrounded":false}`))
+	tr.Line([]byte(`{"type":"system","subtype":"task_notification","task_id":"t2","tool_use_id":"toolu_fg","status":"completed"}`))
+	if fg := last(tr.Line([]byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fg","content":"All good."}]}}`))); fg == nil || fg.Status != session.ItemCompleted {
+		t.Fatalf("a sub-agent in the foreground: %+v", fg)
+	}
+}
+
+// A line the translator has no mapping for is put in the conversation, not dropped.
+func TestAnUnknownLineIsShown(t *testing.T) {
+	tr := NewTranslator()
+	res := tr.Line([]byte(`{"type":"system","subtype":"hologram_ready","depth":3}`))
+	if len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "unknown" {
+		t.Fatalf("an unknown line: %+v", res.Events)
+	}
+	var b map[string]any
+	_ = json.Unmarshal(res.Events[0].Item.Body, &b)
+	if b["where"] != "claude system/hologram_ready" || b["count"] != float64(1) {
+		t.Fatalf("the card: %v", b)
+	}
+}

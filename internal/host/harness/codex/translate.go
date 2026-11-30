@@ -29,6 +29,8 @@ type Translator struct {
 	agents   map[string]*agent // sub-agents, by the thread each one runs in
 	usage    *session.Usage
 	failure  *session.Failure
+	strays   []session.AdapterEvent
+	unknowns map[string]int
 }
 
 // agent is a sub-agent: a thread of its own on the same app-server, drawn as one card in the
@@ -77,10 +79,26 @@ type Result struct {
 	Response *Response // an answer to a call the runtime made
 }
 
+// unknown reports a shape this code has no mapping for. It is recorded for the flywheel and
+// also put in the conversation, so nothing the app-server said disappears: one card per kind
+// of shape, counting how often it has come.
 func (t *Translator) unknown(where string, raw []byte) {
 	if t.OnUnknown != nil {
 		t.OnUnknown(where, append(json.RawMessage(nil), raw...))
 	}
+	if strings.HasPrefix(where, "item ") {
+		return // an unknown item is already drawn, as a tool call by its own name
+	}
+	if t.unknowns == nil {
+		t.unknowns = map[string]int{}
+	}
+	t.unknowns[where]++
+	sample := string(raw)
+	if len(sample) > 4096 {
+		sample = sample[:4096] + "…"
+	}
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": sample, "count": t.unknowns[where]})
+	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 // ThreadID is the native id of the conversation.
@@ -134,6 +152,10 @@ func (t *Translator) Frame(raw []byte) (res Result) {
 		return
 	}
 	emit := func(e session.AdapterEvent) { res.Events = append(res.Events, e) }
+	defer func() {
+		res.Events = append(res.Events, t.strays...)
+		t.strays = nil
+	}()
 	hasID := len(f.ID) > 0 && string(f.ID) != "null"
 	switch {
 	case f.Method == "" && hasID:

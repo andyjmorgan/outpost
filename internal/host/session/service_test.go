@@ -820,3 +820,38 @@ func TestWhereATitleComesFrom(t *testing.T) {
 		t.Fatalf("a long prompt as a title: %q", *s.Title)
 	}
 }
+
+// A sub-agent working in the background is still working when the turn that started it ends.
+func TestABackgroundSubAgentOutlivesItsTurn(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("survey the tests in the background")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "bg", Type: "subagent", Status: ItemRunning, Body: body(map[string]any{"title": "Survey", "background": true})}}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "cmd", Type: "command", Status: ItemRunning, Body: body(map[string]any{"command": "ls"})}}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	open, _ := r.store.OpenItems(r.ctx, id)
+	if len(open) != 1 || open[0].Type != "subagent" {
+		t.Fatalf("still open after the turn: %+v", open)
+	}
+	// Its task ends later, between turns: the card finishes and the session stays idle.
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "bg", Type: "subagent", Status: ItemCompleted, Body: body(map[string]any{"title": "Survey", "background": false})}}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "unknown:x", Type: "unknown", Status: ItemCompleted, Body: body(map[string]any{"where": "x"})}}
+	deadline := time.After(5 * time.Second)
+	for {
+		open, _ = r.store.OpenItems(r.ctx, id)
+		items, _ := r.store.Items(r.ctx, id, 0, 50)
+		if len(open) == 0 && items[len(items)-1].Type == "unknown" {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("the sub-agent never finished: %+v", open)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if s, _ := r.store.Session(r.ctx, id); s.Status != StatusIdle || s.ActiveTurnID != nil {
+		t.Fatalf("something said between turns started a turn: %+v", s)
+	}
+}
