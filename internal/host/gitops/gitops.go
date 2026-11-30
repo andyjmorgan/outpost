@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,10 +50,15 @@ func (s *Service) Register(r *rpc.Router) {
 }
 
 func (s *Service) git(ctx context.Context, dir string, timeout time.Duration, args ...string) (int, string, string, error) {
+	return s.gitWith(ctx, dir, timeout, nil, args...)
+}
+
+// gitWith runs git with extra configuration (key=value pairs) on top of the hardening.
+func (s *Service) gitWith(ctx context.Context, dir string, timeout time.Duration, config []string, args ...string) (int, string, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	full := make([]string, 0, len(hardening)*2+len(args))
-	for _, kv := range hardening {
+	full := make([]string, 0, (len(hardening)+len(config))*2+len(args))
+	for _, kv := range append(slices.Clone(hardening), config...) {
 		full = append(full, "-c", kv)
 	}
 	full = append(full, args...)
@@ -77,6 +83,37 @@ func (s *Service) git(ctx context.Context, dir string, timeout time.Duration, ar
 		return -1, "", "", wire.Errorf(wire.CodeAgentError, "git failed: %v", err)
 	}
 	return 0, out.String(), errb.String(), nil
+}
+
+// read runs a git command that reads the work tree (status, diff) for a view call, which must
+// stay a read. Git runs a content filter's clean command (or its long-running process) when it
+// reads a work-tree file to compare or diff it, and the filter is a program the repository's
+// configuration chose, so every filter driver configured anywhere is switched off for the call.
+// The caller also passes --ignore-submodules=dirty, so git does not start a status inside a
+// submodule, whose own configuration names filters this list does not know.
+func (s *Service) read(ctx context.Context, root string, args ...string) (int, string, string, error) {
+	_, out, _, err := s.git(ctx, root, Timeout, "config", "--name-only", "-z", "--get-regexp", `^filter\.`)
+	if err != nil {
+		return -1, "", "", err
+	}
+	var config []string
+	seen := map[string]bool{}
+	for _, key := range strings.Split(out, "\x00") {
+		// filter.<driver>.<key>, where the driver name may itself hold dots.
+		i := strings.LastIndexByte(key, '.')
+		if !strings.HasPrefix(key, "filter.") || i <= len("filter.") {
+			continue
+		}
+		driver := key[len("filter."):i]
+		if seen[driver] || strings.ContainsAny(driver, "=\n\x00") {
+			continue
+		}
+		seen[driver] = true
+		for _, k := range []string{"clean=", "smudge=", "process=", "required=false"} {
+			config = append(config, "filter."+driver+"."+k)
+		}
+	}
+	return s.gitWith(ctx, root, Timeout, config, args...)
 }
 
 // root returns the repository root containing path, or "" outside one.
@@ -174,7 +211,7 @@ func (s *Service) Status(c *rpc.Call, p *wire.GitCwdParams) (wire.GitStatusResul
 	if err != nil || root == "" {
 		return wire.GitStatusResult{IsRepo: false}, err
 	}
-	rc, out, errOut, err := s.git(c.Ctx, root, Timeout, "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all")
+	rc, out, errOut, err := s.read(c.Ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all", "--ignore-submodules=dirty")
 	if err != nil {
 		return wire.GitStatusResult{}, err
 	}
@@ -269,11 +306,13 @@ func (s *Service) Diff(c *rpc.Call, p *wire.GitDiffParams) (wire.GitDiffResult, 
 		pathspec = []string{file}
 	}
 	diffArgs := func(extra ...string) []string {
-		args := append([]string{"diff", "--no-color", "--no-ext-diff", "-M"}, extra...)
+		// --no-ext-diff and --no-textconv: an external diff and a text conversion are programs
+		// the repository's configuration names, and git.diff is a view call.
+		args := append([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "-M"}, extra...)
 		args = append(args, revs...)
 		return append(append(args, "--"), pathspec...)
 	}
-	rc, out, errOut, err := s.git(c.Ctx, root, Timeout, diffArgs()...)
+	rc, out, errOut, err := s.read(c.Ctx, root, diffArgs()...)
 	if err != nil {
 		return wire.GitDiffResult{}, err
 	}
@@ -286,7 +325,7 @@ func (s *Service) Diff(c *rpc.Call, p *wire.GitDiffParams) (wire.GitDiffResult, 
 	}
 	res.Diff = wire.Ptr(out)
 	if wire.Val(p.Stat, false) {
-		rc, numstat, errOut, err := s.git(c.Ctx, root, Timeout, diffArgs("--numstat", "-z")...)
+		rc, numstat, errOut, err := s.read(c.Ctx, root, diffArgs("--numstat", "-z")...)
 		if err != nil {
 			return wire.GitDiffResult{}, err
 		}
@@ -323,7 +362,7 @@ func (s *Service) parentOf(ctx context.Context, root, head string) (string, erro
 		return strings.TrimSpace(out), nil
 	}
 	// A root commit: diff from the empty tree of the repository's hash format.
-	rc, out, errOut, err := s.git(ctx, root, Timeout, "hash-object", "-t", "tree", os.DevNull)
+	rc, out, errOut, err := s.git(ctx, root, Timeout, "hash-object", "--no-filters", "-t", "tree", os.DevNull)
 	if err != nil {
 		return "", err
 	}

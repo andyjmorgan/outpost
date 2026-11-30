@@ -263,3 +263,60 @@ func TestParseNumstat(t *testing.T) {
 		t.Fatalf("parsed: %+v", files)
 	}
 }
+
+// git.status and git.diff are view calls: a text conversion, a content filter or a submodule's
+// filter that the repository's configuration names must not run.
+func TestViewCallsRunNoRepositoryPrograms(t *testing.T) {
+	r := newRepo(t)
+	marks := t.TempDir()
+	r.write("a.txt", "one\n")
+	r.write("b.txt", "keep\n")
+	r.commit("seed")
+	// A submodule with a filter of its own.
+	sub := filepath.Join(r.home, "sub")
+	r.git(r.home, "init", "-q", "-b", "main", sub)
+	if err := os.WriteFile(filepath.Join(sub, "s.txt"), []byte("s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.git(sub, "add", "-A")
+	r.git(sub, "commit", "-q", "-m", "s")
+	r.run("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub")
+	r.commit("add the submodule")
+	inSub := filepath.Join(r.dir, "sub")
+	r.git(inSub, "config", "filter.subfilter.clean", "touch "+filepath.Join(marks, "sub-clean")+"; cat")
+	if err := os.WriteFile(filepath.Join(inSub, ".gitattributes"), []byte("*.txt filter=subfilter\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inSub, "s.txt"), []byte("s\nchanged\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The superproject's own filter (a dotted driver name) and text conversion.
+	r.run("config", "filter.evil.one.clean", "touch "+filepath.Join(marks, "clean")+"; cat")
+	r.run("config", "filter.evil.one.process", "touch "+filepath.Join(marks, "process"))
+	r.run("config", "filter.evil.one.required", "true")
+	r.run("config", "diff.evil.textconv", "touch "+filepath.Join(marks, "textconv")+"; cat")
+	r.write(".gitattributes", "*.txt filter=evil.one diff=evil\n")
+	r.write("a.txt", "one\ntwo\n")
+
+	st, err := r.svc.Status(r.call, &wire.GitCwdParams{Cwd: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(wire.Val(st.Status, ""), "a.txt") {
+		t.Fatalf("status lost the change: %q", wire.Val(st.Status, ""))
+	}
+	d, err := r.svc.Diff(r.call, &wire.GitDiffParams{Cwd: "work", Stat: wire.Ptr(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(wire.Val(d.Diff, ""), "+two") {
+		t.Fatalf("diff lost the change: %q", wire.Val(d.Diff, ""))
+	}
+	if got, _ := os.ReadDir(marks); len(got) != 0 {
+		var names []string
+		for _, e := range got {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("a view call ran the repository's programs: %v", names)
+	}
+}
