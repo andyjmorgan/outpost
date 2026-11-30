@@ -19,3 +19,33 @@ Open design questions:
   (its own `gh` login or a token in the agent's keychain), with the browser asking the machine to list
   issues and branches over the encrypted channel.
 - Whether listing uses `gh` on the machine or the GitHub API directly from the agent.
+
+## Parity with Fabric: what the 2026-11-30 audit found missing
+
+An audit of Fabric's session UI against Outpost. Not yet built, most visible first. "Ready" means
+the machine already has the data or the call.
+
+1. Changes panel in a session: changed-file count, git status, per-file diffs (ready: `git.status`,
+   `git.diff`, `git.revs`).
+2. Files panel from inside a session, rooted at its folder (ready; the panel exists on the machine page).
+3. Login links: when a CLI on the machine opens a URL (a sign-in), show it to the person, and replay
+   the callback on the machine. The machine half exists (`internal/host/openurl`, `host.openUrl`,
+   `http.loopbackGet`); the new session adapters do not mint its tokens and the web does not show it.
+4. A request waiting on you pinned above the composer, with y / n keys.
+5. Branch and worktree on list rows; live git state for any session, not only worktree ones.
+6. Switching sessions from inside one, and a filter on the list.
+7. Background task detail: elapsed, exit code, output, a count (needs host work for output).
+8. Tokens and cost per turn and in the context meter (cost needs host work).
+9. Copy buttons on commands, output and answers.
+10. Live command output and per-step duration (`output.subscribe` is in the contract, not built).
+11. Git commit and push cards in the conversation (ready).
+12. A needs-you strip and in-app toast (the push half is step 8, notifications).
+13. tmux sessions on the machine page (ready: `tmux.list`), with the floating terminal.
+14. "Applies next turn" / "restarts the session" hints when settings change.
+15. MCP servers that failed to connect.
+16. Metrics and session counts on the Machines list.
+17. File download, upload and git badges in the files panel.
+18. Import a session started outside Outpost; pull request chips (GitHub integration, above).
+
+Slash commands are parked (researched 2026-11-30: a `/` menu from Claude's command list, command
+output, `/compact` for both agents, queueing, `/model` and `/clear` as Outpost's own, Codex skills).

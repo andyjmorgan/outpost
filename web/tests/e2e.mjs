@@ -213,6 +213,8 @@ for (const engine of engines) {
     await page.getByText('Looking at and this picture').waitFor()
     await page.getByRole('button', { name: 'Allow', exact: true }).click().catch(() => {})
     await page.locator('[data-session-status="idle"]').waitFor()
+    await page.getByRole('img', { name: 'Attached image' }).waitFor()
+    ok('the image is shown in the message it was sent with', (await page.getByRole('img', { name: 'Attached image' }).evaluate((el) => el.naturalWidth)) === 1)
     const sent = readFileSync(join(home, 'codex.log'), 'utf8').split('\n').filter((l) => l.includes('localImage')).pop() ?? ''
     ok('the image reached the agent with the next turn\'s settings', sent.includes('/.cache/outpost/attachments/') && sent.includes('"effort": "high"') && sent.includes('dangerFullAccess'), sent.slice(0, 200))
     await shot('5d-codex')

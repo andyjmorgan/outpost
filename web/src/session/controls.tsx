@@ -2,7 +2,7 @@
 // Each item type and request kind has one here; anything else falls to <Unknown>, which the
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
-import { Children, useState, type ReactNode } from 'react'
+import { Children, useEffect, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -38,10 +38,45 @@ export interface Ctx {
   request: (id: string) => Request | undefined
   canSteer: boolean
   onAnswer: (requestId: string, answer: Answer) => void
+  /** Reads an image attached to a message from the machine, as something an <img> can show. */
+  image?: (path: string) => Promise<string>
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2))
 const firstLine = (s: string) => s.trim().split('\n')[0] ?? ''
+
+/** An image that was sent with a message. It lives on the machine, so it is fetched from there. */
+function SentImage({ path, load }: { path: string; load?: (path: string) => Promise<string> }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [big, setBig] = useState(false)
+  useEffect(() => {
+    let live = true
+    if (!load) return setFailed(true)
+    load(path).then(
+      (u) => live && setUrl(u),
+      () => live && setFailed(true),
+    )
+    return () => {
+      live = false
+    }
+  }, [path, load])
+  const name = path.split('/').pop() ?? 'image'
+  if (failed) return <span className="rounded-md border border-border px-2 py-1 text-[11px] text-faint-foreground">Image</span>
+  if (!url) return <span className="size-20 animate-pulse rounded-md border border-border bg-elevated" />
+  return (
+    <>
+      <button type="button" onClick={() => setBig(true)} className="cursor-zoom-in" aria-label={`Open ${name}`}>
+        <img src={url} alt="Attached image" className="max-h-40 max-w-full rounded-md border border-border object-contain" />
+      </button>
+      {big && (
+        <button type="button" onClick={() => setBig(false)} aria-label="Close the image" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center bg-black/85 p-4">
+          <img src={url} alt="Attached image" className="max-h-full max-w-full rounded-md object-contain" />
+        </button>
+      )}
+    </>
+  )
+}
 
 /** Markdown as the assistant writes it. Nothing here runs HTML from the text. */
 export function Prose({ text, className }: { text: string; className?: string }) {
@@ -147,13 +182,14 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
       return (
         <div data-shape="user_message" data-status={item.status} className="flex flex-col items-end gap-1">
           <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{str(b.text)}</div>
-          {(b.intent === 'queued' || b.intent === 'steer' || b.images?.length > 0) && (
-            <span className="text-[11px] text-faint-foreground">
-              {[b.images?.length ? `${b.images.length} image${b.images.length > 1 ? 's' : ''}` : '', b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : '']
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+          {Array.isArray(b.images) && b.images.length > 0 && (
+            <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
+              {b.images.map((path: string) => (
+                <SentImage key={path} path={path} load={ctx.image} />
+              ))}
+            </div>
           )}
+          {(b.intent === 'queued' || b.intent === 'steer') && <span className="text-[11px] text-faint-foreground">{b.intent === 'queued' ? 'Queued' : 'Sent while working'}</span>}
         </div>
       )
     case 'assistant_message':

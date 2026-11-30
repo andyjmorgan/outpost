@@ -51,6 +51,27 @@ export function SessionPage() {
   const { session, items } = snap
   const [draft, setDraft] = useState('')
   const [settings, setSettings] = useState(false)
+  // Images sent with messages are on the machine; each is read once and kept for the page.
+  const images = useRef(new Map<string, Promise<string>>())
+  const loadImage = useCallback(
+    (path: string) => {
+      let hit = images.current.get(path)
+      if (!hit && conn) {
+        hit = conn
+          .call<{ content: string; exists: boolean }>('files.read', { path, encoding: 'base64', maxBytes: 8 << 20, allowOutsideHome: true }, 60000)
+          .then(async (r) => {
+            if (!r.exists) throw new Error('gone')
+            const bytes = Uint8Array.from(atob(r.content), (c) => c.charCodeAt(0))
+            const type = path.endsWith('.png') ? 'image/png' : path.endsWith('.webp') ? 'image/webp' : path.endsWith('.gif') ? 'image/gif' : 'image/jpeg'
+            return URL.createObjectURL(new Blob([bytes], { type }))
+          })
+        hit.catch(() => images.current.delete(path))
+        images.current.set(path, hit)
+      }
+      return hit ?? Promise.reject(new Error('offline'))
+    },
+    [conn],
+  )
   const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   // The model by the name its agent gives it ("Opus 5.5"), not its id.
@@ -248,7 +269,7 @@ export function SessionPage() {
           )}
           {snap.phase === 'loading' && online && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
           {snap.phase === 'live' && items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && (
