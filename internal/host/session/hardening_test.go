@@ -202,3 +202,57 @@ func TestAnEffortChangeNeverEndsATurn(t *testing.T) {
 		t.Fatalf("the next turn went to %+v with %v", next.session, next.Calls())
 	}
 }
+
+// bgAgent plays a turn that leaves a sub-agent working in the background, and returns the
+// session's runtime.
+func bgAgent(r *rig) (string, *fakeRuntime) {
+	r.t.Helper()
+	id := r.start("survey in the background")
+	rt := r.runtimeOf(r.fake, id)
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-" + id)}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "bg", Type: "subagent", Status: ItemRunning, Body: body(map[string]any{"title": "Survey", "background": true})}}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	return id, rt
+}
+
+func (r *rig) bgItem(id string) *Item {
+	r.t.Helper()
+	item, err := r.store.ItemByNative(r.ctx, id, "bg")
+	if err != nil || item == nil {
+		r.t.Fatalf("the sub-agent's card: %v", err)
+	}
+	return item
+}
+
+// When the process goes, a sub-agent it kept in the background is no longer running, whether or
+// not a turn was in progress, and a restart of the agent settles one the same way.
+func TestABackgroundSubAgentEndsWithItsProcess(t *testing.T) {
+	r := newRig(t, false)
+	id, rt := bgAgent(r)
+	close(rt.events)
+	r.until(id, "the exit", func(*Session) bool { return r.bgItem(id).Status != ItemRunning })
+	if got := r.bgItem(id).Status; got != ItemInterrupted {
+		t.Fatalf("with no turn running the card ended %s", got)
+	}
+
+	id, rt = bgAgent(r)
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "next"}))
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	close(rt.events)
+	r.until(id, "the exit", func(s *Session) bool { return s.Status == StatusIdle })
+	if got := r.bgItem(id).Status; got != ItemInterrupted {
+		t.Fatalf("with another turn running the card ended %s", got)
+	}
+
+	id, _ = bgAgent(r)
+	svc := New(r.store, &fake{})
+	if err := svc.Recover(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.bgItem(id).Status; got != ItemInterrupted {
+		t.Fatalf("after a restart the card is %s", got)
+	}
+}

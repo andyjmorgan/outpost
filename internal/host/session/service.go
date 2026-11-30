@@ -888,18 +888,24 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		w.Changes = append(w.Changes, touch(sess))
 
 	case EventTurnEnded, EventExit:
-		if ev.Kind == EventExit {
+		exited := ev.Kind == EventExit
+		if exited {
 			l.rt = nil
 			sess.BackgroundTasks = []BackgroundTask{}
 		}
 		if sess.ActiveTurnID == nil {
-			if ev.Kind == EventExit {
+			if exited {
+				// Nothing the process left running can still be running: a sub-agent it was
+				// keeping in the background went with it.
+				if err := s.closeItems(ctx, sess.ID, &w, TurnInterrupted, true); err != nil {
+					return err
+				}
 				w.Changes = append(w.Changes, touch(sess))
 			}
 			break
 		}
 		status := pick(ev.Status, TurnInterrupted)
-		if err := s.settle(ctx, sess, &w, status, ev.Failure, ev.Usage); err != nil {
+		if err := s.settle(ctx, sess, &w, status, ev.Failure, ev.Usage, exited); err != nil {
 			return err
 		}
 		// A message that was waiting behind this turn goes next.
@@ -935,8 +941,9 @@ func (s *Service) itemByKey(ctx context.Context, l *live, sessionID, key string)
 }
 
 // settle ends the session's active turn. Every way a turn can end goes through here, so open
-// items and pending requests never outlive it.
-func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status string, failure *Failure, usage *Usage) error {
+// items and pending requests never outlive it. exited says the process is gone too, so a
+// sub-agent it kept working in the background is ended as well.
+func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status string, failure *Failure, usage *Usage, exited bool) error {
 	now := time.Now().UTC()
 	turn, err := s.store.Turn(ctx, *sess.ActiveTurnID)
 	if err != nil {
@@ -958,25 +965,35 @@ func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status st
 		r.Resolution = &Resolution{By: "host", At: now}
 		w.Changes = append(w.Changes, r)
 	}
-	open, err := s.store.OpenItems(ctx, sess.ID)
-	if err != nil {
+	if err := s.closeItems(ctx, sess.ID, w, status, exited); err != nil {
 		return err
-	}
-	for _, item := range open {
-		if item.Type == "subagent" && bytes.Contains(item.Body, []byte(`"background":true`)) {
-			continue // still working in the background; its own task says when it ends
-		}
-		item.Status, item.EndedAt = ItemInterrupted, &now
-		if status == TurnCompleted && item.Type != "request" {
-			item.Status = ItemCompleted
-		}
-		w.Changes = append(w.Changes, item)
 	}
 	sess.ActiveTurnID, sess.PendingRequest, sess.Status, sess.LastError = nil, nil, StatusIdle, nil
 	if status == TurnFailed {
 		sess.Status, sess.LastError = StatusFailed, failure
 	}
 	w.Changes = append(w.Changes, touch(sess))
+	return nil
+}
+
+// closeItems ends the session's open items as a turn that ended with status leaves them. A
+// sub-agent working in the background is left alone unless the process is gone (exited).
+func (s *Service) closeItems(ctx context.Context, sessionID string, w *Write, status string, exited bool) error {
+	now := time.Now().UTC()
+	open, err := s.store.OpenItems(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	for _, item := range open {
+		if !exited && item.Type == "subagent" && bytes.Contains(item.Body, []byte(`"background":true`)) {
+			continue // still working in the background; its own task says when it ends
+		}
+		item.Status, item.EndedAt = ItemInterrupted, &now
+		if status == TurnCompleted && item.Type != "request" && !exited {
+			item.Status = ItemCompleted
+		}
+		w.Changes = append(w.Changes, item)
+	}
 	return nil
 }
 
@@ -1023,7 +1040,7 @@ func (s *Service) failTurn(ctx context.Context, sessionID, turnID string, failur
 		return
 	}
 	var w Write
-	if err := s.settle(ctx, sess, &w, TurnFailed, failure, nil); err == nil {
+	if err := s.settle(ctx, sess, &w, TurnFailed, failure, nil, false); err == nil {
 		_, _ = s.commit(ctx, w)
 	}
 }

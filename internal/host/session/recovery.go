@@ -33,7 +33,13 @@ func (s *Service) Recover(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if sess.ActiveTurnID == nil && len(pending) == 0 && len(sess.BackgroundTasks) == 0 && !isActive(sess.Status) {
+		open, err := s.store.OpenItems(ctx, sess.ID)
+		if err != nil {
+			return err
+		}
+		// An idle session can still have something open: a sub-agent its process was keeping
+		// in the background, which went with the process.
+		if sess.ActiveTurnID == nil && len(pending) == 0 && len(sess.BackgroundTasks) == 0 && !isActive(sess.Status) && len(open) == 0 {
 			continue
 		}
 		var w Write
@@ -80,10 +86,6 @@ func (s *Service) Recover(ctx context.Context) error {
 				}
 				w.Changes = append(w.Changes, turn)
 			}
-		}
-		open, err := s.store.OpenItems(ctx, sess.ID)
-		if err != nil {
-			return err
 		}
 		for _, item := range open {
 			if item.Type == "request" {
