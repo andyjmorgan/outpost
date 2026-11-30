@@ -83,9 +83,9 @@ export function MachinePage() {
           </Button>
         </Callout>
       )}
-      {host.status === 'error' && host.reason !== 'host_key_changed' && (
-        <Callout tone={host.retrying ? 'warning' : 'danger'}>
-          {host.message} {host.retrying && 'Trying again.'}
+      {host.status === 'error' && host.reason !== 'host_key_changed' && !host.retrying && (
+        <Callout tone="danger">
+          {host.message}
           <span className="mt-1 block font-mono text-xs text-muted-foreground">{host.reason}</span>
         </Callout>
       )}

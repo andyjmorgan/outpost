@@ -81,17 +81,50 @@ export const FINAL = new Set(['browser_key_changed', 'clock_skew', 'no_identity_
 const names = new Map<string, string>()
 const recovering = new Map<string, { attempt: number; timer?: ReturnType<typeof setTimeout> }>()
 const gaveUp = new Set<string>()
-const ATTEMPTS = 5
+// Five tries, with a longer wait before each: 2 s, 5 s, 10 s and 20 s. A machine that restarts
+// its agent is back within the first two; one that is really off is not worth hammering.
+const WAITS = [2000, 5000, 10000, 20000]
+const ATTEMPTS = WAITS.length + 1
+const waiters = new Map<string, Set<() => void>>()
+const watching = new Map<string, ReturnType<typeof setInterval>>()
+
+/** Calls fn each time a connection to the machine is made again. Returns how to stop. */
+export function whenBack(hostId: string, fn: () => void): () => void {
+  let set = waiters.get(hostId)
+  if (!set) waiters.set(hostId, (set = new Set()))
+  set.add(fn)
+  return () => set.delete(fn)
+}
+
+/** After giving up: a quiet look at the server now and then, and a fresh start when the machine is listed online again. */
+function watchOnline(hostId: string) {
+  if (watching.has(hostId)) return
+  watching.set(
+    hostId,
+    setInterval(async () => {
+      if (!gaveUp.has(hostId)) return unwatch(hostId)
+      const hosts = await listRelayHosts().catch(() => [])
+      if (hosts.some((h) => h.hostId === hostId && h.online)) recover(hostId)
+    }, 30000),
+  )
+}
+
+function unwatch(hostId: string) {
+  clearInterval(watching.get(hostId))
+  watching.delete(hostId)
+}
 
 /**
  * A connection that drops is reopened here, whatever page is showing, and a small toast says
- * so: phones drop sockets whenever the browser is put away, and silence looks like a hang.
+ * so: phones drop sockets whenever the browser is put away, and silence looks like a hang. It
+ * is the same whether this browser lost its link or the machine lost its own.
  */
-function recover(hostId: string, now = false) {
+export function recover(hostId: string, now = false) {
   let state = recovering.get(hostId)
   if (state && !now) return
   if (!state) recovering.set(hostId, (state = { attempt: 0 }))
   gaveUp.delete(hostId)
+  unwatch(hostId)
   clearTimeout(state.timer)
   const id = 'connection-' + hostId
   const name = names.get(hostId) || 'your machine'
@@ -116,6 +149,7 @@ function recover(hostId: string, now = false) {
         // nothing. Retry is one tap, and coming back to the page tries again by itself.
         recovering.delete(hostId)
         gaveUp.add(hostId)
+        watchOnline(hostId)
         toast.error(`Could not reconnect to ${name}`, {
           id,
           description: reason === 'host_offline' ? 'It is offline.' : undefined,
@@ -124,8 +158,7 @@ function recover(hostId: string, now = false) {
         })
         return
       }
-      // 1 s, 2 s, 4 s, 8 s between the five tries.
-      st.timer = setTimeout(attempt, 1000 * 2 ** (st.attempt - 1))
+      st.timer = setTimeout(attempt, WAITS[st.attempt - 1])
     }
   }
   void attempt()
@@ -171,6 +204,8 @@ export async function connect(hostId: string): Promise<HostConnection> {
     (c) => {
       // A page got through after the toast had given up: it is no longer true.
       if (gaveUp.delete(hostId)) toast.dismiss('connection-' + hostId)
+      unwatch(hostId)
+      waiters.get(hostId)?.forEach((fn) => fn())
       c.onClose((reason) => {
         if (open.get(hostId) === attempt) open.delete(hostId)
         // Closed from the other end or by the network, not by this page.
