@@ -2,7 +2,7 @@
 // showing it. The Activity page and the sidebar read the same watch.
 
 import { useSyncExternalStore } from 'react'
-import { connect, listRelayHosts, type HostInfo } from '../outpost/hosts'
+import { connect, FINAL, listRelayHosts, reasonOf, type HostInfo } from '../outpost/hosts'
 import { watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
 import { whileVisible } from '../lib'
@@ -10,6 +10,7 @@ import { whileVisible } from '../lib'
 export interface ActivityRow {
   hostId: string
   machine: string
+  stale?: boolean
   session: Session
   title: string
   folder: string
@@ -57,6 +58,11 @@ function start(): () => void {
     w.off()
     watches.delete(hostId)
   }
+  const disconnected = (hostId: string, forget = false) => {
+    const rows = forget ? [] : (byHost[hostId] ?? []).filter((row) => row.session.preparation).map((row) => ({ ...row, stale: true }))
+    byHost = { ...byHost, [hostId]: rows }
+    publish()
+  }
   const watch = async (hostId: string, name?: string) => {
     const self: Watch = { off: () => {} }
     watches.set(hostId, self)
@@ -78,18 +84,24 @@ function start(): () => void {
         () => {
           if (watches.get(hostId) !== self) return
           failed.add(hostId)
+          disconnected(hostId, true)
           drop(hostId, self)
         },
       )
-      const offClose = conn.onClose(() => drop(hostId, self))
+      const offClose = conn.onClose((reason) => {
+        if (watches.get(hostId) !== self) return
+        drop(hostId, self)
+        disconnected(hostId, FINAL.has(reason) || reason === 'revoked')
+      })
       self.off = () => {
         off()
         offClose()
       }
-    } catch {
+    } catch (e) {
       if (watches.get(hostId) !== self) return
       failed.add(hostId)
       watches.delete(hostId)
+      disconnected(hostId, FINAL.has(reasonOf(e)) || reasonOf(e) === 'revoked')
     }
   }
   const load = async () => {
@@ -97,10 +109,13 @@ function start(): () => void {
       const hosts = await listRelayHosts()
       if (!live) return
       const online = hosts.filter((h) => h.online)
-      for (const id of [...watches.keys()]) if (!online.some((h) => h.hostId === id)) drop(id)
+      for (const id of [...watches.keys()]) if (!online.some((h) => h.hostId === id)) {
+        drop(id)
+        disconnected(id)
+      }
       await Promise.all(online.filter((h) => !watches.has(h.hostId)).map((h) => watch(h.hostId, h.name)))
       if (!live) return
-      byHost = Object.fromEntries(Object.entries(byHost).filter(([id]) => watches.has(id)))
+      byHost = Object.fromEntries(Object.entries(byHost).filter(([id]) => hosts.some((h) => h.hostId === id)))
       known = Object.fromEntries(Object.entries(known).filter(([id]) => watches.has(id)))
       const seen = Object.values(known)
       publish({ hosts: sameHosts(seen, state.hosts) ? state.hosts : seen, loaded: true, machines: { total: hosts.length, online: online.length, unreachable: failed.size } })

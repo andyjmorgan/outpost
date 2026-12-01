@@ -79,7 +79,7 @@ export function SessionsPage() {
       />
       {machines && machines.total > 0 && machines.online === 0 && (
         <Callout tone="warning">
-          None of your machines is online, so their sessions cannot be shown.{" "}
+          Your machines are offline.{" "}
           <Link
             to="/machines"
             className="underline decoration-accent/60 underline-offset-[3px] hover:text-accent"
@@ -158,6 +158,7 @@ export function SessionsPage() {
                         session={r.session}
                         title={r.title}
                         machine={r.machine}
+                        stale={r.stale}
                         folder={r.folder}
                         onArchive={() =>
                           void command(r.hostId, "session.archive", r.session.id, {

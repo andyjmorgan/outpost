@@ -207,6 +207,8 @@ func (a *Agent) startSessions(opts Options) {
 	svc.Logf = log.Printf
 	if a.git != nil {
 		svc.Worktree = a.git.NewWorktree
+		svc.Prepare = a.git.PrepareWorktree
+		svc.DiscardPreparation = a.git.DiscardPreparation
 	}
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)

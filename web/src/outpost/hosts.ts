@@ -25,7 +25,7 @@ export interface HostInfo {
   hostId: string
   clientId: string
   scopes: string[]
-  host: { hostname?: string; user?: string; home?: string; os?: string; arch?: string; agentVersion?: string; claude?: { version: string }; codex?: { version: string } }
+  host: { capabilities?: string[]; hostname?: string; user?: string; home?: string; os?: string; arch?: string; agentVersion?: string; claude?: { version: string }; codex?: { version: string } }
 }
 
 let listing: Promise<RelayHost[]> | undefined

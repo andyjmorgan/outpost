@@ -17,7 +17,23 @@ export interface Failure {
   resetAt?: string
 }
 
+export interface Preparation {
+  phase: 'preparing' | 'fetch' | 'import' | 'checkout' | 'finalizing' | 'cancelling' | 'cancelled' | 'failed'
+  attempt: string
+  from: string
+  branch: string
+  startedAt: string
+  reportedAt: string
+  operation?: string
+  done?: number
+  total?: number
+  commit?: string
+  error?: string
+  fetchFailed?: boolean
+}
+
 export interface Session {
+  preparation?: Preparation
   id: string
   harness: Harness
   title: string | null

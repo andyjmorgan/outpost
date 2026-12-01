@@ -49,7 +49,7 @@ function CurrentSessions({ collapsed, onOpen }: { collapsed: boolean; onOpen: ()
   return (
     <div data-current-sessions className="space-y-px">
       {current.map((r) => {
-        const st = sessionState(r.session)
+        const st = sessionState(r.session, r.stale)
         return (
           <NavLink
             key={r.hostId + r.session.id}

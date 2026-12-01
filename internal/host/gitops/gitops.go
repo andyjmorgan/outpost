@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/fence"
@@ -37,6 +39,8 @@ var hardening = []string{
 type Service struct {
 	Fence fence.Fence
 	Env   func() []string
+	// Set on a private copy for one cancellable preparation.
+	job *preparationRun
 }
 
 // Register adds the git.* methods to r.
@@ -60,14 +64,22 @@ func (s *Service) gitWith(ctx context.Context, dir string, timeout time.Duration
 }
 
 func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration, config, extraEnv []string, args ...string) (int, string, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	if s.job == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	full := make([]string, 0, (len(hardening)+len(config))*2+len(args))
 	for _, kv := range append(slices.Clone(hardening), config...) {
 		full = append(full, "-c", kv)
 	}
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	if s.job != nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = 2 * time.Second
+	}
 	cmd.Dir = dir
 	env := os.Environ()
 	if s.Env != nil {
@@ -77,7 +89,13 @@ func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration,
 	cmd.Env = append(cmd.Env, extraEnv...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	if s.job != nil {
+		cmd.Stderr = io.MultiWriter(&limitedError{buf: &errb}, s.job)
+	}
 	err := cmd.Run()
+	if ctx.Err() == context.Canceled {
+		return -1, "", "", ctx.Err()
+	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return -1, "", "", wire.Errorf(wire.CodeAgentError, "git %s timed out after %s", args[0], timeout)
 	}
@@ -561,6 +579,29 @@ const WorktreesDir = ".claude/worktrees"
 // folder is anywhere inside the repository and from is what to branch off (HEAD when empty).
 // It returns the repository's main folder and the worktree's.
 func (s *Service) NewWorktree(ctx context.Context, folder, branch, from string) (repo, path string, err error) {
+	repo, path, err = s.worktreeTarget(ctx, folder, branch)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return "", "", fmt.Errorf("there is already a worktree at %s; choose another branch name", path)
+	}
+	if from == "" {
+		from = "HEAD"
+	} else if strings.HasPrefix(from, "-") {
+		return "", "", fmt.Errorf("%q is not something to branch from", from)
+	}
+	result, err := s.addWorktree(ctx, repo, branch, path, from, true, 2*time.Minute)
+	if err != nil {
+		return "", "", err
+	}
+	if !result.Success {
+		return "", "", fmt.Errorf("git could not make the worktree: %s", wire.Val(result.Error, "unknown error"))
+	}
+	return repo, *result.Path, nil
+}
+
+func (s *Service) worktreeTarget(ctx context.Context, folder, branch string) (repo, path string, err error) {
 	dir, err := s.Fence.Resolve(folder, true)
 	if err != nil {
 		return "", "", err
@@ -579,27 +620,16 @@ func (s *Service) NewWorktree(ctx context.Context, folder, branch, from string) 
 			repo = filepath.Dir(filepath.Clean(dirs[1]))
 		}
 	}
-	if rc, _, _, _ := s.git(ctx, repo, Timeout, "check-ref-format", "--branch", branch); rc != 0 || strings.HasPrefix(branch, "-") {
+	if rc, out, _, _ := s.git(ctx, repo, Timeout, "check-ref-format", "--branch", branch); rc != 0 || strings.TrimSpace(out) != branch || strings.HasPrefix(branch, "-") {
 		return "", "", fmt.Errorf("%q is not a name a branch can have", branch)
 	}
 	leaf := branch[strings.LastIndex(branch, "/")+1:]
 	path = filepath.Join(repo, WorktreesDir, leaf)
-	if _, err := os.Lstat(path); err == nil {
-		return "", "", fmt.Errorf("there is already a worktree at %s; choose another branch name", path)
-	}
-	if from == "" {
-		from = "HEAD"
-	} else if strings.HasPrefix(from, "-") {
-		return "", "", fmt.Errorf("%q is not something to branch from", from)
-	}
-	result, err := s.addWorktree(ctx, repo, branch, path, from, true, 2*time.Minute)
-	if err != nil {
+	if _, err := s.Fence.Resolve(path, true); err != nil {
 		return "", "", err
 	}
-	if !result.Success {
-		return "", "", fmt.Errorf("git could not make the worktree: %s", wire.Val(result.Error, "unknown error"))
-	}
-	return repo, *result.Path, nil
+
+	return repo, path, nil
 }
 
 // WorktreeRemove answers git.worktreeRemove. A git failure is success: false with its message.

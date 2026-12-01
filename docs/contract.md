@@ -199,9 +199,11 @@ never slows the session or another device (T3).
 ```ts
 Command { id /* client UUID, the idempotency key */, sessionId?, op, args }
 
-op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, git?, worktree?, prompt?, images? }  // worktree: { branch, from? } has the machine make the session a worktree on a new branch of the repository cwd is in, and start it there
+op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, git?, worktree?, prompt?, images? }  // worktree: { branch, from?, background? } has the machine make the session a worktree on a new branch of the repository cwd is in, and start it there
   | 'session.import'  { harness, nativeId }
   | 'session.rename'  { title }
+  | 'worktree.cancel' { attempt }
+  | 'worktree.retry' { attempt, branch?, from?, text? }
   | 'session.configure' { mode?, plan?, model?, effort? }
   | 'session.archive' | 'session.delete'
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
@@ -212,6 +214,15 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, git?
   | 'request.answer'  { requestId, decision?, answers?, feedback?, via? }  // via: the service answering for the person; recorded as resolution.by 'delegate'
   | 'task.stop'       { taskId }
 ```
+
+A host advertising `session.worktreeDraft` accepts `worktree.background: true` by saving the
+session and its first prompt before starting Git. Follow the session's optional `preparation`
+in the normal watch or subscription. It carries the branch, source, attempt, phase, start and
+last-report times, and any counters supplied by Git. A lost connection can rejoin the same
+session. Cancellation becomes final after private checkout cleanup. Fetch failure and cancellation
+keep the draft. The owner can read it with `session.worktreeDraft { sessionId }` and retry with
+the current attempt. Switching to local main requires an explicit retry. On success the host
+publishes the new session folder and records the first turn together.
 
 - The host keeps a receipt per command id: accepted or rejected, and the resulting `seq`. A retried
   command returns the original result and does nothing (T3). This is what makes "the socket dropped

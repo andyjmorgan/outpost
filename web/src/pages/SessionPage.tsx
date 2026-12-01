@@ -14,6 +14,7 @@ import { command, forkName, forkPoints, refusal, SessionView, type Answer, type 
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
+import { WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation } from '../session/Conversation'
 import { Agents } from '../session/Agents'
 import { ChangesPanel } from '../session/ChangesPanel'
@@ -115,7 +116,7 @@ export function SessionPage() {
   const [changes, setChanges] = useState(false)
   const [files, setFiles] = useState(false)
   // Read again whenever the session moves: a turn ending, a step finishing.
-  const git = useGit(conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}`)
+  const git = useGit(session?.preparation ? undefined : conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}`)
   const [sheet, setSheet] = useState(false)
   // Images sent with messages are on the machine; each is read once and kept for the page.
   const loopback = useCallback(
@@ -368,6 +369,8 @@ export function SessionPage() {
   const usage = lastContext(sessionId, session?.contextUsage)
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
   const tasks = session?.backgroundTasks ?? []
+
+  if (session?.preparation) return <WorktreePreparation key={session.preparation.attempt} setup={session.preparation} sessionId={sessionId} hostId={hostId} conn={conn} canSteer={canSteer} machine={host.status === 'ready' ? host.info.host.hostname : undefined} />
 
   const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:px-6'
   return (
