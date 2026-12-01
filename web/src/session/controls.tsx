@@ -539,9 +539,9 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
           ) : item.status !== 'completed' ? (
             <span>The conversation was not compacted</span>
           ) : (
-            <span>
-              Earlier conversation was summarised to save space
-              {before > 0 && after > 0 && <span className="font-mono"> · {tokens(before)} → {tokens(after)}</span>}
+            <span className="flex flex-wrap justify-center gap-x-2">
+              <span className="whitespace-nowrap">Conversation summarised to save space</span>
+              {before > 0 && after > 0 && <span className="whitespace-nowrap font-mono">{tokens(before)} → {tokens(after)}</span>}
             </span>
           )}
           <span className="h-px flex-1 bg-border" />
