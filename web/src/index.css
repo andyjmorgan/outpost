@@ -135,7 +135,6 @@
   --color-success: var(--success);
   --color-success-strong: color-mix(in srgb, var(--success) 80%, var(--foreground));
   --color-warning: var(--warning);
-  --color-warning-strong: color-mix(in srgb, var(--warning) 80%, var(--foreground));
   --color-danger: var(--danger);
   --color-danger-strong: color-mix(in srgb, var(--danger) 80%, var(--foreground));
   --color-info: var(--info);

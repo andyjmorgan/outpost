@@ -398,7 +398,6 @@ export function SessionPage() {
   const reconnect = canSteer && conn && host.status === 'ready' && host.info.host.capabilities?.includes('session.mcpReconnect')
     ? (server: string) => conn.call<unknown>('session.mcpReconnect', { sessionId, server }, 90000).then(() => undefined)
     : undefined
-  const status = session ? SESSION_STATUS[session.status] : undefined
   // Read from storage only when the reading changes, not on every streamed update.
   const ctxUsed = session?.contextUsage?.used
   const ctxWindow = session?.contextUsage?.window

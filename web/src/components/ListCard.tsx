@@ -1,6 +1,5 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
-import { Button } from '../ui/components/button'
+import type { LucideIcon } from 'lucide-react'
 import { cn } from '../lib'
 
 // The list "table" (after the sandbox): a bordered card whose rows are CSS grids sharing one
@@ -95,19 +94,6 @@ export function Cell({ label, at = 'md', className, children }: { label: string;
   )
 }
 
-/** The actions cell: right-aligned at the breakpoint, left-aligned when stacked. */
-export function RowActions({ at = 'md', className, children }: { at?: Breakpoint; className?: string; children: ReactNode }) {
-  return (
-    <div
-      className={cn('flex items-center gap-1', at === 'md' ? 'md:justify-end' : 'lg:justify-end', className)}
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      {children}
-    </div>
-  )
-}
-
 export function ListEmpty({ icon: Icon, title, hint, action }: { icon?: LucideIcon; title: string; hint?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center px-5 py-14 text-center">
@@ -119,42 +105,6 @@ export function ListEmpty({ icon: Icon, title, hint, action }: { icon?: LucideIc
       <p className="text-sm font-medium">{title}</p>
       {hint && <p className="mt-1 max-w-sm text-xs leading-5 text-muted-foreground">{hint}</p>}
       {action && <div className="mt-4">{action}</div>}
-    </div>
-  )
-}
-
-export function ListPager({
-  from,
-  to,
-  total,
-  canPrev,
-  canNext,
-  busy = false,
-  onPrev,
-  onNext,
-}: {
-  from: number
-  to: number
-  total: number
-  canPrev: boolean
-  canNext: boolean
-  busy?: boolean
-  onPrev: () => void
-  onNext: () => void
-}) {
-  return (
-    <div className="flex items-center justify-between border-t border-border px-5 py-3">
-      <span className="font-mono text-xs text-muted-foreground">
-        {total > 0 ? `${from}–${to} of ${total}` : '—'}
-      </span>
-      <div className="flex items-center gap-1">
-        <Button variant="outline" size="iconSm" aria-label="Previous page" disabled={!canPrev || busy} onClick={onPrev}>
-          <ChevronLeft />
-        </Button>
-        <Button variant="outline" size="iconSm" aria-label="Next page" disabled={!canNext || busy} onClick={onNext}>
-          <ChevronRight />
-        </Button>
-      </div>
     </div>
   )
 }
