@@ -663,7 +663,7 @@
       "x-scope": "admin",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionDebugParams" } }],
-      "result": { "name": "result", "schema": { "oneOf": [{ "$ref": "#/components/schemas/SessionDebugPage" }, { "$ref": "#/components/schemas/EmptyResult" }] } },
+      "result": { "name": "result", "schema": { "anyOf": [{ "$ref": "#/components/schemas/SessionDebugPage" }, { "$ref": "#/components/schemas/EmptyResult" }] } },
       "errors": [{ "$ref": "#/components/errors/BadParams" }]
     },
     {
