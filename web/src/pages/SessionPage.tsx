@@ -40,7 +40,7 @@ export const MODE_LABEL: Record<string, string> = { ask: 'Ask', 'accept-edits': 
 
 const tildeOf = (path: string, home: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 const leaf = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path
-export const sessionTitle = (s: Pick<Session, 'title' | 'cwd'>) => s.title || leaf(s.cwd) || 'Untitled session'
+export const sessionTitle = (s: Pick<Session, 'title' | 'cwd' | 'preparation'>) => s.title || s.preparation?.branch || leaf(s.cwd) || 'Untitled session'
 
 // What is being written in each session, kept for as long as the page is open so that going to
 // another session and back finds it as it was. A message being sent is held here too, with the

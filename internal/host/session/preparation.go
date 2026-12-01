@@ -122,14 +122,6 @@ func (s *Service) setupCommand(ctx context.Context, l *live, sess *Session, cmd 
 	}
 	if a.Text != nil {
 		d.Text = *a.Text
-		if sess.TitleBy == "prompt" {
-			sess.Title = nil
-			sess.TitleBy = ""
-		}
-		if sess.Title == nil && clipTitle(d.Text) != "" {
-			sess.Title = ptr(clipTitle(d.Text))
-			sess.TitleBy = "prompt"
-		}
 	}
 	w.Draft = d
 	return s.beginSetup(ctx, l, sess, w)

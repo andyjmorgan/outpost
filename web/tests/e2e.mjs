@@ -185,7 +185,7 @@ for (const engine of engines) {
       if (shots) await page.screenshot({ path: join(shots, engine + '-worktree-progress.png') })
       if (checkoutTest !== 'long') {
         await page.getByRole('button', { name: 'View activity' }).click()
-        const row = page.locator('main button').filter({ hasText: 'survive the disconnect' })
+        const row = page.locator('main button').filter({ hasText: 'feature/slow' })
         await row.getByText('Checking out files 50%').waitFor()
         const server = procs[0]
         const exited = new Promise((resolve) => server.once('exit', resolve))
@@ -209,7 +209,7 @@ for (const engine of engines) {
       }
       console.log('  checkout running, session ' + sessionID)
       await page.getByRole('button', { name: 'View activity' }).click()
-      await page.getByText('survive the disconnect', { exact: true }).first().waitFor()
+      await page.locator('main button').filter({ hasText: 'feature/slow' }).first().waitFor()
       await page.waitForTimeout(checkoutSeconds * 500)
       // Close Chromium itself. Reopen its on-disk profile with the original non-extractable key.
       await context.close()

@@ -36,6 +36,9 @@ func TestPreparationOutlivesCallerAndRetriesOnlyOnce(t *testing.T) {
 		t.Fatalf("replayed receipt = %d, want %d", got, seq)
 	}
 	failed := r.until("s", "fetch failure", func(s *Session) bool { return s.Preparation != nil && s.Preparation.FetchFailed })
+	if failed.Title != nil {
+		t.Fatal("exposed first-prompt draft as a session title")
+	}
 	if r.fake.last() != nil {
 		t.Fatal("agent started on a failed fetch")
 	}

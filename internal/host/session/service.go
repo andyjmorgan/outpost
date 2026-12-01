@@ -518,11 +518,6 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 			return 0, errf("invalid", "a worktree needs a branch name")
 		}
 		sess.Preparation = &Preparation{Key: newID("prep"), Branch: strings.TrimSpace(a.Worktree.Branch), From: strings.TrimSpace(a.Worktree.From)}
-		if sess.Title == nil {
-			if title := clipTitle(a.Prompt); title != "" {
-				sess.Title, sess.TitleBy = &title, "prompt"
-			}
-		}
 		w.Draft = &worktreeDraft{SessionID: sess.ID, Text: a.Prompt, Images: a.Images, MessageID: pick(a.MessageID, newID("itm"))}
 		return s.beginSetup(ctx, l, sess, w)
 	}
