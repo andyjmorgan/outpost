@@ -67,7 +67,8 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
   }, [conn, session.id])
 
   const compactButton = onCompact && (
-    <div className="mt-2.5 flex items-center gap-3">
+    // Pinned below everything else, apart from what is only read.
+    <div className="flex shrink-0 items-center gap-3 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <Button variant="outline" size="sm" data-testid="compact" disabled={busy || compacting || !conn} onClick={() => void compact()}>
         {compacting ? 'Compacting…' : 'Compact'}
       </Button>
@@ -95,7 +96,7 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
               <X />
             </Button>
           </div>
-          <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
+          <div className={cn('min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain', !compactButton && 'pb-[env(safe-area-inset-bottom)]')}>
             {!details && (
               <p className="px-4 py-3 text-xs text-muted-foreground" role="status">
                 {failed ? 'The machine could not be asked for this session’s details.' : !conn ? 'Waiting for the machine…' : 'Asking the machine…'}
@@ -136,7 +137,6 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
                   ))}
                 </ul>
                 {(c.autoCompactAt ?? 0) > 0 && <p className="mt-2 text-[11.5px] text-faint-foreground">Summarises itself at {k(c.autoCompactAt!)}.</p>}
-                {compactButton}
                 {c.memoryFiles.length > 0 && (
                   <ul className="mt-2 space-y-0.5">
                     {c.memoryFiles.map((f) => (
@@ -156,8 +156,6 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
                 )}
               </Section>
             )}
-
-            {details && !c && compactButton && <Section title="Context">{compactButton}</Section>}
 
             {details && (
               <Section title="Tool servers" aside={details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
@@ -207,6 +205,7 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
             )}
 
           </div>
+          {compactButton}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
