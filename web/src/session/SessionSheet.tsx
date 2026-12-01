@@ -68,6 +68,11 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   // and the button is back whenever nothing is shown and nothing is on its way.
   const legacy = !!inline && !passive
   const held = legacy && details === null && !asking
+  // In the side pane it stays mounted, so it is asked again between turns: once as a turn starts,
+  // then when it ends and as its context is reported (a moment after). Not during a turn: the
+  // context moves with every step, and each ask is work for the machine.
+  const working = !!session.activeTurnId || busy
+  const turnKey = !inline || legacy ? '' : working ? `turn|${session.activeTurnId ?? ''}` : `${session.status}|${session.contextUsage?.used ?? ''}`
   useEffect(() => {
     if (!conn || !shown || (legacy && !forced.current)) return
     let live = true
@@ -83,9 +88,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
       live = false
       setAsking(false)
     }
-    // In the side pane it stays mounted: asked again whenever its tab comes into view, and when a
-    // turn starts or ends.
-  }, [conn, session.id, inline ? session.activeTurnId : null, shown, wake, legacy])
+  }, [conn, session.id, turnKey, shown, wake, legacy])
 
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
