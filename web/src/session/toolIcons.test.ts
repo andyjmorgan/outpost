@@ -16,7 +16,7 @@ describe('program', () => {
 
 describe('toolIcon', () => {
   it('draws a command by its program, and a terminal for the rest', () => {
-    expect(['python3.12 x.py', 'uv run t', 'git diff', 'gh pr view', 'rg -n foo | head', 'kubectl get pods', 'cat x', 'find . -name y', 'until gh pr checks 35; do sleep 5; done', 'make'].map((c) => toolIcon(command(c))?.key)).toEqual([
+    expect(['python3.12 x.py', 'uv run t', 'git diff', 'gh pr view', 'rg -n foo | head', 'kubectl get pods', 'cat x', 'find . -name y', 'until gh pr checks 35; do sleep 5; done', 'timeout 900 codex review --base main', 'claude -p hi', 'make'].map((c) => toolIcon(command(c))?.key)).toEqual([
       'python',
       'python',
       'git',
@@ -26,6 +26,8 @@ describe('toolIcon', () => {
       'read',
       'find',
       'wait',
+      'codex',
+      'claude',
       'terminal',
     ])
   })

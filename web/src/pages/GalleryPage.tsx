@@ -280,6 +280,8 @@ const GEM = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2
 const sample = (type: string, body: Record<string, unknown>) => ({ id: 'icon-' + JSON.stringify(body), type, status: 'completed', body, parentItemId: null }) as unknown as Item
 const ICON_SAMPLES: [string, Item][] = [
   ['python3 · pip · uv', sample('command', { command: 'python3 x.py' })],
+  ['claude', sample('command', { command: 'claude -p hi' })],
+  ['codex', sample('command', { command: 'codex review' })],
   ['git', sample('command', { command: 'git status' })],
   ['gh', sample('command', { command: 'gh pr view' })],
   ['go', sample('command', { command: 'go test ./...' })],

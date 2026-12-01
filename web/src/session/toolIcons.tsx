@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import { Clock, Container, Eye, FilePen, FolderSearch, Globe, Package, SquareTerminal, TextSearch, Wrench } from 'lucide-react'
 import { siGit, siGithub, siGo, siPython } from 'simple-icons'
+import { HarnessGlyph } from '../components/HarnessIcon'
 import type { Item } from '../outpost/sessions'
 
 export type IconComponent = ComponentType<{ className?: string }>
@@ -17,6 +18,8 @@ const brand = (si: { title: string; path: string }): IconComponent =>
     )
   }
 
+const Claude: IconComponent = ({ className }) => <HarnessGlyph harness="claude" className={className} />
+const Codex: IconComponent = ({ className }) => <HarnessGlyph harness="codex" className={className} />
 const Python = brand(siPython)
 const Git = brand(siGit)
 const GitHub = brand(siGithub)
@@ -29,6 +32,8 @@ const WEB: ToolIcon = { key: 'globe', Icon: Globe }
 // What a command is, by the program it runs. Anything not listed is a terminal.
 const PROGRAMS: [RegExp, ToolIcon][] = [
   [/^(python\d*(\.\d+)?|pip\d*|uv|uvx|pytest|poetry)$/, { key: 'python', Icon: Python }],
+  [/^claude$/, { key: 'claude', Icon: Claude }],
+  [/^codex$/, { key: 'codex', Icon: Codex }],
   [/^git$/, { key: 'git', Icon: Git }],
   [/^gh$/, { key: 'github', Icon: GitHub }],
   [/^(grep|egrep|fgrep|rg|ag|sed|awk)$/, SEARCH],
