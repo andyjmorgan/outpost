@@ -94,7 +94,7 @@ Session {
   status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // of the latest turn
   activeTurnId: string | null
   pendingRequest: { id, kind, createdAt } | null             // what "needs you" is
-  backgroundTasks: { id, kind, title }[]
+  backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output? }[]   // output: a command's latest line
   lastError: { class, message, resetAt? } | null
   contextUsage: { used: number, window: number } | null
   external: boolean          // other clients can drive it (Codex's shared daemon)

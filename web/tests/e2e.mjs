@@ -1063,6 +1063,23 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Stop npm run dev' }).click()
     ok('a background task is stopped from its tab', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    // Each task says what it is doing; one that ends stays a minute saying how, and a row takes you to its card.
+    await page.getByRole('button', { name: 'Fail the build' }).click()
+    await pill.getByRole('button', { name: /failed$/ }).waitFor()
+    ok('a failed background task shows on the floating control', (await pill.innerText()).includes('failed'))
+    await pill.getByRole('button', { name: /failed$/ }).click()
+    await page.getByRole('tab', { name: /Background tasks/ }).click()
+    const ended = page.getByTestId('task-ended')
+    ok('a task that ended stays, saying how', (await ended.count()) === 1 && /Failed[\s\S]*no space left on device/.test(await ended.innerText()))
+    ok('a running command shows its latest output and how long it has run', /VITE ready[\s\S]*\d+m \d+s/.test(await page.getByRole('tabpanel').innerText()))
+    await page.getByRole('button', { name: 'Show npm run dev in the conversation' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => {
+      const el = [...document.querySelectorAll('[data-item-id]')].find((e) => e.textContent?.includes('npm run dev'))
+      const r = el?.getBoundingClientRect()
+      return !!r && r.top >= 0 && r.bottom <= innerHeight
+    }, null, { timeout: 5000 })
+    ok('a task row takes you to the card that started it', true)
     await page.getByRole('button', { name: 'Allow for this session' }).first().click()
     ok('a request control answers with its decision', (await page.getByTestId('gallery-answer').innerText()).includes('accept_session'))
     // Several questions are a wizard: one at a time, then a review before anything is sent.

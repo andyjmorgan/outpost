@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { JsonTree } from '../components/JsonTree'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
-import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
+import type { Answer, BackgroundTask, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
 import { Agents } from '../session/Agents'
 import { Conversation } from '../session/Conversation'
 import { toolIcon } from '../session/toolIcons'
@@ -336,6 +336,47 @@ function LiveRun() {
   return <Conversation quiet items={items} turns={new Map()} requests={new Map()} canSteer onAnswer={() => {}} />
 }
 
+// The npm run dev card among the commands above, which its background task points at.
+const DEV_CARD = SHAPES.flatMap((s) => s.items).find((i) => i.body?.command === 'npm run dev')!.id
+
+function Beside({ onStop }: { onStop: (id: string) => void }) {
+  const [started] = useState(() => new Date(Date.now() - 134_000).toISOString())
+  const [build, setBuild] = useState<Item>({ id: 'g-build', type: 'command', status: 'running', parentItemId: null, body: { command: 'docker build -t outpost .', description: '', background: true, output: '', outputTruncated: false, exitCode: null } })
+  const [tasks, setTasks] = useState<BackgroundTask[]>([
+    { id: 'bg1', kind: 'command', title: 'npm run dev', itemId: DEV_CARD, startedAt: started, output: 'VITE ready in 412 ms · http://localhost:5173/' },
+    { id: 'bg2', kind: 'command', title: 'docker build -t outpost .', itemId: 'g-build', startedAt: started, output: 'ERROR: no space left on device' },
+  ])
+  return (
+    <div className="space-y-2">
+      <div className="relative h-11 rounded-lg border border-dashed border-border">
+        <Agents
+          items={[
+            { ...SUBAGENTS[0].parent, startedAt: '2026-11-30T12:00:00Z' },
+            ...SUBAGENTS[0].kids,
+            { ...SUBAGENTS[1].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:00:48Z' },
+            { ...SUBAGENTS[2].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:02:10Z' },
+            build,
+          ]}
+          tasks={tasks}
+          canSteer
+          onStop={onStop}
+          ctx={{ ...noCtx, children: (id) => (id === SUBAGENTS[0].parent.id ? SUBAGENTS[0].kids : []) }}
+        />
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setBuild((b) => ({ ...b, status: 'failed' }))
+          setTasks((t) => t.filter((x) => x.id !== 'bg2'))
+        }}
+        className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-elevated"
+      >
+        Fail the build
+      </button>
+    </div>
+  )
+}
+
 function Section({ title, note, children }: { title: string; note: string; children: ReactNode }) {
   return (
     <section className="space-y-3">
@@ -372,7 +413,9 @@ export function GalleryPage() {
         {SHAPES.map((s) => (
           <Section key={s.title} title={s.title} note={s.note}>
             {s.items.map((i) => (
-              <ItemControl key={i.id} item={i} ctx={noCtx} />
+              <div key={i.id} data-item-id={i.id}>
+                <ItemControl item={i} ctx={noCtx} />
+              </div>
             ))}
           </Section>
         ))}
@@ -418,24 +461,8 @@ export function GalleryPage() {
           </div>
         </Section>
 
-        <Section title="Beside the conversation" note="The floating control: how many sub-agents are working and how many tasks run in the background. Each half opens the panel on its own tab.">
-          <div className="relative h-11 rounded-lg border border-dashed border-border">
-            <Agents
-              items={[
-                { ...SUBAGENTS[0].parent, startedAt: '2026-11-30T12:00:00Z' },
-                ...SUBAGENTS[0].kids,
-                { ...SUBAGENTS[1].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:00:48Z' },
-                { ...SUBAGENTS[2].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:02:10Z' },
-              ]}
-              tasks={[
-                { id: 'bg1', kind: 'command', title: 'npm run dev' },
-                { id: 'bg2', kind: 'command', title: 'Sleep 20s then print completion time' },
-              ]}
-              canSteer
-              onStop={(id) => setLast(`stop: ${id}`)}
-              ctx={{ ...noCtx, children: (id) => (id === SUBAGENTS[0].parent.id ? SUBAGENTS[0].kids : []) }}
-            />
-          </div>
+        <Section title="Beside the conversation" note="The floating control: how many sub-agents are working and how many tasks run in the background. Each half opens the panel on its own tab; a task's row takes you to its card.">
+          <Beside onStop={(id) => setLast(`stop: ${id}`)} />
         </Section>
 
         <Section title="Quiet mode" note="A run of steps folded into one line (work), finished and still going. Open it for the steps.">

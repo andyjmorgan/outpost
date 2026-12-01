@@ -1274,11 +1274,31 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 
 	case EventTasks:
-		sess.BackgroundTasks = ev.Tasks
-		if sess.BackgroundTasks == nil {
-			sess.BackgroundTasks = []BackgroundTask{}
+		tasks := ev.Tasks
+		if tasks == nil {
+			tasks = []BackgroundTask{}
 		}
-		w.Changes = append(w.Changes, touch(sess))
+		for i := range tasks {
+			if tasks[i].Key == "" {
+				continue
+			}
+			if item, err := s.itemByKey(ctx, l, sess.ID, tasks[i].Key); err != nil {
+				return err
+			} else if item != nil {
+				tasks[i].ItemID = item.ID
+			}
+		}
+		// A task starting or ending is news; its progress only updates the list.
+		same := len(tasks) == len(sess.BackgroundTasks)
+		for i := 0; same && i < len(tasks); i++ {
+			same = tasks[i].ID == sess.BackgroundTasks[i].ID
+		}
+		sess.BackgroundTasks = tasks
+		if same {
+			w.Changes = append(w.Changes, sess)
+		} else {
+			w.Changes = append(w.Changes, touch(sess))
+		}
 
 	case EventTurnEnded, EventExit:
 		exited := ev.Kind == EventExit

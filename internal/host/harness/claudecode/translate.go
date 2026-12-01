@@ -36,6 +36,10 @@ type Translator struct {
 	tools        map[string]*tool    // by tool_use id
 	requests     map[string]*request // by control request id
 	tasks        []session.BackgroundTask
+	// What is known of each task beyond the CLI's list of them, by task id, and the task each
+	// starting tool call began.
+	taskInfo map[string]*session.BackgroundTask
+	taskOf   map[string]string
 	seq          int
 	// A tool call that starts a task (a sub-agent, a background command, a monitor) can return
 	// while the task goes on, so its card follows the task and not the call.
@@ -375,13 +379,51 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				}
 				t.tasks = append(t.tasks, session.BackgroundTask{ID: task.ID, Kind: kind, Title: task.Description})
 			}
-			emit(session.AdapterEvent{Kind: session.EventTasks, Tasks: append([]session.BackgroundTask(nil), t.tasks...)})
+			emit(t.TasksEvent())
 		case l.Subtype == "task_started":
 			if tl := t.tools[l.ToolUseID]; tl != nil {
 				if t.taskOpen == nil {
 					t.taskOpen = map[string]bool{}
 				}
 				t.taskOpen[l.ToolUseID] = true
+			}
+			if l.TaskID != "" {
+				var started struct {
+					AgentType string `json:"subagent_type"`
+				}
+				_ = json.Unmarshal(raw, &started)
+				in := t.info(l.TaskID)
+				now := time.Now().UTC()
+				in.StartedAt, in.AgentType = &now, started.AgentType
+				if l.ToolUseID != "" {
+					in.Key = "tool:" + l.ToolUseID
+					t.taskOf[l.ToolUseID] = l.TaskID
+					if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "subagent" && in.AgentType == "" {
+						in.AgentType, _ = tl.body["agentType"].(string)
+					}
+				}
+			}
+		case l.Subtype == "task_progress":
+			// A sub-agent's running tally: how many tools it has used and which it used last.
+			var p struct {
+				AgentType string `json:"subagent_type"`
+				LastTool  string `json:"last_tool_name"`
+				Usage     struct {
+					ToolUses int `json:"tool_uses"`
+				} `json:"usage"`
+			}
+			_ = json.Unmarshal(raw, &p)
+			if l.TaskID == "" {
+				break
+			}
+			in := t.info(l.TaskID)
+			if p.AgentType != "" {
+				in.AgentType = p.AgentType
+			}
+			changed := in.Tools != p.Usage.ToolUses || in.LastTool != p.LastTool
+			in.Tools, in.LastTool = p.Usage.ToolUses, p.LastTool
+			if changed && t.listed(l.TaskID) {
+				emit(t.TasksEvent())
 			}
 		case l.Subtype == "task_notification":
 			// A task ended. If its tool call had already returned (it was running in the
@@ -395,9 +437,13 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			for i, task := range t.tasks {
 				if task.ID == l.TaskID {
 					t.tasks = append(t.tasks[:i], t.tasks[i+1:]...)
-					emit(session.AdapterEvent{Kind: session.EventTasks, Tasks: append([]session.BackgroundTask(nil), t.tasks...)})
+					emit(t.TasksEvent())
 					break
 				}
+			}
+			if in := t.taskInfo[l.TaskID]; in != nil {
+				delete(t.taskOf, strings.TrimPrefix(in.Key, "tool:"))
+				delete(t.taskInfo, l.TaskID)
 			}
 		case l.Subtype == "status" && l.Status == "compacting":
 			// Compaction has begun (/compact, or the window filled): its row shows it working.
@@ -922,6 +968,9 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		switch tl.kind {
 		case "command":
 			tl.body["output"], tl.body["outputTruncated"] = text, cut
+			if m := outputFileRE.FindStringSubmatch(text); m != nil && t.taskOf[id] != "" {
+				t.info(t.taskOf[id]).OutputFile = m[1]
+			}
 		case "tool":
 			tl.body["output"] = text
 			t.reicon(tl, structured)
@@ -1178,4 +1227,66 @@ func (t *Translator) reicon(tl *tool, structured json.RawMessage) {
 		icon = t.Icons.Known(server)
 	}
 	mcpicon.Attach(tl.body, icon)
+}
+
+// The file a command sent to the background writes to, as its tool call reports it.
+var outputFileRE = regexp.MustCompile(`Output is being written to: (\S+?\.output)\b`)
+
+func (t *Translator) info(id string) *session.BackgroundTask {
+	if t.taskInfo == nil {
+		t.taskInfo, t.taskOf = map[string]*session.BackgroundTask{}, map[string]string{}
+	}
+	in := t.taskInfo[id]
+	if in == nil {
+		in = &session.BackgroundTask{}
+		t.taskInfo[id] = in
+	}
+	return in
+}
+
+func (t *Translator) listed(id string) bool {
+	for _, task := range t.tasks {
+		if task.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Tasks is what is running in the background now, with what is known of each.
+func (t *Translator) Tasks() []session.BackgroundTask {
+	out := make([]session.BackgroundTask, 0, len(t.tasks))
+	for _, task := range t.tasks {
+		if in := t.taskInfo[task.ID]; in != nil {
+			task.Key, task.StartedAt, task.AgentType, task.Tools, task.LastTool = in.Key, in.StartedAt, in.AgentType, in.Tools, in.LastTool
+			task.Output, task.OutputFile = in.Output, in.OutputFile
+		}
+		out = append(out, task)
+	}
+	return out
+}
+
+func (t *Translator) TasksEvent() session.AdapterEvent {
+	return session.AdapterEvent{Kind: session.EventTasks, Tasks: t.Tasks()}
+}
+
+// OutputFiles are the files the running background commands write to, by task id.
+func (t *Translator) OutputFiles() map[string]string {
+	files := map[string]string{}
+	for _, task := range t.tasks {
+		if in := t.taskInfo[task.ID]; in != nil && in.OutputFile != "" {
+			files[task.ID] = in.OutputFile
+		}
+	}
+	return files
+}
+
+// SetOutput records a command's latest line of output, saying whether it changed.
+func (t *Translator) SetOutput(id, line string) bool {
+	in := t.taskInfo[id]
+	if in == nil || in.Output == line {
+		return false
+	}
+	in.Output = line
+	return true
 }

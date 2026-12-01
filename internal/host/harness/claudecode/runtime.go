@@ -273,6 +273,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &nativeID})
 	}
 	go rt.read(stdout)
+	go rt.followOutput()
 	// Until this is answered the CLI is not ready; if it dies first, say why.
 	if _, err := rt.control(map[string]any{"subtype": "initialize", "hooks": nil}, 60*time.Second); err != nil {
 		rt.out.Stop() // nobody will read this runtime's events
@@ -598,4 +599,78 @@ func (rt *runtime) Close() error {
 		}()
 	}
 	return nil
+}
+
+// followOutput keeps each background command's latest line of output current, from the file
+// the CLI writes it to, while the process runs.
+func (rt *runtime) followOutput() {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-rt.done:
+			return
+		case <-tick.C:
+		}
+		rt.mu.Lock()
+		files := rt.tr.OutputFiles()
+		rt.mu.Unlock()
+		if len(files) == 0 {
+			continue
+		}
+		lines := map[string]string{}
+		for id, path := range files {
+			lines[id] = lastLine(path)
+		}
+		rt.mu.Lock()
+		changed := false
+		for id, line := range lines {
+			if rt.tr.SetOutput(id, line) {
+				changed = true
+			}
+		}
+		if changed && !rt.exited { // nothing goes out after the exit
+			rt.out.Send(rt.tr.TasksEvent())
+		}
+		rt.mu.Unlock()
+	}
+}
+
+var ansiRE = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07`)
+
+// lastLine is the last line of text in a file, as a terminal would leave it showing: colours
+// dropped, and a line redrawn with carriage returns shown as it ended.
+func lastLine(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	const span = 8 << 10
+	buf := make([]byte, span)
+	if st, err := f.Stat(); err == nil && st.Size() > span {
+		_, _ = f.Seek(st.Size()-span, io.SeekStart)
+	}
+	n, _ := io.ReadFull(f, buf)
+	lines := strings.Split(string(buf[:n]), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := lines[i]
+		if j := strings.LastIndex(strings.TrimRight(l, "\r"), "\r"); j >= 0 {
+			l = l[j+1:]
+		}
+		l = strings.TrimSpace(ansiRE.ReplaceAllString(l, ""))
+		l = strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f {
+				return -1
+			}
+			return r
+		}, l)
+		if l != "" {
+			if r := []rune(l); len(r) > 200 {
+				l = string(r[:200])
+			}
+			return l
+		}
+	}
+	return ""
 }

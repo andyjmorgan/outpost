@@ -113,6 +113,20 @@ type BackgroundTask struct {
 	ID    string `json:"id"`
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
+	// The card of the tool call that started it, so a client can take you there.
+	ItemID string `json:"itemId,omitempty"`
+	// When it started, on this machine's clock.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	// A sub-agent's type, how many tools it has used and the last of them.
+	AgentType string `json:"agentType,omitempty"`
+	Tools     int    `json:"tools,omitempty"`
+	LastTool  string `json:"lastTool,omitempty"`
+	// A command's latest line of output.
+	Output string `json:"output,omitempty"`
+
+	// For the adapter and the service: the started item's key, and the file a command writes to.
+	Key        string `json:"-"`
+	OutputFile string `json:"-"`
 }
 
 // AgentProfile is the small, listable part of a named agent. Its permanent chat

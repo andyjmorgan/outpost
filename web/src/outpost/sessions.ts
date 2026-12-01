@@ -47,7 +47,7 @@ export interface Session {
   status: SessionStatus
   activeTurnId: string | null
   pendingRequest: { id: string; kind: string; createdAt: string } | null
-  backgroundTasks: { id: string; kind: string; title: string }[] | null
+  backgroundTasks: BackgroundTask[] | null
   lastError: Failure | null
   contextUsage: { used: number; window: number } | null
   external: boolean
@@ -56,6 +56,21 @@ export interface Session {
   archivedAt: string | null
   /** Set on a session branched off another: where it came from. */
   forkedFrom?: { sessionId: string; title: string; itemId?: string } | null
+}
+
+/** Something the session left running beside the conversation: a command or a sub-agent. */
+export interface BackgroundTask {
+  id: string
+  kind: 'command' | 'subagent' | string
+  title: string
+  /** The card of the call that started it. */
+  itemId?: string
+  startedAt?: string
+  agentType?: string
+  tools?: number
+  lastTool?: string
+  /** A command's latest line of output. */
+  output?: string
 }
 
 export const chatPath = (hostId: string, session: Pick<Session, 'id' | 'agent'>) =>

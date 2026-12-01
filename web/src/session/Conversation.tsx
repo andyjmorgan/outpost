@@ -43,6 +43,31 @@ function clock(ms: number): string {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
+const REVEAL = 'outpost-reveal'
+
+/** Scrolls the conversation to an item, opening the run of steps it is folded into. */
+export function revealItem(id: string) {
+  window.dispatchEvent(new CustomEvent(REVEAL, { detail: id }))
+  const find = () => document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`)
+  if (!find()) {
+    // Not on screen: it may be in a run that opens on the event above, drawn on the next frame.
+    let tries = 0
+    const wait = () => {
+      const el = find()
+      if (el) return show(el)
+      if (++tries < 10) requestAnimationFrame(wait)
+    }
+    requestAnimationFrame(wait)
+    return
+  }
+  show(find()!)
+}
+
+function show(el: HTMLElement) {
+  el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  el.animate?.([{ backgroundColor: 'color-mix(in srgb, var(--accent) 18%, transparent)' }, { backgroundColor: 'transparent' }], { duration: 1400, easing: 'ease-out' })
+}
+
 /** working: its turn is running and this is the turn's latest block. turnRunning: its turn is running. */
 type WorkProps = { items: Item[]; quiet: boolean; ctx: Ctx; working: boolean; turnRunning: boolean }
 
@@ -61,6 +86,16 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
   const phrases = usePreferences().workPhrases !== false
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  // Opened when something asks to be taken to one of its steps.
+  useEffect(() => {
+    if (!quiet) return
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (items.some((i) => i.id === id)) setOpen(true)
+    }
+    window.addEventListener(REVEAL, on)
+    return () => window.removeEventListener(REVEAL, on)
+  }, [quiet, items])
   useEffect(() => {
     if (!live || !quiet) return
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -69,7 +104,9 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
   const renderRows = () => (
     <div className="ml-[5px] space-y-px border-l border-border pl-3">
       {items.map((i) => (
-        <ItemControl key={i.id} item={i} ctx={ctx} />
+        <div key={i.id} data-item-id={i.id}>
+          <ItemControl item={i} ctx={ctx} />
+        </div>
       ))}
     </div>
   )
@@ -191,7 +228,7 @@ export function Conversation({
         const closes = turnOf(blocks[n + 1]) !== id
         const running = turnRunning(turn)
         return (
-          <div key={b.kind === 'item' ? b.item.id : b.items[0].id} id={b.kind === 'item' ? 'item-' + b.item.id : undefined} className="space-y-3">
+          <div key={b.kind === 'item' ? b.item.id : b.items[0].id} id={b.kind === 'item' ? 'item-' + b.item.id : undefined} data-item-id={b.kind === 'item' ? b.item.id : undefined} className="space-y-3">
             {b.kind === 'item' ? (
               <ItemControl item={b.item} ctx={ctx} />
             ) : (
