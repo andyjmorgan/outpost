@@ -191,7 +191,7 @@ for (const engine of engines) {
     await shot('3b-new-session')
     await page.getByRole('button', { name: 'Create' }).click()
     await page.getByText('Looking at what is in this folder?').waitFor()
-    await page.getByText('Run a command').waitFor()
+    await page.getByText('Run a command').first().waitFor()
     await page.locator('[data-session-status="waiting"]').waitFor()
     ok('the machine started the session, streamed, and waits for approval', true)
     await shot('4-approval')
@@ -208,6 +208,7 @@ for (const engine of engines) {
     await page.getByText('Denied', { exact: true }).first().waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('a denied command is not run', (await page.locator('[data-shape="command"][data-status="failed"], [data-shape="command"][data-status="declined"]').count()) > 0)
+
 
     // Quiet mode folds each run of steps into one line, and opens on a tap.
     await quiet(true)
@@ -277,6 +278,14 @@ for (const engine of engines) {
     await fp.keyboard.press('Enter')
     const allow = fp.getByRole('button', { name: 'Allow', exact: true })
     await allow.waitFor()
+    await fp.waitForFunction(() => document.querySelector('[data-pinned-request]').getAnimations().every((a) => a.playState === 'finished'))
+    const phoneFit = await fp.evaluate(() => {
+      const card = document.querySelector('[data-pinned-request]').getBoundingClientRect()
+      const composer = document.querySelector('textarea').closest('form').getBoundingClientRect()
+      return { top: card.top, bottom: card.bottom, composer: composer.top, width: document.documentElement.scrollWidth, inner: innerWidth }
+    })
+    if (shots) await fp.screenshot({ path: join(shots, `${engine}-5g-pinned-phone.png`) })
+    ok('the pinned request fits a phone, above the composer', phoneFit.top > 100 && phoneFit.bottom <= phoneFit.composer + 1 && phoneFit.width <= phoneFit.inner, JSON.stringify(phoneFit))
     gate.cut = { min: 0, forward: false }
     await allow.click()
     await fp.getByText('The machine is not reachable right now.').waitFor({ timeout: 15000 })
@@ -307,6 +316,73 @@ for (const engine of engines) {
     ok('a message that fails to send keeps its text and image', kept)
     ok('and sent again it arrives once', (await fp.locator('[data-shape="user_message"]', { hasText: 'keep me' }).count()) === 1 && (await fp.getByRole('img', { name: 'kept.png' }).count()) === 0)
     await flaky.close()
+
+    // A request is held just above the composer, its controls in reach wherever the conversation
+    // is scrolled; where it was asked it is only marked. y and n answer it from the keyboard.
+    const pinnedCard = page.locator('[data-pinned-request]:not([data-leaving])')
+    const lastRequest = () => page.locator('[data-shape="request"]').last().innerText()
+    await page.getByPlaceholder('Message Claude…').fill('pin me')
+    await page.keyboard.press('Enter')
+    await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+    await page.waitForFunction(() => document.querySelector('[data-pinned-request]').getAnimations().every((a) => a.playState === 'finished'))
+    const placed = await page.evaluate(() => {
+      const card = document.querySelector('[data-pinned-request]').getBoundingClientRect()
+      const composer = document.querySelector('textarea').closest('form').getBoundingClientRect()
+      const said = [...document.querySelectorAll('[data-shape="assistant_message"]')].at(-1).getBoundingClientRect()
+      return { above: card.bottom <= composer.top + 1 && card.top >= 0, uncovered: said.bottom <= card.top + 1 }
+    })
+    ok('an open request is pinned above the composer, clear of the last message', placed.above && placed.uncovered, JSON.stringify(placed))
+    ok('and is only marked where it was asked', (await page.locator('[data-shape="request"][data-pinned]').count()) === 1 && (await page.getByRole('button', { name: 'Allow', exact: true }).count()) === 1)
+    const hint = await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).evaluate((b) => {
+      const after = getComputedStyle(b, '::after')
+      return { key: b.dataset.key, content: after.content, shown: after.display !== 'none', fine: matchMedia('(pointer: fine)').matches }
+    })
+    ok('its key hints show only for a pointer that can aim', hint.key === 'Y' && hint.content !== 'none' && hint.shown === hint.fine, JSON.stringify(hint))
+    // Typing in the box is typing, not answering.
+    await page.keyboard.press('y')
+    ok('y in the message box is just a letter', (await page.locator('form textarea').last().inputValue()) === 'y' && (await pinnedCard.count()) === 1)
+    await page.locator('form textarea').last().fill('')
+    await page.locator('form textarea').last().evaluate((e) => e.blur())
+    await page.keyboard.press('y')
+    await page.locator('[data-pinned-request]').waitFor({ state: 'detached' })
+    await page.locator('[data-session-status="idle"]').waitFor()
+    ok('y approves the pinned request', (await lastRequest()).includes('Allowed'), await lastRequest())
+    await page.getByPlaceholder('Message Claude…').fill('pin again')
+    await page.keyboard.press('Enter')
+    await pinnedCard.getByRole('button', { name: 'Deny', exact: true }).click()
+    await page.locator('[data-pinned-request]').waitFor({ state: 'detached' })
+    await page.locator('[data-session-status="idle"]').waitFor()
+    ok('the pinned request is answered from where it is pinned', (await lastRequest()).includes('Denied'), await lastRequest())
+
+    // Another session needs you while you are elsewhere: a toast as it happens, and a strip at
+    // the top of every page until it is answered, which opens it.
+    const waitingUrl = page.url()
+    await page.goto(base + '/activity')
+    await page.locator('[data-current-sessions] a').first().waitFor()
+    await page.waitForTimeout(500)
+    ok('nothing needs you while nothing waits', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-sonner-toast]').count()) === 0)
+    const afar = await (await browser.newContext()).newPage()
+    await afar.goto(waitingUrl)
+    await afar.getByPlaceholder('Message Claude…').fill('from afar')
+    await afar.keyboard.press('Enter')
+    const waitToast = page.locator('[data-sonner-toast]', { hasText: 'Needs you' })
+    await waitToast.waitFor({ timeout: 15000 })
+    ok('a session that starts waiting elsewhere is announced', (await waitToast.getByRole('button', { name: 'Open' }).count()) === 1)
+    const strip = page.locator('[data-needs-you]')
+    await strip.waitFor()
+    await page.waitForTimeout(600)
+    await shot('5h-needs-you')
+    const stripBox = await strip.boundingBox()
+    const toastBox = await waitToast.boundingBox()
+    ok('the strip says so on every page, under the toast', (await strip.getAttribute('data-needs-you')) === '1' && toastBox.y >= stripBox.y + stripBox.height - 1, JSON.stringify({ stripBox, toastBox }))
+    await strip.click()
+    await page.waitForURL(waitingUrl)
+    await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+    ok('and opens the session, its request pinned', (await strip.count()) === 0)
+    await waitToast.waitFor({ state: 'detached' })
+    await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
+    await page.locator('[data-session-status="idle"]').waitFor()
+    await afar.context().close()
 
     // A session in a new git worktree: the branch and folder are made on the machine.
     await page.goto(base + '/activity')

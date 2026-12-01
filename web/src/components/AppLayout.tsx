@@ -23,6 +23,7 @@ import { useTmux } from '../terminal/tmux'
 import { HarnessIcon } from './HarnessIcon'
 import { SidebarUsage } from './SidebarUsage'
 import { sessionState } from '../session/SessionRow'
+import { NeedsYou } from '../session/NeedsYou'
 
 export const REPO = 'https://github.com/andyjmorgan/outpost'
 
@@ -311,6 +312,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </DropdownMenu>
         </header>
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <NeedsYou />
         {fill ? (
           // A session fills the screen: the conversation scrolls, the composer stays put.
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>

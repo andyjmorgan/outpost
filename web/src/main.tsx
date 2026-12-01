@@ -21,10 +21,10 @@ initAuth().then(
             <App />
             <Toaster
               // At the top: the newest message is at the bottom of a conversation, and a toast
-              // must not sit on it or on the composer.
+              // must not sit on it or on the composer. Below the needs-you strip while it shows.
               position="top-center"
-              offset={{ top: 52 }}
-              mobileOffset={{ top: 52 }}
+              offset={{ top: 'var(--toast-top, 52px)' }}
+              mobileOffset={{ top: 'var(--toast-top, 52px)' }}
               icons={{ success: <CircleCheck className="size-4 text-success" />, error: <CircleAlert className="size-4 text-danger" /> }}
               toastOptions={{ classNames: { toast: '!rounded-lg !border-border !bg-card !py-2.5 !text-[13px] !text-foreground !shadow-2xl', description: '!text-muted-foreground' } }}
             />
