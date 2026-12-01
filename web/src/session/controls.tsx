@@ -796,6 +796,7 @@ export function describe(item: Item): string {
 
 const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
 const ELICITATION_OUTCOMES: Record<string, string> = { accept: 'Acknowledged', decline: 'Declined', cancel: 'Cancelled' }
+const FORM_OUTCOMES: Record<string, string> = { accept: 'Submitted', decline: 'Declined', cancel: 'Cancelled' }
 
 const requestIcon = (r: Request) => (r.kind === 'question' ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion)
 
@@ -818,6 +819,10 @@ function WaitingMarker({ request: r }: { request: Request }) {
  *  as a pseudo-element, so it is no part of the button's name or text. */
 const KEY_HINT =
   'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
+
+/** What a question's state holds for an id: never something every object inherits (a form field
+ *  may be called toString). */
+const own = <T,>(state: Record<string, T>, id: string): T | undefined => (Object.hasOwn(state, id) ? state[id] : undefined)
 
 /** Whether a keypress belongs to something being typed in or to a layer open over the page. */
 const typing = (e: KeyboardEvent) => {
@@ -846,9 +851,23 @@ export function RequestControl({
   const openedKey = 'outpost-elicitation-opened:' + r.id
   const [opened, setOpened] = useState(() => isURLRequest && sessionStorage.getItem(openedKey) === '1')
   const [urlCopied, setURLCopied] = useState(false)
-  const [picked, setPicked] = useState<Record<string, string[]>>({})
-  const [typed, setTyped] = useState<Record<string, string>>({})
+  // A form starts as the tool server's defaults: an option's label is picked, anything else typed.
+  const [picked, setPicked] = useState<Record<string, string[]>>(() =>
+    Object.fromEntries(r.questions.flatMap((q) => {
+      const on = (q.default ?? []).filter((v) => q.options?.some((o) => o.label === v))
+      return on.length ? [[q.id, on]] : []
+    })),
+  )
+  const [typed, setTyped] = useState<Record<string, string>>(() =>
+    Object.fromEntries(r.questions.flatMap((q) => {
+      const text = q.freeText ? q.default?.find((v) => !q.options?.some((o) => o.label === v)) : undefined
+      return text !== undefined ? [[q.id, text]] : []
+    })),
+  )
   const [sent, setSent] = useState(false)
+  // Form fields changed by hand: one cleared is sent empty, not left out.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  const touch = (q: Question) => !touched.has(q.id) && setTouched(new Set(touched).add(q.id))
   const [tab, setTab] = useState(0)
   const onKey = useRef<(e: KeyboardEvent) => boolean>(() => false)
   onKey.current = () => false
@@ -863,6 +882,9 @@ export function RequestControl({
   }, [keys])
   const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
   const isQuestion = r.kind === 'question'
+  // A tool server's form (Codex MCP): its fields arrive as questions, filled in as a whole.
+  const isForm = r.kind === 'elicitation' && !isURLRequest && r.questions.length > 0
+  const asks = isQuestion || isForm
   const webLink = isURLRequest ? webUrl(d.url) : null
   const Icon = requestIcon(r)
 
@@ -880,14 +902,14 @@ export function RequestControl({
               ? r.resolution?.decision === 'accept'
                 ? 'Plan approved'
                 : 'Kept planning'
-              : ((isURLRequest ? ELICITATION_OUTCOMES : RESOLVED)[r.resolution?.decision ?? ''] ?? 'Answered')
+              : ((isURLRequest ? ELICITATION_OUTCOMES : isForm ? FORM_OUTCOMES : RESOLVED)[r.resolution?.decision ?? ''] ?? 'Answered')
     const answers = Object.values(r.resolution?.answers ?? {})
       .flat()
       .join(', ')
-    // An answered question stays on the page as what was asked and what was said.
-    if (isQuestion && r.resolution?.answers && r.questions.length > 0)
+    // An answered question or form stays on the page as what was asked and what was said.
+    if (asks && r.resolution?.answers && r.questions.length > 0)
       return (
-        <div data-shape="request" data-kind="question" data-status={r.status} className="border-l border-border py-0.5 pl-3 text-xs [overflow-wrap:anywhere]">
+        <div data-shape="request" data-kind={r.kind} data-status={r.status} className="border-l border-border py-0.5 pl-3 text-xs [overflow-wrap:anywhere]">
           <div className="flex items-center gap-2">
             <Icon className="size-3.5 shrink-0 text-faint-foreground" />
             <span className="font-semibold">{what}</span>
@@ -896,7 +918,7 @@ export function RequestControl({
             {r.questions.map((q) => (
               <div key={q.id}>
                 <dt className="text-muted-foreground">{q.text}</dt>
-                <dd className="text-[13px] font-semibold">{r.resolution?.answers?.[q.id]?.join(', ') || '—'}</dd>
+                <dd className="text-[13px] font-semibold">{own(r.resolution?.answers ?? {}, q.id)?.join(', ') || '—'}</dd>
               </div>
             ))}
           </dl>
@@ -918,15 +940,41 @@ export function RequestControl({
   const qs = r.questions
   const tabbed = isQuestion && qs.length > 1
   const valueOf = (q: Question, p = picked, t = typed): string[] => {
-    const text = (t[q.id] ?? '').trim()
-    return q.multi ? [...(p[q.id] ?? []), ...(text ? [text] : [])] : text ? [text] : (p[q.id] ?? [])
+    const text = (own(t, q.id) ?? '').trim()
+    return q.multi ? [...(own(p, q.id) ?? []), ...(text ? [text] : [])] : text ? [text] : (own(p, q.id) ?? [])
   }
-  const complete = !isQuestion || qs.every((q) => valueOf(q).length > 0)
+  // A form field's answer, or undefined to leave it out. A field is either choices or typed (the
+  // adapter never mixes them). Once filled in, by its default or by hand, an empty value is still
+  // an answer: none chosen, or empty text, which the tool server may want. Text goes as typed.
+  const formAnswer = (q: Question, p = picked, t = typed, by = touched): string[] | undefined => {
+    const set = by.has(q.id) || q.default !== undefined
+    if (!q.freeText) {
+      const v = own(p, q.id) ?? []
+      return v.length || (q.multi && (set || !q.optional)) ? v : undefined
+    }
+    const raw = own(t, q.id) ?? ''
+    if (q.input) return raw.trim() ? [raw.trim()] : undefined
+    return raw !== '' || set ? [raw] : undefined
+  }
+  // A typed answer that must be a number and is not one would be dropped by the machine.
+  const misfit = (q: Question) => {
+    const text = (own(typed, q.id) ?? '').trim()
+    if (!q.input || !text) return false
+    if (q.input === 'integer') return !/^[+-]?\d+$/.test(text) || BigInt(text) > 2n ** 63n - 1n || BigInt(text) < -(2n ** 63n)
+    return !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text) || !Number.isFinite(Number(text))
+  }
+  const complete = isForm
+    ? qs.every((q) => (q.optional || formAnswer(q) !== undefined) && !misfit(q))
+    : !isQuestion || qs.every((q) => valueOf(q).length > 0)
   const canAccept = complete && (!isURLRequest || (!!webLink && opened))
   const click = (decision: string, p = picked, t = typed) => {
     if (isURLRequest && decision === 'accept' && !canAccept) return
     setSent(true)
-    const done = onAnswer(isQuestion && decision === 'accept' ? { decision, answers: Object.fromEntries(qs.map((q) => [q.id, valueOf(q, p, t)])) } : { decision })
+    const answers = Object.fromEntries(qs.flatMap((q) => {
+      const v = isForm ? formAnswer(q, p, t) : valueOf(q, p, t)
+      return v ? [[q.id, v]] : []
+    }))
+    const done = onAnswer(asks && decision === 'accept' ? { decision, answers } : { decision })
     // Refused or never delivered: the choice is offered again. Taken, the request's own update
     // replaces this card.
     if (isURLRequest || done) Promise.resolve(done).then(() => {
@@ -934,21 +982,23 @@ export function RequestControl({
     }, () => setSent(false))
   }
   const choose = (q: Question, label: string) => {
-    const had = picked[q.id] ?? []
+    touch(q)
+    const had = own(picked, q.id) ?? []
     if (q.multi) return setPicked({ ...picked, [q.id]: had.includes(label) ? had.filter((l) => l !== label) : [...had, label] })
-    const p = { ...picked, [q.id]: [label] }
+    // In a form a second press takes the pick back, so a field that is not required can be left empty.
+    const p = { ...picked, [q.id]: isForm && had.includes(label) ? [] : [label] }
     const t = { ...typed, [q.id]: '' }
     setPicked(p)
     setTyped(t)
-    // One pick answers a lone question; in a wizard it moves on.
+    // One pick answers a lone question; in a wizard it moves on; a form is sent with its button.
     if (tabbed) setTab(qs.indexOf(q) + 1)
-    else click('accept', p, t)
+    else if (!isForm) click('accept', p, t)
   }
   const onReview = tabbed && tab >= qs.length
-  const shown = !isQuestion ? [] : tabbed ? (onReview ? [] : [qs[tab]]) : qs
+  const shown = !asks ? [] : tabbed ? (onReview ? [] : [qs[tab]]) : qs
   // y and n for a yes-or-no; a question's options by number.
-  const yes = !isQuestion && !isURLRequest ? r.options.find((o) => o.decision === 'accept') : undefined
-  const no = !isQuestion ? (r.options.find((o) => o.decision === 'decline') ?? r.options.find((o) => o.decision === 'cancel')) : undefined
+  const yes = !asks && !isURLRequest ? r.options.find((o) => o.decision === 'accept') : undefined
+  const no = !asks ? (r.options.find((o) => o.decision === 'decline') ?? r.options.find((o) => o.decision === 'cancel')) : undefined
   const numbered = keys && shown.length === 1 && !shown[0].multi ? shown[0] : undefined
   if (keys && canSteer && !sent && r.answer === 'live')
     onKey.current = (e) => {
@@ -1067,11 +1117,12 @@ export function RequestControl({
           <legend className="text-[13px] leading-5">
             {!tabbed && q.header && <span className="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{q.header}</span>}
             {q.text}
+            {isForm && q.optional && <span className="ml-1.5 text-xs text-muted-foreground">(optional)</span>}
             {q.multi && <span className="block text-xs text-muted-foreground">Choose any that apply.</span>}
           </legend>
           <div className="flex flex-col gap-1.5">
             {(q.options ?? []).map((o, n) => {
-              const on = picked[q.id]?.includes(o.label) ?? false
+              const on = own(picked, q.id)?.includes(o.label) ?? false
               return (
                 <button
                   key={o.label}
@@ -1103,17 +1154,20 @@ export function RequestControl({
                 className="flex gap-2"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (!valueOf(q).length) return
+                  if (isForm ? !canAccept : !valueOf(q).length) return
                   if (tabbed) setTab(qs.indexOf(q) + 1)
                   else click('accept')
                 }}
               >
                 <input
-                  aria-label={`Your own answer: ${q.text}`}
-                  placeholder={q.options?.length ? 'Other: type your own answer' : 'Type an answer'}
+                  aria-label={isForm ? q.text : `Your own answer: ${q.text}`}
+                  aria-invalid={misfit(q) || undefined}
+                  inputMode={q.input === 'integer' ? 'numeric' : q.input === 'number' ? 'decimal' : undefined}
+                  placeholder={q.options?.length ? 'Other: type your own answer' : q.input ? 'Type a number' : 'Type an answer'}
                   disabled={!canSteer || sent}
-                  value={typed[q.id] ?? ''}
+                  value={own(typed, q.id) ?? ''}
                   onChange={(e) => {
+                    touch(q)
                     setTyped({ ...typed, [q.id]: e.target.value })
                     if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
                   }}
@@ -1126,6 +1180,7 @@ export function RequestControl({
                 )}
               </form>
             )}
+            {misfit(q) && <p className="text-xs text-danger">{q.input === 'integer' ? 'Enter a whole number.' : 'Enter a number.'}</p>}
             {tabbed && !q.freeText && q.multi && (
               <Button variant="secondary" size="sm" className="self-end" disabled={!valueOf(q).length} onClick={() => setTab(qs.indexOf(q) + 1)}>
                 Next

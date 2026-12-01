@@ -141,6 +141,9 @@ func requestSize(r *Request) int {
 		for _, o := range q.Options {
 			n += len(o.Label) + len(o.Description) + 32
 		}
+		for _, d := range q.Default {
+			n += len(d) + 4
+		}
 	}
 	for _, o := range r.Options {
 		n += len(o.Label) + len(o.Warning) + 32

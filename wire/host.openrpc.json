@@ -2362,7 +2362,10 @@
           "header": { "type": "string" },
           "options": { "type": ["array", "null"], "items": { "type": "object", "properties": { "label": { "type": "string" }, "description": { "type": "string" } }, "required": ["label"] }, "description": "null for a free-text question without choices." },
           "multi": { "type": "boolean" },
-          "freeText": { "type": "boolean" }
+          "freeText": { "type": "boolean" },
+          "optional": { "type": "boolean", "description": "May be left out of the answers (a form field the tool server does not require). Absent: an answer is needed." },
+          "default": { "type": "array", "items": { "type": "string" }, "description": "What a form field starts as: option labels, or the typed text. [] is a default of none chosen; absent is no default." },
+          "input": { "type": "string", "enum": ["number", "integer"], "description": "A typed answer must be a number or a whole number." }
         },
         "required": ["id", "text", "options", "multi", "freeText"]
       },

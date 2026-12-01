@@ -864,6 +864,19 @@ for (const engine of engines) {
     ok('a sign-in opened on the machine is offered here', (await link.innerText()).includes('auth.example.invalid') && (await link.getByRole('link', { name: 'Open' }).getAttribute('href')).startsWith('https://auth.example.invalid/authorize') && (await link.getByPlaceholder(/localhost:4321/).count()) === 1)
     await page.getByRole('button', { name: 'Allow', exact: true }).click().catch(() => {})
     await page.locator('[data-session-status="idle"]').waitFor()
+    // A tool server's form through Codex: filled in here, and the server gets the values it asked for.
+    await page.getByPlaceholder('Message Codex…').fill('form for the rollout')
+    await page.getByRole('button', { name: 'Send' }).click()
+    const liveForm = page.locator('[data-shape="request"][data-kind="elicitation"][data-status="pending"]').filter({ has: page.getByRole('button', { name: 'Submit' }) })
+    await liveForm.getByRole('radio', { name: 'Staging' }).waitFor()
+    ok('a Codex form draws its fields with their defaults', await liveForm.getByLabel('How many replicas?').inputValue() === '2' && await liveForm.getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked') === 'true')
+    await liveForm.getByRole('radio', { name: 'Staging' }).click()
+    await liveForm.getByLabel('How many replicas?').fill('4')
+    await liveForm.getByRole('checkbox', { name: 'us-east' }).click()
+    await liveForm.getByRole('button', { name: 'Submit' }).click()
+    await page.locator('[data-session-status="idle"]').waitFor()
+    const formReply = readFileSync(join(home, 'codex.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((m) => m.id >= 500 && m.result?.action)?.result
+    ok('the tool server gets the form as it was filled in', JSON.stringify(formReply?.content) === JSON.stringify({ environment: 'staging', notify: true, regions: ['us-east'], replicas: 4 }) && formReply.action === 'accept', JSON.stringify(formReply ?? null))
 
     // An image an agent points at in its reply is fetched from the machine and shown inline.
     writeFileSync(join(home, 'work', 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
@@ -1201,6 +1214,21 @@ for (const engine of engines) {
     ok('finishing the external step leaves the elicitation pending', await confirmReturn.isEnabled() && await page.getByTestId('gallery-answer').count() === 0)
     await confirmReturn.click()
     ok('returning and confirming explicitly accepts the elicitation', (await page.getByTestId('gallery-answer').innerText()).includes('"decision":"accept"'))
+    // A tool server's form: its fields are drawn, start as its defaults, and go back as answers.
+    const formCard = page.locator('[data-kind="elicitation"][data-status="pending"]').filter({ hasText: 'Deployer needs a few details' })
+    const formSubmit = formCard.getByRole('button', { name: 'Submit' })
+    const replicas = formCard.getByLabel('How many replicas?')
+    ok('a tool server form draws its fields with their defaults', await formCard.getByRole('radio', { name: 'Production' }).isVisible() && await replicas.inputValue() === '2' && await formCard.getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked') === 'true' && await formCard.getByText('(optional)').count() === 3)
+    ok('a form waits for its required fields', await formSubmit.isDisabled())
+    await formCard.getByRole('radio', { name: 'Production' }).click()
+    await replicas.fill('two')
+    ok('a number field takes only a number', await formSubmit.isDisabled() && await formCard.getByText('Enter a whole number.').isVisible())
+    await replicas.fill('3')
+    await formCard.getByRole('checkbox', { name: 'eu-west' }).click()
+    ok('picking in a form does not send it', !(await page.getByTestId('gallery-answer').innerText()).includes('"environment"'))
+    await formSubmit.click()
+    ok('a form is sent with what was filled in, and nothing for what was left empty', (await page.getByTestId('gallery-answer').innerText()).includes('{"decision":"accept","answers":{"environment":["Production"],"replicas":["3"],"notify":["Yes"],"regions":["eu-west"]}}'), await page.getByTestId('gallery-answer').innerText())
+    ok('an answered form shows what was sent', /Submitted[\s\S]*Which environment should this deploy to\?[\s\S]*Production/.test(await page.locator('[data-kind="elicitation"][data-status="resolved"]').filter({ hasText: 'Submitted' }).innerText()))
     // A folded run ends with its most used tools as icons; one whose call failed is red.
     ok('a run shows its most used tools, a failed one in red', (await page.locator('[data-shape="work"] [data-tool="go"][data-failed]').count()) >= 1)
     await page.waitForFunction(() => (document.querySelector('[data-shape-part="work-phrase"]')?.textContent ?? '').endsWith('…'), null, { timeout: 10000 })

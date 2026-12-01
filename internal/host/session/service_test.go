@@ -1105,3 +1105,12 @@ func (r *fakeRuntime) MCPAuthenticate(_ context.Context, server string) (*MCPSig
 	r.record("mcp-auth:" + server)
 	return &MCPSignIn{URL: "https://auth.example/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback", Callback: true}, nil
 }
+
+// A form's defaults travel with its request, so they count towards the size of what carries it.
+func TestARequestsSizeCountsItsDefaults(t *testing.T) {
+	plain := &Request{Questions: []Question{{ID: "note", Text: "Note"}}}
+	filled := &Request{Questions: []Question{{ID: "note", Text: "Note", Default: []string{strings.Repeat("x", 4096)}}}}
+	if requestSize(filled)-requestSize(plain) < 4096 {
+		t.Fatalf("a 4 KiB default added %d", requestSize(filled)-requestSize(plain))
+	}
+}
