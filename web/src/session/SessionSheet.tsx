@@ -287,8 +287,9 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
                       // Only Claude Code takes these from here.
                       const claude = session.harness === 'claude'
                       const canSign = claude && !!onSignIn && !!s.signIn && SIGNABLE.has(s.status) && !busyRow
-                      // A failed server is offered a plain retry too: it may have been down, not signed out.
-                      const canRetry = claude && !!onReconnect && s.status === 'failed' && !busyRow && !open
+                      // Either is offered a plain retry too: a failed one may have been down, not signed
+                      // out, and a claude.ai connector signed in on claude.ai connects only when asked.
+                      const canRetry = claude && !!onReconnect && SIGNABLE.has(s.status) && !busyRow && !open
                       return (
                         <li key={s.name}>
                           <div className="flex min-h-7 items-center gap-2">
