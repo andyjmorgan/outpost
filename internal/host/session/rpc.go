@@ -24,10 +24,11 @@ const (
 	NotifySubscriptionClosed = "subscription.closed" // {sub, reason}: resubscribe from the last sequence
 )
 
-// The scopes (peer.ScopeTerminal) a command's arguments can need beyond the steer scope that
-// reaches it.
+// The scopes (peer.ScopeTerminal and peer.ScopeFiles) a command's arguments can need beyond
+// the steer scope that reaches it.
 const (
 	ScopeTerminal = "terminal"
+	ScopeFiles    = "files"
 )
 
 type subscriptions struct {
@@ -154,8 +155,8 @@ func (s *Service) Register(r *rpc.Router) {
 
 	r.Handle(MethodCommand, rpc.Typed(func(c *rpc.Call, cmd *Command) (any, error) {
 		// The command scope is steer, which covers talking to sessions. Running commands unasked
-		// is what the terminal scope is for.
-		may := Allowed{FullAccess: c.Caller.Has(ScopeTerminal)}
+		// and reading files by path are what the terminal and files scopes are for.
+		may := Allowed{FullAccess: c.Caller.Has(ScopeTerminal), Paths: c.Caller.Has(ScopeFiles)}
 		// A command outlives the connection that sent it: a dropped client retries with the
 		// same id and gets this result.
 		seq, err := s.ExecuteAs(context.Background(), *cmd, may)

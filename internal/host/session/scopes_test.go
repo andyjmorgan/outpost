@@ -12,7 +12,7 @@ import (
 
 // The scope names a command checks are the ones keys carry.
 func TestCommandScopesAreThePeerScopes(t *testing.T) {
-	if ScopeTerminal != peer.ScopeTerminal {
+	if ScopeTerminal != peer.ScopeTerminal || ScopeFiles != peer.ScopeFiles {
 		t.Fatal("the session service names scopes differently from the keys")
 	}
 }
@@ -82,4 +82,19 @@ func TestFullAccessNeedsTheTerminalScope(t *testing.T) {
 		t.Fatalf("a retry got %d, %v; want %d", again, err, first)
 	}
 	r.must(r.commandAs(all, Command{ID: "cfg-4", SessionID: "ses-ask", Op: "session.configure", Args: body(map[string]any{"mode": ModeFullAccess})}))
+}
+
+// A key without the files scope cannot have the agent read files off the machine by naming
+// them as images.
+func TestImagesByPathNeedTheFilesScope(t *testing.T) {
+	r := newRig(t, false)
+	_, err := r.commandAs(steerOnly, Command{ID: "start-1", Op: "session.start",
+		Args: body(map[string]any{"sessionId": "ses-a", "harness": "fake", "cwd": "/work", "mode": ModeAsk, "prompt": "look", "images": []string{"/etc/shadow"}})})
+	forbidden(t, "start with images", err)
+	r.must(r.commandAs(steerOnly, Command{ID: "start-2", Op: "session.start",
+		Args: body(map[string]any{"sessionId": "ses-a", "harness": "fake", "cwd": "/work", "mode": ModeAsk, "prompt": "look"})}))
+	_, err = r.commandAs(steerOnly, Command{ID: "send-1", SessionID: "ses-a", Op: "turn.send", Args: body(map[string]any{"images": []string{"/home/me/.ssh/id_ed25519"}})})
+	forbidden(t, "send images", err)
+	r.must(r.commandAs([]string{peer.ScopeSteer, peer.ScopeFiles}, Command{ID: "send-2", SessionID: "ses-a", Op: "turn.send",
+		Args: body(map[string]any{"text": "this one", "images": []string{"/work/shot.png"}})}))
 }

@@ -224,6 +224,8 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, work
   left out, by `session.configure`, or by `session.fork` of a session already in it) needs
   `terminal`, since its agent then runs commands without asking. Sending to, answering or stopping
   a session already in that mode needs only `steer`: its owner chose the mode.
+- `images` (on `session.start` and `turn.send`) are paths on the machine that the agent reads, so a
+  non-empty list needs the `files` scope.
 
 ### Forking
 

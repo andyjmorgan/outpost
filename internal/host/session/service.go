@@ -202,10 +202,13 @@ type Allowed struct {
 	// FullAccess lets the caller put a session into full-access mode, where its agent runs
 	// commands without asking anyone: as much as a terminal on the machine.
 	FullAccess bool
+	// Paths lets the caller name files on the machine for the agent to read (a message's
+	// images are paths, and the adapters read them).
+	Paths bool
 }
 
 // Everything is what the machine's owner may ask.
-var Everything = Allowed{FullAccess: true}
+var Everything = Allowed{FullAccess: true, Paths: true}
 
 // Execute carries out a command for a caller who may ask everything.
 func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
@@ -260,6 +263,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			Delivery  string   `json:"delivery"`
 		}
 		_ = json.Unmarshal(cmd.Args, &a)
+		if len(a.Images) > 0 && !may.Paths {
+			return 0, errNoPaths
+		}
 		if strings.TrimSpace(a.Text) == "" && len(a.Images) == 0 {
 			return 0, errf("invalid", "a message needs text or an image")
 		}
@@ -375,6 +381,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 // session that is already in full access is not refused: its owner chose that mode.
 var (
 	errNoFullAccess = errf("forbidden", "full-access mode runs commands without asking, which needs the terminal scope this key lacks")
+	errNoPaths      = errf("forbidden", "attaching files from the machine by path needs the files scope this key lacks")
 )
 
 func validMode(m string) bool {
@@ -420,6 +427,9 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	// Checked after the default is filled in: a caller who leaves the mode out gets full access.
 	if a.Mode == ModeFullAccess && !may.FullAccess {
 		return 0, errNoFullAccess
+	}
+	if len(a.Images) > 0 && !may.Paths {
+		return 0, errNoPaths
 	}
 	if a.SessionID == "" {
 		a.SessionID = pick(cmd.SessionID, newID("ses"))
