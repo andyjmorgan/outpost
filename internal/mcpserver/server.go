@@ -26,6 +26,7 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/client"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
@@ -285,6 +286,10 @@ func (s *Server) mcp() *mcp.Server {
 			"While the session is working the message is queued, or steers the turn under way where the agent supports that."}), s.sessionSend)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_stop", Title: "Stop a session's turn", Annotations: acts(false),
 		Description: "Stop what a session is doing now, as the Stop button does. Needs steer access. The session stays, with everything done so far; nothing is undone."}), s.sessionStop)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_complete", Title: "Mark a session complete", Annotations: acts(false),
+		Description: "Mark a coding session complete, as the Complete button does, or reopen it with reopen: true. Needs steer access. " +
+			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set; nothing in it is lost. " +
+			"A named agent's permanent chat cannot be completed."}), s.sessionComplete)
 	return srv
 }
 
@@ -486,7 +491,7 @@ func pick(hosts []relayHost, want string) (relayHost, error) {
 type SessionsInput struct {
 	Machine string `json:"machine,omitempty" jsonschema:"a machine id or name from machines_list; empty for every machine"`
 	// Archived includes archived sessions.
-	Archived bool `json:"archived,omitempty" jsonschema:"include archived sessions"`
+	Archived bool `json:"archived,omitempty" jsonschema:"include complete (archived) sessions, those with archivedAt set"`
 }
 
 // Session is one row of sessions_list.
@@ -504,7 +509,7 @@ type Session struct {
 	NeedsYou    string     `json:"needsYou,omitempty" jsonschema:"the kind of request waiting on the user, if any"`
 	LastError   string     `json:"lastError,omitempty"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
-	ArchivedAt  *time.Time `json:"archivedAt,omitempty"`
+	ArchivedAt  *time.Time `json:"archivedAt,omitempty" jsonschema:"when the session was marked complete; absent while it is open"`
 	BackgroundN int        `json:"backgroundTasks,omitempty"`
 }
 
@@ -869,6 +874,32 @@ type SessionStopInput struct {
 
 func (s *Server) sessionStop(ctx context.Context, req *mcp.CallToolRequest, in SessionStopInput) (*mcp.CallToolResult, SessionRead, error) {
 	return s.steer(ctx, req, in.Machine, in.Session, "turn.interrupt", map[string]any{})
+}
+
+// SessionCompleteInput is session_complete's request.
+type SessionCompleteInput struct {
+	Machine string `json:"machine" jsonschema:"the machine id (or name) the session is on"`
+	Session string `json:"session" jsonschema:"the session id"`
+	Reopen  bool   `json:"reopen,omitempty" jsonschema:"reopen a complete session instead"`
+}
+
+func (s *Server) sessionComplete(ctx context.Context, req *mcp.CallToolRequest, in SessionCompleteInput) (*mcp.CallToolResult, SessionRead, error) {
+	res, out, err := s.steer(ctx, req, in.Machine, in.Session, "session.archive", map[string]any{"archived": !in.Reopen})
+	return res, out, completeRefusal(err)
+}
+
+// completeRefusal says plainly why the machine would not complete (or reopen) a session.
+func completeRefusal(err error) error {
+	var rpcErr *wire.Error
+	switch {
+	case !errors.As(err, &rpcErr):
+		return err
+	case strings.Contains(rpcErr.Message, "named agent"):
+		return errors.New("this is a named agent's permanent chat; it cannot be marked complete or reopened")
+	case strings.Contains(rpcErr.Message, "worktree setup"):
+		return errors.New("this session's worktree is still being set up; cancel the setup or wait for it to finish, then mark it complete")
+	}
+	return err
 }
 
 // FoldersInput is folders_list's request.

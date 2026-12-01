@@ -177,6 +177,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	send := map[string]string{"machine": r.hostID, "session": "navi", "text": "check the release"}
 	// Read-only: every steering tool says so plainly.
 	for name, args := range map[string]any{"session_send": send, "agent_create": input, "agent_wake": wakeInput,
+		"session_complete": map[string]string{"machine": r.hostID, "session": "navi"},
 		"agent_schedule": mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
 		if msg := toolError(t, r.ctx, cs, name, args); msg != mcpserver.ErrReadOnly.Error() {
 			t.Fatalf("%s read-only: %q", name, msg)
@@ -208,6 +209,40 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	if state.Session.Title != "Navi" || state.Session.Status != "idle" || len(state.Entries) != 0 {
 		t.Fatalf("permanent chat: %+v", state)
+	}
+	// A named agent's permanent chat is never complete.
+	if msg := toolError(t, r.ctx, cs, "session_complete", map[string]string{"machine": r.hostID, "session": created.SessionID}); !strings.Contains(msg, "named agent's permanent chat") {
+		t.Fatalf("completed a named agent: %q", msg)
+	}
+	// An ordinary session is marked complete and reopened, as the web app's Complete does.
+	started := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", mcpserver.SessionStartInput{
+		Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "tidy up", Name: "Tidy"})
+	plain := map[string]any{"machine": r.hostID, "session": started.Session.ID}
+	listed := func(archived bool) *mcpserver.Session {
+		t.Helper()
+		for _, row := range callTool[mcpserver.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{"archived": archived}).Sessions {
+			if row.ID == started.Session.ID {
+				return &row
+			}
+		}
+		return nil
+	}
+	done := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_complete", plain)
+	if done.Session.ID != started.Session.ID || done.Session.ArchivedAt == nil || done.Session.Status == "" {
+		t.Fatalf("complete: %+v", done.Session)
+	}
+	if row := listed(false); row != nil {
+		t.Fatalf("a complete session is in the usual list: %+v", row)
+	}
+	if row := listed(true); row == nil || row.ArchivedAt == nil {
+		t.Fatalf("a complete session with archived: %+v", row)
+	}
+	plain["reopen"] = true
+	if again := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_complete", plain); again.Session.ArchivedAt != nil {
+		t.Fatalf("reopen: %+v", again.Session)
+	}
+	if row := listed(false); row == nil || row.ArchivedAt != nil {
+		t.Fatalf("a reopened session: %+v", row)
 	}
 	manage := func(action string, definition *wire.AgentSchedule, revision *string) mcpserver.AgentScheduleResult {
 		t.Helper()

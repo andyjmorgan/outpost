@@ -2,7 +2,7 @@
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
 `whoami`, `machines_list`, `sessions_list`, `folders_list` and `session_read` read; `session_start`,
-`agent_create`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send` and `session_stop` act, and need **Allow steering**.
+`agent_create`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
 
 Access is one setting on the account, under **Preferences → Outpost MCP**: **Allow MCP** (off by default)
 and **Allow steering** (off means read-only). It covers all the account's machines, including ones
@@ -33,6 +33,7 @@ the agent waits (`answerBy`). The tools under Steering answer one or send a mess
 | `session_answer { machine, session, request, decision, answers, note }` | Answers what the session is waiting on (`request.answer`). `request` is `waitingOn.id`, so an answer never lands on a later request; the machine refuses a decision the request does not offer, and the first answer wins. |
 | `session_send { machine, session, text }` | Sends a message (`turn.send`). |
 | `session_stop { machine, session }` | Stops the turn under way (`turn.interrupt`). |
+| `session_complete { machine, session, reopen? }` | Marks the session complete, as the web app's Complete does (`session.archive` with `archived: true`), or reopens it with `reopen: true`. Returns the session as it now stands; `archivedAt` is set while it is complete. A complete session shows in `sessions_list` only with `archived: true`. A named agent's permanent chat, or a session whose worktree is still being set up, is refused with a plain error. |
 | `agent_wake { machine, session, at?, cancel? }` | Set the next wake for a named agent at an RFC3339 timestamp, or pass `cancel: true` to remove it. Returns the accepted time. |
 | `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and any temporary wake. |
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
