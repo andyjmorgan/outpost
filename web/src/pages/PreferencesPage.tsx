@@ -37,7 +37,7 @@ function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boo
 
 const CARD = 'divide-y divide-border rounded-xl border border-border bg-card'
 
-/** Preferences, and below them the services you have let reach your machines. An approval link (/grant#…) opens here too, scrolled to its request. */
+/** Approval links also open Preferences, with the matching request in view. */
 export function PreferencesPage() {
   const prefs = usePreferences()
   const mode = useTheme()
@@ -50,6 +50,7 @@ export function PreferencesPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader title="Preferences" />
+      <Connections />
       <FormSection title="Theme">
         <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-2">
           {PALETTES.map(([id, label, hint, swatch]) => {
@@ -124,7 +125,6 @@ export function PreferencesPage() {
           )}
         </div>
       </FormSection>
-      <Connections />
     </div>
   )
 }

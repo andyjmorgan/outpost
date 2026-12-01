@@ -71,6 +71,7 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	defer hs.Close()
 
 	endpoint := hs.URL + mcpserver.Path
+	r.table.MCPURL = endpoint
 	// No token, no MCP; the challenge points at the metadata and names the scope to ask for.
 	resp, err := http.Post(endpoint, "application/json", strings.NewReader(`{}`))
 	must(t, err)
@@ -104,16 +105,38 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 		t.Fatalf("machines before the grant: %+v", ms)
 	}
 
+	b, err := r.dial(browser, "KK")
+	must(t, err)
+	defer b.Close()
+	pending := func() []peer.GrantRequest {
+		t.Helper()
+		var res struct{ Requests []peer.GrantRequest }
+		must(t, b.Call(r.ctx, peer.MethodGrantsList, nil, &res))
+		return res.Requests
+	}
+	// Only the enrolled account can establish a service identity for this inbox.
+	foreignKey, err := keys.For("another-account", "claude-dcr", "sid-claude")
+	must(t, err)
+	foreign, err := r.dial(foreignKey, "IK")
+	must(t, err)
+	if err := foreign.Call(r.ctx, peer.MethodGrantRequest, map[string]string{"id": "sid-claude", "client": "claude-dcr", "scope": peer.ScopeSteer}, nil); err == nil {
+		t.Fatal("machine accepted a request for another account")
+	}
+	foreign.Close()
+	if requests := pending(); len(requests) != 1 || requests[0].Scope != peer.ScopeView || requests[0].ClientID != who.KeyID {
+		t.Fatalf("new connection missing from Preferences: %+v", requests)
+	}
+	steerURL := who.ApproveURL + "&machine=" + r.hostID + "&scope=steer"
 	input := mcpserver.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Release coordinator", Harness: "codex", Prompt: "  " + canary + "\n"}
 	wakeInput := mcpserver.AgentWakeInput{Machine: r.hostID, Session: "not-created-yet", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
 	needsGrant := func() {
 		t.Helper()
 		wake := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", wakeInput)
-		if wake.Access != mcpserver.AccessNeedsApproval || wake.ApproveURL != who.ApproveURL {
+		if wake.Access != mcpserver.AccessNeedsApproval || wake.ApproveURL != steerURL {
 			t.Fatalf("scheduling without steer: %+v", wake)
 		}
 		out := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
-		if out.Access != mcpserver.AccessNeedsApproval || out.ApproveURL != who.ApproveURL || out.SessionID != "" {
+		if out.Access != mcpserver.AccessNeedsApproval || out.ApproveURL != steerURL || out.SessionID != "" {
 			t.Fatalf("creating an agent without steer: %+v", out)
 		}
 	}
@@ -125,9 +148,6 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	if who.KeyID != mcpserver.ClientID(key) || !strings.Contains(who.ApproveURL, hex.EncodeToString(key.Public)) {
 		t.Fatalf("the approval link names another key: %+v", who)
 	}
-	b, err := r.dial(browser, "KK")
-	must(t, err)
-	defer b.Close()
 	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: hex.EncodeToString(key.Public), ID: who.GrantID, Name: "Claude (MCP)",
 		Scopes: []string{peer.ScopeView}, LifetimeSeconds: 3600, IdleSeconds: 3600}, nil))
 
@@ -143,9 +163,27 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 		t.Fatal("an unknown machine was not an error")
 	}
 
+	sent := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_send", map[string]string{"machine": r.hostID, "session": "navi", "text": "check the release"})
+	if sent.Access != mcpserver.AccessNeedsApproval || sent.ApproveURL != steerURL {
+		t.Fatalf("steering did not offer approval: %+v", sent)
+	}
+	requests := pending()
+	if len(requests) != 1 || requests[0].Scope != peer.ScopeSteer {
+		t.Fatalf("expected one upgrade: %+v", requests)
+	}
+	must(t, b.Call(r.ctx, peer.MethodGrantDismiss, requests[0], nil))
+	if len(pending()) != 0 {
+		t.Fatal("dismissed request remained")
+	}
+	if err := b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: requests[0].PublicKey, ID: who.GrantID, Name: requests[0].Name, Scopes: []string{peer.ScopeView, peer.ScopeSteer}, LifetimeSeconds: 3600, IdleSeconds: 3600, RequestedAt: &requests[0].RequestedAt}, nil); err == nil {
+		t.Fatal("dismissed request was approved from a stale tab")
+	}
 	needsGrant() // the view-only grant cannot create one
 	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: hex.EncodeToString(key.Public), ID: who.GrantID, Name: "Claude (MCP)",
 		Scopes: []string{peer.ScopeView, peer.ScopeSteer}, LifetimeSeconds: 3600, IdleSeconds: 3600}, nil))
+	if len(pending()) != 0 {
+		t.Fatal("approved request remained")
+	}
 	created := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
 	if created.SessionID == "" || created.MachineID != r.hostID || created.Name != input.Name || created.ChatURL != "https://outpost.test/agents/"+r.hostID+"/"+created.SessionID {
 		t.Fatalf("created agent: %+v", created)

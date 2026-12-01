@@ -3,6 +3,7 @@ package peer
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -22,6 +23,11 @@ const (
 const (
 	codeInvalidParams = -32602
 	codeInternal      = -32603
+)
+
+var (
+	errRequestGone  = errors.New("this access request is no longer pending")
+	errBrowserGrant = errors.New("that key is a browser's, not a service's")
 )
 
 // GrantableScopes are the scopes a grant may carry.
@@ -48,10 +54,11 @@ var GrantMethods = map[string]bool{
 
 // GrantParams is grants.add's request.
 type GrantParams struct {
-	PublicKey string   `json:"publicKey"` // hex X25519
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Scopes    []string `json:"scopes"`
+	RequestedAt *time.Time `json:"requestedAt,omitempty"` // set when approving a specific pending request
+	PublicKey   string     `json:"publicKey"`             // hex X25519
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Scopes      []string   `json:"scopes"`
 	// LifetimeSeconds is the hard limit from now, on the machine's clock: a deadline from the
 	// browser would be off by the two clocks' difference.
 	LifetimeSeconds int64 `json:"lifetimeSeconds"`
@@ -70,12 +77,40 @@ func (p *Peer) grants(msg *wire.Message) {
 	switch msg.Method {
 	case MethodGrantsList:
 		out := []Record{}
-		for _, r := range t.Store.List() {
-			if r.Grant != nil && r.Active(time.Now()) {
-				out = append(out, r)
+		var pending []GrantRequest
+		err := t.Store.update(func(st *state) error {
+			now := time.Now()
+			st.pruneRequests(now)
+			pending = slices.Clone(st.Requests)
+			for _, r := range st.Peers {
+				if r.Grant != nil && r.Active(now) {
+					out = append(out, *r.clone())
+				}
 			}
+			return nil
+		})
+		if err != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
+			return
 		}
-		p.ep.Answer(msg, map[string]any{"grants": out}, nil)
+		p.ep.Answer(msg, map[string]any{"grants": out, "requests": pending}, nil)
+	case MethodGrantDismiss:
+		var in struct {
+			ClientID    string    `json:"clientId"`
+			RequestedAt time.Time `json:"requestedAt"`
+		}
+		if json.Unmarshal(msg.Params, &in) != nil || in.ClientID == "" || in.RequestedAt.IsZero() {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "invalid request"))
+			return
+		}
+		if err := t.Store.update(func(st *state) error {
+			st.Requests = slices.DeleteFunc(st.Requests, func(r GrantRequest) bool { return r.ClientID == in.ClientID && r.RequestedAt.Equal(in.RequestedAt) })
+			return nil
+		}); err != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
+			return
+		}
+		p.ep.Answer(msg, map[string]any{}, nil)
 	case MethodGrantsRevoke:
 		var params struct {
 			ClientID string `json:"clientId"`
@@ -120,10 +155,6 @@ func (p *Peer) grants(msg *wire.Message) {
 			return
 		}
 		clientID := sc.ClientID(pub)
-		if existing := t.Store.Lookup(clientID); existing != nil && existing.Grant == nil {
-			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "that key is a browser's, not a service's"))
-			return
-		}
 		name := params.Name
 		if len(name) > 80 {
 			name = name[:80]
@@ -131,10 +162,14 @@ func (p *Peer) grants(msg *wire.Message) {
 		if name == "" {
 			name = "Delegated key"
 		}
-		r, err := t.Store.AddGrant(clientID, pub, name, slices.Clone(params.Scopes), Grant{
-			ID: params.ID, ExpiresAt: now.Add(lifetime).UTC(), IdleSeconds: params.IdleSeconds, By: rec.ClientID})
+		r, err := t.Store.addGrant(clientID, pub, name, slices.Clone(params.Scopes), Grant{
+			ID: params.ID, ExpiresAt: now.Add(lifetime).UTC(), IdleSeconds: params.IdleSeconds, By: rec.ClientID}, params.RequestedAt)
 		if err != nil {
-			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
+			code := codeInternal
+			if errors.Is(err, errRequestGone) || errors.Is(err, errBrowserGrant) {
+				code = codeInvalidParams
+			}
+			p.ep.Answer(msg, nil, wire.Errorf(code, "%s", err.Error()))
 			return
 		}
 		// A replaced grant may carry less than before: channels opened under the old one end,

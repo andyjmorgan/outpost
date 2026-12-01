@@ -24,8 +24,7 @@ import (
 
 // Methods a channel answers itself, before the router.
 const (
-	// MethodAuthToken presents the owner's identity token: the only call an untrusted key may
-	// make.
+	// MethodAuthToken presents the owner's identity token.
 	MethodAuthToken = "auth.token"
 	// MethodHostKey is the notification that tells the control plane this machine's public
 	// key, for browsers to open a channel with.
@@ -33,6 +32,8 @@ const (
 	// MethodHostInfo tells a trusted client who it is talking to and what it may do.
 	MethodHostInfo = "host.info"
 	// Grants: a trusted browser hands a time-boxed key to a service (grants.go).
+	MethodGrantRequest = "grants.request"
+	MethodGrantDismiss = "grants.dismiss"
 	MethodGrantsAdd    = "grants.add"
 	MethodGrantsList   = "grants.list"
 	MethodGrantsRevoke = "grants.revoke"
@@ -57,6 +58,8 @@ type Table struct {
 	Router *rpc.Router
 	// Owner is the account this machine was enrolled to (the identity provider's subject).
 	Owner string
+	// MCPURL is the configured Outpost MCP endpoint for verifying new connection requests.
+	MCPURL string
 	// Verifier checks identity tokens. Without one, or without an Owner, no new key is trusted.
 	Verifier Verifier
 	// Info is the host description host.info returns.
@@ -381,7 +384,7 @@ func (p *Peer) run(open []byte) string {
 		p.rec.Store(known)
 	}
 	// Otherwise this is an authenticated key the machine has not seen. It may present its
-	// owner's identity token and nothing else.
+	// owner's identity token or record an access request.
 	msg2, cs1, cs2, err := hs.WriteMessage(nil, nil)
 	if err != nil || cs1 == nil {
 		return sc.ReasonHandshakeFailed
@@ -439,7 +442,7 @@ func (p *Peer) run(open []byte) string {
 		if json.Unmarshal(raw, &msg) != nil || msg.JSONRPC != wire.Version {
 			return sc.ReasonProtocolError
 		}
-		if p.rec.Load() == nil && msg.Method != MethodAuthToken {
+		if p.rec.Load() == nil && msg.Method != MethodAuthToken && msg.Method != MethodGrantRequest {
 			return sc.ReasonApprovalRequired
 		}
 		p.ep.Dispatch(&msg)
@@ -473,7 +476,10 @@ func (p *Peer) local(msg *wire.Message) bool {
 		return true
 	}
 	switch msg.Method {
-	case MethodGrantsAdd, MethodGrantsList, MethodGrantsRevoke:
+	case MethodGrantRequest:
+		p.requestGrant(msg)
+		return true
+	case MethodGrantsAdd, MethodGrantsList, MethodGrantsRevoke, MethodGrantDismiss:
 		p.grants(msg)
 		return true
 	case MethodAuthToken:
