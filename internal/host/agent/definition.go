@@ -208,10 +208,12 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if err := svc.DeleteAgent(c.Ctx, p.ID); err != nil {
+			unpublish := func() error { return os.RemoveAll(filepath.Dir(path)) }
+			restore := func(doc string) error { return restoreDocument(root, p.ID, doc) }
+			if err := svc.DeleteAgent(c.Ctx, p.ID, unpublish, restore); err != nil {
 				return nil, session.WireError(err)
 			}
-			return struct{}{}, os.RemoveAll(filepath.Dir(path))
+			return struct{}{}, nil
 		}), false)
 	}
 	router.Handle("agents.readDefinition", rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {

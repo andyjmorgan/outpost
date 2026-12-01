@@ -126,8 +126,9 @@ func TestDeletingANamedAgentTakesItsProfileAndWake(t *testing.T) {
 	if _, err := r.cmd(id, "session.delete", nil); err == nil {
 		t.Fatal("an ordinary delete removed a named agent")
 	}
-	if err := r.svc.DeleteAgent(r.ctx, id); err != nil {
-		t.Fatal(err)
+	var unpublished bool
+	if err := r.svc.DeleteAgent(r.ctx, id, func() error { unpublished = true; return nil }, nil); err != nil || !unpublished {
+		t.Fatal("not deleted", err)
 	}
 	if s, _ := r.store.Session(r.ctx, id); s != nil {
 		t.Fatal("the permanent chat survived")
@@ -149,7 +150,7 @@ func TestDeletingANamedAgentTakesItsProfileAndWake(t *testing.T) {
 			t.Fatalf("cloud timer %s was not cancelled", token)
 		}
 	}
-	if err := r.svc.DeleteAgent(r.ctx, id); err == nil {
+	if err := r.svc.DeleteAgent(r.ctx, id, func() error { return nil }, nil); err == nil {
 		t.Fatal("deleted a missing agent")
 	}
 	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Again", Harness: "fake"}, "instructions"); err != nil {

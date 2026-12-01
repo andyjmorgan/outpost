@@ -134,8 +134,10 @@ func (s *Service) ReadAgent(ctx context.Context, id string) (*Session, string, e
 }
 
 // DeleteAgent removes a named agent: its permanent chat, profile document, pending wake and
-// schedule commit away together, then its process is let go and the cloud timer cancelled.
-func (s *Service) DeleteAgent(ctx context.Context, id string) error {
+// schedule commit away together, then its process is let go and the cloud timers cancelled. unpublish
+// runs first, under the lock: if the commit then fails, or the machine stops, the surviving
+// document restores the file on the next start.
+func (s *Service) DeleteAgent(ctx context.Context, id string, unpublish func() error, restore func(document string) error) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	l := s.session(id)
@@ -163,8 +165,18 @@ func (s *Service) DeleteAgent(ctx context.Context, id string) error {
 			tokens = append(tokens, token)
 		}
 	}
+	doc, err := s.store.agentDocument(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err := unpublish(); err != nil {
+		return err
+	}
 	if _, err := s.commit(ctx, Write{Changes: []any{Removed{SessionID: id}}}); err != nil {
 		l.loaded = false
+		if doc != "" {
+			err = errors.Join(err, restore(doc))
+		}
 		return err
 	}
 	if rt := l.rt; rt != nil {
