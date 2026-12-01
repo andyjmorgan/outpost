@@ -51,6 +51,7 @@ type Runtime interface {
 }
 
 type TurnInput struct {
+	Scheduled bool
 	MessageID string
 	Text      string
 	Images    []string // paths on this machine

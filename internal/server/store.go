@@ -25,6 +25,7 @@ var ErrOtherOwner = errors.New("this device is enrolled to another account")
 
 // DeviceStore keeps enrolments.
 type DeviceStore interface {
+	wakeStore
 	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner).
 	Enrol(ctx context.Context, d Device) error
 	// Get returns the device, or nil when it is not enrolled.
@@ -38,6 +39,7 @@ type DeviceStore interface {
 type MemoryStore struct {
 	mu      sync.Mutex
 	devices map[string]Device
+	wakes   map[string]map[string]time.Time
 	prefs   map[string]json.RawMessage
 	shapes  map[string]map[string]ReportedShape
 }
@@ -88,5 +90,6 @@ func (m *MemoryStore) Remove(_ context.Context, owner, id string) (bool, error) 
 		return false, nil
 	}
 	delete(m.devices, id)
+	delete(m.wakes, id)
 	return true, nil
 }

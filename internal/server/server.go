@@ -78,12 +78,13 @@ type ticket struct {
 const ticketTTL = 30 * time.Second
 
 type hostConn struct {
-	id, owner   string
-	ws          *websocket.Conn
-	wmu         sync.Mutex
-	hello       atomic.Pointer[safeHello]
-	key         atomic.Pointer[string] // the machine's Noise public key (hex), as it announced it
-	connectedAt time.Time
+	wakesEnabled bool // only read and written in the socket control loop
+	id, owner    string
+	ws           *websocket.Conn
+	wmu          sync.Mutex
+	hello        atomic.Pointer[safeHello]
+	key          atomic.Pointer[string] // the machine's Noise public key (hex), as it announced it
+	connectedAt  time.Time
 
 	mu      sync.Mutex
 	clients map[uint32]*clientConn
@@ -320,10 +321,16 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		if json.Unmarshal(msg.Params, &p) == nil && len(p.PublicKey) == 64 {
 			h.key.Store(&p.PublicKey)
 		}
+	case "host.wake.ready":
+		h.wakesEnabled = true
+		s.deliverWakes(h)
+	case "host.wake.set", "host.wake.clear":
+		s.changeWake(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			res, _ := wire.NewResult(msg.ID, wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)})
 			h.reply(res)
+			s.deliverWakes(h)
 		}
 	case wire.MethodHostAuth:
 		var p wire.HostAuthParams

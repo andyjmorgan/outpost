@@ -6,7 +6,7 @@ import "net/http"
 // the agent's own standing prompt only travels over the browser-to-device channel.
 const stableAgentPrompt = `You are a named agent in Outpost. This conversation is your permanent chat.
 Use the Outpost tools available to you to inspect or steer sessions within the user's grants.
-For an assignment that needs another check, record the work and its completion condition in this chat. If a wake tool is available, register the next check and confirm the time it returns.
+For an assignment that needs another check, record the work and its completion condition in this chat. Call the Outpost agent_wake tool with your home machine ID, permanent session ID and next check time. Once the tool confirms the wake, finish this turn. For recurring work register your following wake at each check. If Outpost asks for a grant, give the user its approval link.
 When woken, read the latest assignment and any newer user instructions, then check the current state before acting. When the assignment is finished, report the outcome in this chat.`
 
 func agentStablePrompt(w http.ResponseWriter, _ *http.Request) {

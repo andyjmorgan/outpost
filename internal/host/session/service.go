@@ -29,10 +29,15 @@ func errf(code, format string, args ...any) *Error {
 // Service owns sessions: it decides commands, records them, drives the harness adapters and
 // turns what they report into events.
 type Service struct {
-	store    *Store
-	hub      *Hub
-	adapters map[string]Adapter
-	Logf     func(format string, args ...any)
+	HomeMachine string
+	MCPURL      string
+	wakeMu      sync.Mutex
+	ChangeWake  func(context.Context, string, *time.Time) error
+	CanWake     func(string) bool
+	store       *Store
+	hub         *Hub
+	adapters    map[string]Adapter
+	Logf        func(format string, args ...any)
 	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
 	// from, and returns the repository's main folder and the worktree's. Nil where the machine
 	// cannot: starting a session on a branch of its own is then refused.
@@ -605,6 +610,10 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		return nil, errf("conflict", "that message id is already in use")
 	}
 	sess.ArchivedAt = nil
+	trigger := "user"
+	if in.Scheduled {
+		trigger = "scheduled"
+	}
 	message := func(turnID, intent string) *Item {
 		l.itemOrd++
 		return &Item{ID: in.MessageID, SessionID: sess.ID, TurnID: turnID, Ordinal: l.itemOrd, Type: "user_message", Status: ItemCompleted,
@@ -619,7 +628,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		}
 		// Behind the running turn: started when that one ends.
 		l.turnOrd++
-		turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnQueued, Trigger: "user", StartedAt: now}
+		turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnQueued, Trigger: trigger, StartedAt: now}
 		w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
 		return nil, nil
 	}
@@ -634,13 +643,13 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		}
 		if next != nil {
 			l.turnOrd++
-			turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnQueued, Trigger: "user", StartedAt: now}
+			turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnQueued, Trigger: trigger, StartedAt: now}
 			w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
 			return []func(){next}, nil
 		}
 	}
 	l.turnOrd++
-	turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnStarting, Trigger: "user", StartedAt: now}
+	turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnStarting, Trigger: trigger, StartedAt: now}
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 	w.Changes = append(w.Changes, turn, message(turn.ID, "start"), touch(sess))
 	return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
@@ -926,7 +935,8 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		if err != nil {
 			return nil, err
 		}
-		sess.Instructions = fmt.Sprintf("%s\n\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, *sess.Title, sess.Agent.Job, doc)
+		sess.MCPURL = s.MCPURL
+		sess.Instructions = fmt.Sprintf("%s\n\nOutpost home machine ID: %q\nPermanent session ID: %q\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, s.HomeMachine, sess.ID, *sess.Title, sess.Agent.Job, doc)
 	}
 	rt, err := adapter.Open(ctx, *sess)
 	if err != nil {

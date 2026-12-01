@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -110,7 +111,11 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 			}
 		}
 	}
-	cmd := exec.Command(binary, "app-server")
+	args := []string{"app-server"}
+	if s.MCPURL != "" {
+		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`)
+	}
+	cmd := exec.Command(binary, args...)
 	cmd.Dir, cmd.Env = dir, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()

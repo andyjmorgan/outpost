@@ -33,7 +33,8 @@ func callTool[T any](t *testing.T, ctx context.Context, s *mcp.ClientSession, na
 	res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 	must(t, err)
 	if res.IsError {
-		t.Fatalf("%s: %+v", name, res.Content)
+		detail, _ := json.Marshal(res.Content)
+		t.Fatalf("%s: %s", name, detail)
 	}
 	var out T
 	raw, _ := json.Marshal(res.StructuredContent)
@@ -104,8 +105,13 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	}
 
 	input := mcpserver.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Release coordinator", Harness: "codex", Prompt: "  " + canary + "\n"}
+	wakeInput := mcpserver.AgentWakeInput{Machine: r.hostID, Session: "not-created-yet", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
 	needsGrant := func() {
 		t.Helper()
+		wake := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", wakeInput)
+		if wake.Access != mcpserver.AccessNeedsApproval || wake.ApproveURL != who.ApproveURL {
+			t.Fatalf("scheduling without steer: %+v", wake)
+		}
 		out := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
 		if out.Access != mcpserver.AccessNeedsApproval || out.ApproveURL != who.ApproveURL || out.SessionID != "" {
 			t.Fatalf("creating an agent without steer: %+v", out)
@@ -154,6 +160,26 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	state := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
 	if state.Session.Title != "Navi" || state.Session.Status != "idle" || len(state.Entries) != 0 {
 		t.Fatalf("permanent chat: %+v", state)
+	}
+	// A real MCP registration goes over the encrypted channel. The server delivers
+	// only the timer ID; the attributed turn and its fixed prompt originate on the device.
+	wakeInput.Session = created.SessionID
+	at := time.Now().UTC().Add(time.Second)
+	wakeInput.At = at.Format(time.RFC3339Nano)
+	wake := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", wakeInput)
+	if wake.At == nil || !wake.At.Equal(at) {
+		t.Fatalf("unconfirmed wake: %+v", wake)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
+		if len(got.Entries) > 0 && strings.Contains(got.Entries[0].Text, "Scheduled wake from Outpost") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scheduled turn did not arrive: %+v", got)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	doc, err := os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", created.SessionID, "AGENT.md"))
 	must(t, err)

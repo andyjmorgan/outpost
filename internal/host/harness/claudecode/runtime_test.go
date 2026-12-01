@@ -467,6 +467,8 @@ func TestNamedAgentLoadsLargePromptAndResumesAfterEdit(t *testing.T) {
 	r := newCLIRig(t)
 	defer r.svc.Close()
 	const id = "navi"
+	r.svc.HomeMachine = "agent-test-machine"
+	r.svc.MCPURL = "https://outpost.example/mcp"
 	dir := filepath.Dir(r.log)
 	doc := strings.Repeat("Long standing instruction.\n", 6000)
 	settings := session.AgentSettings{Name: "Navi", Job: "Release coordinator", Harness: "claude"}
@@ -495,7 +497,17 @@ func TestNamedAgentLoadsLargePromptAndResumesAfterEdit(t *testing.T) {
 		t.Fatalf("got %d launches", len(launches))
 	}
 	for i, document := range []string{doc, doc + "Updated."} {
-		instructions := session.ClientNotes + "\n\nAgent name: Navi\nJob: Release coordinator\n\n" + document
+		instructions := session.ClientNotes + "\n\nOutpost home machine ID: \"agent-test-machine\"\nPermanent session ID: \"navi\"\nAgent name: Navi\nJob: Release coordinator\n\n" + document
+		args := toStrings(launches[i]["argv"])
+		configured := false
+		for j := 0; j+1 < len(args); j++ {
+			if args[j] == "--mcp-config" && strings.Contains(args[j+1], `"outpost":{"type":"http","url":"https://outpost.example/mcp"}`) {
+				configured = true
+			}
+		}
+		if !configured {
+			t.Fatal("named Claude launch is missing the Outpost MCP endpoint")
+		}
 		if launches[i]["promptHash"] != fmt.Sprintf("%x", sha256.Sum256([]byte(instructions))) {
 			t.Fatalf("Claude did not read the intended prompt on launch %d", i)
 		}
