@@ -139,10 +139,11 @@ func (s *Sampler) sample(ctx context.Context, warmup time.Duration, full bool) w
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := wire.HostMetrics{
-		At: time.Now().UTC().Format(time.RFC3339Nano), Load: []float64{0, 0, 0},
-		Net: []wire.HostMetricsNet{}, Disks: []wire.HostMetricsDisk{}, Top: []wire.HostMetricsProcess{},
+		Load: []float64{0, 0, 0}, Net: []wire.HostMetricsNet{}, Disks: []wire.HostMetricsDisk{}, Top: []wire.HostMetricsProcess{},
 	}
 	m.CPU = s.cpuSample(ctx, warmup)
+	// After any warmup: the network counters read next are rated against this time.
+	m.At = time.Now().UTC().Format(time.RFC3339Nano)
 	if up, err := host.UptimeWithContext(ctx); err == nil {
 		m.UptimeSeconds = int64(up)
 	}
