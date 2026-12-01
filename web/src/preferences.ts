@@ -32,6 +32,9 @@ let current: Preferences = { defaultMode: 'full-access' }
 let loading: Promise<void> | null = null
 // Whether the account's own preferences have been read, rather than the defaults standing in.
 let loaded = false
+// Counts changes made in this tab. A read that started before a change is older than it, and is
+// dropped rather than let put back what the change replaced.
+let changes = 0
 const listeners = new Set<() => void>()
 
 const set = (p: Preferences) => {
@@ -42,10 +45,12 @@ const set = (p: Preferences) => {
 
 /** Reads the account's preferences. Until it answers, the defaults stand. */
 export function loadPreferences(): Promise<void> {
+  const before = changes
   return (loading ??= api('/api/v1/preferences')
     .then(async (res) => {
       if (!res.ok) throw new Error(`the server answered ${res.status}`)
-      set({ ...current, ...(await res.json()) })
+      const read = await res.json()
+      if (before === changes) set({ ...current, ...read })
       loaded = true
     })
     .catch(() => {
@@ -63,13 +68,17 @@ export async function loadedPreferences(): Promise<Preferences | null> {
 
 /**
  * Reads the account's preferences again, now: for acting on a setting another browser may
- * have changed since this tab read it. Null when they could not be read.
+ * have changed since this tab read it. Null when they could not be read, or a change in this tab
+ * was made while they were on their way.
  */
 export async function freshPreferences(): Promise<Preferences | null> {
   try {
+    const before = changes
     const res = await api('/api/v1/preferences', { cache: 'no-store' })
     if (!res.ok) return null
-    set({ ...current, ...(await res.json()) })
+    const read = await res.json()
+    if (before !== changes) return null // a change in this tab overtook it
+    set({ ...current, ...read })
     loaded = true
     return current
   } catch {
@@ -79,6 +88,7 @@ export async function freshPreferences(): Promise<Preferences | null> {
 
 /** Changes preferences here at once and on the server; a refusal puts them back. */
 export async function savePreferences(patch: Partial<Preferences>): Promise<void> {
+  changes++
   const before = current
   set({ ...current, ...patch })
   try {
