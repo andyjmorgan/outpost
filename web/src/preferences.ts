@@ -25,6 +25,8 @@ export interface Preferences {
   mcp?: boolean
   /** With mcp: they may also steer (start, message, answer, stop); otherwise they only read. */
   mcpSteer?: boolean
+  /** Set by the server on each change to mcp or mcpSteer, to order them on the machines. */
+  mcpRevision?: number
   [key: string]: unknown
 }
 

@@ -47,9 +47,33 @@ func TestTheLaterMCPChangeWins(t *testing.T) {
 	if !tb.Store.Lookup(sc.ClientID(key.Public)).AddedAt.Equal(before) {
 		t.Fatal("the same setting replaced the record")
 	}
-	// The account named is the machine's owner, never another.
+	// With the key service unreachable (here: no key for this account), a change of scope still
+	// applies, with the key already held; never another account's.
 	tb.Owner = "mallory"
-	if err := tb.setMCP(ctx, 4, MCPSetting{Enabled: true}, "a"); err == nil {
-		t.Fatal("a key was fetched for another account")
+	if err := tb.setMCP(ctx, 4, MCPSetting{Enabled: true, Steer: true}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if st := tb.mcpState(); !st.Steer || st.ClientID != sc.ClientID(key.Public) {
+		t.Fatalf("re-scoped during an outage: %+v", st)
+	}
+	if err := tb.setMCP(ctx, 5, MCPSetting{Enabled: true, Steer: false, Revision: 10}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	// A browser holding an older revision of the setting cannot undo a newer one.
+	if err := tb.setMCP(ctx, 6, MCPSetting{Enabled: true, Steer: true, Revision: 9}, "stale"); err != nil {
+		t.Fatal(err)
+	}
+	if st := tb.mcpState(); st.Steer || st.Revision != 10 {
+		t.Fatalf("a stale revision was applied: %+v", st)
+	}
+	if err := tb.setMCP(ctx, 7, MCPSetting{Revision: 11}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if st := tb.mcpState(); st.Enabled {
+		t.Fatalf("a newer revision was refused: %+v", st)
+	}
+	// With nothing held, a key-service failure is an error.
+	if err := tb.setMCP(ctx, 8, MCPSetting{Enabled: true, Revision: 12}, "a"); err == nil {
+		t.Fatal("turned on with no key")
 	}
 }

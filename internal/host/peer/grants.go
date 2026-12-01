@@ -53,18 +53,24 @@ const MCPName = "Outpost MCP"
 type MCPSetting struct {
 	Enabled bool `json:"enabled"`
 	Steer   bool `json:"steer"`
+	// Revision is the setting's revision, which the server assigns on each change. A machine
+	// refuses one older than the last it took, so a browser holding a stale setting cannot undo a
+	// newer one another browser applied.
+	Revision int64 `json:"revision,omitempty"`
 }
 
 // MCPState is mcp.set's answer and part of grants.list's.
 type MCPState struct {
 	MCPSetting
 	ClientID string `json:"clientId,omitempty"`
+	// Revision is the last setting revision the machine took.
+	Revision int64 `json:"revision"`
 	// Configured is false on a machine with no Outpost MCP service to fetch the key from.
 	Configured bool `json:"configured"`
 }
 
 func (t *Table) mcpState() MCPState {
-	out := MCPState{Configured: t.MCPURL != ""}
+	out := MCPState{Configured: t.MCPURL != "", Revision: t.Store.mcpRevision()}
 	for _, r := range t.Store.List() {
 		if r.Grant != nil && r.Active(time.Now()) {
 			out.Enabled, out.Steer, out.ClientID = true, r.Has(ScopeSteer), r.ClientID
@@ -123,7 +129,7 @@ func (p *Peer) grants(msg *wire.Message) {
 func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string) error {
 	t.mcpMu.Lock()
 	defer t.mcpMu.Unlock()
-	if seq < t.mcpApplied {
+	if seq < t.mcpApplied || in.Revision < t.Store.mcpRevision() {
 		return nil
 	}
 	t.mcpApplied = seq
@@ -145,7 +151,14 @@ func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string
 		defer cancel()
 		pub, err := FetchMCPKey(ctx, t.MCPURL, t.Owner)
 		if err != nil {
-			return err
+			// The key service being down must not stop a change of scope (narrowing, above all):
+			// keep the key the machine already holds.
+			if cur := t.Store.mcpRecord(); cur != nil {
+				t.logf("could not refresh the Outpost MCP key, keeping the one held: %v", err)
+				pub, _ = hex.DecodeString(cur.PublicKey)
+			} else {
+				return err
+			}
 		}
 		scopes := []string{ScopeView}
 		if in.Steer {
@@ -156,6 +169,9 @@ func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string
 			return err
 		}
 		t.logf("Outpost MCP key %s set to %v by %s", r.ClientID, r.Scopes, by)
+	}
+	if err := t.Store.setMCPRevision(in.Revision); err != nil {
+		return err
 	}
 	// Channels opened under the old setting end, and reopen under the new one.
 	for _, id := range slices.Compact(gone) {

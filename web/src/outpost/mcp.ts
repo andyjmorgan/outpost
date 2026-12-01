@@ -11,15 +11,22 @@ import type { Preferences } from '../preferences'
 export interface McpSetting {
   enabled: boolean
   steer: boolean
+  /** The server's revision of the setting: a machine refuses one older than it already took. */
+  revision?: number
 }
 
 export interface McpState extends McpSetting {
+  revision: number
   clientId?: string
   /** False on a machine with no Outpost MCP service to fetch the key from. */
   configured: boolean
 }
 
-export const settingOf = (p: Preferences): McpSetting => ({ enabled: p.mcp === true, steer: p.mcp === true && p.mcpSteer === true })
+export const settingOf = (p: Preferences): McpSetting => ({
+  enabled: p.mcp === true,
+  steer: p.mcp === true && p.mcpSteer === true,
+  revision: typeof p.mcpRevision === 'number' ? p.mcpRevision : 0,
+})
 
 /** The machine's MCP state, or null when its Outpost predates the setting. */
 export async function readMcp(conn: HostConnection): Promise<McpState | null> {
@@ -40,7 +47,7 @@ export function applyMcp(hostId: string, conn: HostConnection, want: McpSetting)
   const run = async () => {
     const has = await readMcp(conn)
     if (!has) return null
-    if (!want.enabled && !has.enabled) return has
+    // Off is always sent, so it is ordered after any change another browser has under way.
     // A machine with no MCP service has nothing to turn on.
     if (want.enabled && !has.configured) return has
     return await conn.call<McpState>('mcp.set', want)

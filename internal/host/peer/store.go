@@ -92,6 +92,36 @@ func (r *Record) Active(now time.Time) bool {
 
 type state struct {
 	Peers []*Record `json:"peers"`
+	// MCPRevision is the last Outpost MCP setting revision applied here.
+	MCPRevision int64 `json:"mcpRevision,omitempty"`
+}
+
+func (s *Store) mcpRevision() (rev int64) {
+	_ = s.update(func(st *state) error {
+		rev = st.MCPRevision
+		return nil
+	})
+	return rev
+}
+
+func (s *Store) setMCPRevision(rev int64) error {
+	return s.update(func(st *state) error {
+		st.MCPRevision = max(st.MCPRevision, rev)
+		return nil
+	})
+}
+
+// mcpRecord is the MCP key's record, or nil.
+func (s *Store) mcpRecord() (out *Record) {
+	_ = s.update(func(st *state) error {
+		for _, r := range st.Peers {
+			if r.Grant != nil && r.Active(time.Now()) {
+				out = r.clone()
+			}
+		}
+		return nil
+	})
+	return out
 }
 
 // Store keeps the host key and the approved keys under Dir (peers.json and noise.json, both

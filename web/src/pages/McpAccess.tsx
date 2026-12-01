@@ -7,7 +7,7 @@ import { connect, listRelayHosts, type RelayHost } from '../outpost/hosts'
 import { applyMcp, readMcp, settingOf, type McpSetting, type McpState } from '../outpost/mcp'
 import { RpcError } from '../outpost/connection'
 import { refusal } from '../outpost/sessions'
-import { freshPreferences, savePreferences, usePreferences } from '../preferences'
+import { freshPreferences, getPreferences, savePreferences, usePreferences } from '../preferences'
 import { cn } from '../lib'
 
 // Outpost MCP, on Preferences: one setting for the account. MCP clients the person signs in to
@@ -87,7 +87,8 @@ export function McpAccess() {
     setBusy(true)
     try {
       await savePreferences({ mcp: want.enabled, mcpSteer: want.steer })
-      await sync(want)
+      // With the revision the server gave this change.
+      await sync(settingOf(getPreferences()))
     } catch {
       toast.error('That could not be saved.')
     } finally {

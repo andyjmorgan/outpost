@@ -91,6 +91,10 @@ the same way on every machine:
   `mcp.set` replaces it and closes channels opened under the old scopes; turning MCP off forgets it
   and closes them. There is no expiry: it lasts until the setting changes. The per-sign-in,
   time-boxed grants of earlier versions are dropped.
+- **Ordered.** The server gives the setting a new `mcpRevision` on each change (clients cannot
+  set it), and `mcp.set` carries it: a machine refuses a revision older than the last it took, so
+  a browser holding a stale setting cannot undo a newer one. Off is always sent, and a change of
+  scope goes ahead with the key already held when the key service cannot be reached.
 - **The service checks the setting too.** Before each tool, the service reads the setting
   (`GET /api/v1/mcp-access`, read-only, with the person's own token) to answer plainly. Machines
   enforce it regardless.
@@ -117,8 +121,8 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 
 | Call | Does |
 |---|---|
-| `mcp.set { enabled, steer }` | Turn the owner's MCP key on (fetching it from the machine's MCP service), re-scope it, or forget it. Answers the machine's state. |
-| `grants.list` | The delegated keys, and `mcp { enabled, steer, clientId, configured }`. |
+| `mcp.set { enabled, steer, revision }` | Turn the owner's MCP key on (fetching it from the machine's MCP service), re-scope it, or forget it. Answers the machine's state. |
+| `grants.list` | The delegated keys, and `mcp { enabled, steer, revision, clientId, configured }`. |
 
 ## Configuration
 

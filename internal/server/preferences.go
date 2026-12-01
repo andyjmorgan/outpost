@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"time"
 )
 
 // Preferences belong to the account, so they follow a person to every device
@@ -140,6 +141,16 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so machines
+	// can refuse a browser applying a setting older than one they already took.
+	if _, ok := patch["mcpRevision"]; ok {
+		http.Error(w, "mcpRevision is set by the server", http.StatusUnprocessableEntity)
+		return
+	}
+	_, mcpChanged := patch["mcp"]
+	if _, ok := patch["mcpSteer"]; ok {
+		mcpChanged = true
+	}
 	for k, v := range patch {
 		if v == nil {
 			delete(saved, k)
@@ -150,6 +161,11 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		saved[k] = v
+	}
+	if mcpChanged {
+		n, _ := saved["mcpRevision"].(json.Number)
+		prev, _ := n.Int64()
+		saved["mcpRevision"] = max(prev+1, time.Now().UnixMilli())
 	}
 	doc, _ := json.Marshal(saved)
 	if len(doc) > maxPreferences {

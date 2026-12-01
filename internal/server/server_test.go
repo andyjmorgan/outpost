@@ -450,6 +450,18 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":true,"steer":true}`+"\n" {
 		t.Fatalf("mcp and steer: %s", body)
 	}
+	_, before := h.do("GET", "/api/v1/preferences", "web:alice", "")
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":true}`)
+	_, after := h.do("GET", "/api/v1/preferences", "web:alice", "")
+	var b1, b2 struct{ McpRevision int64 }
+	json.Unmarshal([]byte(before), &b1)
+	json.Unmarshal([]byte(after), &b2)
+	if b1.McpRevision == 0 || b2.McpRevision <= b1.McpRevision {
+		t.Fatalf("the MCP revision did not move on: %d then %d", b1.McpRevision, b2.McpRevision)
+	}
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpRevision":99999999999999}`); code != 422 {
+		t.Fatalf("a client set the MCP revision: %d", code)
+	}
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":"yes"}`); code != 422 {
 		t.Fatalf("a bad mcp setting: %d", code)
 	}
