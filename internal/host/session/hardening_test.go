@@ -799,3 +799,29 @@ func TestASteerThatFailedSaysSo(t *testing.T) {
 		t.Fatal("a message that failed to steer was sent as a turn")
 	}
 }
+
+// A background sub-agent's own steps, reported after its turn ended, go in with it. They do not
+// open a turn that shows the session as working.
+func TestABackgroundSubAgentsLateStepsStayWithIt(t *testing.T) {
+	r := newRig(t, false)
+	id, rt := bgAgent(r)
+	parent := r.bgItem(id)
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "child", ParentKey: "bg", Type: "command", Status: ItemCompleted, Body: body(map[string]any{"command": "ls"})}}
+	var child *Item
+	r.until(id, "the step", func(*Session) bool {
+		child, _ = r.store.ItemByNative(r.ctx, id, "child")
+		return child != nil
+	})
+	if child.TurnID != parent.TurnID || child.ParentItemID == nil || *child.ParentItemID != parent.ID {
+		t.Fatalf("the step went to turn %s under %v; the sub-agent is in %s as %s", child.TurnID, child.ParentItemID, parent.TurnID, parent.ID)
+	}
+	if s, _ := r.store.Session(r.ctx, id); s.Status != StatusIdle || s.ActiveTurnID != nil {
+		t.Fatalf("the step started a turn: %+v", s)
+	}
+	if turns, _ := r.store.Turns(r.ctx, id); len(turns) != 1 {
+		t.Fatalf("%d turns", len(turns))
+	}
+	// A step with no parent the session knows is still the agent working by itself.
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "orphan", ParentKey: "nobody", Type: "command", Status: ItemRunning, Body: body(map[string]any{"command": "ls"})}}
+	r.until(id, "a turn", func(s *Session) bool { return s.ActiveTurnID != nil && *s.ActiveTurnID != parent.TurnID })
+}

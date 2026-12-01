@@ -967,19 +967,29 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			l.keys[u.Key] = item.ID
 		}
 		if item == nil {
-			turn, err := activeTurn()
-			if err != nil || turn == nil {
-				return err
+			var parent *Item
+			if u.ParentKey != "" {
+				if parent, err = s.itemByKey(ctx, l, sessionID, u.ParentKey); err != nil {
+					return err
+				}
+			}
+			var turnID string
+			if sess.ActiveTurnID == nil && parent != nil {
+				// A step inside work that outlived its turn (a sub-agent in the background) goes
+				// with that work. It is not the agent starting a turn of its own.
+				turnID = parent.TurnID
+			} else {
+				turn, err := activeTurn()
+				if err != nil || turn == nil {
+					return err
+				}
+				turnID = turn.ID
 			}
 			l.itemOrd++
-			item = &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turn.ID, Ordinal: l.itemOrd, StartedAt: now, NativeID: &u.Key}
+			item = &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turnID, Ordinal: l.itemOrd, StartedAt: now, NativeID: &u.Key}
 			l.keys[u.Key] = item.ID
-			if u.ParentKey != "" {
-				if parent, err := s.itemByKey(ctx, l, sessionID, u.ParentKey); err != nil {
-					return err
-				} else if parent != nil {
-					item.ParentItemID = &parent.ID
-				}
+			if parent != nil {
+				item.ParentItemID = &parent.ID
 			}
 			if sess.Status == StatusStarting {
 				sess.Status = StatusRunning
