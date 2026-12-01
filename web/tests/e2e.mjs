@@ -45,6 +45,76 @@ const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecu
 let agent = startAgent()
 await new Promise((r) => setTimeout(r, 1500))
 
+// The open session's bookkeeping (outpost/sessions.ts), built on its own so a check can drive it
+// with a stand-in connection and send it what a real machine only sends by chance: a late page,
+// a live update to an item far up the history.
+const harness = await (async () => {
+  const { build } = await import('vite')
+  const dir = mkdtempSync(join(tmpdir(), 'outpost-harness-'))
+  writeFileSync(join(dir, 'entry.ts'), `import { SessionView } from ${JSON.stringify(join(root, 'web/src/outpost/sessions.ts'))}\n;(window as any).__SessionView = SessionView\n`)
+  const out = await build({ configFile: false, root: join(root, 'web'), logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' }, build: { write: false, minify: false, lib: { entry: join(dir, 'entry.ts'), formats: ['iife'], name: 'harness' } } })
+  return (Array.isArray(out) ? out[0] : out).output[0].code
+})()
+
+// What the session view holds after the history-paging cases, run in the page.
+const historyChecks = async () => {
+  const SessionView = window.__SessionView
+  const item = (n, text = 'n' + n) => ({ id: 'i' + n, parentItemId: null, ordinal: n, type: 'notice', status: 'completed', body: { text } })
+  const range = (a, b) => Array.from({ length: b - a }, (_, k) => item(a + k))
+  const session = { id: 's1', harness: 'claude', title: 't', cwd: '/', status: 'idle' }
+  const on = new Map()
+  const asked = []
+  let snapshots = [
+    { sub: 'a', mode: 'snapshot', snapshot: { seq: 10, session, turns: [], requests: [], items: range(200, 300), hasMore: true } },
+    { sub: 'b', mode: 'snapshot', snapshot: { seq: 20, session, turns: [], requests: [], items: range(300, 310), hasMore: false } },
+  ]
+  let answer
+  const conn = {
+    closedReason: null,
+    on: (m, fn) => (on.set(m, fn), () => on.delete(m)),
+    onClose: () => () => {},
+    call: (method, params) => {
+      asked.push({ method, params })
+      if (method === 'session.subscribe') return Promise.resolve(snapshots.shift())
+      if (method === 'session.page') return new Promise((r) => (answer = r))
+      return Promise.resolve({})
+    },
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 20))
+  const view = new SessionView('s1')
+  view.attach(conn)
+  await tick()
+  // An answer to a request long ago changes an item far older than the newest page.
+  on.get('session.events')({ sub: 'a', events: [{ seq: 11, type: 'item.updated', sessionId: 's1', entity: item(50, 'changed') }] })
+  const shown = view.getSnapshot().items
+  const older = view.older()
+  await tick()
+  const before = asked.findLast((a) => a.method === 'session.page')?.params.before
+  answer({ items: range(100, 200), turns: [], requests: [], hasMore: true })
+  await older
+  const afterPage = view.getSnapshot().items.map((i) => i.ordinal)
+  // Streaming one item keeps every other one as the same object.
+  const prev = view.getSnapshot().items
+  on.get('session.events')({ sub: 'a', events: [{ seq: 12, type: 'item.updated', sessionId: 's1', entity: item(299, 'streaming') }] })
+  const next = view.getSnapshot().items
+  const kept = prev.length === next.length && next.every((i, k) => (i.id === 'i299' ? i !== prev[k] : i === prev[k]))
+  // A page still on its way when the session is read again from scratch.
+  const late = view.older()
+  await tick()
+  on.get('subscription.closed')({ sub: 'a' })
+  await tick()
+  answer({ items: range(0, 100), turns: [], requests: [], hasMore: true })
+  await late
+  const final = view.getSnapshot()
+  return {
+    strayHidden: shown.length === 100 && shown[0].ordinal === 200,
+    before,
+    contiguous: afterPage.length === 200 && afterPage[0] === 100 && afterPage.at(-1) === 299,
+    kept,
+    lateDiscarded: final.items.length === 10 && final.items[0].ordinal === 300 && final.hasMore === false && final.loadingOlder === false,
+  }
+}
+
 let failed = 0
 for (const engine of engines) {
   const ok = (name, pass, detail = '') => {
@@ -67,6 +137,20 @@ for (const engine of engines) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`) }))
   try {
+    // Older history is read from where the unbroken run of items ends, not from a stray item a
+    // live update brought in, and a page that arrives after a fresh snapshot is dropped.
+    {
+      // The page's own policy allows no inline script; this check brings its own.
+      const lab = await (await browser.newContext({ bypassCSP: true })).newPage()
+      await lab.goto(base + '/gallery')
+      await lab.addScriptTag({ content: harness })
+      const h = await lab.evaluate(historyChecks)
+      ok('a live update to an old item does not skip history', h.strayHidden && h.before === 200 && h.contiguous, JSON.stringify(h))
+      ok('a page that arrives after a fresh snapshot is dropped', h.lateDiscarded, JSON.stringify(h))
+      ok('streaming one item keeps the others as they were', h.kept, JSON.stringify(h))
+      await lab.context().close()
+    }
+
     // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
     await page.getByRole('heading', { name: 'Activity' }).waitFor()
@@ -151,6 +235,78 @@ for (const engine of engines) {
     ok('the session fits a phone', await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     if (shots) await other.screenshot({ path: join(shots, `${engine}-5c-session-phone.png`) })
     await other.context().close()
+
+    // A phone whose connection can be cut on cue: the socket is passed through until a frame at
+    // least `min` bytes long goes out, then (forwarded to the machine or not) both ends are
+    // closed and new sockets are refused until `down` is lifted.
+    const gate = { cut: null, down: false }
+    const flaky = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    await flaky.routeWebSocket(/\/api\/v1\/clients\/connect/, (ws) => {
+      if (gate.down) return ws.close()
+      const server = ws.connectToServer()
+      ws.onMessage((m) => {
+        if (gate.cut && m.length >= gate.cut.min) {
+          if (gate.cut.forward) server.send(m)
+          gate.cut = null
+          gate.down = true
+          server.close()
+          ws.close()
+          return
+        }
+        server.send(m)
+      })
+      server.onMessage((m) => ws.send(m))
+    })
+    const fp = await flaky.newPage()
+    fp.on('pageerror', (e) => errors.push(e.stack ?? e.message))
+    await fp.goto(page.url())
+    await fp.getByText('Looking at again').waitFor()
+
+    // The drawer, closed on a phone, is out of reach; opened, it has the focus.
+    const drawer = () => fp.evaluate(() => ({ inert: document.querySelector('aside').inert, hidden: document.querySelector('aside').getAttribute('aria-hidden'), focusIn: document.querySelector('aside').contains(document.activeElement) }))
+    const closed = await drawer()
+    await fp.getByRole('button', { name: 'Open navigation' }).click()
+    await fp.waitForFunction(() => document.querySelector('aside').contains(document.activeElement))
+    const opened = await drawer()
+    await fp.keyboard.press('Escape')
+    await fp.waitForFunction(() => document.querySelector('aside').inert)
+    ok('the closed drawer cannot be reached, and opening it moves focus in', closed.inert && closed.hidden === 'true' && !opened.inert && opened.hidden === null && opened.focusIn && (await fp.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Open navigation', JSON.stringify({ closed, opened }))
+
+    // An approval that does not reach the machine: the choice is offered again.
+    await fp.getByPlaceholder('Message Claude…').fill('approve me')
+    await fp.keyboard.press('Enter')
+    const allow = fp.getByRole('button', { name: 'Allow', exact: true })
+    await allow.waitFor()
+    gate.cut = { min: 0, forward: false }
+    await allow.click()
+    await fp.getByText('The machine is not reachable right now.').waitFor({ timeout: 15000 })
+    gate.down = false
+    await fp.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Allow' && !b.disabled), null, { timeout: 30000 })
+    ok('an approval that fails comes back to be answered again', true)
+    await allow.click()
+    await fp.getByText('Allowed', { exact: true }).first().waitFor()
+    await fp.locator('[data-session-status="idle"]').waitFor()
+
+    // A message whose answer is lost: it stays in the box with its picture, and sending it again
+    // is the same message, delivered once.
+    const long = 'keep me ' + 'x'.repeat(2600)
+    await fp.locator('input[type=file]').setInputFiles({ name: 'kept.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
+    await fp.getByPlaceholder('Message Claude…').fill(long)
+    await fp.waitForFunction(() => !document.querySelector('button[aria-label="Send"]').disabled)
+    gate.cut = { min: 2000, forward: true }
+    await fp.getByRole('button', { name: 'Send' }).click()
+    // The box is read-only while the message is on its way, retries included.
+    await fp.waitForFunction(() => !document.querySelector('form textarea').readOnly, null, { timeout: 15000 })
+    const kept = (await fp.locator('form textarea').inputValue()) === long && (await fp.getByRole('img', { name: 'kept.png' }).count()) === 1
+    gate.down = false
+    await fp.waitForFunction(() => !document.querySelector('button[aria-label="Send"]').disabled, null, { timeout: 30000 })
+    await fp.getByRole('button', { name: 'Send' }).click()
+    await fp.waitForFunction(() => document.querySelector('textarea').value === '')
+    await fp.getByRole('button', { name: 'Allow', exact: true }).click()
+    await fp.locator('[data-session-status="idle"]').waitFor()
+    ok('a message that fails to send keeps its text and image', kept)
+    ok('and sent again it arrives once', (await fp.locator('[data-shape="user_message"]', { hasText: 'keep me' }).count()) === 1 && (await fp.getByRole('img', { name: 'kept.png' }).count()) === 0)
+    await flaky.close()
 
     // A session in a new git worktree: the branch and folder are made on the machine.
     await page.goto(base + '/activity')
@@ -295,9 +451,20 @@ for (const engine of engines) {
     const forks = readFileSync(join(home, 'codex.log'), 'utf8').split('\n').filter((l) => l.includes('"thread/fork"')).map((l) => JSON.parse(l).params)
     ok('the agent forked its own conversation at that turn and took the message there', forks.at(-1)?.threadId === 'thr-1' && forks.at(-1)?.lastTurnId === 'turn-1' && (await page.locator('[data-shape="user_message"]').count()) === 2, JSON.stringify(forks.at(-1) ?? null).slice(0, 200))
     await shot('5f-forked')
+    // What is written in one session stays there: not in the next one, and back again on return.
+    await page.getByPlaceholder('Message Codex…').fill('unsent on the fork')
+    await page.locator('input[type=file]').setInputFiles({ name: 'stays.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
+    await page.getByRole('img', { name: 'stays.png' }).waitFor()
     await page.getByTestId('forked-from').getByRole('link').click()
     await page.getByText('Looking at and this picture').waitFor()
     ok('the fork links back to the original, which is untouched', page.url() === original && (await page.getByText('Looking at on the fork').count()) === 0)
+    ok('a draft and its images do not follow to another session', (await page.getByPlaceholder('Message Codex…').inputValue()) === '' && (await page.getByRole('img', { name: 'stays.png' }).count()) === 0)
+    await page.goBack()
+    await page.getByText('Looking at on the fork').waitFor()
+    ok('and the draft is there again on going back', (await page.getByPlaceholder('Message Codex…').inputValue()) === 'unsent on the fork')
+    await page.getByPlaceholder('Message Codex…').fill('')
+    await page.goForward()
+    await page.getByText('Looking at and this picture').waitFor()
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
