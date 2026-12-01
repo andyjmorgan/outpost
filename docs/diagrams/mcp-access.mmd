@@ -1,0 +1,13 @@
+sequenceDiagram
+    accTitle: How Outpost MCP reaches a machine
+    accDescr: A trusted browser turns on the account's MCP key on each machine. The MCP client then signs in and reads sessions with no approval step.
+    participant B as Browser
+    participant H as Machine
+    participant S as MCP service
+    participant C as MCP client
+    B->>H: Allow MCP (read only or steer)
+    H->>S: Fetch the account's public key (TLS)
+    C->>S: Sign in, list sessions
+    S->>H: Noise channel with the account key
+    H-->>S: Session data, encrypted end to end
+    S-->>C: Session list

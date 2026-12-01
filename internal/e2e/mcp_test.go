@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
 type bearer struct{ token string }
@@ -42,9 +44,30 @@ func callTool[T any](t *testing.T, ctx context.Context, s *mcp.ClientSession, na
 	return out
 }
 
-// claude.ai, through the MCP service, reaches nothing until a browser grants the sign-in's key,
-// then lists machines and sessions with only the scope it was given.
-func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
+// toolError calls a tool that must fail, and returns what it said.
+func toolError(t *testing.T, ctx context.Context, s *mcp.ClientSession, name string, args any) string {
+	t.Helper()
+	res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return err.Error()
+	}
+	if !res.IsError {
+		raw, _ := json.Marshal(res.StructuredContent)
+		t.Fatalf("%s succeeded: %s", name, raw)
+	}
+	var text string
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			text += tc.Text
+		}
+	}
+	return text
+}
+
+// An MCP client signs in and calls tools with no approval step: the account's Preferences say
+// whether MCP is on and whether it may steer, a trusted browser applies that to the machine, and
+// every MCP client the account signs in with acts with the one key.
+func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	r := start(t)
 	browser := r.signIn()
 
@@ -57,14 +80,14 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 				return mcpserver.Identity{}, errors.New("bad token")
 			}
 			scopes := []string{"openid", "mcp:outpost"}
-			client := "claude-dcr"
+			client, sid := "claude-dcr", "sid-claude"
 			if token == "other-client-token" {
-				client = "other-dcr"
+				client, sid = "codex-dcr", "sid-codex"
 			}
 			if token == "claude-token-unscoped" {
 				scopes = scopes[:1]
 			}
-			return mcpserver.Identity{Subject: "alice", Client: client, Session: "sid-claude", Name: "Alice", Scopes: scopes, Expiry: time.Now().Add(time.Hour)}, nil
+			return mcpserver.Identity{Subject: "alice", Client: client, Session: sid, Name: "Alice", Scopes: scopes, Expiry: time.Now().Add(time.Hour)}, nil
 		}})
 	must(t, err)
 	hs := httptest.NewServer(svc.Handler())
@@ -96,68 +119,51 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	must(t, err)
 	defer cs.Close()
 
+	key, err := keys.For("alice")
+	must(t, err)
 	who := callTool[mcpserver.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{})
-	if who.Subject != "alice" || who.GrantID != "sid-claude" || !strings.HasPrefix(who.ApproveURL, "https://outpost.test/grant#") {
+	if who.Subject != "alice" || who.KeyID != mcpserver.ClientID(key) || who.MCP || who.Steer {
 		t.Fatalf("whoami: %+v", who)
 	}
-	ms := callTool[mcpserver.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
-	if len(ms.Machines) != 1 || ms.Machines[0].Access != mcpserver.AccessNeedsApproval || ms.ApproveURL != who.ApproveURL {
-		t.Fatalf("machines before the grant: %+v", ms)
+	// Off by default: a plain error, not a link to approve.
+	if msg := toolError(t, r.ctx, cs, "machines_list", map[string]any{}); msg != mcpserver.ErrMCPOff.Error() {
+		t.Fatalf("machines_list with MCP off: %q", msg)
 	}
 
+	prefs := func(body string) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(r.ctx, http.MethodPut, r.url+"/api/v1/preferences", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer web")
+		resp, err := http.DefaultClient.Do(req)
+		must(t, err)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("preferences %s: %d", body, resp.StatusCode)
+		}
+	}
 	b, err := r.dial(browser, "KK")
 	must(t, err)
 	defer b.Close()
-	pending := func() []peer.GrantRequest {
+	apply := func(enabled, steer bool) {
 		t.Helper()
-		var res struct{ Requests []peer.GrantRequest }
-		must(t, b.Call(r.ctx, peer.MethodGrantsList, nil, &res))
-		return res.Requests
-	}
-	// Only the enrolled account can establish a service identity for this inbox.
-	foreignKey, err := keys.For("another-account", "claude-dcr", "sid-claude")
-	must(t, err)
-	foreign, err := r.dial(foreignKey, "IK")
-	must(t, err)
-	if err := foreign.Call(r.ctx, peer.MethodGrantRequest, map[string]string{"id": "sid-claude", "client": "claude-dcr", "scope": peer.ScopeSteer}, nil); err == nil {
-		t.Fatal("machine accepted a request for another account")
-	}
-	foreign.Close()
-	if requests := pending(); len(requests) != 1 || requests[0].Scope != peer.ScopeView || requests[0].ClientID != who.KeyID {
-		t.Fatalf("new connection missing from Preferences: %+v", requests)
-	}
-	steerURL := who.ApproveURL + "&machine=" + r.hostID + "&scope=steer"
-	input := mcpserver.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Release coordinator", Harness: "codex", Prompt: "  " + canary + "\n"}
-	wakeInput := mcpserver.AgentWakeInput{Machine: r.hostID, Session: "not-created-yet", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
-	needsGrant := func() {
-		t.Helper()
-		wake := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", wakeInput)
-		if wake.Access != mcpserver.AccessNeedsApproval || wake.ApproveURL != steerURL {
-			t.Fatalf("scheduling without steer: %+v", wake)
-		}
-		schedule := callTool[mcpserver.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"})
-		if schedule.Access != mcpserver.AccessNeedsApproval || schedule.ApproveURL != steerURL {
-			t.Fatalf("schedule without steer: %+v", schedule)
-		}
-		out := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
-		if out.Access != mcpserver.AccessNeedsApproval || out.ApproveURL != steerURL || out.SessionID != "" {
-			t.Fatalf("creating an agent without steer: %+v", out)
+		var st peer.MCPState
+		must(t, b.Call(r.ctx, peer.MethodMCPSet, peer.MCPSetting{Enabled: enabled, Steer: steer}, &st))
+		if st.Enabled != enabled || (enabled && st.ClientID != who.KeyID) {
+			t.Fatalf("mcp.set: %+v", st)
 		}
 	}
-	needsGrant()
-
-	// The browser approves what the link names.
-	key, err := keys.For("alice", "claude-dcr", "sid-claude")
-	must(t, err)
-	if who.KeyID != mcpserver.ClientID(key) || !strings.Contains(who.ApproveURL, hex.EncodeToString(key.Public)) {
-		t.Fatalf("the approval link names another key: %+v", who)
+	// The setting is on, but the machine has not taken it: it says so, still with no link.
+	prefs(`{"mcp":true,"mcpSteer":false}`)
+	ms := callTool[mcpserver.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
+	if len(ms.Machines) != 1 || ms.Machines[0].Access != mcpserver.AccessNotEnabled || !strings.Contains(ms.Machines[0].Error, "Preferences") {
+		t.Fatalf("machines before the browser applied it: %+v", ms)
 	}
-	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: hex.EncodeToString(key.Public), ID: who.GrantID, Name: "Claude (MCP)",
-		Scopes: []string{peer.ScopeView}, LifetimeSeconds: 3600, IdleSeconds: 3600}, nil))
-
+	// The browser applies it, read-only. Tools answer at once.
+	apply(true, false)
 	ms = callTool[mcpserver.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
-	if m := ms.Machines[0]; m.Access != mcpserver.AccessGranted || len(m.Scopes) != 1 || m.Scopes[0] != peer.ScopeView || ms.ApproveURL != "" {
-		t.Fatalf("machines after the grant: %+v", ms)
+	if m := ms.Machines[0]; m.Access != mcpserver.AccessGranted || !slices.Equal(m.Scopes, []string{peer.ScopeView}) {
+		t.Fatalf("machines read-only: %+v", ms)
 	}
 	ss := callTool[mcpserver.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{})
 	if len(ss.Skipped) != 0 || ss.Sessions == nil {
@@ -166,27 +172,24 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	if res, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "sessions_list", Arguments: map[string]any{"machine": "nope"}}); err == nil && !res.IsError {
 		t.Fatal("an unknown machine was not an error")
 	}
-
-	sent := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_send", map[string]string{"machine": r.hostID, "session": "navi", "text": "check the release"})
-	if sent.Access != mcpserver.AccessNeedsApproval || sent.ApproveURL != steerURL {
-		t.Fatalf("steering did not offer approval: %+v", sent)
+	input := mcpserver.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Release coordinator", Harness: "codex", Prompt: "  " + canary + "\n"}
+	wakeInput := mcpserver.AgentWakeInput{Machine: r.hostID, Session: "not-created-yet", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
+	send := map[string]string{"machine": r.hostID, "session": "navi", "text": "check the release"}
+	// Read-only: every steering tool says so plainly.
+	for name, args := range map[string]any{"session_send": send, "agent_create": input, "agent_wake": wakeInput,
+		"agent_schedule": mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
+		if msg := toolError(t, r.ctx, cs, name, args); msg != mcpserver.ErrReadOnly.Error() {
+			t.Fatalf("%s read-only: %q", name, msg)
+		}
 	}
-	requests := pending()
-	if len(requests) != 1 || requests[0].Scope != peer.ScopeSteer {
-		t.Fatalf("expected one upgrade: %+v", requests)
+	// Steering allowed in Preferences, but not yet on the machine: the machine still refuses.
+	prefs(`{"mcpSteer":true}`)
+	if msg := toolError(t, r.ctx, cs, "session_send", send); !strings.Contains(msg, "read-only on") {
+		t.Fatalf("steer before the machine took it: %q", msg)
 	}
-	must(t, b.Call(r.ctx, peer.MethodGrantDismiss, requests[0], nil))
-	if len(pending()) != 0 {
-		t.Fatal("dismissed request remained")
-	}
-	if err := b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: requests[0].PublicKey, ID: who.GrantID, Name: requests[0].Name, Scopes: []string{peer.ScopeView, peer.ScopeSteer}, LifetimeSeconds: 3600, IdleSeconds: 3600, RequestedAt: &requests[0].RequestedAt}, nil); err == nil {
-		t.Fatal("dismissed request was approved from a stale tab")
-	}
-	needsGrant() // the view-only grant cannot create one
-	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: hex.EncodeToString(key.Public), ID: who.GrantID, Name: "Claude (MCP)",
-		Scopes: []string{peer.ScopeView, peer.ScopeSteer}, LifetimeSeconds: 3600, IdleSeconds: 3600}, nil))
-	if len(pending()) != 0 {
-		t.Fatal("approved request remained")
+	apply(true, true)
+	if w := callTool[mcpserver.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{}); !w.MCP || !w.Steer {
+		t.Fatalf("whoami with steer: %+v", w)
 	}
 	created := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
 	if created.SessionID == "" || created.MachineID != r.hostID || created.Name != input.Name || created.ChatURL != "https://outpost.test/agents/"+r.hostID+"/"+created.SessionID {
@@ -284,12 +287,42 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	}
 	delegated.Close()
 
-	// Another OAuth client in the same sign-in session is a different key, not yet approved.
-	other, err := mcp.NewClient(&mcp.Implementation{Name: "other"}, nil).Connect(r.ctx,
+	// Another MCP client the account signs in with (another OAuth client, another sign-in
+	// session) acts with the same key: nothing to approve for it.
+	other, err := mcp.NewClient(&mcp.Implementation{Name: "codex"}, nil).Connect(r.ctx,
 		&mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{Transport: bearer{"other-client-token"}}}, nil)
 	must(t, err)
 	defer other.Close()
-	if ms := callTool[mcpserver.Machines](t, r.ctx, other, "machines_list", map[string]any{}); ms.Machines[0].Access != mcpserver.AccessNeedsApproval {
-		t.Fatalf("another client rode on the grant: %+v", ms)
+	if w := callTool[mcpserver.WhoAmI](t, r.ctx, other, "whoami", map[string]any{}); w.KeyID != who.KeyID {
+		t.Fatalf("another client has another key: %+v", w)
+	}
+	if ms := callTool[mcpserver.Machines](t, r.ctx, other, "machines_list", map[string]any{}); ms.Machines[0].Access != mcpserver.AccessGranted {
+		t.Fatalf("another client: %+v", ms)
+	}
+
+	// Back to read-only, then off: each takes effect at once.
+	prefs(`{"mcpSteer":false}`)
+	apply(true, false)
+	if msg := toolError(t, r.ctx, other, "session_stop", map[string]string{"machine": r.hostID, "session": created.SessionID}); msg != mcpserver.ErrReadOnly.Error() {
+		t.Fatalf("stop after steering was turned off: %q", msg)
+	}
+	callTool[mcpserver.SessionRead](t, r.ctx, other, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
+	prefs(`{"mcp":false}`)
+	apply(false, false)
+	if msg := toolError(t, r.ctx, cs, "sessions_list", map[string]any{}); msg != mcpserver.ErrMCPOff.Error() {
+		t.Fatalf("sessions_list with MCP off: %q", msg)
+	}
+	if _, err := r.dial(key, "KK"); reason(err) != sc.ReasonUnknownClient {
+		t.Fatalf("the key outlived MCP being turned off: %v", err)
+	}
+
+	// The key endpoint machines fetch from names the account's one key.
+	resp, err = http.Get(endpoint + "/key?account=alice")
+	must(t, err)
+	var pub struct{ PublicKey string }
+	must(t, json.NewDecoder(resp.Body).Decode(&pub))
+	resp.Body.Close()
+	if pub.PublicKey != hex.EncodeToString(key.Public) {
+		t.Fatalf("key endpoint: %+v", pub)
 	}
 }

@@ -11,9 +11,9 @@ import (
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
-// Keys derives each grant's Noise key from the service's one secret, so the service stores
-// nothing per grant: the same sign-in session always yields the same key, and the machines
-// hold only its public half.
+// Keys derives each account's Noise key from the service's one secret, so the service stores
+// nothing per account: the same account always yields the same key, and the machines hold only
+// its public half.
 type Keys struct{ secret []byte }
 
 // NewKeys wraps the service secret (at least 32 bytes).
@@ -24,11 +24,17 @@ func NewKeys(secret []byte) (*Keys, error) {
 	return &Keys{secret: secret}, nil
 }
 
-// For returns the key for one grant: an account (sub), the OAuth client it signed in through
-// (azp), and its sign-in session (grant). Two clients sharing one identity-provider session get
-// different keys, so approving one does not approve the other.
-func (k *Keys) For(sub, client, grant string) (noise.DHKey, error) {
-	priv, err := hkdf.Key(sha256.New, k.secret, []byte("outpost-mcp/1"), sub+"\x00"+client+"\x00"+grant, 32)
+// keyInfo is the HKDF label. It changed from outpost-mcp/1 (one key per account, OAuth client and
+// sign-in session) when the key became one per account.
+const keyInfo = "outpost-mcp/2"
+
+// For returns the account's (sub's) one MCP key. Every MCP client that signs in as the account,
+// whichever OAuth client or sign-in session it uses, acts with this key.
+func (k *Keys) For(sub string) (noise.DHKey, error) {
+	if sub == "" {
+		return noise.DHKey{}, errors.New("no account")
+	}
+	priv, err := hkdf.Key(sha256.New, k.secret, []byte(keyInfo), sub, 32)
 	if err != nil {
 		return noise.DHKey{}, err
 	}

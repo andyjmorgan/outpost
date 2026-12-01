@@ -44,21 +44,20 @@ type Record struct {
 	AddedAt   time.Time `json:"addedAt"`
 	// LastUsed is when a browser's key last opened a channel (a delegated key keeps its own in Grant).
 	LastUsed time.Time `json:"lastUsed,omitempty"`
-	// Grant is set on a key a trusted browser handed to a service (the MCP service), rather
-	// than a browser of the owner's own. It ends by itself.
+	// Grant is set on the key of the owner's Outpost MCP service, which a trusted browser
+	// turned on here (mcp.set), rather than on a browser of the owner's own.
 	Grant *Grant `json:"grant,omitempty"`
 }
 
-// Grant is the time box on a delegated key. The machine enforces both limits on its own clock.
+// MCPGrantID names the one delegated key a machine keeps: its owner's Outpost MCP key. Grants
+// from before it (one per MCP sign-in, each time-boxed) carry other ids and are dropped.
+const MCPGrantID = "outpost-mcp"
+
+// Grant marks a delegated key. It lasts until a trusted browser turns MCP off or changes it.
 type Grant struct {
-	// ID is the service's name for the grant (for the MCP service, the sign-in session).
-	ID string `json:"id"`
-	// ExpiresAt is the hard limit. Only a trusted browser can grant again past it.
-	ExpiresAt time.Time `json:"expiresAt"`
-	// IdleSeconds ends the grant when the key has not connected for that long.
-	IdleSeconds int64     `json:"idleSeconds"`
-	LastUsed    time.Time `json:"lastUsed"`
-	// By is the browser that approved it.
+	ID       string    `json:"id"`
+	LastUsed time.Time `json:"lastUsed"`
+	// By is the browser that applied it.
 	By string `json:"by"`
 }
 
@@ -88,12 +87,11 @@ func (r *Record) Active(now time.Time) bool {
 		}
 		return now.Before(seen.Add(BrowserIdle))
 	}
-	return now.Before(r.Grant.ExpiresAt) && now.Before(r.Grant.LastUsed.Add(time.Duration(r.Grant.IdleSeconds)*time.Second))
+	return r.Grant.ID == MCPGrantID
 }
 
 type state struct {
-	Peers    []*Record      `json:"peers"`
-	Requests []GrantRequest `json:"requests,omitempty"`
+	Peers []*Record `json:"peers"`
 }
 
 // Store keeps the host key and the approved keys under Dir (peers.json and noise.json, both
@@ -262,35 +260,46 @@ func (s *Store) Add(clientID string, pub []byte, name string, scopes []string) (
 	return &rec, err
 }
 
-// AddGrant trusts a delegated key until its grant runs out (again replaces the earlier record).
-func (s *Store) AddGrant(clientID string, pub []byte, name string, scopes []string, g Grant) (*Record, error) {
-	return s.addGrant(clientID, pub, name, scopes, g, nil)
-}
-
-func (s *Store) addGrant(clientID string, pub []byte, name string, scopes []string, g Grant, requestedAt *time.Time) (*Record, error) {
+// SetMCP makes key the machine's one delegated key, with scopes, and forgets every other grant.
+// It returns the client ids whose channels must close: any grant replaced or dropped. A
+// browser's own key is never turned into a grant.
+func (s *Store) SetMCP(pub []byte, name string, scopes []string, by string) (*Record, []string, error) {
+	clientID := sc.ClientID(pub)
 	var rec Record
+	var gone []string
 	err := s.update(func(st *state) error {
-		now := time.Now().UTC()
-		st.pruneRequests(now)
-		if requestedAt != nil && !slices.ContainsFunc(st.Requests, func(r GrantRequest) bool {
-			return r.ClientID == clientID && r.ID == g.ID && r.RequestedAt.Equal(*requestedAt)
-		}) {
-			return errRequestGone
-		}
 		if slices.ContainsFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID && r.Grant == nil }) {
 			return errBrowserGrant
 		}
-		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
-		st.Requests = slices.DeleteFunc(st.Requests, func(r GrantRequest) bool {
-			return r.ClientID == clientID && (requestedAt != nil || slices.Contains(scopes, r.Scope))
-		})
-		g.LastUsed = now
-		r := &Record{ClientID: clientID, PublicKey: hex.EncodeToString(pub), Name: name, Scopes: scopes, AddedAt: now, Grant: &g}
+		gone = dropGrants(st)
+		now := time.Now().UTC()
+		r := &Record{ClientID: clientID, PublicKey: hex.EncodeToString(pub), Name: name, Scopes: scopes, AddedAt: now,
+			Grant: &Grant{ID: MCPGrantID, LastUsed: now, By: by}}
 		st.Peers = append(st.Peers, r)
 		rec = *r
 		return nil
 	})
-	return &rec, err
+	return &rec, gone, err
+}
+
+// ClearGrants forgets every delegated key and returns their client ids.
+func (s *Store) ClearGrants() (gone []string, err error) {
+	err = s.update(func(st *state) error {
+		gone = dropGrants(st)
+		return nil
+	})
+	return gone, err
+}
+
+func dropGrants(st *state) (gone []string) {
+	st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool {
+		if r.Grant == nil {
+			return false
+		}
+		gone = append(gone, r.ClientID)
+		return true
+	})
+	return gone
 }
 
 // Use records that a key connected, which restarts its idle timer. It returns the record, or nil
@@ -318,11 +327,10 @@ func (s *Store) Use(clientID string, now time.Time) *Record {
 	return out
 }
 
-// Expire drops every grant that has run out, and every browser key unused for BrowserIdle, and
-// returns their client ids.
+// Expire drops every grant from before the one MCP key, and every browser key unused for
+// BrowserIdle, and returns their client ids.
 func (s *Store) Expire(now time.Time) (gone []string) {
 	_ = s.update(func(st *state) error {
-		st.pruneRequests(now)
 		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool {
 			if r.Active(now) {
 				return false
@@ -342,7 +350,6 @@ func (s *Store) Revoke(clientID string) (bool, error) {
 	err := s.update(func(st *state) error {
 		n := len(st.Peers)
 		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
-		st.Requests = slices.DeleteFunc(st.Requests, func(r GrantRequest) bool { return r.ClientID == clientID })
 		found = len(st.Peers) != n
 		return nil
 	})

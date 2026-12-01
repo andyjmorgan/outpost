@@ -61,12 +61,6 @@ without the sign-in server (a one-time code printed by the agent is the simplest
 step), and HTTPS for anything but localhost (a certificate on the machine, or Tailscale). Across
 machines, WebRTC with the control plane introducing the two ends was the alternative.
 
-## Approve MCP access inside the OAuth flow (discussed 2026-11-30, undecided)
-
-Today claude.ai signs in, then is sent to /grant for the machine key. To make it one flow the MCP
-service would front OAuth itself: sign in at Keycloak, then /grant, then the code goes back. Cheaper
-first steps: remember the last choice on /grant, and longer idle and hard limits.
-
 ## Found 2026-11-30
 
 - The agent on easternkingdoms did not update itself from v0.1.71; it reported that as the latest

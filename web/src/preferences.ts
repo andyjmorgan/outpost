@@ -21,11 +21,17 @@ export interface Preferences {
   followUp?: 'steer' | 'queue'
   /** The cheeky line under a run while it works ("Hoarding GPUs…"). On unless turned off. */
   workPhrases?: boolean
+  /** Outpost MCP: MCP clients the account signs in with may reach its machines. Off unless turned on. */
+  mcp?: boolean
+  /** With mcp: they may also steer (start, message, answer, stop); otherwise they only read. */
+  mcpSteer?: boolean
   [key: string]: unknown
 }
 
 let current: Preferences = { defaultMode: 'full-access' }
 let loading: Promise<void> | null = null
+// Whether the account's own preferences have been read, rather than the defaults standing in.
+let loaded = false
 const listeners = new Set<() => void>()
 
 const set = (p: Preferences) => {
@@ -38,7 +44,9 @@ const set = (p: Preferences) => {
 export function loadPreferences(): Promise<void> {
   return (loading ??= api('/api/v1/preferences')
     .then(async (res) => {
-      if (res.ok) set({ ...current, ...(await res.json()) })
+      if (!res.ok) throw new Error(`the server answered ${res.status}`)
+      set({ ...current, ...(await res.json()) })
+      loaded = true
     })
     .catch(() => {
       loading = null // try again next time something asks
@@ -46,6 +54,12 @@ export function loadPreferences(): Promise<void> {
 }
 
 export const getPreferences = () => current
+
+/** The account's preferences once read from the server; null when they could not be. */
+export async function loadedPreferences(): Promise<Preferences | null> {
+  await loadPreferences()
+  return loaded ? current : null
+}
 
 /** Changes preferences here at once and on the server; a refusal puts them back. */
 export async function savePreferences(patch: Partial<Preferences>): Promise<void> {

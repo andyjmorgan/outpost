@@ -280,7 +280,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               title={collapsed ? 'Preferences' : undefined}
               aria-label="Preferences"
               className={({ isActive }) =>
-                cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2', isActive || pathname === '/grant' ? 'bg-elevated text-foreground' : ROW_REST)
+                cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2', isActive ? 'bg-elevated text-foreground' : ROW_REST)
               }
             >
               <SlidersHorizontal className="size-4 shrink-0" />

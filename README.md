@@ -40,16 +40,16 @@ Both Claude Code and Codex sessions support these URL requests. Codex sessions c
 
 To check your machines from claude.ai or another MCP client, add `https://outpost-mcp.andrewmorgan.ai/mcp` and sign in. Then ask, “Which sessions are waiting for me?”
 
-The first time a tool needs machine access, a client that supports URL elicitation presents the approval link directly to you. Other clients receive the link in the tool result. Open it in a trusted Outpost browser to pick the machines, permissions and expiry.
+First turn it on: in a trusted Outpost browser, open **Preferences → Outpost MCP** and switch on **Allow MCP**. Switch on **Allow steering** too if clients may act, not only read. The setting covers all your machines, including ones you add later. There is no approval step after that: claude.ai, Claude Code, Codex and named agents all sign in as you and use your one MCP key.
 
-![The MCP client requests a session list. You approve the service key in your browser, then the service retries and reads sessions from the machine.](docs/diagrams/mcp-approval.png)
+![A trusted browser turns MCP on for a machine, which fetches the account's key from the MCP service. The MCP client signs in and the service reads sessions over the encrypted channel.](docs/diagrams/mcp-access.png)
 
-| Access you grant | What the client can do |
+| Setting | What the client can do |
 | --- | --- |
-| View sessions | List sessions and recent folders. Read messages, step summaries and pending requests. |
-| View and steer sessions | Also read tool output and diffs, send instructions, answer requests and start sessions. Create named agents, schedule assignments and set temporary wakes. |
+| Allow MCP | List sessions and recent folders. Read messages, step summaries and pending requests. |
+| Allow steering | Also read tool output and diffs, send instructions, answer requests and start sessions. Create named agents, schedule assignments and set temporary wakes. |
 
-The MCP service can read the data it returns to the client. A grant gives it no direct access to files, terminals or access settings. Each machine enforces an idle timeout and a maximum grant lifetime of 90 days. You can revoke access sooner in **Preferences**. See the [MCP tools and grant rules](docs/mcp.md).
+Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).
 
 ## Run Outpost locally
 

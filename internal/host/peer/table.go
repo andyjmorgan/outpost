@@ -31,12 +31,10 @@ const (
 	MethodHostKey = "host.key"
 	// MethodHostInfo tells a trusted client who it is talking to and what it may do.
 	MethodHostInfo = "host.info"
-	// Grants: a trusted browser hands a time-boxed key to a service (grants.go).
-	MethodGrantRequest = "grants.request"
-	MethodGrantDismiss = "grants.dismiss"
-	MethodGrantsAdd    = "grants.add"
-	MethodGrantsList   = "grants.list"
-	MethodGrantsRevoke = "grants.revoke"
+	// Outpost MCP access: a trusted browser turns the owner's MCP key on, off or read-only
+	// (grants.go).
+	MethodGrantsList = "grants.list"
+	MethodMCPSet     = "mcp.set"
 )
 
 // CodeForbidden answers a call the client's key has no scope for.
@@ -58,7 +56,7 @@ type Table struct {
 	Router *rpc.Router
 	// Owner is the account this machine was enrolled to (the identity provider's subject).
 	Owner string
-	// MCPURL is the configured Outpost MCP endpoint for verifying new connection requests.
+	// MCPURL is the configured Outpost MCP endpoint, where mcp.set fetches the owner's MCP key.
 	MCPURL string
 	// Verifier checks identity tokens. Without one, or without an Owner, no new key is trusted.
 	Verifier Verifier
@@ -384,7 +382,7 @@ func (p *Peer) run(open []byte) string {
 		p.rec.Store(known)
 	}
 	// Otherwise this is an authenticated key the machine has not seen. It may present its
-	// owner's identity token or record an access request.
+	// owner's identity token.
 	msg2, cs1, cs2, err := hs.WriteMessage(nil, nil)
 	if err != nil || cs1 == nil {
 		return sc.ReasonHandshakeFailed
@@ -442,7 +440,7 @@ func (p *Peer) run(open []byte) string {
 		if json.Unmarshal(raw, &msg) != nil || msg.JSONRPC != wire.Version {
 			return sc.ReasonProtocolError
 		}
-		if p.rec.Load() == nil && msg.Method != MethodAuthToken && msg.Method != MethodGrantRequest {
+		if p.rec.Load() == nil && msg.Method != MethodAuthToken {
 			return sc.ReasonApprovalRequired
 		}
 		p.ep.Dispatch(&msg)
@@ -476,10 +474,7 @@ func (p *Peer) local(msg *wire.Message) bool {
 		return true
 	}
 	switch msg.Method {
-	case MethodGrantRequest:
-		p.requestGrant(msg)
-		return true
-	case MethodGrantsAdd, MethodGrantsList, MethodGrantsRevoke, MethodGrantDismiss:
+	case MethodGrantsList, MethodMCPSet:
 		p.grants(msg)
 		return true
 	case MethodAuthToken:
@@ -548,12 +543,10 @@ func (p *Peer) trust(idToken string) (*Record, error) {
 	return t.Store.Add(p.clientID, p.pub, name, AllScopes)
 }
 
-var errGrantExpired = wire.Errorf(CodeForbidden, "this delegated key's grant has run out")
+var errGrantExpired = wire.Errorf(CodeForbidden, "this delegated key is no longer trusted")
 
-// expired reports whether the channel's key is a grant past its deadline or idle limit, and
-// then closes the channel. The channel keeps the record it opened with, and the sweep that
-// drops expired grants runs every few seconds; checking on each call stops a grant at its
-// deadline rather than up to a sweep later.
+// expired reports whether the channel's key is a grant this machine no longer honours (one from
+// before the single MCP key), and then closes the channel.
 func (p *Peer) expired() bool {
 	rec := p.rec.Load()
 	// A browser's idle limit counts time without a channel, so an open one never runs out.

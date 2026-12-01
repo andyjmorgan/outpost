@@ -21,11 +21,10 @@ type AgentWakeInput struct {
 }
 
 type AgentWakeResult struct {
-	At         *time.Time `json:"at,omitempty"`
-	Cancelled  bool       `json:"cancelled,omitempty"`
-	Access     string     `json:"access,omitempty"`
-	ApproveURL string     `json:"approveUrl,omitempty"`
-	Error      string     `json:"error,omitempty"`
+	At        *time.Time `json:"at,omitempty"`
+	Cancelled bool       `json:"cancelled,omitempty"`
+	Access    string     `json:"access,omitempty"`
+	Error     string     `json:"error,omitempty"`
 }
 
 func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in AgentWakeInput) (*mcp.CallToolResult, AgentWakeResult, error) {
@@ -47,18 +46,17 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost+15*time.Second)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
+	c, h, early, err := s.reach(ctx, u, in.Machine, true)
 	if c == nil {
-		result.Access, result.ApproveURL, result.Error = early.Access, early.ApproveURL, early.Error
-		return ask, result, err
+		result.Access, result.Error = early.Access, early.Error
+		return nil, result, err
 	}
 	defer c.Close()
 	err = c.Call(ctx, "agents.setWake", map[string]any{"sessionId": in.Session, "at": at, "cancel": in.Cancel}, &result)
 	if err != nil {
 		var rpcErr *wire.Error
 		if needsSteer(err) {
-			ask, approval, err := s.askSteer(ctx, c, u, req, h)
-			return ask, AgentWakeResult{Access: approval.Access, ApproveURL: approval.ApproveURL, Error: "Choose View and steer sessions for this machine to schedule a wake."}, err
+			return nil, result, readOnlyOn(h)
 		}
 		if errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
 			return nil, result, fmt.Errorf("update Outpost on %s to schedule named-agent wakes", h.Name)

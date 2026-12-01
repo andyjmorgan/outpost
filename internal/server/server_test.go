@@ -343,6 +343,7 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		{"DELETE", "/api/v1/devices/m1", 401},
 		{"PUT", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/preferences", 401},
+		{"GET", "/api/v1/mcp-access", 200},
 	} {
 		req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer "+dcr)
@@ -435,6 +436,25 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	// Another account sees none of it.
 	if _, body := h.do("GET", "/api/v1/preferences", "web:bob", ""); !strings.Contains(body, `"defaultMode":"full-access"`) || strings.Contains(body, "codex") {
 		t.Fatalf("bob sees: %s", body)
+	}
+	// The MCP service reads the Outpost MCP setting: off until turned on, and steering only
+	// counts while MCP itself is on.
+	if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || body != `{"enabled":false,"steer":false}`+"\n" {
+		t.Fatalf("mcp access by default: %d %s", code, body)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":true}`)
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":false,"steer":false}`+"\n" {
+		t.Fatalf("steer without mcp: %s", body)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true}`)
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":true,"steer":true}`+"\n" {
+		t.Fatalf("mcp and steer: %s", body)
+	}
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":"yes"}`); code != 422 {
+		t.Fatalf("a bad mcp setting: %d", code)
+	}
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:bob", ""); body != `{"enabled":false,"steer":false}`+"\n" {
+		t.Fatalf("bob's mcp access: %s", body)
 	}
 	// A value a known key cannot have is refused, and null puts a key back to its default.
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":"everything"}`); code != 422 {

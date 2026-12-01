@@ -22,9 +22,8 @@ type AgentScheduleInput struct {
 
 type AgentScheduleResult struct {
 	wire.ScheduleState
-	Access     string `json:"access,omitempty"`
-	ApproveURL string `json:"approveUrl,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Access string `json:"access,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 func (s *Server) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in AgentScheduleInput) (*mcp.CallToolResult, AgentScheduleResult, error) {
@@ -41,10 +40,10 @@ func (s *Server) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost+15*time.Second)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
+	c, h, early, err := s.reach(ctx, u, in.Machine, true)
 	if c == nil {
-		result.Access, result.ApproveURL, result.Error = early.Access, early.ApproveURL, early.Error
-		return ask, result, err
+		result.Access, result.Error = early.Access, early.Error
+		return nil, result, err
 	}
 	defer c.Close()
 	method := "agents.getSchedule"
@@ -57,8 +56,7 @@ func (s *Server) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in
 	}
 	err = c.Call(ctx, method, args, &result.ScheduleState)
 	if needsSteer(err) {
-		ask, a, err := s.askSteer(ctx, c, u, req, h)
-		return ask, AgentScheduleResult{Access: a.Access, ApproveURL: a.ApproveURL, Error: "Choose View and steer sessions for this machine to manage schedules."}, err
+		return nil, result, readOnlyOn(h)
 	}
 	var rpcErr *wire.Error
 	if errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
