@@ -625,6 +625,8 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		Decision  string              `json:"decision"`
 		Answers   map[string][]string `json:"answers"`
 		Feedback  string              `json:"feedback"`
+		// Via is set by a service answering for the person, so the record says it was not them.
+		Via string `json:"via"`
 	}
 	_ = json.Unmarshal(args, &a)
 	req, err := s.store.Request(ctx, a.RequestID)
@@ -653,6 +655,9 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	now := time.Now().UTC()
 	req.Status = RequestResolved
 	req.Resolution = &Resolution{Decision: a.Decision, Answers: a.Answers, Feedback: a.Feedback, By: "user", At: now}
+	if via := clipTitle(a.Via); via != "" {
+		req.Resolution.By, req.Resolution.Via = "delegate", via
+	}
 	w.Changes = append(w.Changes, req)
 	if item, err := s.store.Item(ctx, req.ItemID); err != nil {
 		return nil, err

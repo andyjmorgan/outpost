@@ -207,7 +207,7 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, work
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
   | 'turn.send'       { messageId, text, images?, delivery: 'auto' | 'steer' | 'queue' }
   | 'turn.interrupt'
-  | 'request.answer'  { requestId, decision?, answers?, feedback? }
+  | 'request.answer'  { requestId, decision?, answers?, feedback?, via? }  // via: the service answering for the person; recorded as resolution.by 'delegate'
   | 'task.stop'       { taskId }
 ```
 
