@@ -3,7 +3,7 @@ import { cn } from '../lib'
 import type { Item } from '../outpost/sessions'
 import { PHRASES } from './phrases'
 import { rankTools } from './rankTools'
-import { learnServerIcons, toolIcon } from './toolIcons'
+import { toolIcon } from './toolIcons'
 
 /** How far apart the overlapping chips sit; a chip is 18px across. */
 const STEP = 11
@@ -21,11 +21,8 @@ type Seen = { order: string[]; counts: Map<string, number>; failed: Set<string>;
  * another call to a tool hops its icon, and a tool turns red when a call to it fails. Nothing moves
  * on the first draw, so a finished run in the history sits still.
  */
-export function ToolStack({ items }: { items: Item[] }) {
-  const ranked = useMemo(() => {
-    learnServerIcons(items)
-    return rankTools(items, (i) => toolIcon(i)?.key ?? null)
-  }, [items])
+export function ToolStack({ items, serverIcons }: { items: Item[]; serverIcons?: Map<string, string> }) {
+  const ranked = useMemo(() => rankTools(items, (i) => toolIcon(i, serverIcons)?.key ?? null), [items, serverIcons])
   const box = useRef<HTMLSpanElement>(null)
   const chips = useRef(new Map<string, HTMLSpanElement>())
   const seen = useRef<Seen | null>(null)
@@ -146,7 +143,7 @@ export function ToolStack({ items }: { items: Item[] }) {
   return (
     <span ref={box} aria-hidden className="relative block h-[18px] shrink-0" style={{ width: CHIP + (ranked.length - 1) * STEP }}>
       {ranked.map((t, i) => {
-        const Icon = toolIcon(t.item)?.Icon ?? (() => null)
+        const Icon = toolIcon(t.item, serverIcons)?.Icon ?? (() => null)
         return (
           <span
             key={t.key}

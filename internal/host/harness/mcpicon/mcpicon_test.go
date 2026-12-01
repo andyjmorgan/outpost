@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
 func TestPickPrefersAVectorThenTheBitmapNearest32(t *testing.T) {
@@ -44,7 +46,11 @@ func TestFetchKeepsSmallImagesOnly(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	iconClient.Transport.(*http.Transport).TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
+	tr := iconClient.Transport.(*http.Transport)
+	was, wasPublic := tr.TLSClientConfig, public
+	t.Cleanup(func() { tr.TLSClientConfig, public, iconCache = was, wasPublic, sync.Map{} })
+	iconCache = sync.Map{}
+	tr.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
 	if got := Fetch(srv.URL + "/ok.svg"); got != "" {
 		t.Fatalf("a loopback address was fetched: %q", got)
 	}
@@ -83,5 +89,18 @@ func TestServersFetchOncePerServer(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("fetched %d times", calls.Load())
+	}
+}
+
+func TestAttachLeavesTheIconOffABodyTooBigToKeep(t *testing.T) {
+	small := map[string]any{"output": "ok"}
+	Attach(small, "data:image/png;base64,AA==")
+	if small["icon"] == nil {
+		t.Fatal("a small body lost its icon")
+	}
+	big := map[string]any{"output": strings.Repeat("x", session.MaxItemBody-10)}
+	Attach(big, "data:image/png;base64,"+strings.Repeat("A", 100))
+	if big["icon"] != nil {
+		t.Fatal("an icon pushed the body over the limit")
 	}
 }

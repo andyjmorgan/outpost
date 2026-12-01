@@ -839,8 +839,8 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent stri
 			server = parts[1]
 		}
 		tl.body = map[string]any{"name": name, "server": server, "input": in, "output": "", "isError": false}
-		if s, ok := server.(string); ok && t.Icons.Known(s) != "" {
-			tl.body["icon"] = t.Icons.Known(s)
+		if s, ok := server.(string); ok {
+			mcpicon.Attach(tl.body, t.Icons.Known(s))
 		}
 	}
 	t.tools[id] = tl
@@ -971,9 +971,7 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		}
 		_ = json.Unmarshal(structured, &r)
 		if server, _ := tl.body["server"].(string); r.Meta != nil {
-			if icon := t.Icons.Learn(server, r.Meta); icon != "" {
-				tl.body["icon"] = icon
-			}
+			mcpicon.Attach(tl.body, t.Icons.Learn(server, r.Meta))
 		}
 	}
 	return tl.event(status), true

@@ -5,6 +5,7 @@ import { usePreferences } from '../preferences'
 import type { Item, Request, Turn } from '../outpost/sessions'
 import { ItemControl, MachineImages, sameRow, TurnNote, type Ctx } from './controls'
 import { ToolStack, WorkPhrase } from './ToolStack'
+import { serverIconsOf } from './toolIcons'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
 // run down a rule, and in quiet mode each run is a single line until it is opened.
@@ -91,7 +92,7 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
         </span>
         <span className="min-w-0 flex-1 truncate">{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
         {failed > 0 && <span className="sr-only">{`, ${failed} failed`}</span>}
-        <ToolStack items={items} />
+        <ToolStack items={items} serverIcons={ctx.serverIcons} />
         <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
       </button>
       {phrases && <WorkPhrase live={live} turn={items[0].turnId} turnRunning={turnRunning} />}
@@ -150,6 +151,11 @@ export function Conversation({
     }
     return { blocks, kids }
   }, [items, requests])
+  // Rebuilt only when an icon arrives or changes, so rows do not redraw on every update.
+  const found = serverIconsOf(items)
+  const iconSig = [...found].map(([s, i]) => s + '=' + i).join(',')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const serverIcons = useMemo(() => found, [iconSig])
   const ctx = useMemo<Ctx>(
     () => ({
       children: (id) => kids.get(id) ?? [],
@@ -162,8 +168,9 @@ export function Conversation({
       pinned,
       queued: (item) => !!item.turnId && turns.get(item.turnId)?.status === 'queued',
       onQueued,
+      serverIcons,
     }),
-    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued],
+    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons],
   )
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)

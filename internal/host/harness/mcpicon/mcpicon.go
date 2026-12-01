@@ -19,9 +19,11 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
-const iconMax = 64 << 10
+const iconMax = 24 << 10
 
 var (
 	// The address comes from a tool server, so the host only goes to public addresses, over
@@ -137,6 +139,18 @@ func Fetch(src string) string {
 	}
 	uri = "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(b)
 	return uri
+}
+
+// Attach puts the icon on a tool step's body unless that would make the body too big to keep:
+// a picture is never worth losing the step's input and output for.
+func Attach(body map[string]any, icon string) {
+	if icon == "" {
+		return
+	}
+	body["icon"] = icon
+	if b, err := json.Marshal(body); err != nil || len(b) > session.MaxItemBody {
+		delete(body, "icon")
+	}
 }
 
 // Servers remembers each server's icon for one session, so a server's later steps show it. The

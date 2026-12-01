@@ -71,20 +71,21 @@ function picture(src: string): IconComponent {
   return p
 }
 
-// Each tool server's icon, from any step that carried it: the host passes an icon on from the
-// steps after it first saw it, so a server's earlier steps learn it here.
-const serverIcons = new Map<string, string>()
-
-/** Notes the server icons the steps carry, so steps without one still draw their server's. */
-export function learnServerIcons(items: Item[]) {
+/**
+ * Each tool server's icon in one conversation, from any step that carried it. The host passes a
+ * server's icon on only once it has fetched it, so the server's earlier steps learn it from here.
+ */
+export function serverIconsOf(items: Item[]): Map<string, string> {
+  const icons = new Map<string, string>()
   for (const i of items) {
     const b = i.body ?? {}
-    if (i.type === 'tool' && typeof b.server === 'string' && typeof b.icon === 'string' && b.icon.startsWith('data:image/')) serverIcons.set(b.server, b.icon)
+    if (i.type === 'tool' && typeof b.server === 'string' && typeof b.icon === 'string' && b.icon.startsWith('data:image/')) icons.set(b.server, b.icon)
   }
+  return icons
 }
 
 /** The picture for a step that uses a tool, or null for a step that does not. */
-export function toolIcon(item: Item): ToolIcon | null {
+export function toolIcon(item: Item, serverIcons?: Map<string, string>): ToolIcon | null {
   const b = item.body ?? {}
   switch (item.type) {
     case 'command': {
@@ -97,7 +98,7 @@ export function toolIcon(item: Item): ToolIcon | null {
       return { key: 'globe', Icon: Globe }
     case 'tool': {
       // A tool server's own icon, passed on by the host as a data URI; never fetched from elsewhere.
-      const icon = typeof b.icon === 'string' && b.icon.startsWith('data:image/') ? b.icon : typeof b.server === 'string' ? serverIcons.get(b.server) : undefined
+      const icon = typeof b.icon === 'string' && b.icon.startsWith('data:image/') ? b.icon : typeof b.server === 'string' ? serverIcons?.get(b.server) : undefined
       if (icon) return { key: 'mcp:' + (b.server ?? icon), Icon: picture(icon) }
       return { key: 'tool', Icon: Wrench }
     }

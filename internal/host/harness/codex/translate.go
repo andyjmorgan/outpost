@@ -853,9 +853,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 			if it.Result != nil && it.Result.Meta != nil {
 				icon = t.Icons.Learn(it.Server, it.Result.Meta)
 			}
-			if icon != "" {
-				body["icon"] = icon
-			}
+			mcpicon.Attach(body, icon)
 		}
 		return emit("tool", status, body)
 	case "webSearch":
