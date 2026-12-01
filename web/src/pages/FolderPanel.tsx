@@ -122,11 +122,13 @@ export function FolderPanel({
   };
   const { dirs, load } = useHostFs(conn);
   const [path, setPath] = useState(initial);
-  // Where the tree is rooted: the home folder, or a parent of it after "Up".
+  // Browsing starts in the supplied folder; the picker keeps its wider view.
   const [base, setBase] = useState(() =>
-    home && (initial === home || initial.startsWith(home + "/"))
-      ? home
-      : parentPath(initial),
+    browsing
+      ? initial
+      : home && (initial === home || initial.startsWith(home + "/"))
+        ? home
+        : parentPath(initial),
   );
   // Dot-files are shown from the start: on a development machine they are half of what matters.
   const [showHidden, setShowHidden] = useState(true);
