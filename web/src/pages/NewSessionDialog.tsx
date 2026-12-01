@@ -209,7 +209,13 @@ export function NewSessionDialog({
         const conn = await connect(hostId);
         const info = await conn.call<HostInfo>("host.info");
         if (!live) return;
-        off = conn.onClose(() => live && setLinkTry((n) => n + 1));
+        off = conn.onClose(() => {
+          if (!live) return;
+          // The folder panel reads through this channel: it closes with it rather than coming
+          // back by itself on the next one.
+          setBrowsing(false);
+          setLinkTry((n) => n + 1);
+        });
         setLink({ hostId, conn, info });
         setError(null);
         setPath((p) => p || (lastFolder(hostId) ?? info.host.home ?? "/"));

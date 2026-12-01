@@ -318,19 +318,19 @@ for (const engine of engines) {
 
     // The new-session dialog left open over a dropped connection picks up the next one, rather
     // than failing on the dead one for as long as it stays open.
+    await fp.goto(base + '/activity')
     await fp.getByRole('button', { name: 'New session' }).click()
     const folderButton = fp.getByRole('button', { name: 'Folder', exact: true })
-    await fp.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes('Folder') && !b.disabled))
+    await fp.waitForFunction(() => document.querySelector('button[aria-label="Folder"]')?.disabled === false)
     await folderButton.click()
     const choose = fp.getByRole('heading', { name: 'Choose a folder' })
     await choose.waitFor()
     gate.cut = { min: 0, forward: false }
     await fp.getByRole('button', { name: 'Refresh' }).click()
-    await fp.getByRole('dialog').filter({ has: choose }).getByRole('button', { name: 'Close' }).click()
-    await choose.waitFor({ state: 'hidden' })
+    // The panel goes with the channel it was reading through.
+    await choose.waitFor({ state: 'hidden', timeout: 15000 })
     gate.down = false
-    await fp.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes('Folder') && !b.disabled))
-    await fp.waitForTimeout(3000)
+    await fp.waitForFunction(() => document.querySelector('button[aria-label="Folder"]')?.disabled === false, null, { timeout: 30000 })
     await folderButton.click()
     await fp.getByLabel('Folder path').fill(home)
     await fp.getByRole('treeitem', { name: 'work', exact: true }).waitFor({ timeout: 30000 })
