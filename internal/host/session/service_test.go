@@ -24,6 +24,8 @@ type fake struct {
 	effortAtStart bool
 	// steerErr is what Steer returns.
 	steerErr error
+	// queueFirst is Capabilities.QueueFirst.
+	queueFirst bool
 }
 
 func (f *fake) gate(kind string) chan struct{} {
@@ -49,7 +51,7 @@ func (f *fake) wait(kind string) {
 
 func (f *fake) Harness() string { return "fake" }
 func (f *fake) Capabilities() Capabilities {
-	return Capabilities{Steer: f.steer, Fork: f.fork, EffortAtStart: f.effortAtStart}
+	return Capabilities{Steer: f.steer, QueueFirst: f.queueFirst, Fork: f.fork, EffortAtStart: f.effortAtStart}
 }
 func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
 	rt := &fakeRuntime{events: make(chan AdapterEvent, 64), session: s, owner: f}
@@ -364,6 +366,112 @@ func TestAMessageDuringATurnQueuesOrSteers(t *testing.T) {
 	}
 	if turns, _ := r.store.Turns(r.ctx, id); len(turns) != 1 {
 		t.Fatalf("a steer made a new turn")
+	}
+}
+
+// A harness that queues first still steers a queued message in when asked, and a queued message
+// can be taken back before it goes.
+func TestAQueuedMessageCanBeSentNowOrRemoved(t *testing.T) {
+	r := newRig(t, true)
+	r.fake.queueFirst = true
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "turn.send", map[string]any{"messageId": "m-two", "text": "two"}))
+	r.must(r.cmd(id, "turn.send", map[string]any{"messageId": "m-three", "text": "three"}))
+	r.must(r.cmd(id, "turn.send", map[string]any{"messageId": "m-four", "text": "four"}))
+	if calls := rt.Calls(); len(calls) != 1 {
+		t.Fatalf("a harness that queues first steered on its own: %v", calls)
+	}
+	if turns, _ := r.store.Turns(r.ctx, id); len(turns) != 4 {
+		t.Fatalf("want three queued turns behind the first, got %d turns", len(turns))
+	}
+
+	// Send now: into the running turn, and its queued turn is gone.
+	r.must(r.cmd(id, "message.send_now", map[string]any{"messageId": "m-three"}))
+	rt = r.untilCalls(2)
+	if got := rt.Calls()[1]; got != "steer:three" {
+		t.Fatalf("send now went as %q", got)
+	}
+	sess, _ := r.store.Session(r.ctx, id)
+	item, _ := r.store.Item(r.ctx, "m-three")
+	if item == nil || item.TurnID != *sess.ActiveTurnID || !strings.Contains(string(item.Body), `"intent":"steer"`) {
+		t.Fatalf("the sent message is not in the running turn: %+v", item)
+	}
+
+	// Remove: the message and its turn are gone.
+	r.must(r.cmd(id, "message.remove", map[string]any{"messageId": "m-two"}))
+	if item, _ := r.store.Item(r.ctx, "m-two"); item != nil {
+		t.Fatalf("a removed message is still there")
+	}
+	if turns, _ := r.store.Turns(r.ctx, id); len(turns) != 2 {
+		t.Fatalf("want the running turn and one queued, got %d turns", len(turns))
+	}
+
+	// Neither can be done again, nor to a message that was never queued.
+	for _, c := range []struct{ op, msg, want string }{
+		{"message.send_now", "m-three", "conflict"},
+		{"message.remove", "m-three", "conflict"},
+		{"message.remove", "m-two", "not_found"},
+		{"message.send_now", "nope", "not_found"},
+	} {
+		if _, err := r.cmd(id, c.op, map[string]any{"messageId": c.msg}); code(err) != c.want {
+			t.Fatalf("%s %s: %v, want %s", c.op, c.msg, err, c.want)
+		}
+	}
+
+	// What is left still goes in order when the turn ends.
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	rt = r.untilCalls(3)
+	if got := rt.Calls()[2]; got != "start:four" {
+		t.Fatalf("the remaining queued message went as %q", got)
+	}
+}
+
+// A turn that ends without taking in a steer: the harness answers it next by itself, so it gets
+// that turn, and the queue waits behind it rather than being sent into the middle of it.
+func TestAMissedSteerGetsTheNextTurn(t *testing.T) {
+	r := newRig(t, true)
+	r.fake.queueFirst = true
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "turn.send", map[string]any{"messageId": "m-steer", "text": "steer", "delivery": "steer"}))
+	r.must(r.cmd(id, "turn.send", map[string]any{"messageId": "m-queued", "text": "queued"}))
+	r.untilCalls(2)
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted, Steered: []string{"m-steer"}}
+	s := r.until(id, "the steer's turn", func(s *Session) bool { return s.Status == StatusStarting })
+	turn, _ := r.store.Turn(r.ctx, *s.ActiveTurnID)
+	item, _ := r.store.Item(r.ctx, "m-steer")
+	if turn == nil || turn.Trigger != "steer" || item.TurnID != turn.ID {
+		t.Fatalf("the steer's turn: %+v, its message in %s", turn, item.TurnID)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if calls := rt.Calls(); len(calls) != 2 {
+		t.Fatalf("something was sent into the steer's turn: %v", calls)
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	if got := r.untilCalls(3).Calls()[2]; got != "start:queued" {
+		t.Fatalf("after the steer's turn, %q went", got)
+	}
+}
+
+// A harness that cannot steer leaves a queued message where it is while a turn runs.
+func TestSendNowWithoutSteeringWaits(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "turn.send", map[string]any{"messageId": "m-two", "text": "two"}))
+	if _, err := r.cmd(id, "message.send_now", map[string]any{"messageId": "m-two"}); code(err) != "conflict" {
+		t.Fatalf("send now without steering: %v", err)
+	}
+	if turns, _ := r.store.Turns(r.ctx, id); len(turns) != 2 || turns[1].Status != TurnQueued {
+		t.Fatalf("the queued message moved")
 	}
 }
 

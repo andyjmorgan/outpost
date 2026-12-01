@@ -3,6 +3,7 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,6 +191,52 @@ func TestAnInterruptAlwaysEndsTheTurn(t *testing.T) {
 		t.Fatalf("%d processes after an interrupt", n)
 	}
 	r.cmd(id, "session.delete", nil)
+}
+
+// A message queued behind a running turn is steered into it when sent now: one turn, the message
+// in it once, and the CLI told it is a steer.
+func TestSendingAQueuedMessageNowSteersIt(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_steer"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": filepath.Join(filepath.Dir(r.log), "work"), "prompt": "hang"})
+	r.until(id, "the reply to arrive", func(s *session.Session) bool {
+		items, _ := r.store.Items(r.ctx, id, 0, 10)
+		return s.Status == session.StatusRunning && len(items) == 2 && items[1].Status == session.ItemCompleted
+	})
+	msg := "aaaaaaaa-2222-4333-8444-555555555555"
+	r.cmd(id, "turn.send", map[string]any{"messageId": msg, "text": "also this"})
+	if turns, _ := r.store.Turns(r.ctx, id); len(turns) != 2 || turns[1].Status != session.TurnQueued {
+		t.Fatalf("a message during a turn did not queue")
+	}
+	r.cmd(id, "message.send_now", map[string]any{"messageId": msg})
+	r.until(id, "the steer to be delivered", func(s *session.Session) bool {
+		item, _ := r.store.Item(r.ctx, msg)
+		return item != nil && item.TurnID == *s.ActiveTurnID && item.Status == session.ItemCompleted
+	})
+	time.Sleep(100 * time.Millisecond) // the echo has come back by now
+	turns, _ := r.store.Turns(r.ctx, id)
+	items, _ := r.store.Items(r.ctx, id, 0, 50)
+	var users int
+	for _, it := range items {
+		if it.Type == "user_message" {
+			users++
+		}
+	}
+	if len(turns) != 1 || users != 2 {
+		t.Fatalf("%d turns and %d user messages after a steer", len(turns), users)
+	}
+	r.cmd(id, "turn.interrupt", nil)
+	r.until(id, "the turn to end", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+}
+
+// With no turn to steer into, a steer is refused as one that missed its turn, so the service
+// queues it rather than the CLI starting a turn nobody expects.
+func TestASteerWithNoTurnIsRefused(t *testing.T) {
+	rt := &runtime{tr: NewTranslator()}
+	var ended interface{ TurnEnded() bool }
+	if err := rt.Steer(session.TurnInput{Text: "late"}); !errors.As(err, &ended) || !ended.TurnEnded() {
+		t.Fatalf("steer with no turn: %v", err)
+	}
 }
 
 func toStrings(v any) []string {

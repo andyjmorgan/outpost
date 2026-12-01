@@ -229,6 +229,7 @@ export function SessionPage() {
     },
     [hostId, sessionId],
   )
+  const onQueued = useCallback((messageId: string, op: 'message.send_now' | 'message.remove') => run(op, { messageId }), [run])
   // The card that asked waits on this: refused or lost, it offers the choice again.
   const onAnswer = useCallback(
     (requestId: string, a: Answer) =>
@@ -492,7 +493,7 @@ export function SessionPage() {
               </Link>
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={onQueued} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && (

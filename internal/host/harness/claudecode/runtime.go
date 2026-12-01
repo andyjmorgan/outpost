@@ -48,13 +48,14 @@ type Adapter struct {
 
 func (a *Adapter) Harness() string { return session.HarnessClaude }
 
-// Capabilities: a message during a turn waits for it to end. The CLI has a queue-jump form
-// (priority "next") that Claude Desktop uses, but it is unverified here, so Steer stays off.
+// Capabilities: a message during a turn waits for it to end unless it is steered in on purpose.
+// Steering is the CLI's queue-jump form (priority "next", as Claude Desktop sends it): the CLI
+// reads the message at its next step, inside the same turn, and the turn ends with one result.
 //
 // Fork: `--resume <id> --fork-session` copies a conversation into a new one. It takes the whole
 // conversation; the CLI's `--help` offers no way to stop at an earlier point.
 func (a *Adapter) Capabilities() session.Capabilities {
-	return session.Capabilities{EffortAtStart: true, Fork: session.ForkLatest} // --effort is a launch flag
+	return session.Capabilities{Steer: true, QueueFirst: true, EffortAtStart: true, Fork: session.ForkLatest} // --effort is a launch flag
 }
 
 // These would let the CLI use a key from the environment instead of the machine's own sign-in.
@@ -361,6 +362,16 @@ func (rt *runtime) read(stdout io.Reader) {
 			for _, reply := range res.Replies {
 				_ = rt.write(reply)
 			}
+			if res.Interrupt {
+				// Written now, before another line is read, so it reaches the CLI while it is still
+				// on the turn it is for and not on a prompt queued behind it. Its answer is not
+				// waited for (that would stall this reader, which reads it).
+				rt.mu.Lock()
+				rt.nextReq++
+				id := fmt.Sprintf("req_%d_%s", rt.nextReq, newUUID()[:8])
+				rt.mu.Unlock()
+				_ = rt.write(ControlRequest(id, map[string]any{"subtype": "interrupt"}))
+			}
 			// The CLI names the conversation around the edges of a turn. The name is passed on
 			// before the turn's end, so a client never sees a finished turn with a stale title.
 			for _, e := range res.Events {
@@ -461,14 +472,41 @@ func (rt *runtime) prompt(in session.TurnInput, priority string) error {
 	rt.mu.Lock()
 	if priority == "" {
 		rt.tr.Prompted(id) // a prompt of its own: the CLI will answer it with a result
+	} else if rt.tr.Current() == "" {
+		// Nothing to steer into: the CLI would make the message a turn of its own, which the
+		// service would not know was coming. The service queues it instead.
+		rt.mu.Unlock()
+		return &TurnEndedError{Reason: "no turn is running"}
+	} else if rt.tr.Ended() != in.TurnsEnded {
+		// The turn the service meant has ended here, and it has not heard yet: the message
+		// would land in a turn it does not know of.
+		rt.mu.Unlock()
+		return &TurnEndedError{Reason: "the turn it was meant for has ended"}
+	} else {
+		rt.tr.Steered(id, in.MessageID) // the turn's result says if it was never taken in
 	}
 	native := rt.nativeID
 	rt.mu.Unlock()
 	return rt.write(UserLine(native, id, in.Text, images, priority))
 }
 
+// TurnEndedError is what Steer returns when there is no turn to add the message to. The message
+// was not delivered; the service makes it a turn of its own.
+type TurnEndedError struct{ Reason string }
+
+func (e *TurnEndedError) Error() string {
+	return "the turn had already ended, so the message was not added to it (" + e.Reason + ")"
+}
+
+// TurnEnded marks the error for a caller that cannot name this package's types.
+func (e *TurnEndedError) TurnEnded() bool { return true }
+
 func (rt *runtime) StartTurn(in session.TurnInput) error { return rt.prompt(in, "") }
-func (rt *runtime) Steer(in session.TurnInput) error     { return rt.prompt(in, "next") }
+
+// Steer adds a message to the turn in progress. A turn the CLI has just finished, whose result
+// is not read yet, still counts as in progress; the CLI then answers the message in a turn of
+// its own, which the turn's end reports (AdapterEvent.Steered) so the service makes a turn for it.
+func (rt *runtime) Steer(in session.TurnInput) error { return rt.prompt(in, "next") }
 
 // Interrupt asks the CLI to stop. It usually ends the turn with a result; when it says nothing
 // more, the turn is ended here so the session is never left running. That fallback is for the

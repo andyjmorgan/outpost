@@ -17,7 +17,7 @@ import { SESSION_STATUS } from './SessionPage'
 
 // Every reply here shows the fork button, so it is seen beside copy; in a session it is only
 // offered where the agent can branch.
-const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {}, loopback: async () => 200, fork: () => () => {} }
+const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {}, loopback: async () => 200, fork: () => () => {}, queued: (i) => i.body?.intent === 'queued', onQueued: () => {} }
 
 let n = 0
 const item = (type: string, status: ItemStatus, body: unknown, parentItemId: string | null = null): Item => ({ id: `g${n++}`, type, status, body, parentItemId })

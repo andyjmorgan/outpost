@@ -94,6 +94,7 @@ export function Conversation({
   loopback,
   fork,
   pinned,
+  onQueued,
 }: {
   items: Item[]
   turns: Map<string, Turn>
@@ -106,6 +107,7 @@ export function Conversation({
   loopback?: (port: number, pathAndQuery: string) => Promise<number>
   fork?: Ctx['fork']
   pinned?: string
+  onQueued?: Ctx['onQueued']
 }) {
   const { blocks, kids } = useMemo(() => {
     const ids = new Set(items.map((i) => i.id))
@@ -126,7 +128,21 @@ export function Conversation({
     }
     return { blocks, kids }
   }, [items, requests])
-  const ctx = useMemo<Ctx>(() => ({ children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback, fork, pinned }), [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned])
+  const ctx = useMemo<Ctx>(
+    () => ({
+      children: (id) => kids.get(id) ?? [],
+      request: (id) => requests.get(id),
+      canSteer,
+      onAnswer,
+      image,
+      loopback,
+      fork,
+      pinned,
+      queued: (item) => !!item.turnId && turns.get(item.turnId)?.status === 'queued',
+      onQueued,
+    }),
+    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued],
+  )
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)
   return (

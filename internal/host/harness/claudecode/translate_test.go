@@ -578,3 +578,139 @@ func TestACompactionShowsWhileItRuns(t *testing.T) {
 		t.Fatalf("a boundary alone: %+v", lone)
 	}
 }
+
+// A steer the CLI takes up inside the turn ends nothing. Steers it has not taken up when the turn
+// ends are answered together in one more turn: the end says which, and that turn is the next
+// prompt, so its result never ends the prompt sent after it.
+func TestASteerTheTurnMissedIsReported(t *testing.T) {
+	ended := func(res Result) (n int, steered []string) {
+		for _, e := range res.Events {
+			if e.Kind == session.EventTurnEnded {
+				n++
+				steered = append(steered, e.Steered...)
+			}
+		}
+		return
+	}
+	say := func(tr *Translator, id string) Result {
+		return tr.Line([]byte(`{"type":"assistant","message":{"id":"` + id + `","content":[{"type":"text","text":"ok"}]}}`))
+	}
+	echo := func(tr *Translator, uuid string) {
+		tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"` + uuid + `","message":{"role":"user","content":"x"}}`))
+	}
+	result := []byte(`{"type":"result","subtype":"success","is_error":false}`)
+
+	// In time: one turn, one end, nothing missed.
+	tr := NewTranslator()
+	tr.Prompted("a")
+	echo(tr, "a")
+	say(tr, "m1")
+	tr.Steered("b", "msg-b")
+	echo(tr, "b")
+	if n, missed := ended(tr.Line(result)); n != 1 || missed != nil || tr.Current() != "" {
+		t.Fatalf("an in-time steer: %d ends, missed %v, current %q", n, missed, tr.Current())
+	}
+
+	// Two missed, and a queued prompt sent after the end: the steers' turn comes first and ends
+	// on its own result; the queued prompt's turn ends on the next.
+	tr = NewTranslator()
+	tr.Prompted("a")
+	echo(tr, "a")
+	say(tr, "m1")
+	tr.Steered("b", "msg-b")
+	tr.Steered("c", "msg-c")
+	if n, missed := ended(tr.Line(result)); n != 1 || strings.Join(missed, ",") != "msg-b,msg-c" {
+		t.Fatalf("the first turn: %d ends, missed %v", n, missed)
+	}
+	tr.Prompted("d")
+	echo(tr, "b")
+	echo(tr, "c")
+	if !strings.HasPrefix(tr.Current(), "steers:") {
+		t.Fatalf("the missed steers are not the turn under way: %q", tr.Current())
+	}
+	say(tr, "m2")
+	if n, _ := ended(tr.Line(result)); n != 1 || tr.Current() != "d" {
+		t.Fatalf("the steers' result: %d ends, current %q", n, tr.Current())
+	}
+	echo(tr, "d")
+	say(tr, "m3")
+	if n, _ := ended(tr.Line(result)); n != 1 || tr.Current() != "" {
+		t.Fatalf("the queued prompt's result: %d ends, current %q", n, tr.Current())
+	}
+}
+
+// Steers the CLI answers over two more turns rather than one: each turn's end reports the ones
+// still to come, so the second is a turn of its own too.
+func TestSteersSpreadOverTwoTurnsAreEachReported(t *testing.T) {
+	tr := NewTranslator()
+	result := []byte(`{"type":"result","subtype":"success","is_error":false}`)
+	echo := func(uuid string) Result {
+		return tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"` + uuid + `","message":{"role":"user","content":"x"}}`))
+	}
+	missed := func(res Result) []string {
+		for _, e := range res.Events {
+			if e.Kind == session.EventTurnEnded {
+				return e.Steered
+			}
+		}
+		return nil
+	}
+	tr.Prompted("a")
+	echo("a")
+	tr.Steered("b", "msg-b")
+	tr.Steered("c", "msg-c")
+	if got := missed(tr.Line(result)); strings.Join(got, ",") != "msg-b,msg-c" {
+		t.Fatalf("after the first turn: %v", got)
+	}
+	echo("b")
+	if got := missed(tr.Line(result)); strings.Join(got, ",") != "msg-c" {
+		t.Fatalf("after b's turn: %v", got)
+	}
+	echo("c")
+	if got := missed(tr.Line(result)); got != nil || tr.Current() != "" {
+		t.Fatalf("after c's turn: %v, current %q", got, tr.Current())
+	}
+}
+
+// A stopped turn's left-over steers start a turn of their own in the CLI: it is stopped too, and
+// what it says is not shown.
+func TestAStoppedTurnsSteersAreStoppedToo(t *testing.T) {
+	tr := NewTranslator()
+	tr.Prompted("a")
+	tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"a","message":{"role":"user","content":"x"}}`))
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"working"}]}}`))
+	tr.Steered("b", "msg-b")
+	tr.Interrupting()
+	if _, ok := tr.Abandon(tr.Current()); !ok {
+		t.Fatal("the turn was not abandoned")
+	}
+	tr.Line([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true}`)) // the stopped turn's late result
+	res := tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"b","message":{"role":"user","content":"x"}}`))
+	if !res.Interrupt {
+		t.Fatal("the left-over steers' turn was not stopped")
+	}
+	if res := tr.Line([]byte(`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"hidden"}]}}`)); len(res.Events) != 0 {
+		t.Fatalf("its output was shown: %+v", res.Events)
+	}
+	tr.Line([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true}`))
+	if tr.Current() != "" {
+		t.Fatalf("something is still running: %q", tr.Current())
+	}
+}
+
+// Stopped in time, the turn ends as interrupted, and a steer it never took in is stopped with it
+// rather than given a turn of its own.
+func TestAnInterruptedTurnsSteersAreNotRestarted(t *testing.T) {
+	tr := NewTranslator()
+	tr.Prompted("a")
+	tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"a","message":{"role":"user","content":"x"}}`))
+	tr.Steered("b", "msg-b")
+	tr.Interrupting()
+	res := tr.Line([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true}`))
+	if len(res.Events) != 1 || res.Events[0].Status != session.TurnInterrupted || res.Events[0].Steered != nil {
+		t.Fatalf("the stopped turn's end: %+v", res.Events)
+	}
+	if res := tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"b","message":{"role":"user","content":"x"}}`)); !res.Interrupt {
+		t.Fatal("the steer's own turn was not stopped")
+	}
+}

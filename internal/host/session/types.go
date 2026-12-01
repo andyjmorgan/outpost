@@ -73,6 +73,7 @@ const (
 	EventSessionUpdated = "session.updated"
 	EventSessionRemoved = "session.removed"
 	EventTurnUpdated    = "turn.updated"
+	EventTurnRemoved    = "turn.removed"
 	EventItemUpdated    = "item.updated"
 	EventRequestUpdated = "request.updated"
 )
