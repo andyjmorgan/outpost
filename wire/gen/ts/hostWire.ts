@@ -5,7 +5,7 @@ export interface HostHelloParams {
      */
     arch: string;
     /**
-     * Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method plus host.ping, host.auth and stream.*.
+     * Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method, the channel's own host.info, auth.token, grants.list and mcp.set, and stream.*.
      */
     capabilities: string[];
     claude?:      ToolVersion;

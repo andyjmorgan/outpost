@@ -915,7 +915,7 @@
           "home": { "type": "string" },
           "agentVersion": { "type": "string" },
           "protocol": { "type": "integer", "description": "Wire protocol version (1)." },
-          "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method plus host.ping, host.auth and stream.*." },
+          "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method, the channel's own host.info, auth.token, grants.list and mcp.set, and stream.*." },
           "codex": { "$ref": "#/components/schemas/ToolVersion" },
           "claude": { "$ref": "#/components/schemas/ToolVersion" },
           "python": { "$ref": "#/components/schemas/ToolVersion" }
