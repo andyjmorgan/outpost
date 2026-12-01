@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { Container, Eye, FilePen, FolderSearch, Globe, Package, SquareTerminal, TextSearch, Wrench } from 'lucide-react'
+import { Clock, Container, Eye, FilePen, FolderSearch, Globe, Package, SquareTerminal, TextSearch, Wrench } from 'lucide-react'
 import { siGit, siGithub, siGo, siPython } from 'simple-icons'
 import type { Item } from '../outpost/sessions'
 
@@ -37,6 +37,7 @@ const PROGRAMS: [RegExp, ToolIcon][] = [
   [/^(npm|npx|node|pnpm|yarn|bun|bunx)$/, { key: 'package', Icon: Package }],
   [/^(docker|kubectl|helm|podman)$/, { key: 'container', Icon: Container }],
   [/^(curl|wget)$/, WEB],
+  [/^(sleep|until|while|wait|watch)$/, { key: 'wait', Icon: Clock }],
   [/^go$/, { key: 'go', Icon: Go }],
 ]
 const TERMINAL: ToolIcon = { key: 'terminal', Icon: SquareTerminal }

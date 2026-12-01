@@ -287,6 +287,7 @@ const ICON_SAMPLES: [string, Item][] = [
   ['WebFetch · curl · wget · web search', sample('command', { command: 'curl -s x' })],
   ['Read · cat · head · tail', sample('command', { command: 'cat x' })],
   ['Glob · ls · find · tree', sample('command', { command: 'ls -la' })],
+  ['sleep · until · while', sample('command', { command: 'sleep 5' })],
   ['other commands', sample('command', { command: 'make' })],
   ['file change', sample('file_change', { changes: [] })],
   ['MCP server icon', sample('tool', { name: 'mcp__obsidian__list', server: 'obsidian', icon: GEM })],
