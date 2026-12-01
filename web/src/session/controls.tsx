@@ -3,7 +3,8 @@
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
 import { Diagram } from './Diagram'
-import { Children, createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { parseDiff } from './diff'
+import { Children, createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
@@ -391,23 +392,58 @@ function Step({
   )
 }
 
-export function Diff({ text }: { text: string }) {
+const ROW_TONE = {
+  added: 'border-success bg-success/10 text-success-strong',
+  removed: 'border-danger bg-danger/10 text-danger-strong',
+  context: 'border-transparent',
+} as const
+
+/**
+ * A unified diff drawn as lines: old and new line numbers in the gutter, an edge marking what was
+ * added or removed, and the words that changed within an edited line.
+ */
+export function Diff({ text, whole, className }: { text: string; whole?: 'added' | 'removed'; className?: string }) {
+  const rows = useMemo(() => parseDiff(text, whole), [text, whole])
+  const digits = rows.reduce((d, r) => (r.kind === 'context' || r.kind === 'added' || r.kind === 'removed' ? Math.max(d, String(r.old ?? '').length, String(r.new ?? '').length) : d), 0)
+  const gutter = digits > 0
+  const num = (n: number | undefined) => (
+    <span className="shrink-0 select-none pr-1.5 text-right text-faint-foreground/80" style={{ width: `${digits + 1}ch` }}>
+      {n ?? ''}
+    </span>
+  )
   return (
-    <pre className="max-h-80 overflow-auto rounded-md bg-code py-1.5 font-mono text-[11.5px] leading-[1.5] text-code-foreground">
-      {text.split('\n').map((line, i) => (
-        <div
-          key={i}
-          className={cn(
-            'px-2.5 whitespace-pre-wrap break-words',
-            line.startsWith('@@') && 'text-info',
-            line.startsWith('+') && 'bg-success/10 text-success-strong',
-            line.startsWith('-') && 'bg-danger/10 text-danger-strong',
-          )}
-        >
-          {line || ' '}
-        </div>
-      ))}
-    </pre>
+    <div data-testid="diff" className={cn('max-h-80 overflow-auto rounded-md bg-code py-1 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>
+      {rows.map((r, i) => {
+        if (r.kind === 'hunk')
+          return (
+            <div key={i} className={cn('truncate bg-info/10 px-2.5 py-0.5 font-sans text-[11px] text-info', i > 0 && 'mt-1', i < rows.length - 1 && 'mb-1')}>
+              ⋯{r.line !== undefined && <> line {r.line}</>}
+              {r.context && <>{r.line !== undefined ? ' · ' : ' '}<span className="font-mono">{r.context}</span></>}
+            </div>
+          )
+        if (r.kind === 'note')
+          return (
+            <div key={i} className="px-2.5 font-sans text-[11px] italic text-faint-foreground">
+              {r.text}
+            </div>
+          )
+        const strong = r.kind === 'added' ? 'rounded-[2px] bg-success/30' : 'rounded-[2px] bg-danger/30'
+        return (
+          <div key={i} className={cn('flex border-l-2 pr-2.5', ROW_TONE[r.kind], !gutter && 'pl-2')}>
+            {gutter && (
+              <>
+                {num(r.old)}
+                {num(r.new)}
+              </>
+            )}
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+              {r.kind !== 'context' && <span className="sr-only">{r.kind === 'added' ? 'Added: ' : 'Removed: '}</span>}
+              {r.segments ? r.segments.map((s, k) => (s.changed ? <span key={k} className={strong}>{s.text}</span> : s.text)) : r.text || ' '}
+            </span>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -535,7 +571,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
                   {c.path}
                 </p>
               )}
-              {c.diff ? <Diff text={c.diff.replace(/\n$/, '')} /> : item.status === 'completed' && <p className="text-xs text-faint-foreground">No diff was recorded.</p>}
+              {c.diff ? <Diff text={c.diff.replace(/\n$/, '')} whole={c.kind === 'add' ? 'added' : c.kind === 'delete' ? 'removed' : undefined} /> : item.status === 'completed' && <p className="text-xs text-faint-foreground">No diff was recorded.</p>}
             </div>
           ))}
           {b.error && <p className="whitespace-pre-wrap text-xs text-danger">{str(b.error)}</p>}
