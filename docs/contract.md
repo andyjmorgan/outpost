@@ -45,9 +45,12 @@ Ids are time-ordered (UUIDv7) so they sort and page without a second index.
 ### Named agent definitions
 
 A named agent has one permanent session on its home machine. On the encrypted host
-connection, `agents.saveProfile` accepts `id`, `name`, `job`, `iconUrl`, `harness` and
-`prompt`. The browser generates the ID once at creation. The host starts the chat in
-the user's home directory with Ask permissions. It returns the session, including
+connection, `agents.saveProfile` accepts `id`, `name`, `job`, `iconUrl`, `harness`,
+`prompt` and the optional session settings `mode`, `plan` and `model`. An empty model
+selects the harness default. Omitted settings keep their current values on edit.
+The browser generates the ID once at creation and offers the account's default permissions.
+The host starts the chat in the user's home directory, using Ask when no mode was supplied.
+It returns the session, including
 `agent: { job, iconUrl, revision }`. Agents appear in the existing session watch.
 The name is the session title. Renaming through the profile editor preserves the chat ID.
 

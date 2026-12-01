@@ -8,10 +8,9 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
-import { AgentIcon } from '../agents/AgentIcon'
 import { AgentProfileDialog } from '../agents/AgentProfileDialog'
 import { readProfile, saveProfile } from '../agents/profiles'
-import { HarnessIcon } from '../components/HarnessIcon'
+import { HarnessIcon, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, forkName, forkPoints, refusal, SessionView, type Answer, type Item, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
@@ -119,9 +118,10 @@ export function SessionPage() {
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof readProfile>> | null>(null)
   const [openingProfile, setOpeningProfile] = useState(false)
   const editProfile = async () => {
+    if (!session) return
     setOpeningProfile(true)
     try {
-      setProfile(await readProfile(hostId, sessionId))
+      setProfile(await readProfile(hostId, session))
     } catch (e) {
       toast.error(refusal(e))
     } finally {
@@ -397,7 +397,7 @@ export function SessionPage() {
           <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
             <ChevronLeft className="size-4" />
           </Link>
-          {session?.agent && <AgentIcon name={sessionTitle(session)} iconUrl={session.agent.iconUrl} />}
+          {session?.agent && <SessionIcon session={session} size="inline" working={session.status === 'starting' || session.status === 'running'} />}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
             {session && (
