@@ -169,7 +169,10 @@ func Argv(binary string, s session.Session, nativeID string, resume, fork bool) 
 	argv := []string{binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio", "--permission-mode", CLIMode(s.Mode, s.Plan), "--allow-dangerously-skip-permissions",
-		"--setting-sources", "project", "--append-system-prompt", session.ClientNotes}
+		"--setting-sources", "project"}
+	if s.Instructions == "" {
+		argv = append(argv, "--append-system-prompt", session.ClientNotes)
+	}
 	if fork {
 		argv = append(argv, "--resume", nativeID, "--fork-session")
 	} else if resume {
@@ -210,6 +213,23 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		}
 	}
 	argv := Argv(binary, s, nativeID, resume, fork)
+	if s.Instructions != "" {
+		// The CLI reads this during startup. Prompts can exceed the OS limit for
+		// one argv element; a mode-0600 file also keeps them out of process lists.
+		f, err := os.CreateTemp("", "outpost-agent-prompt-*")
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(f.Name())
+		_, err = f.WriteString(s.Instructions)
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
+		argv = append(argv, "--append-system-prompt-file", f.Name())
+	}
 	if fork {
 		nativeID = "" // not the source's: the fork's own id arrives with its first turn
 	}

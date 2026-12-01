@@ -42,11 +42,41 @@ Ids are time-ordered (UUIDv7) so they sort and page without a second index.
 
 ## 3. Domain model
 
+### Named agent definitions
+
+A named agent has one permanent session on its home machine. On the encrypted host
+connection, `agents.saveProfile` accepts `id`, `name`, `job`, `iconUrl`, `harness` and
+`prompt`. The browser generates the ID once at creation. The host starts the chat in
+the user's home directory with Ask permissions. It returns the session, including
+`agent: { job, iconUrl, revision }`. Agents appear in the existing session watch.
+The name is the session title. Renaming through the profile editor preserves the chat ID.
+
+`agents.readDefinition { id }` returns the editable profile and the exact standing prompt.
+An edit carries the revision read by that editor. Concurrent stale edits are refused and
+repeating an accepted save returns the existing session. The home machine and harness are
+fixed for the life of the chat. The host refuses session archive, delete and rename commands
+for named agents. Interrupt continues to stop the current turn.
+
+On each create and edit the host fetches `GET /api/v1/agents/stable-prompt` from its
+Outpost server. The request carries no agent ID or private text. The device assembles the shared
+prompt, `## Standing prompt` and the user's verbatim instructions. Its SQLite transaction records
+that document and the session together. It publishes the document at
+`<host state directory>/agents/<id>/AGENT.md` by atomic rename and restores the file at
+startup after an interrupted save. The default state directory on Linux and macOS is
+`~/.config/outpost-host`. A failed fetch leaves the previous definition intact.
+The prompt-only `agents.saveDefinition { id, prompt }` remains available for standalone definitions.
+All three definition methods require the admin scope.
+
+The harness receives the usual Outpost client notes, agent name and job, and the complete
+document when opening or resuming the conversation. Edits take effect when the next turn can
+safely resume the harness. A running turn, pending approval or background task keeps its process.
+
 ### Session
 
 ```ts
 Session {
   id, harness: 'claude' | 'codex', nativeId: string | null
+  agent?: { job: string, iconUrl: string, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   git: { repo: string, branch: string | null, worktree: string | null } | null
   model: string | null, effort: string | null
@@ -539,6 +569,7 @@ One file in the agent's state directory, WAL mode, pure-Go driver (the agent is 
 
 ```
 sessions(id PK, harness, native_id, status, archived_at, updated_seq, payload_json)
+agent_documents(session_id PK, document)
 turns(id PK, session_id, ordinal, status, payload_json)
 items(id PK, session_id, turn_id, parent_item_id, ordinal, status, payload_json)
 requests(id PK, session_id, status, payload_json)

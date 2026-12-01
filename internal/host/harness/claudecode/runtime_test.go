@@ -2,8 +2,10 @@ package claudecode
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -458,5 +460,47 @@ func TestTheCLIDyingMidTurn(t *testing.T) {
 	s := r.until(id, "the failure", func(s *session.Session) bool { return s.Status == session.StatusFailed })
 	if s.LastError == nil || s.LastError.Class != "transport" || !strings.Contains(s.LastError.Message, "lost its footing") {
 		t.Fatalf("the failure: %+v", s.LastError)
+	}
+}
+
+func TestNamedAgentLoadsLargePromptAndResumesAfterEdit(t *testing.T) {
+	r := newCLIRig(t)
+	defer r.svc.Close()
+	const id = "navi"
+	dir := filepath.Dir(r.log)
+	doc := strings.Repeat("Long standing instruction.\n", 6000)
+	settings := session.AgentSettings{Name: "Navi", Job: "Release coordinator", Harness: "claude"}
+	agent, err := r.svc.SaveAgent(r.ctx, id, dir, settings, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.cmd(id, "turn.send", map[string]string{"text": "check the changes"})
+	waiting := func(s *session.Session) bool { return s.Status == session.StatusWaiting }
+	first := r.until(id, "first approval", waiting)
+	// An edit while the first turn is waiting must leave its approval intact.
+	settings.Revision = agent.Agent.Revision
+	_, err = r.svc.SaveAgent(r.ctx, id, dir, settings, doc+"Updated.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.cmd(id, "request.answer", map[string]string{"requestId": first.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "first turn ended", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	r.cmd(id, "turn.send", map[string]string{"text": "check again"})
+	second := r.until(id, "second approval", waiting)
+	if *first.NativeID != *second.NativeID {
+		t.Fatal("edit changed the native conversation")
+	}
+	launches := r.launches()
+	if len(launches) != 2 {
+		t.Fatalf("got %d launches", len(launches))
+	}
+	for i, document := range []string{doc, doc + "Updated."} {
+		instructions := session.ClientNotes + "\n\nAgent name: Navi\nJob: Release coordinator\n\n" + document
+		if launches[i]["promptHash"] != fmt.Sprintf("%x", sha256.Sum256([]byte(instructions))) {
+			t.Fatalf("Claude did not read the intended prompt on launch %d", i)
+		}
+	}
+	if !strings.Contains(strings.Join(toStrings(launches[1]["argv"]), " "), "--resume "+*first.NativeID) {
+		t.Fatal("second process did not resume the native conversation")
 	}
 }

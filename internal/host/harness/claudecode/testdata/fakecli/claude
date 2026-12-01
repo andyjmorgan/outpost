@@ -6,13 +6,18 @@ an interrupt is answered and then ignored, as the real CLI has been seen to do. 
 with an error result as soon as it is interrupted; "slowstop" does too, but only after a while,
 and reads nothing meanwhile (the real CLI takes prompts one at a time). "die" exits mid-turn. A prompt
 with priority "next" during a turn is a steer: echoed, and taken into that turn."""
-import json, os, sys, time, uuid
+import hashlib, json, os, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
     print('2.1.300 (Claude Code)'); sys.exit(0)
 
+prompt_hash = None
+if '--append-system-prompt-file' in sys.argv:
+    with open(sys.argv[sys.argv.index('--append-system-prompt-file') + 1], 'rb') as prompt_file:
+        prompt_hash = hashlib.sha256(prompt_file.read()).hexdigest()
+
 with open(os.environ['FAKE_CLAUDE_LOG'], 'a') as f:
-    f.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd(),
+    f.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd(), 'promptHash': prompt_hash,
                         'leaked': sorted(k for k in ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN') if k in os.environ)}) + '\n')
 
 def out(o):

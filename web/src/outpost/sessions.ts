@@ -34,6 +34,7 @@ export interface Preparation {
 
 export interface Session {
   preparation?: Preparation
+  agent?: { job: string; iconUrl: string; revision: string }
   id: string
   harness: Harness
   title: string | null
@@ -56,6 +57,9 @@ export interface Session {
   /** Set on a session branched off another: where it came from. */
   forkedFrom?: { sessionId: string; title: string; itemId?: string } | null
 }
+
+export const chatPath = (hostId: string, session: Pick<Session, 'id' | 'agent'>) =>
+  session.agent ? `/agents/${encodeURIComponent(hostId)}/${encodeURIComponent(session.id)}` : `/machines/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(session.id)}`
 
 export interface Turn {
   id: string

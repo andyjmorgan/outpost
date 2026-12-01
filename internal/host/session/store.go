@@ -18,6 +18,7 @@ type Store struct{ db *sql.DB }
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS worktree_drafts (session_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_documents (session_id TEXT PRIMARY KEY, document TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS turns_session ON turns (session_id, ordinal);
 CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, ordinal INTEGER NOT NULL, native_id TEXT, status TEXT NOT NULL, payload TEXT NOT NULL);
@@ -93,9 +94,10 @@ type Finished struct {
 // and requests written without an event each: history copied into a session nobody is following
 // yet, which a client reads as a snapshot.
 type Write struct {
-	Draft      *worktreeDraft
-	ClearDraft string
-	Receipt    *Receipt
+	Draft         *worktreeDraft
+	ClearDraft    string
+	Receipt       *Receipt
+	AgentDocument *AgentDocument
 	// Creates names sessions this write makes. Each must not exist yet, checked in the same
 	// transaction, so two commands that make the same id never mix two conversations under it:
 	// the second gets ErrSessionExists.
@@ -158,6 +160,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 	}
 	if w.ClearDraft != "" {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM worktree_drafts WHERE session_id=?", w.ClearDraft); err != nil {
+			return nil, err
+		}
+	}
+	if doc := w.AgentDocument; doc != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_documents (session_id, document) VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET document=excluded.document`, doc.ID, doc.Document); err != nil {
 			return nil, err
 		}
 	}

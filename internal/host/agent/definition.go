@@ -1,0 +1,199 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+)
+
+var definitionID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+
+const promptDivider = "\n\n## Standing prompt\n\n"
+
+type definitionRequest struct {
+	ID     string `json:"id"`
+	Prompt string `json:"prompt"`
+}
+
+func definitionPath(root, id string) (string, error) {
+	if !definitionID.MatchString(id) {
+		return "", wire.Errorf(wire.CodeBadParams, "invalid agent id")
+	}
+	return filepath.Join(root, "agents", id, "AGENT.md"), nil
+}
+
+func fetchStablePrompt(ctx context.Context, endpoint string) (string, error) {
+	if endpoint == "" {
+		return "", errors.New("the Outpost stable prompt endpoint is unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetch stable agent prompt: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("fetch stable agent prompt: %s", res.Status)
+	}
+	var body struct{ Prompt string }
+	const maxBaseBytes = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBaseBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxBaseBytes || json.Unmarshal(data, &body) != nil || strings.TrimSpace(body.Prompt) == "" || strings.Contains(body.Prompt, promptDivider) {
+		return "", errors.New("Outpost returned an invalid stable agent prompt")
+	}
+	return body.Prompt, nil
+}
+
+type profileRequest struct {
+	definitionRequest
+	session.AgentSettings
+}
+
+// Prepare the complete file next to its destination. Publishing is one rename.
+func stageDocument(path, doc string) (string, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, ".prompt-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(doc)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+func restoreDocument(root, id, doc string) error {
+	path, err := definitionPath(root, id)
+	if err != nil {
+		return err
+	}
+	if data, err := os.ReadFile(path); err == nil && string(data) == doc {
+		return nil
+	}
+	tmp, err := stageDocument(path, doc)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	return os.Rename(tmp, path)
+}
+
+func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *session.Service) {
+	// Serialize file publication with the corresponding database commit. Fetches
+	// run independently and edits carry the revision the user actually opened.
+	var mu sync.Mutex
+	save := func(c *rpc.Call, p *profileRequest, profile bool) (any, error) {
+		path, err := definitionPath(root, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.Prompt) == "" {
+			return nil, wire.Errorf(wire.CodeBadParams, "standing prompt is required")
+		}
+		if profile {
+			p.Name, p.Job = strings.TrimSpace(p.Name), strings.TrimSpace(p.Job)
+			if p.Name == "" || p.Job == "" {
+				return nil, wire.Errorf(wire.CodeBadParams, "name and job are required")
+			}
+			if p.IconURL != "" {
+				u, err := url.Parse(p.IconURL)
+				if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+					return nil, wire.Errorf(wire.CodeBadParams, "use an HTTP or HTTPS icon URL")
+				}
+			}
+		}
+		base, err := fetchStablePrompt(c.Ctx, endpoint)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		doc := base + promptDivider + p.Prompt
+		tmp, err := stageDocument(path, doc)
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(tmp)
+		var result any = struct{}{}
+		if profile {
+			result, err = svc.SaveAgent(c.Ctx, p.ID, home, p.AgentSettings, doc)
+		} else if svc != nil {
+			sess, _, readErr := svc.ReadAgent(c.Ctx, p.ID)
+			if readErr != nil {
+				return nil, readErr
+			}
+			if sess != nil {
+				return nil, wire.Errorf(wire.CodeConflict, "use the profile editor to update a named agent")
+			}
+		}
+		if err != nil {
+			return nil, session.WireError(err)
+		}
+		// If the device stops here, startup restores AGENT.md from this revision.
+		return result, os.Rename(tmp, path)
+	}
+	router.Handle("agents.saveDefinition", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, false) }), false)
+	if svc != nil {
+		router.Handle("agents.saveProfile", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, true) }), false)
+	}
+	router.Handle("agents.readDefinition", rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
+		path, err := definitionPath(root, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if svc != nil {
+			sess, doc, err := svc.ReadAgent(c.Ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if sess != nil {
+				_, prompt, _ := strings.Cut(doc, promptDivider)
+				return &profileRequest{definitionRequest: definitionRequest{ID: p.ID, Prompt: prompt}, AgentSettings: session.AgentSettings{Name: *sess.Title, Job: sess.Agent.Job, IconURL: sess.Agent.IconURL, Harness: sess.Harness, Revision: sess.Agent.Revision}}, nil
+			}
+		}
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, wire.Errorf(wire.CodeNotFound, "agent definition does not exist")
+		}
+		if err != nil {
+			return nil, err
+		}
+		_, prompt, ok := strings.Cut(string(data), promptDivider)
+		if !ok {
+			return nil, errors.New("agent definition is missing its standing prompt heading")
+		}
+		return &definitionRequest{ID: p.ID, Prompt: prompt}, nil
+	}), false)
+}

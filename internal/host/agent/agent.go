@@ -48,6 +48,8 @@ type Options struct {
 	// StateDir keeps the Claude session registry (<StateDir>/claude/sessions.json); empty keeps
 	// it in memory.
 	StateDir string
+	// StablePromptURL is the control plane's shared prompt for named agents.
+	StablePromptURL string
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
 	// negative: never).
 	TerminalIdle time.Duration
@@ -205,6 +207,12 @@ func (a *Agent) startSessions(opts Options) {
 	a.startCatalog(claudeAdapter, codexAdapter)
 	svc := session.New(store, claudeAdapter, codexAdapter)
 	svc.Logf = log.Printf
+	if err := svc.EachAgentDocument(context.Background(), func(id, doc string) error {
+		return restoreDocument(dir, id, doc)
+	}); err != nil {
+		log.Printf("named agents: restoring definitions: %v", err)
+	}
+	registerDefinitions(a.Router, dir, opts.StablePromptURL, opts.Home, svc)
 	if a.git != nil {
 		svc.Worktree = a.git.NewWorktree
 		svc.Prepare = a.git.PrepareWorktree

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { TerminalPage } from './terminal/FloatingTerminals'
 import { AppLayout } from './components/AppLayout'
+import { AgentsPage } from './pages/AgentsPage'
 import { SessionsPage } from './pages/SessionsPage'
 import { MachinesPage } from './pages/MachinesPage'
 import { MachinePage } from './pages/MachinePage'
@@ -12,6 +13,8 @@ export function App() {
   return (
     <AppLayout>
       <Routes>
+        <Route path="/agents" element={<AgentsPage />} />
+        <Route path="/agents/:hostId/:sessionId" element={<SessionRoute />} />
         <Route path="/activity" element={<SessionsPage />} />
         {/* The view was called Sessions; old links still land on it. */}
         <Route path="/sessions" element={<Navigate to="/activity" replace />} />

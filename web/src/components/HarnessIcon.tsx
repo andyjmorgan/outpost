@@ -17,6 +17,21 @@ const MARK: Record<Harness, { dark: string; light: string }> = {
 const FRAME = { inline: 'h-7 w-5 bg-transparent', sm: 'size-6 rounded-md', xs: 'size-7 rounded-lg', md: 'size-9 rounded-xl', lg: 'size-10 rounded-xl' }
 const PX = { inline: 18, sm: 12, xs: 14, md: 18, lg: 24 }
 
+function HarnessMark({ harness, px }: { harness: Harness; px: number }) {
+  const mark = MARK[harness]
+  const img = (name: string, cls?: string) => <img src={`/harness/${name}.svg`} alt="" width={px} height={px} style={{ width: px, height: px }} draggable={false} className={cls} />
+  return mark.dark === mark.light ? img(mark.dark) : <>{img(mark.light, 'dark:hidden')}{img(mark.dark, 'hidden dark:block')}</>
+}
+
+export function HarnessLabel({ harness }: { harness: Harness }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium">
+      <HarnessMark harness={harness} px={16} />
+      {NAME[harness]}
+    </span>
+  )
+}
+
 /** Three bouncing dots: the agent is working. */
 export function PulseDots({ className = 'bg-accent', size = 'size-1' }: { className?: string; size?: string }) {
   return (
@@ -45,19 +60,9 @@ export function HarnessIcon({
   count?: number
   className?: string
 }) {
-  const px = PX[size]
-  const mark = MARK[harness]
-  const img = (name: string, cls?: string) => <img src={`/harness/${name}.svg`} alt="" width={px} height={px} style={{ width: px, height: px }} draggable={false} className={cls} />
   return (
     <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className={cn('relative grid shrink-0 place-items-center', working && 'pb-1', TINT[harness], FRAME[size], dim && '[&>img]:opacity-60', dim && harness === 'codex' && size === 'inline' && 'dark:[&>img]:opacity-75', className)}>
-      {mark.dark === mark.light ? (
-        img(mark.dark)
-      ) : (
-        <>
-          {img(mark.light, 'dark:hidden')}
-          {img(mark.dark, 'hidden dark:block')}
-        </>
-      )}
+      <HarnessMark harness={harness} px={PX[size]} />
       {count > 0 && (
         <span data-testid="background-count" title={`${count} in background`} className="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-info px-[3px] font-mono text-[9px] font-semibold leading-none text-white ring-2 ring-background">
           {count}

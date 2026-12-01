@@ -60,16 +60,17 @@ type Service struct {
 
 // live is what the service holds in memory for one session.
 type live struct {
-	cancelSetup context.CancelFunc
-	mu          sync.Mutex // one decision at a time per session
-	rt          Runtime
-	loaded      bool
-	turnOrd     int
-	itemOrd     int
-	keys        map[string]string // harness item key -> item id
-	effort      string            // the reasoning effort the open runtime was started with
-	effects     *queue            // carried out one at a time, in order
-	ended       int               // turn ends seen from rt (TurnInput.TurnsEnded)
+	cancelSetup   context.CancelFunc
+	mu            sync.Mutex // one decision at a time per session
+	rt            Runtime
+	loaded        bool
+	turnOrd       int
+	itemOrd       int
+	keys          map[string]string // harness item key -> item id
+	agentRevision string
+	effort        string // the reasoning effort the open runtime was started with
+	effects       *queue // carried out one at a time, in order
+	ended         int    // turn ends seen from rt (TurnInput.TurnsEnded)
 }
 
 // queue carries out one session's effects one at a time, in order. Adding to it never blocks:
@@ -276,6 +277,12 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 	}
 	var after []func()
+	if sess.Agent != nil {
+		switch cmd.Op {
+		case "session.rename", "session.archive", "session.delete":
+			return 0, errf("conflict", "a named agent keeps its permanent chat; use Edit agent to change its profile")
+		}
+	}
 	switch cmd.Op {
 	case "turn.send":
 		var a struct {
@@ -888,8 +895,12 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	if sess.Effort != nil {
 		effort = *sess.Effort
 	}
+	revision := ""
+	if sess.Agent != nil {
+		revision = sess.Agent.Revision
+	}
 	if l.rt != nil {
-		if !adapter.Capabilities().EffortAtStart || l.effort == effort {
+		if revision == l.agentRevision && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
 			return l.rt, nil
 		}
 		// Replacing the process ends whatever it is doing: a turn, a question or approval it is
@@ -906,11 +917,19 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		l.rt = nil
 		go func() { _ = old.Close() }()
 	}
+	if sess.Agent != nil {
+		doc, err := s.store.agentDocument(ctx, sess.ID)
+		if err != nil {
+			return nil, err
+		}
+		sess.Instructions = fmt.Sprintf("%s\n\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, *sess.Title, sess.Agent.Job, doc)
+	}
 	rt, err := adapter.Open(ctx, *sess)
 	if err != nil {
 		return nil, err
 	}
 	l.rt, l.effort, l.ended = rt, effort, 0
+	l.agentRevision = revision
 	if err := s.noteDrift(ctx, l, sess); err != nil {
 		s.Logf("session %s: %v", sessionID, err)
 	}

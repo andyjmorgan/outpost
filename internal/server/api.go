@@ -18,6 +18,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Auth.Public()) })
+	mux.HandleFunc("GET /api/v1/agents/stable-prompt", agentStablePrompt)
 	mux.HandleFunc("GET /api/v1/hosts", s.listHosts)
 	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)

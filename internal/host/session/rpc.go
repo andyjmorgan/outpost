@@ -52,7 +52,7 @@ func (s *Service) Register(r *rpc.Router) {
 			SessionID string `json:"sessionId"`
 		}) (any, error) {
 			d, err := s.setupDraft(c.Ctx, p.SessionID)
-			return d, wireErr(err)
+			return d, WireError(err)
 		}), false)
 	}
 
@@ -102,7 +102,7 @@ func (s *Service) Register(r *rpc.Router) {
 	r.Handle(MethodSessionsWatch, func(c *rpc.Call) (any, error) {
 		sub, seq, sessions, err := s.Watch(c.Ctx)
 		if err != nil {
-			return nil, wireErr(err)
+			return nil, WireError(err)
 		}
 		if sessions == nil {
 			sessions = []*Session{}
@@ -118,7 +118,7 @@ func (s *Service) Register(r *rpc.Router) {
 	}) (any, error) {
 		sub, snap, events, err := s.Subscribe(c.Ctx, p.SessionID, p.After)
 		if err != nil {
-			return nil, wireErr(err)
+			return nil, WireError(err)
 		}
 		id := newID("sub")
 		follow(c, id, NotifySessionEvents, sub)
@@ -152,7 +152,7 @@ func (s *Service) Register(r *rpc.Router) {
 		Limit     int    `json:"limit"`
 	}) (any, error) {
 		page, err := s.Page(c.Ctx, p.SessionID, p.Before, p.Limit)
-		return page, wireErr(err)
+		return page, WireError(err)
 	}), false)
 
 	for method, full := range map[string]bool{MethodSessionRecent: false, MethodSessionRead: true} {
@@ -161,7 +161,7 @@ func (s *Service) Register(r *rpc.Router) {
 			Limit     int    `json:"limit"`
 		}) (any, error) {
 			recent, err := s.Recent(c.Ctx, p.SessionID, p.Limit, full)
-			return recent, wireErr(err)
+			return recent, WireError(err)
 		}), false)
 	}
 
@@ -169,7 +169,7 @@ func (s *Service) Register(r *rpc.Router) {
 		SessionID string `json:"sessionId"`
 	}) (any, error) {
 		d, err := s.Inspect(c.Ctx, p.SessionID)
-		return d, wireErr(err)
+		return d, WireError(err)
 	}), false)
 
 	r.Handle(MethodCommand, rpc.Typed(func(c *rpc.Call, cmd *Command) (any, error) {
@@ -180,14 +180,14 @@ func (s *Service) Register(r *rpc.Router) {
 		// same id and gets this result.
 		seq, err := s.ExecuteAs(context.Background(), *cmd, may)
 		if err != nil {
-			return nil, wireErr(err)
+			return nil, WireError(err)
 		}
 		return map[string]int64{"seq": seq}, nil
 	}), false)
 }
 
-// wireErr gives a refusal the JSON-RPC code a client acts on.
-func wireErr(err error) error {
+// WireError gives a refusal the JSON-RPC code a client acts on.
+func WireError(err error) error {
 	var e *Error
 	if err == nil || !errors.As(err, &e) {
 		return err

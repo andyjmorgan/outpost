@@ -1030,3 +1030,42 @@ func TestABackgroundSubAgentOutlivesItsTurn(t *testing.T) {
 		t.Fatalf("something said between turns started a turn: %+v", s)
 	}
 }
+
+func TestNamedProfileRetriesAndPermanentChat(t *testing.T) {
+	r := newRig(t, true)
+	save := func(id, name, revision string) (*Session, error) {
+		return r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: name, Job: "Release coordinator", Harness: "fake", Revision: revision}, "private instructions")
+	}
+	sess, err := save("navi", "Navi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := save("navi", "Navi", "")
+	if err != nil || sess.Agent.Revision != again.Agent.Revision {
+		t.Fatal("creation retry did not return the same profile", err)
+	}
+	updated, err := save("navi", "Navigator", sess.Agent.Revision)
+	if err != nil || updated.ID != sess.ID {
+		t.Fatal("edit did not keep the same chat", err)
+	}
+	if _, err := save("navi", "Stale edit", sess.Agent.Revision); err == nil {
+		t.Fatal("stale edit overwrote another device's changes")
+	}
+	for _, op := range []string{"session.archive", "session.delete", "session.rename"} {
+		if _, err := r.cmd(sess.ID, op, nil); err == nil {
+			t.Errorf("permanent chat allowed %s", op)
+		}
+	}
+	if _, err := save(r.start(""), "Navi", ""); err == nil {
+		t.Fatal("adopted an ordinary session")
+	}
+	sub, _, sessions, err := r.svc.Watch(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	list, err := json.Marshal(sessions)
+	if err != nil || strings.Contains(string(list), "private instructions") {
+		t.Fatal("list leaked the private document", err)
+	}
+}
