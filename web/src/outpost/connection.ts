@@ -75,7 +75,9 @@ export interface OpenOptions {
   server?: string
 }
 
-type StreamSink = { onData: (bytes: Uint8Array) => void; onEnd: () => void }
+// onError is told why a stream failed (the host's stream.error) just before onEnd; a stream that
+// simply finished only gets onEnd.
+type StreamSink = { onData: (bytes: Uint8Array) => void; onEnd: () => void; onError?: (message: string) => void }
 
 export class HostConnection {
   closedReason: string | null = null
@@ -85,7 +87,7 @@ export class HostConnection {
   private pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>()
   private partial = new Map<number, Uint8Array[]>()
   private streams = new Map<number, StreamSink>()
-  private early = new Map<number, { chunks: Uint8Array[]; ended: boolean }>()
+  private early = new Map<number, { chunks: Uint8Array[]; ended: boolean; error?: string }>()
   private listeners = new Map<string, Set<(params: any) => void>>()
   private closeListeners = new Set<(reason: string) => void>()
 
@@ -110,10 +112,6 @@ export class HostConnection {
       queue.push(new Uint8Array(ev.data as ArrayBuffer))
       wake?.()
     }
-    ws.onclose = () => {
-      socketClosed = true
-      wake?.()
-    }
     const next = async (): Promise<Uint8Array | null> => {
       while (queue.length === 0) {
         if (socketClosed) return null
@@ -131,7 +129,17 @@ export class HostConnection {
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve()
       ws.onerror = () => reject(new ChannelClosed('host_offline'))
+      // Some browsers close a refused socket without an error event; without this the dial
+      // would wait for ever.
+      ws.onclose = () => {
+        socketClosed = true
+        reject(new ChannelClosed('host_offline'))
+      }
     })
+    ws.onclose = () => {
+      socketClosed = true
+      wake?.()
+    }
     try {
       const hs = await initiate({ pattern: o.pattern, s: o.identity, rs: o.hostKey, prologue: prologue(o.pattern, o.hostId, clientId) })
       frame(KIND_OPEN, enc.encode(JSON.stringify({ v: 1, clientId, pattern: o.pattern })))
@@ -217,8 +225,15 @@ export class HostConnection {
       case 'stream.eof':
       case 'stream.error': {
         const sink = this.streams.get(m.params.channel)
-        if (sink) sink.onEnd()
-        else this.earlyFor(m.params.channel).ended = true
+        const error = m.method === 'stream.error' ? String(m.params.message ?? 'stream failed') : undefined
+        if (sink) {
+          if (error !== undefined) sink.onError?.(error)
+          sink.onEnd()
+        } else {
+          const early = this.earlyFor(m.params.channel)
+          early.ended = true
+          early.error = error
+        }
         return
       }
       case 'stream.ack':
@@ -300,6 +315,7 @@ export class HostConnection {
     if (early) {
       this.early.delete(channel)
       early.chunks.forEach((c) => sink.onData(c))
+      if (early.error !== undefined) sink.onError?.(early.error)
       if (early.ended) sink.onEnd()
     }
     return () => this.streams.delete(channel)

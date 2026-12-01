@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import '@xterm/xterm/css/xterm.css'
-import { connect } from '../outpost/hosts'
-import type { HostConnection } from '../outpost/connection'
+import { connect, whenBack } from '../outpost/hosts'
+import { RpcError, type HostConnection } from '../outpost/connection'
 import type { Shell } from './store'
 
 // One shell on a machine. Its bytes travel as a stream inside the same encrypted channel as
@@ -10,10 +10,14 @@ import type { Shell } from './store'
 // byte this browser last saw.
 
 const enc = new TextEncoder()
+// The same rule as the connection itself (outpost/hosts.ts): five tries, then stop and say so.
+const WAITS = [1000, 2000, 5000, 10000]
+const ATTEMPTS = WAITS.length + 1
 
 export function TerminalView({ hostId, shell, visible, onExit }: { hostId: string; shell: Shell; visible: boolean; onExit: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const [note, setNote] = useState('Opening…')
+  const [retry, setRetry] = useState<(() => void) | null>(null)
   const fitRef = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -46,6 +50,15 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
       let sent = 0 // where the next keystroke goes in the input stream
       let exited = false
       let opened = false
+      let tries = 0
+      let timer: ReturnType<typeof setTimeout> | undefined
+      // Until the shell is joined again, keystrokes have nowhere to go: say so, not "ready".
+      const lost = (why: string, retry: boolean) => {
+        conn = undefined
+        channel = undefined
+        setNote(why)
+        setRetry(retry ? () => () => again() : null)
+      }
 
       const listen = (c: HostConnection, ch: number) => {
         stop()
@@ -55,6 +68,14 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
             term.write(bytes)
           },
           onEnd: () => {},
+          onError: (message) => {
+            if (!live || exited || c.closedReason !== null) return
+            stop()
+            // Another window took this shell over: taking it back by itself would only fight it.
+            if (/reattached/i.test(message)) return lost('Open in another window', true)
+            lost('Reconnecting…', false)
+            void attach()
+          },
         })
         const offExit = c.on('process.exited', (p: { id: string }) => {
           if (p.id !== shell.id || exited) return
@@ -63,34 +84,58 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
         })
         const offClose = c.onClose(() => {
           if (!live || exited) return
-          setNote('Reconnecting…')
+          lost('Reconnecting…', false)
           void attach()
         })
         stop = () => (offData(), offExit(), offClose())
       }
 
-      // Opens the shell the first time, and afterwards rejoins the one still running.
-      const attach = async (attempt = 0): Promise<void> => {
+      // Rejoins the shell still running on the machine.
+      const reattach = async (c: HostConnection) => {
+        const res = await c.call<{ channels: { tty?: number; stdout?: number }; offsets?: { tty?: number; stdin?: number }; running: boolean }>('process.reattach', { id: shell.id, offsets: { tty: received } })
+        if (!res.running) {
+          exited = true
+          onExit()
+          return false
+        }
+        channel = res.channels.tty ?? res.channels.stdout
+        // The input position, not the output one: keys sent from anywhere else count too.
+        sent = res.offsets?.stdin ?? sent
+        return true
+      }
+
+      // Opens the shell the first time, and afterwards rejoins the one still running. Five
+      // tries with a longer wait before each, then it stops and offers to try again.
+      const attach = async (): Promise<void> => {
         if (!live || exited) return
+        clearTimeout(timer)
         try {
           const c = await connect(hostId)
           if (!live) return
           if (opened) {
-            const res = await c.call<{ channels: { tty?: number; stdout?: number }; offsets?: { tty?: number; stdin?: number }; running: boolean }>('process.reattach', { id: shell.id, offsets: { tty: received } })
-            if (!res.running) {
-              exited = true
-              return onExit()
-            }
-            channel = res.channels.tty ?? res.channels.stdout
-            sent = res.offsets?.tty ?? res.offsets?.stdin ?? sent
+            if (!(await reattach(c))) return
           } else {
-            const res = await c.call<{ channel: number }>('terminal.open', { id: shell.id, cols: term.cols, rows: term.rows, command: shell.command, cwd: shell.cwd, allowOutsideHome: true })
-            channel = res.channel
-            opened = true
+            try {
+              const res = await c.call<{ channel: number }>('terminal.open', { id: shell.id, cols: term.cols, rows: term.rows, command: shell.command, cwd: shell.cwd, allowOutsideHome: true })
+              opened = true
+              // The tab closed while the machine was starting the shell: nothing is left to end it.
+              if (!live) return void c.call('process.kill', { id: shell.id, signal: 'HUP' }).catch(() => {})
+              channel = res.channel
+            } catch (e) {
+              // The first open reached the machine but its answer was lost with the connection:
+              // the id is this view's own, so the shell it names is the one to rejoin.
+              if (!(e instanceof RpcError && /already in use/i.test(e.message))) throw e
+              opened = true
+              if (!live) return void c.call('process.kill', { id: shell.id, signal: 'HUP' }).catch(() => {})
+              if (!(await reattach(c))) return
+            }
           }
+          if (!live) return
           conn = c
+          tries = 0
           if (channel !== undefined) listen(c, channel)
           setNote('')
+          setRetry(null)
           void c.call('process.resize', { id: shell.id, cols: term.cols, rows: term.rows }).catch(() => {})
         } catch (e) {
           if (!live) return
@@ -99,12 +144,24 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
           if (opened && /not found|no such|unknown/i.test(message)) {
             exited = true
             term.write('\r\n\x1b[2m[the shell ended]\x1b[0m\r\n')
+            setRetry(null)
             return setNote('')
           }
-          setNote(attempt > 4 ? `Not connected: ${message}` : 'Reconnecting…')
-          setTimeout(() => void attach(attempt + 1), Math.min(1000 * 2 ** attempt, 15000))
+          tries++
+          if (tries >= ATTEMPTS) return lost('Not connected', true)
+          lost('Reconnecting…', false)
+          timer = setTimeout(() => void attach(), WAITS[tries - 1])
         }
       }
+      const again = () => {
+        tries = 0
+        lost('Reconnecting…', false)
+        void attach()
+      }
+      // The machine is reachable again (another page reconnected it): rejoin without a tap.
+      const offBack = whenBack(hostId, () => {
+        if (live && !exited && !conn && tries >= ATTEMPTS) again()
+      })
 
       const onData = term.onData((data) => {
         if (!conn || channel === undefined || conn.closedReason !== null) return
@@ -121,11 +178,18 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
 
       dispose = () => {
         stop()
+        offBack()
+        clearTimeout(timer)
         onData.dispose()
         onResize.dispose()
         ro.disconnect()
-        // Closing the tab ends the shell; a tmux session it was attached to lives on.
-        if (!exited) void conn?.call('process.kill', { id: shell.id, signal: 'HUP' }).catch(() => {})
+        // Closing the tab ends the shell; a tmux session it was attached to lives on. Mid-way
+        // through reconnecting there is no connection in hand, so one is asked for. A shell
+        // still being opened is ended when the machine's answer arrives, in attach.
+        if (!exited && opened)
+          void (conn ? Promise.resolve(conn) : connect(hostId))
+            .then((c) => c.call('process.kill', { id: shell.id, signal: 'HUP' }))
+            .catch(() => {})
         term.dispose()
       }
     })()
@@ -144,7 +208,16 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
   return (
     <div className={visible ? 'relative min-h-0 flex-1' : 'hidden'} data-testid="terminal">
       <div ref={box} className="absolute inset-0 px-2 pt-1.5" />
-      {note && <p className="pointer-events-none absolute left-3 top-2 font-mono text-[11px] text-slate-500">{note}</p>}
+      {note && (
+        <p className="absolute left-3 top-2 flex items-center gap-2 font-mono text-[11px] text-slate-500">
+          {note}
+          {retry && (
+            <button type="button" onClick={retry} className="cursor-pointer rounded border border-slate-600 px-1.5 text-slate-300 hover:bg-slate-800">
+              Retry
+            </button>
+          )}
+        </p>
+      )}
     </div>
   )
 }
