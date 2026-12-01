@@ -22,7 +22,7 @@ import { HarnessIcon } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
-import { listModels, type Model } from "../outpost/catalog";
+import { listModels, lowestUsageHarness, type Model } from "../outpost/catalog";
 import {
   connect,
   explain,
@@ -36,7 +36,7 @@ import { pinnedHosts } from "../outpost/keystore";
 import { cn } from "../lib";
 import { Pick, plain, Row } from "../components/SettingsList";
 import { MODES, type Mode } from "../session/modes";
-import { getPreferences, savePreferences } from "../preferences";
+import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
 
 // Starting a session: which machine, which agent, how much it may do on its own, and where it
 // works. Everything below the machine comes from that machine over the encrypted channel.
@@ -144,12 +144,15 @@ export function NewSessionDialog({
     info?: HostInfo;
     error?: string;
   }>();
-  const [harnessId, setHarnessId] = useState<"claude" | "codex">(
-    () => getPreferences().defaultHarness ?? "claude",
-  );
-  const [modeId, setModeId] = useState<string>(
-    () => getPreferences().defaultMode,
-  );
+  const [pickedHarness, setPickedHarness] = useState<Harness["id"]>();
+  const [suggestion, setSuggestion] = useState<{
+    info: HostInfo;
+    id?: Harness["id"];
+    hint?: string;
+  }>();
+  const { defaultMode, defaultHarness } = usePreferences();
+  const [pickedMode, setModeId] = useState<string>();
+  const modeId = pickedMode ?? defaultMode;
   const [path, setPath] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [repo, setRepo] = useState<{
@@ -289,9 +292,42 @@ export function NewSessionDialog({
   const info = here?.info ?? null;
   const home = info?.host.home ?? "";
   const harnesses = useMemo(() => harnessesOf(info), [info]);
+  useEffect(() => {
+    if (!hostId || !info || pickedHarness) return;
+    let live = true;
+    void (async () => {
+      await loadPreferences();
+      if (!live) return;
+      const preferred = getPreferences().defaultHarness ?? "claude";
+      if (preferred !== "lowest-usage") {
+        setSuggestion({ info, id: preferred });
+        return;
+      }
+      const installed = harnesses.filter((h) => h.installed && h.supported).map((h) => h.id);
+      const choice = await lowestUsageHarness(hostId, installed);
+      if (!live) return;
+      let hint: string | undefined;
+      if (installed.length > 1) {
+        hint = choice?.usedPercent === undefined
+          ? "Subscription usage is unavailable."
+          : `Most-used subscription window is ${Math.round(choice.usedPercent)}% full.`;
+      }
+      setSuggestion({ info, id: choice?.id, hint });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [hostId, info, harnesses, pickedHarness]);
+
+  const suggested = suggestion?.info === info ? suggestion : undefined;
+  const harnessId = pickedHarness ?? suggested?.id;
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
-  const usable = harness.installed && harness.supported;
-  const mode = harness.modes.find((m) => m.id === modeId) ?? harness.modes[0];
+  const usable = !!harnessId && harness.installed && harness.supported;
+  // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
+  const requestedMode = MODES.find((m) => m.id === modeId);
+  const mode = harness.modes.find((m) => m.id === modeId)
+    ?? harness.modes.find((m) => m.id === requestedMode?.mode)
+    ?? harness.modes[0];
   const folder = path.trim();
   const modelsKey = `${hostId}/${harness.id}`;
   const modelList = models?.key === modelsKey ? models.list : undefined;
@@ -534,7 +570,10 @@ export function NewSessionDialog({
                     <Pick
                       label="Machine"
                       value={hostId ?? ""}
-                      onChange={setHostId}
+                      onChange={(id) => {
+                        if (defaultHarness === "lowest-usage") setPickedHarness(undefined);
+                        setHostId(id);
+                      }}
                       options={machines
                         .filter((m) => m.online)
                         .map((m) => [m.hostId, m.label])}
@@ -550,7 +589,7 @@ export function NewSessionDialog({
                     </span>
                   )}
                 </Row>
-                <Row label="Agent">
+                <Row label="Agent" hint={!pickedHarness && info && (suggested ? suggested.hint : "Choosing an agent…")}>
                   <div
                     className="flex min-w-0 rounded-lg border border-border p-0.5"
                     role="radiogroup"
@@ -561,7 +600,7 @@ export function NewSessionDialog({
                         key={h.id}
                         type="button"
                         role="radio"
-                        aria-checked={h.id === harness.id}
+                        aria-checked={h.id === harnessId}
                         disabled={!info || !h.installed || !h.supported}
                         title={
                           !info
@@ -571,14 +610,14 @@ export function NewSessionDialog({
                               : "Not installed on this machine"
                         }
                         onClick={() => {
-                          setHarnessId(h.id);
+                          setPickedHarness(h.id);
                           // Keep the chosen mode where the other agent has it.
                           if (!h.modes.some((m) => m.id === modeId))
                             setModeId(getPreferences().defaultMode);
                         }}
                         className={cn(
                           "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                          h.id === harness.id && info
+                          h.id === harnessId && info
                             ? "bg-elevated font-medium text-foreground"
                             : "text-muted-foreground hover:text-foreground",
                         )}
@@ -602,7 +641,7 @@ export function NewSessionDialog({
                     value={mode?.id ?? ""}
                     onChange={setModeId}
                     danger={mode?.yolo}
-                    disabled={harness.modes.length === 0}
+                    disabled={!harnessId || harness.modes.length === 0}
                     options={harness.modes.map((m) => [m.id, m.label])}
                   />
                 </Row>

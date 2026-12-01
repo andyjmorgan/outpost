@@ -487,7 +487,7 @@ Preferences {
   defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
   quiet: boolean                                                 // default: true; see docs/ux.md
   shapeTelemetry: boolean                                        // default: false; section 13
-  defaultHarness?: 'claude' | 'codex'
+  defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
   defaultModel?: { claude?: string, codex?: string }
   palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
 }
@@ -495,6 +495,11 @@ Preferences {
 
 `defaultMode` is what the New session dialog starts on. The default is full access (YOLO): the user
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
+
+With `lowest-usage`, the New session dialog compares installed agents on the chosen machine.
+It selects the lowest of their highest reported account-wide usage percentages. An agent with
+reported usage takes precedence over one with unknown usage. Claude Code wins ties when installed,
+including when neither agent reports usage. Choosing an agent manually applies to that session.
 
 ## 11. SQLite schema
 

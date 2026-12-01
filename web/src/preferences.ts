@@ -8,7 +8,7 @@ import { applyPalette, type Palette } from './theme'
 
 export interface Preferences {
   defaultMode: Mode
-  defaultHarness?: Harness
+  defaultHarness?: Harness | 'lowest-usage'
   /** Fold each run of an agent's steps into one line. On unless turned off. */
   quiet?: boolean
   /** Share the outlines (field names and types, never content) of messages Outpost cannot show. */
