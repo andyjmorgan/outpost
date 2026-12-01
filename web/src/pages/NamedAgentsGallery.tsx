@@ -148,7 +148,7 @@ export function NamedAgentsGallery() {
         }
         close()
       }} />}
-      {dialog === 'schedule' && <WakeScheduleDialog name={agent.name} wake={agent.wake} onClose={close} onSave={(wake) => { update({ wake }); close() }} />}
+      {dialog === 'schedule' && <WakeScheduleDialog name={agent.name} wake={agent.wake} onClose={close} onSave={(wake) => update({ wake })} />}
     </div>
   )
 }

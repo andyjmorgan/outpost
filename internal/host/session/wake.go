@@ -71,7 +71,7 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 	var id, stamp, caller string
 	err := s.store.db.QueryRowContext(ctx, "SELECT session_id,due_at,caller FROM agent_wakes WHERE token=?", token).Scan(&id, &stamp, &caller)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return s.deliverSchedule(ctx, token)
 	}
 	if err != nil {
 		return err
@@ -87,6 +87,10 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 		_, err = s.store.db.ExecContext(ctx, "DELETE FROM agent_wakes WHERE token=?", token)
 		return err
 	}
+	return s.queueScheduled(ctx, id, wakeMessage, Write{ConsumeWake: token})
+}
+
+func (s *Service) queueScheduled(ctx context.Context, id, text string, w Write) error {
 	l := s.session(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -100,8 +104,7 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 	if err := l.load(ctx, s.store, id); err != nil {
 		return err
 	}
-	w := Write{ConsumeWake: token}
-	after, err := s.planSend(ctx, l, sess, &w, TurnInput{Text: wakeMessage, Scheduled: true}, "queue")
+	after, err := s.planSend(ctx, l, sess, &w, TurnInput{Text: text, Scheduled: true}, "queue")
 	if err == nil {
 		_, err = s.commit(ctx, w)
 	}

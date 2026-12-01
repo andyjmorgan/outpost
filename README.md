@@ -47,7 +47,7 @@ The first time a tool needs machine access, a client that supports URL elicitati
 | Access you grant | What the client can do |
 | --- | --- |
 | View sessions | List sessions and recent folders. Read messages, step summaries and pending requests. |
-| View and steer sessions | Also read tool output and diffs, send instructions, answer requests and start sessions. Create named agents and schedule their next wake. |
+| View and steer sessions | Also read tool output and diffs, send instructions, answer requests and start sessions. Create named agents, schedule assignments and set temporary wakes. |
 
 The MCP service can read the data it returns to the client. A grant gives it no direct access to files, terminals or access settings. Each machine enforces an idle timeout and a maximum grant lifetime of 90 days. You can revoke access sooner in **Preferences**. See the [MCP tools and grant rules](docs/mcp.md).
 

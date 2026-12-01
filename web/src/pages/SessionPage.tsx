@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
+import { AgentScheduleRow } from '../agents/AgentScheduleRow'
 import { AgentProfileDialog } from '../agents/AgentProfileDialog'
 import { readProfile, saveProfile } from '../agents/profiles'
 import { HarnessIcon, SessionIcon } from '../components/HarnessIcon'
@@ -506,6 +507,9 @@ export function SessionPage() {
             </DropdownMenu>
           )}
         </div>
+        {session?.agent && (!online || (canSteer && host.info.host.capabilities?.includes('agents.getSchedule'))) && (
+          <div className={cn(WIDTH, 'pb-1')}><AgentScheduleRow conn={conn} sessionId={sessionId} name={sessionTitle(session)} /></div>
+        )}
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">

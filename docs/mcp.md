@@ -2,7 +2,7 @@
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
 `whoami`, `machines_list`, `sessions_list`, `folders_list` and `session_read` read; `session_start`,
-`agent_create`, `agent_wake`, `session_answer`, `session_send` and `session_stop` act, and need a grant with `steer`.
+`agent_create`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send` and `session_stop` act, and need a grant with `steer`.
 
 `folders_list` is where sessions have worked on each machine, newest first. A grant cannot browse
 a machine's files, so this is how a client finds a folder; any full path can still be given.
@@ -29,12 +29,17 @@ A machine grant with `steer` enables these tools.
 | `session_send { machine, session, text }` | Sends a message (`turn.send`). |
 | `session_stop { machine, session }` | Stops the turn under way (`turn.interrupt`). |
 | `agent_wake { machine, session, at?, cancel? }` | Set the next wake for a named agent at an RFC3339 timestamp, or pass `cancel: true` to remove it. Returns the accepted time. |
+| `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and any temporary wake. |
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
 | `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. With `branch` the machine makes the session a worktree of its own on a new branch. |
 
 A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://outpost-mcp.andrewmorgan.ai/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in and Outpost's machine grant.
 
-To wake again, call `agent_wake` with the home machine ID, permanent session ID and an absolute time, then end the turn. This replaces any previous wake for that agent. For periodic work, register the next occurrence at each check. A connected home machine receives due wakes on its roughly 15-second heartbeat. An offline machine receives overdue wakes when it reconnects. A wake queues behind an active turn. The machine checks the scheduling key's steer grant again at delivery.
+To wake again, call `agent_wake` with the home machine ID, permanent session ID and an absolute time, then end the turn. This replaces any previous wake for that agent. A connected home machine receives due wakes on its roughly 15-second heartbeat. An offline machine receives overdue wakes when it reconnects. A wake queues behind an active turn. The machine checks the scheduling key's steer grant again at delivery.
+
+For a daily report, call `agent_schedule` with `action: "set"` and a schedule such as `{"kind":"daily","time":"09:00","zone":"Europe/Dublin","task":"Review the past 24 hours and report what shipped."}`. Outpost registers each following occurrence. A one-time assignment takes `{"kind":"once","at":"2030-01-02T09:00:00Z"}`. Omitting `task` uses the agent’s standing job. Each agent can have one saved schedule alongside its temporary wake. The agent’s chat also has controls to view, edit, or cancel the schedule.
+
+A daily schedule follows the chosen local time. If that time disappears when clocks move forward, it runs on the next matching date. Repeated local times run once. After downtime, the machine queues one missed assignment and resumes at the next future occurrence. A revoked or expired scheduling grant clears its schedule at delivery.
 
 For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in Ask mode. Use `session_send` to give the agent its first assignment.
 

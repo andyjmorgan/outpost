@@ -1,0 +1,265 @@
+package session
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	_ "time/tzdata"
+
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+)
+
+type scheduleRow struct {
+	wire.ScheduleState
+	session, token, caller string
+}
+
+func nextOccurrence(a *wire.AgentSchedule, after time.Time, previous *time.Time) (time.Time, error) {
+	switch a.Kind {
+	case "once":
+		at, err := time.Parse(time.RFC3339Nano, a.At)
+		if err != nil || !at.After(after) || a.Time != "" || a.Zone != "" {
+			return time.Time{}, errf("invalid", "choose a future RFC3339 time for this schedule")
+		}
+		return at.UTC(), nil
+	case "daily":
+		clock, err := time.Parse("15:04", a.Time)
+		if err != nil || clock.Format("15:04") != a.Time || a.At != "" {
+			return time.Time{}, errf("invalid", "choose a daily time in HH:MM format")
+		}
+		loc, err := time.LoadLocation(a.Zone)
+		if a.Zone == "" || a.Zone == "Local" || err != nil {
+			return time.Time{}, errf("invalid", "choose an IANA time zone")
+		}
+		// Walking actual minutes skips nonexistent wall times. On a clock rollback,
+		// never run the same local date twice, even if its scheduled hour repeats.
+		lastDate := ""
+		if previous != nil {
+			lastDate = previous.In(loc).Format(time.DateOnly)
+		}
+		start := after.UTC().Truncate(time.Minute).Add(time.Minute)
+		for t := start; t.Before(start.Add(72 * time.Hour)); t = t.Add(time.Minute) {
+			local := t.In(loc)
+			if local.Hour() == clock.Hour() && local.Minute() == clock.Minute() && local.Format(time.DateOnly) != lastDate {
+				return t, nil
+			}
+		}
+		return time.Time{}, errf("invalid", "no next occurrence in this time zone")
+	default:
+		return time.Time{}, errf("invalid", "choose once or daily")
+	}
+}
+
+const (
+	selectSchedule    = "SELECT session_id,token,caller,definition,due_at,revision FROM agent_schedules WHERE "
+	scheduleBySession = selectSchedule + "session_id=?"
+	scheduleByToken   = selectSchedule + "token=?"
+)
+
+func (s *Store) loadSchedule(ctx context.Context, query, value string) (*scheduleRow, error) {
+	var r scheduleRow
+	var definition []byte
+	var stamp string
+	err := s.db.QueryRowContext(ctx, query, value).Scan(&r.session, &r.token, &r.caller, &definition, &stamp, &r.Revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = json.Unmarshal(definition, &r.Schedule); err != nil {
+		return nil, err
+	}
+	due, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return nil, err
+	}
+	r.NextAt = &due
+	return &r, nil
+}
+
+// The token comparison also guards against a replay after another process has
+// replaced the occurrence. Settlement shares the transaction that queues the turn.
+type scheduleChange struct {
+	id, previous string
+	next         *scheduleRow
+}
+
+func (c scheduleChange) apply(ctx context.Context, tx *sql.Tx) error {
+	var res sql.Result
+	var err error
+	switch {
+	case c.next == nil:
+		res, err = tx.ExecContext(ctx, "DELETE FROM agent_schedules WHERE session_id=? AND token=?", c.id, c.previous)
+	case c.previous == "":
+		r := c.next
+		res, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO agent_schedules(session_id,token,caller,definition,due_at,revision) VALUES(?,?,?,?,?,?)", c.id, r.token, r.caller, string(body(r.Schedule)), ts(*r.NextAt), r.Revision)
+	default:
+		r := c.next
+		res, err = tx.ExecContext(ctx, "UPDATE agent_schedules SET token=?,caller=?,definition=?,due_at=?,revision=? WHERE session_id=? AND token=?", r.token, r.caller, string(body(r.Schedule)), ts(*r.NextAt), r.Revision, c.id, c.previous)
+	}
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n != 1 {
+		return errf("conflict", "the schedule changed; reopen it and try again")
+	}
+	return err
+}
+
+type scheduleEdit struct {
+	Schedule *wire.AgentSchedule `json:"schedule"`
+	Cancel   bool                `json:"cancel"`
+	Revision *string             `json:"revision"`
+}
+
+func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, caller string) (wire.ScheduleState, error) {
+	s.wakeMu.Lock()
+	defer s.wakeMu.Unlock()
+	var state wire.ScheduleState
+	sess, err := s.store.Session(ctx, id)
+	if err != nil {
+		return state, err
+	}
+	if sess == nil || sess.Agent == nil {
+		return state, errf("not_found", "choose a named agent's permanent session")
+	}
+	old, err := s.store.loadSchedule(ctx, scheduleBySession, id)
+	if err != nil {
+		return state, err
+	}
+	prev := ""
+	if old != nil {
+		state = old.ScheduleState
+		prev = old.token
+	}
+	var stamp string
+	err = s.store.db.QueryRowContext(ctx, "SELECT due_at FROM agent_wakes WHERE session_id=?", id).Scan(&stamp)
+	if err == nil {
+		at, err := time.Parse(time.RFC3339Nano, stamp)
+		if err != nil {
+			return state, err
+		}
+		state.WakeAt = &at
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return state, err
+	}
+	if edit == nil {
+		return state, nil
+	}
+	definition := edit.Schedule
+	if (definition == nil && old == nil) || (definition != nil && old != nil && *definition == *old.Schedule && caller == old.caller) {
+		return state, nil
+	}
+	if edit.Revision != nil && *edit.Revision != state.Revision {
+		return state, errf("conflict", "the schedule changed; reopen it and try again")
+	}
+	change := scheduleChange{id: id, previous: prev}
+	if definition != nil {
+		if s.ChangeWake == nil {
+			return state, errf("unavailable", "this machine has no wake scheduler")
+		}
+		if len(definition.Task) > 64<<10 {
+			return state, errf("invalid", "assignment exceeds 64 KiB")
+		}
+		at, err := nextOccurrence(definition, time.Now(), nil)
+		if err != nil {
+			return state, err
+		}
+		next := &scheduleRow{
+			session: id, caller: caller, token: wire.NewUUID(),
+			ScheduleState: wire.ScheduleState{Schedule: definition, NextAt: &at, Revision: wire.NewUUID()},
+		}
+		if err = s.ChangeWake(ctx, next.token, &at); err != nil {
+			return state, err
+		}
+		change.next = next
+	}
+	if _, err = s.store.Commit(ctx, Write{schedule: &change}); err != nil {
+		if change.next != nil {
+			_ = s.ChangeWake(ctx, change.next.token, nil)
+		}
+		return state, err
+	}
+	if prev != "" && s.ChangeWake != nil {
+		_ = s.ChangeWake(ctx, prev, nil)
+	}
+	result := wire.ScheduleState{WakeAt: state.WakeAt}
+	if change.next != nil {
+		result = change.next.ScheduleState
+		result.WakeAt = state.WakeAt
+	}
+	return result, nil
+}
+
+// Called with wakeMu held. A late delivery produces one catch-up turn and
+// advances directly to the next future occurrence.
+func (s *Service) deliverSchedule(ctx context.Context, token string) error {
+	r, err := s.store.loadSchedule(ctx, scheduleByToken, token)
+	if err != nil || r == nil {
+		return err
+	}
+	now := time.Now()
+	if now.Before(*r.NextAt) {
+		return errors.New("schedule is not due")
+	}
+	change := scheduleChange{id: r.session, previous: token}
+	if r.caller != "" && (s.CanWake == nil || !s.CanWake(r.caller)) {
+		_, err = s.store.Commit(ctx, Write{schedule: &change})
+		return err
+	}
+	if r.Schedule.Kind == "daily" {
+		if s.ChangeWake == nil {
+			return errf("unavailable", "this machine has no wake scheduler")
+		}
+		at, err := nextOccurrence(r.Schedule, now, r.NextAt)
+		if err != nil {
+			return err
+		}
+		r.token, r.NextAt = wire.NewUUID(), &at
+		if err = s.ChangeWake(ctx, r.token, &at); err != nil {
+			return err
+		}
+		change.next = r
+	}
+	text := "Scheduled assignment from Outpost. Carry out your standing job using the instructions in your agent definition."
+	if strings.TrimSpace(r.Schedule.Task) != "" {
+		text = "Scheduled assignment from Outpost:\n\n" + r.Schedule.Task
+	}
+	err = s.queueScheduled(ctx, r.session, text, Write{schedule: &change})
+	if err != nil && change.next != nil {
+		_ = s.ChangeWake(ctx, change.next.token, nil)
+	}
+	return err
+}
+
+func (s *Service) registerSchedules(r *rpc.Router) {
+	r.Handle("agents.getSchedule", rpc.Typed(func(c *rpc.Call, p *struct {
+		SessionID string `json:"sessionId"`
+	}) (any, error) {
+		state, err := s.schedule(c.Ctx, p.SessionID, nil, "")
+		return state, WireError(err)
+	}), false)
+	r.Handle("agents.setSchedule", rpc.Typed(func(c *rpc.Call, p *struct {
+		SessionID string `json:"sessionId"`
+		scheduleEdit
+	}) (any, error) {
+		if (p.Schedule == nil) != p.Cancel {
+			return nil, wire.Errorf(wire.CodeBadParams, "pass a schedule or cancel")
+		}
+		caller := ""
+		if c.Caller.Delegated {
+			caller = c.Caller.ClientID
+			if caller == "" {
+				return nil, wire.Errorf(403, "a schedule needs the scheduling grant's key")
+			}
+		}
+		state, err := s.schedule(c.Ctx, p.SessionID, &p.scheduleEdit, caller)
+		return state, WireError(err)
+	}), false)
+}

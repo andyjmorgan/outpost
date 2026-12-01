@@ -80,6 +80,10 @@ safely resume the harness. A running turn, pending approval or background task k
 
 The encrypted host method `agents.setWake { sessionId, at }` requires steer access and a named session. Pass `cancel: true` in place of `at` to cancel. The device registers an opaque timer ID and deadline with the server, then stores its conversation and scheduling key locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and current grant, then consumes its local timer and records a scheduled turn in one SQLite transaction. A repeated or cancelled delivery cannot create a turn. Chat content stays on the encrypted channel.
 
+Each named chat also has one independent scheduled assignment. The encrypted `agents.getSchedule { sessionId }` and `agents.setSchedule { sessionId, schedule?, cancel?, revision? }` methods require steer access. The result contains `schedule` (null when absent), `revision`, and the deadlines `nextAt` and `wakeAt` when present. Supplying the revision on an edit detects changes from another client. The empty revision represents an empty schedule.
+
+Use `kind: "once"` with an RFC3339 `at` or `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. Both accept optional assignment text in `task`. The host stores the definition. For daily delivery it registers a new opaque timer with the server, then commits the new local token and queued turn together. The server retries unacknowledged timers. A late daily timer queues one catch-up turn.
+
 ### Session
 
 ```ts

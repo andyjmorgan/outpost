@@ -135,6 +135,10 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 		if wake.Access != mcpserver.AccessNeedsApproval || wake.ApproveURL != steerURL {
 			t.Fatalf("scheduling without steer: %+v", wake)
 		}
+		schedule := callTool[mcpserver.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"})
+		if schedule.Access != mcpserver.AccessNeedsApproval || schedule.ApproveURL != steerURL {
+			t.Fatalf("schedule without steer: %+v", schedule)
+		}
 		out := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
 		if out.Access != mcpserver.AccessNeedsApproval || out.ApproveURL != steerURL || out.SessionID != "" {
 			t.Fatalf("creating an agent without steer: %+v", out)
@@ -199,6 +203,18 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	if state.Session.Title != "Navi" || state.Session.Status != "idle" || len(state.Entries) != 0 {
 		t.Fatalf("permanent chat: %+v", state)
 	}
+	manage := func(action string, definition *wire.AgentSchedule, revision *string) mcpserver.AgentScheduleResult {
+		t.Helper()
+		return callTool[mcpserver.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{
+			Machine: r.hostID, Session: created.SessionID, Action: action, Schedule: definition, Revision: revision,
+		})
+	}
+	empty := manage("get", nil, nil)
+	daily := &wire.AgentSchedule{Kind: "daily", Time: time.Now().UTC().Add(12 * time.Hour).Format("15:04"), Zone: "UTC", Task: canary}
+	saved := manage("set", daily, &empty.Revision)
+	if saved.Schedule == nil || *saved.Schedule != *daily || saved.NextAt == nil || saved.Revision == "" {
+		t.Fatalf("daily assignment not confirmed: %+v", saved)
+	}
 	// A real MCP registration goes over the encrypted channel. The server delivers
 	// only the timer ID; the attributed turn and its fixed prompt originate on the device.
 	wakeInput.Session = created.SessionID
@@ -218,6 +234,35 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 			t.Fatalf("scheduled turn did not arrive: %+v", got)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	afterWake := manage("get", nil, nil)
+	if afterWake.WakeAt != nil || afterWake.Schedule == nil || *afterWake.Schedule != *daily || afterWake.Revision != saved.Revision {
+		t.Fatalf("wake disturbed the standing assignment: %+v", afterWake)
+	}
+	if cleared := manage("cancel", nil, &saved.Revision); cleared.Schedule != nil || cleared.NextAt != nil {
+		t.Fatalf("cancel kept the schedule: %+v", cleared)
+	}
+	once := &wire.AgentSchedule{Kind: "once", At: time.Now().Add(time.Second).Format(time.RFC3339Nano), Task: "Write today's ship report."}
+	manage("set", once, nil)
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		if current := manage("get", nil, nil); current.Schedule == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("one-time assignment never settled")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	history := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
+	found := 0
+	for _, entry := range history.Entries {
+		if entry.Text == "Scheduled assignment from Outpost:\n\n"+once.Task {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("one-time assignment appeared %d times: %+v", found, history.Entries)
 	}
 	doc, err := os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", created.SessionID, "AGENT.md"))
 	must(t, err)
