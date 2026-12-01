@@ -1032,8 +1032,8 @@ func (s *Service) itemByKey(ctx context.Context, l *live, sessionID, key string)
 }
 
 // settle ends the session's active turn. Every way a turn can end goes through here, so open
-// items and pending requests never outlive it. exited says the process is gone too, so a
-// sub-agent it kept working in the background is ended as well.
+// items and pending requests never outlive it, save work the harness keeps going in the
+// background. exited says the process is gone too, so that work is ended as well.
 func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status string, failure *Failure, usage *Usage, exited bool) error {
 	now := time.Now().UTC()
 	turn, err := s.store.Turn(ctx, *sess.ActiveTurnID)
@@ -1067,8 +1067,10 @@ func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status st
 	return nil
 }
 
-// closeItems ends the session's open items as a turn that ended with status leaves them. A
-// sub-agent working in the background is left alone unless the process is gone (exited).
+// closeItems ends the session's open items as a turn that ended with status leaves them. An
+// item marked "background":true (a sub-agent, a background shell command, a monitor: any tool
+// whose work outlives its call) is left alone unless the process is gone (exited); its adapter
+// ends it when its work does.
 func (s *Service) closeItems(ctx context.Context, sessionID string, w *Write, status string, exited bool) error {
 	now := time.Now().UTC()
 	open, err := s.store.OpenItems(ctx, sessionID)
@@ -1076,8 +1078,8 @@ func (s *Service) closeItems(ctx context.Context, sessionID string, w *Write, st
 		return err
 	}
 	for _, item := range open {
-		if !exited && item.Type == "subagent" && bytes.Contains(item.Body, []byte(`"background":true`)) {
-			continue // still working in the background; its own task says when it ends
+		if !exited && bytes.Contains(item.Body, []byte(`"background":true`)) {
+			continue // still working in the background; its adapter says when it ends
 		}
 		item.Status, item.EndedAt = ItemInterrupted, &now
 		if status == TurnCompleted && item.Type != "request" && !exited {

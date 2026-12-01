@@ -663,3 +663,35 @@ func TestTheStoreIsPruned(t *testing.T) {
 		sub.Close()
 	}
 }
+
+// Any item whose work goes on in the background outlives the turn that started it, whatever
+// kind of step it is, and still ends when its process does.
+func TestBackgroundWorkOfAnyKindOutlivesItsTurn(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("watch the build")
+	rt := r.runtimeOf(r.fake, id)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	for _, k := range []string{"command", "monitor"} {
+		rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: k, Type: k, Status: ItemRunning, Body: body(map[string]any{"command": "make watch", "background": true})}}
+	}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "fg", Type: "command", Status: ItemRunning, Body: body(map[string]any{"command": "ls", "background": false})}}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	open, _ := r.store.OpenItems(r.ctx, id)
+	if len(open) != 2 || open[0].Type == open[1].Type {
+		t.Fatalf("open after the turn: %+v", open)
+	}
+	if fg, _ := r.store.ItemByNative(r.ctx, id, "fg"); fg.Status != ItemCompleted {
+		t.Fatalf("a step that was not in the background ended %s", fg.Status)
+	}
+	close(rt.events)
+	r.until(id, "the exit", func(*Session) bool {
+		open, _ := r.store.OpenItems(r.ctx, id)
+		return len(open) == 0
+	})
+	for _, k := range []string{"command", "monitor"} {
+		if item, _ := r.store.ItemByNative(r.ctx, id, k); item.Status != ItemInterrupted {
+			t.Fatalf("the background %s ended %s with its process", k, item.Status)
+		}
+	}
+}
