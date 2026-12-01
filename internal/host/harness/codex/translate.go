@@ -5,6 +5,7 @@
 package codex
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -215,7 +216,7 @@ func (t *Translator) Frame(raw []byte) (res Result) {
 	case f.Method == "" && hasID:
 		r := &Response{ID: strings.Trim(string(f.ID), `"`), Result: f.Result}
 		if f.Error != nil {
-			r.Error = pick(f.Error.Message, "the request was refused")
+			r.Error = cmp.Or(f.Error.Message, "the request was refused")
 		}
 		res.Response = r
 	case hasID:
@@ -738,7 +739,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		t.unknown("item "+head.Type, raw)
 		var whole any
 		_ = json.Unmarshal(raw, &whole)
-		b, _ := json.Marshal(map[string]any{"name": pick(head.Type, "item"), "server": nil, "input": whole, "output": "", "isError": false})
+		b, _ := json.Marshal(map[string]any{"name": cmp.Or(head.Type, "item"), "server": nil, "input": whole, "output": "", "isError": false})
 		status := session.ItemRunning
 		if completed {
 			status = session.ItemCompleted
@@ -969,15 +970,6 @@ func contentText(parts []json.RawMessage) string {
 	return strings.Join(out, "\n")
 }
 
-func pick(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // ---- requests: the app-server waiting on the user ----
 
 // request turns a server request into a request for the user. False means this client has no
@@ -1107,7 +1099,7 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 			Schema  json.RawMessage `json:"requestedSchema"`
 		}
 		_ = json.Unmarshal(f.Params, &a)
-		open.Kind, open.Title = "elicitation", pick(a.Server, "A tool server")+" needs something"
+		open.Kind, open.Title = "elicitation", cmp.Or(a.Server, "A tool server")+" needs something"
 		detail["message"], detail["server"] = a.Message, a.Server
 		if a.URL != "" {
 			detail["url"] = a.URL
@@ -1192,7 +1184,7 @@ func (t *Translator) Answer(key string, a session.Answer) (any, bool) {
 		}
 		result = map[string]any{"answers": answers}
 	case "mcpServer/elicitation/request":
-		action := pick(map[string]string{"accept": "accept", "accept_session": "accept", "cancel": "cancel"}[a.Decision], "decline")
+		action := cmp.Or(map[string]string{"accept": "accept", "accept_session": "accept", "cancel": "cancel"}[a.Decision], "decline")
 		var content any
 		switch {
 		case action == "accept" && p.unmapped:

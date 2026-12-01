@@ -4,6 +4,7 @@
 package claudecode
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -351,7 +352,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			_ = json.Unmarshal(raw, &notice)
 			level, text := "info", notice.Content
 			if l.Subtype == "model_refusal_no_fallback" {
-				level, text = "warning", pick(text, notice.Explanation, "Claude declined the request.")
+				level, text = "warning", cmp.Or(text, notice.Explanation, "Claude declined the request.")
 			} else if notice.Level == "warning" {
 				level = "warning"
 			}
@@ -455,7 +456,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				t.compacting = ""
 			}
 		case l.Subtype == "compact_boundary":
-			key := pick(t.compacting, "compact:"+l.UUID)
+			key := cmp.Or(t.compacting, "compact:"+l.UUID)
 			t.compacting = ""
 			var before, after int64
 			if m := l.CompactMetadata; m != nil {
@@ -485,7 +486,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			} `json:"message"`
 		}
 		_ = json.Unmarshal(l.Event, &ev)
-		id := pick(l.APIMessageID, ev.Message.ID)
+		id := cmp.Or(l.APIMessageID, ev.Message.ID)
 		if id == "" {
 			break
 		}
@@ -520,7 +521,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			} `json:"content"`
 		}
 		_ = json.Unmarshal(l.Message, &m)
-		msg := t.message(pick(m.ID, l.UUID))
+		msg := t.message(cmp.Or(m.ID, l.UUID))
 		for _, c := range m.Content {
 			switch c.Type {
 			case "text", "thinking":
@@ -533,7 +534,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				b.final = true
 				// Nothing streamed and nothing here: an empty thinking block, not worth a row.
 				if b.text.Len() > 0 {
-					emit(textItem(pick(m.ID, l.UUID), b, parent, false))
+					emit(textItem(cmp.Or(m.ID, l.UUID), b, parent, false))
 				}
 			case "tool_use":
 				emit(t.toolUse(c.ID, c.Name, c.Input, parent))
@@ -609,7 +610,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				t.requests[l.RequestID] = &request{elicitation: true}
 				detail, _ := json.Marshal(map[string]string{"message": req.Message, "server": req.Server, "url": req.URL})
 				emit(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{
-					Key: l.RequestID, Kind: "elicitation", Title: pick(req.Server, "A tool server") + " needs your input",
+					Key: l.RequestID, Kind: "elicitation", Title: cmp.Or(req.Server, "A tool server") + " needs your input",
 					Detail: detail, Options: []session.Option{{Decision: "accept", Label: "I’m done, continue"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}},
 				}})
 				break
@@ -665,7 +666,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				e.Status = session.TurnInterrupted
 			default:
 				e.Status = session.TurnFailed
-				e.Failure = &session.Failure{Class: failureClass(l.APIErrorStatus, text), Message: pick(text, "The turn ended with "+pick(l.Subtype, "an error")+".")}
+				e.Failure = &session.Failure{Class: failureClass(l.APIErrorStatus, text), Message: cmp.Or(text, "The turn ended with "+cmp.Or(l.Subtype, "an error")+".")}
 				if t.rejected != nil && e.Failure.Class == "provider" {
 					e.Failure.Class = "usage_limit" // the CLI said a limit was hit before this
 				}
@@ -726,15 +727,6 @@ func (t *Translator) unknown(where string, raw json.RawMessage) {
 	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
-func pick(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // failureClass sorts a failed turn by what it says. An HTTP 429 alone is not a quota: the
 // provider also answers 429 when it is short of capacity ("All credentials for model … are
 // cooling down"), which waiting a moment fixes, not a reset.
@@ -775,7 +767,7 @@ func resetFromText(text string, now time.Time) (time.Time, bool) {
 		}
 	}
 	hour, _ := strconv.Atoi(m[1])
-	minute, _ := strconv.Atoi(pick(m[2], "0"))
+	minute, _ := strconv.Atoi(cmp.Or(m[2], "0"))
 	if hour == 12 {
 		hour = 0
 	}
@@ -855,7 +847,7 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent stri
 		if name == "Write" {
 			kind = "add"
 		}
-		tl.body = map[string]any{"changes": []map[string]any{{"path": pick(str(in["file_path"]), str(in["notebook_path"])), "kind": kind, "diff": ""}}}
+		tl.body = map[string]any{"changes": []map[string]any{{"path": cmp.Or(str(in["file_path"]), str(in["notebook_path"])), "kind": kind, "diff": ""}}}
 	case "WebSearch":
 		tl.kind = "web_search"
 		tl.body = map[string]any{"query": str(in["query"]), "results": []any{}}
@@ -1039,7 +1031,7 @@ func (t *Translator) permission(id, toolName string, input json.RawMessage, titl
 		detail["command"] = str(in["command"])
 	case "Write", "Edit", "MultiEdit", "NotebookEdit":
 		open.Kind, open.Title = "file_change", "Change a file"
-		detail["paths"] = []string{pick(str(in["file_path"]), str(in["notebook_path"]))}
+		detail["paths"] = []string{cmp.Or(str(in["file_path"]), str(in["notebook_path"]))}
 	case "AskUserQuestion":
 		open.Kind, open.Title = "question", "Claude has a question"
 		var qs struct {

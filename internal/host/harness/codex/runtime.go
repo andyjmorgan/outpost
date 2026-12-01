@@ -3,6 +3,7 @@ package codex
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -103,7 +104,7 @@ func (p Policy) sandboxPolicy(cwd string) map[string]any {
 // start runs an app-server in dir and initialises it. Nothing is opened in it yet.
 func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	env := a.environment()
-	binary := pick(a.Binary, "codex")
+	binary := cmp.Or(a.Binary, "codex")
 	if !strings.Contains(binary, "/") {
 		for _, d := range filepath.SplitList(lookup(env, "PATH")) {
 			if st, err := os.Stat(filepath.Join(d, binary)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
@@ -148,7 +149,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	started(cmd.Process.Pid)
 	go rt.read(stdout)
 	if _, err := rt.call("initialize", map[string]any{
-		"clientInfo": map[string]any{"name": "outpost", "title": "Outpost", "version": pick(a.Version, "dev")},
+		"clientInfo": map[string]any{"name": "outpost", "title": "Outpost", "version": cmp.Or(a.Version, "dev")},
 		// The granular approval policy that full access uses is behind this flag.
 		"capabilities": map[string]any{"experimentalApi": true, "requestAttestation": false}}, 60*time.Second); err != nil {
 		rt.abandon()
@@ -346,7 +347,7 @@ func (rt *runtime) read(stdout io.Reader) {
 		// The process died here, on this machine, in the middle of a turn: a transport
 		// failure, not something the model's provider said.
 		exit.Status = session.TurnFailed
-		exit.Failure = &session.Failure{Class: "transport", Message: pick(rt.stderr.String(), "Codex stopped unexpectedly.")}
+		exit.Failure = &session.Failure{Class: "transport", Message: cmp.Or(rt.stderr.String(), "Codex stopped unexpectedly.")}
 	}
 	// Never waits: the feed queues, and delivers the exit after everything before it.
 	rt.out.Finish(append(last, exit)...)
@@ -358,7 +359,7 @@ func (rt *runtime) call(method string, params any, timeout time.Duration) (*Resp
 	rt.mu.Lock()
 	if rt.exited {
 		rt.mu.Unlock()
-		return nil, errors.New(pick(rt.stderr.String(), "the process exited"))
+		return nil, errors.New(cmp.Or(rt.stderr.String(), "the process exited"))
 	}
 	rt.nextID++
 	id := fmt.Sprintf("op-%d", rt.nextID)
@@ -371,7 +372,7 @@ func (rt *runtime) call(method string, params any, timeout time.Duration) (*Resp
 	select {
 	case res, ok := <-ch:
 		if !ok || res == nil {
-			return nil, errors.New(pick(rt.stderr.String(), "the process exited"))
+			return nil, errors.New(cmp.Or(rt.stderr.String(), "the process exited"))
 		}
 		if res.Error != "" {
 			return res, errors.New(res.Error)
