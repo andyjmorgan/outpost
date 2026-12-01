@@ -258,6 +258,12 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 				return
 			}
 		}
+		// A named agent's profile document, pending wake and schedule go with its permanent chat.
+		for _, table := range []string{"agent_documents", "agent_wakes", "agent_schedules"} {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
+				return
+			}
+		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, v.SessionID)
 	case TurnRemoved:
 		typ, sessionID = EventTurnRemoved, v.SessionID

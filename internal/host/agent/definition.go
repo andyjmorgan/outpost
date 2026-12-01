@@ -201,6 +201,18 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			return save(c, p, true)
 		}), false)
 		router.Handle("agents.saveProfile", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, true) }), false)
+		router.Handle("agents.delete", rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
+			path, err := definitionPath(root, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err := svc.DeleteAgent(c.Ctx, p.ID); err != nil {
+				return nil, session.WireError(err)
+			}
+			return struct{}{}, os.RemoveAll(filepath.Dir(path))
+		}), false)
 	}
 	router.Handle("agents.readDefinition", rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
 		path, err := definitionPath(root, p.ID)

@@ -68,7 +68,10 @@ that document and the session together. It publishes the document at
 startup after an interrupted save. The default state directory on Linux and macOS is
 `~/.config/outpost-host`. A failed fetch leaves the previous definition intact.
 The prompt-only `agents.saveDefinition { id, prompt }` remains available for standalone definitions.
-All three definition methods require the admin scope. The separate `agents.create` host RPC accepts
+`agents.delete { id }` removes a named agent: its permanent chat, profile document and pending
+wake commit away in one SQLite transaction, then the host stops its process, cancels the cloud
+timer and removes `agents/<id>/`. `session.delete` still refuses a named agent.
+All four definition methods require the admin scope. The separate `agents.create` host RPC accepts
 a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` from a
 key with steer access. The host derives the permanent ID from the authenticated caller and the
 creation key. A repeat with identical profile fields returns that session. The method refuses

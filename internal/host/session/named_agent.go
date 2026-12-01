@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 )
@@ -130,4 +131,52 @@ func (s *Service) ReadAgent(ctx context.Context, id string) (*Session, string, e
 	}
 	doc, err := s.store.agentDocument(ctx, id)
 	return sess, doc, err
+}
+
+// DeleteAgent removes a named agent: its permanent chat, profile document, pending wake and
+// schedule commit away together, then its process is let go and the cloud timer cancelled.
+func (s *Service) DeleteAgent(ctx context.Context, id string) error {
+	s.wakeMu.Lock()
+	defer s.wakeMu.Unlock()
+	l := s.session(id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := s.store.Session(ctx, id)
+	if err != nil {
+		return err
+	}
+	if sess == nil || sess.Agent == nil {
+		return errf("not_found", "this agent no longer exists")
+	}
+	if sess.Preparation != nil && !sess.Preparation.stopped() {
+		return errf("conflict", "cancel worktree setup first")
+	}
+	// The cloud timers of its one-off wake and its schedule.
+	var tokens []string
+	for _, table := range []string{"agent_wakes", "agent_schedules"} {
+		var token string
+		err = s.store.db.QueryRowContext(ctx, "SELECT token FROM "+table+" WHERE session_id=?", id).Scan(&token)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if token != "" {
+			tokens = append(tokens, token)
+		}
+	}
+	if _, err := s.commit(ctx, Write{Changes: []any{Removed{SessionID: id}}}); err != nil {
+		l.loaded = false
+		return err
+	}
+	if rt := l.rt; rt != nil {
+		l.rt = nil
+		l.effects.push(func() { _ = rt.Close() })
+	}
+	l.loaded, l.keys = false, map[string]string{}
+	for _, token := range tokens {
+		if s.ChangeWake != nil {
+			// Best effort: an orphaned timer that still fires finds no wake and does nothing.
+			_ = s.ChangeWake(ctx, token, nil)
+		}
+	}
+	return nil
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 func TestWakeNeedsItsLocalPermitAndOnlyQueuesOnce(t *testing.T) {
@@ -99,5 +101,58 @@ func TestWakeNeedsItsLocalPermitAndOnlyQueuesOnce(t *testing.T) {
 	}
 	if err := r.svc.SetWake(r.ctx, r.start(""), &later, "granted"); err == nil || !strings.Contains(err.Error(), "named") {
 		t.Fatal("registered a wake on an ordinary session", err)
+	}
+}
+
+func TestDeletingANamedAgentTakesItsProfileAndWake(t *testing.T) {
+	r := newRig(t, true)
+	const id = "navi"
+	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Check changes", Harness: "fake"}, "instructions"); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]bool{}
+	r.svc.ChangeWake = func(_ context.Context, token string, at *time.Time) error {
+		live[token] = at != nil
+		return nil
+	}
+	later := time.Now().Add(time.Hour)
+	if err := r.svc.SetWake(r.ctx, id, &later, ""); err != nil {
+		t.Fatal(err)
+	}
+	daily := &wire.AgentSchedule{Kind: "daily", Time: "09:00", Zone: "Europe/Dublin", Task: "Review."}
+	if _, err := r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: daily}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.cmd(id, "session.delete", nil); err == nil {
+		t.Fatal("an ordinary delete removed a named agent")
+	}
+	if err := r.svc.DeleteAgent(r.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := r.store.Session(r.ctx, id); s != nil {
+		t.Fatal("the permanent chat survived")
+	}
+	if sess, doc, err := r.svc.ReadAgent(r.ctx, id); err != nil || sess != nil || doc != "" {
+		t.Fatal("the profile survived", err)
+	}
+	for _, table := range []string{"agent_wakes", "agent_schedules"} {
+		var n int
+		if err := r.store.db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE session_id=?", id).Scan(&n); err != nil || n != 0 {
+			t.Fatal(table, "survived", err)
+		}
+	}
+	if len(live) != 2 || live[""] {
+		t.Fatalf("expected two cloud timers: %v", live)
+	}
+	for token, on := range live {
+		if on {
+			t.Fatalf("cloud timer %s was not cancelled", token)
+		}
+	}
+	if err := r.svc.DeleteAgent(r.ctx, id); err == nil {
+		t.Fatal("deleted a missing agent")
+	}
+	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Again", Harness: "fake"}, "instructions"); err != nil {
+		t.Fatal("could not reuse the identity", err)
 	}
 }

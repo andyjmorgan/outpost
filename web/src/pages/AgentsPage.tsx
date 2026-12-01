@@ -4,7 +4,8 @@ import { Bot, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import { chatPath, refusal } from '../outpost/sessions'
-import { readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
+import { deleteAgent, readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty } from '../components/ListCard'
 import { PageHeader } from '../components/PageHeader'
@@ -36,6 +37,17 @@ export function AgentsPage() {
       toast.error(refusal(e))
     } finally {
       setOpening(undefined)
+    }
+  }
+  const [deleting, setDeleting] = useState<{ row: ActivityRow; busy?: boolean; error?: string }>()
+  const remove = async () => {
+    if (!deleting) return
+    setDeleting({ ...deleting, busy: true, error: undefined })
+    try {
+      await deleteAgent(deleting.row.hostId, deleting.row.session.id)
+      setDeleting(undefined)
+    } catch (e) {
+      setDeleting({ ...deleting, busy: false, error: refusal(e) })
     }
   }
   const navigate = useNavigate()
@@ -79,7 +91,9 @@ export function AgentsPage() {
       </ListCard>
       {machines && (machines.total > machines.online || machines.unreachable > 0) && <p className="text-xs text-muted-foreground">Agents appear when their home machine is connected.</p>}
       {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule}
-        machines={[{ id: editor.row.hostId, name: editor.row.machine }]} onClose={() => setEditor(undefined)} onSave={async (draft, schedule) => {
+        machines={[{ id: editor.row.hostId, name: editor.row.machine }]} onClose={() => setEditor(undefined)}
+        onDelete={hosts.find((h) => h.hostId === editor.row.hostId)?.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
+        onSave={async (draft, schedule) => {
           const { row, definition } = editor
           let profileSaved = false
           if (definition && (Object.keys(definition.profile) as (keyof AgentProfile)[]).some((key) => draft[key] !== definition.profile[key])) {
@@ -98,6 +112,9 @@ export function AgentsPage() {
           }
           setEditor(undefined)
         }} />}
+      <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.row.title ?? 'this agent'}?`}
+        description="Its profile, standing prompt, schedule and permanent chat are removed from the machine for good. Files it changed stay as they are."
+        busy={deleting?.busy} error={deleting?.error} onCancel={() => !deleting?.busy && setDeleting(undefined)} onConfirm={() => void remove()} />
       {creating && <AgentProfileDialog machines={choices} onClose={() => setCreating('')} onSave={async (profile) => {
         const session = await saveProfile(creating, profile)
         navigate(chatPath(profile.machine, session))
