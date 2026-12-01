@@ -107,8 +107,13 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
     setSignIns((m) => ({ ...m, [server]: { phase: 'starting' } }))
     try {
       const r = await onSignIn(server)
-      // No page: the harness signed it in by itself. Look again.
-      setSignIns((m) => ({ ...m, [server]: r.url ? { phase: 'waiting', url: r.url, callback: r.callback, since: Date.now() } : { phase: 'starting' } }))
+      // No page: the harness signed it in by itself, and the next look says how it went.
+      setSignIns((m) => {
+        const next = { ...m }
+        if (r.url) next[server] = { phase: 'waiting', url: r.url, callback: r.callback, since: Date.now() }
+        else delete next[server]
+        return next
+      })
       setWake((n) => n + 1)
     } catch (e) {
       setSignIns((m) => ({ ...m, [server]: { phase: 'error', message: (e as Error).message || 'The sign-in did not start.' } }))
@@ -140,13 +145,13 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
       return next
     })
   }, [details])
-  // While a sign-in is open, look again now and then to see it connect.
+  // While a sign-in is open, look again a while after each look ends, to see it connect.
   const waiting = Object.values(signIns).some((st) => st.phase === 'waiting' && Date.now() - st.since < SIGN_IN_WINDOW)
   useEffect(() => {
-    if (!waiting || !shown) return
-    const t = setInterval(() => setWake((n) => n + 1), SIGN_IN_POLL)
-    return () => clearInterval(t)
-  }, [waiting, shown])
+    if (!waiting || !shown || asking) return
+    const t = setTimeout(() => setWake((n) => n + 1), SIGN_IN_POLL)
+    return () => clearTimeout(t)
+  }, [waiting, shown, asking])
 
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
@@ -282,8 +287,8 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
                       // Only Claude Code takes these from here.
                       const claude = session.harness === 'claude'
                       const canSign = claude && !!onSignIn && !!s.signIn && SIGNABLE.has(s.status) && !busyRow
-                      // A failed server that no sign-in would help is offered a plain retry.
-                      const canRetry = claude && !!onReconnect && s.status === 'failed' && !s.signIn && !busyRow
+                      // A failed server is offered a plain retry too: it may have been down, not signed out.
+                      const canRetry = claude && !!onReconnect && s.status === 'failed' && !busyRow && !open
                       return (
                         <li key={s.name}>
                           <div className="flex min-h-7 items-center gap-2">
