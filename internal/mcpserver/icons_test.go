@@ -48,5 +48,8 @@ func TestServerAndEveryToolCarryIcons(t *testing.T) {
 	}
 	for _, tool := range tools.Tools {
 		check(tool.Name, tool.Icons)
+		if tool.Title == "" || tool.Annotations == nil || tool.Annotations.Title != tool.Title {
+			t.Errorf("%s: want the same friendly title on the tool and its annotations, got %q", tool.Name, tool.Title)
+		}
 	}
 }

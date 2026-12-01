@@ -40,7 +40,7 @@ type Translator struct {
 	// starting tool call began.
 	taskInfo map[string]*session.BackgroundTask
 	taskOf   map[string]string
-	seq          int
+	seq      int
 	// A tool call that starts a task (a sub-agent, a background command, a monitor) can return
 	// while the task goes on, so its card follows the task and not the call.
 	taskOpen map[string]bool  // tool_use ids whose task has started and not ended

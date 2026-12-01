@@ -322,9 +322,13 @@ func logged(next http.Handler) http.Handler {
 	})
 }
 
-// withIcons gives a tool its picture.
+// withIcons gives a tool its picture, and its title in the annotations too: clients from before
+// the top-level title read the name to show from there.
 func withIcons(t *mcp.Tool) *mcp.Tool {
 	t.Icons = glyphIcons[t.Name]
+	if t.Annotations != nil {
+		t.Annotations.Title = t.Title
+	}
 	return t
 }
 
