@@ -6,7 +6,7 @@
 // comes back says "this account, on this key". A machine checks that token itself; the Outpost
 // server only carries it.
 
-import { User, UserManager, WebStorageStateStore } from 'oidc-client-ts'
+import { ErrorResponse, User, UserManager, WebStorageStateStore } from 'oidc-client-ts'
 import { loadIdentity } from './outpost/keystore'
 
 export interface Me {
@@ -45,10 +45,12 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
     redirect_uri: location.origin + CALLBACK,
     post_logout_redirect_uri: location.origin + '/',
     response_type: 'code',
-    scope: 'openid profile email',
+    // offline_access: the sign-in outlives the identity provider's 30-minute idle session, so a
+    // phone that slept for an hour picks up where it was rather than asking for a password.
+    scope: 'openid profile email offline_access',
     automaticSilentRenew: true,
-    // Per tab, gone when the tab closes. The Noise key is what persists, not the sign-in.
-    userStore: new WebStorageStateStore({ store: sessionStorage }),
+    // Kept across tabs and relaunches of the home-screen app, like this browser's Noise key.
+    userStore: new WebStorageStateStore({ store: localStorage }),
   })
   manager.events.addUserLoaded((u) => {
     user = u
@@ -66,9 +68,7 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
     }
   }
   user = await manager.getUser()
-  if (user?.expired) {
-    user = await manager.signinSilent().catch(() => null)
-  }
+  if (user?.expired) user = await renew()
   return { signedIn: !!user && !user.expired }
 }
 
@@ -145,11 +145,38 @@ export function me(): Me | null {
   return { name: user.profile.name ?? user.profile.preferred_username, email: user.profile.email }
 }
 
+// Waits between tries of a refresh that failed on the way: a server mid-restart is back within these.
+export const RENEW_WAITS = [1000, 3000, 8000]
+
+/** Whether the identity provider refused the refresh, rather than it failing on the way there. */
+export const refused = (e: unknown) => e instanceof ErrorResponse
+
+/**
+ * Renews the sign-in with its refresh token. Only the identity provider saying no signs out: the
+ * token exchange goes through this server, so a deploy or a dropped connection would otherwise
+ * look the same as an ended session. Those are tried again, and then reported as an error with
+ * the sign-in kept.
+ */
+async function renew(): Promise<User | null> {
+  for (let i = 0; ; i++) {
+    try {
+      return await manager!.signinSilent()
+    } catch (e) {
+      if (refused(e)) {
+        await manager!.removeUser().catch(() => {})
+        return null
+      }
+      if (i >= RENEW_WAITS.length) throw e
+      await new Promise((r) => setTimeout(r, RENEW_WAITS[i]))
+    }
+  }
+}
+
 /** The current access token, renewed first if it is about to expire. */
 export async function accessToken(): Promise<string> {
   if (dev) return 'dev'
   if (manager && user && (user.expires_in ?? 0) < 30) {
-    user = await manager.signinSilent().catch(() => null)
+    user = await renew()
   }
   if (!user) {
     // The session is gone and could not be renewed: back to the sign-in screen.
