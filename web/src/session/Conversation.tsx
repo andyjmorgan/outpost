@@ -8,9 +8,9 @@ import { describe, ItemControl, MachineImages, sameRow, TurnNote, type Ctx } fro
 // run down a rule, and in quiet mode each run is a single line until it is opened.
 const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_search', 'plan'])
 
-/** A run of work is folded unless something in it needs to be seen: a failure always shows. */
+/** A run of work is folded unless something in it needs an answer; failures fold too, counted on the line. */
 const isWork = (i: Item, requests: Map<string, Request>) =>
-  (MECHANICS.has(i.type) && i.status !== 'failed') ||
+  MECHANICS.has(i.type) ||
   // An approval once given is part of the run it belonged to; one still waiting never is.
   (i.type === 'request' && (requests.get(i.body?.requestId)?.status ?? 'pending') !== 'pending')
 
@@ -55,6 +55,7 @@ const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
   // Under a second is not worth a number.
   const took = Number.isFinite(start) && Number.isFinite(end) && end - start >= 1000 ? clock(end - start) : ''
   const steps = items.reduce((count, item) => count + Number(item.type !== 'request'), 0) || items.length
+  const failed = items.reduce((count, item) => count + Number(item.status === 'failed'), 0)
   return (
     <div data-shape="work" data-status={live ? 'running' : 'completed'} className="max-w-3xl">
       <button
@@ -69,6 +70,7 @@ const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
           {took && ` for ${took}`}
         </span>
         <span className="min-w-0 flex-1 truncate">{live && doing ? describe(doing) : `${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
+        {failed > 0 && <span className="shrink-0 font-medium text-danger">{failed} failed</span>}
         <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
       </button>
       {open && <div className="mt-1">{renderRows()}</div>}
