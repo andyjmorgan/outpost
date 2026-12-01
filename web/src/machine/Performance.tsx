@@ -1,19 +1,18 @@
 import { useState, type ReactNode } from 'react'
 import { Activity, ArrowDown, ArrowUp, Cpu, HardDrive, ListTree, MemoryStick, Network, type LucideIcon } from 'lucide-react'
-import { StatusPill, type Tone } from '../components/StatusPill'
 import { cn } from '../lib'
 import { AreaChart } from './AreaChart'
-import { formatBytes, formatPercent, formatRate, formatRateShort, formatUptime, formatUsage } from './format'
+import { formatBytes, formatPercent, formatRate, formatRateShort, formatUsage } from './format'
 import { netRates, type HostMetricsState, type MetricsStatus, type Reading } from './useHostMetrics'
 
 const eyebrow = 'text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground'
 const DASH = '—'
 
-const states: Record<MetricsStatus, { tone: Tone; label: string; note: string }> = {
-  live: { tone: 'success', label: 'Live', note: 'Last 5 minutes' },
-  waiting: { tone: 'muted', label: 'Waiting', note: 'Waiting for the first reading…' },
-  offline: { tone: 'muted', label: 'Offline', note: 'Charts appear when this machine is connected.' },
-  unavailable: { tone: 'muted', label: 'Not reported', note: 'The Outpost agent on this machine is too old to report performance. Update it to see charts here.' },
+// What to say when the tiles have nothing in them.
+const notes: Record<Exclude<MetricsStatus, 'live'>, string> = {
+  waiting: 'Waiting for the first reading…',
+  offline: 'Charts appear when this machine is connected.',
+  unavailable: 'The Outpost agent on this machine is too old to report performance. Update it to see charts here.',
 }
 
 /**
@@ -96,7 +95,6 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
       setOpen(!open)
     },
   }
-  const state = states[status]
   const r: Reading | undefined = readings.at(-1)
   const times = readings.map((x) => x.t)
   const net = netRates(readings)
@@ -110,7 +108,7 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
       {/* The tiles speak for themselves; only say something when there is nothing in them. */}
       {status !== 'live' && (
         <p className="m-0 text-xs text-muted-foreground" role="status">
-          {state.note}
+          {notes[status]}
         </p>
       )}
       {status !== 'unavailable' && (

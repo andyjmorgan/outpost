@@ -26,15 +26,6 @@ export function formatUsage(used: number, total: number): string {
 export const formatRate = (bytesPerSecond: number) => `${formatBytes(bytesPerSecond)}/s`
 export const formatPercent = (v: number) => `${Math.round(v)}%`
 
-export function formatUptime(seconds: number): string {
-  const d = Math.floor(seconds / 86400)
-  const h = Math.floor((seconds % 86400) / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  if (d) return `${d}d ${h}h`
-  if (h) return `${h}h ${m}m`
-  return `${m}m`
-}
-
 export function formatAgo(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 2) return 'now'

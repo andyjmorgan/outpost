@@ -12,12 +12,10 @@ export const buttonVariants = cva(
         outline: 'border border-border bg-transparent text-foreground hover:bg-elevated',
         ghost: 'text-muted-foreground hover:bg-elevated hover:text-foreground',
         danger: 'border border-danger/20 bg-danger/10 text-danger hover:bg-danger/20',
-        link: 'h-auto rounded-none p-0 font-medium text-foreground underline decoration-accent underline-offset-[3px] hover:text-accent',
       },
       size: {
         default: 'h-8 px-3',
         sm: 'h-7 px-2.5 text-xs',
-        lg: 'h-9 px-4',
         icon: 'size-8 px-0',
         iconSm: 'size-7 px-0',
       },

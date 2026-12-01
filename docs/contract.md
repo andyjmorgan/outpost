@@ -1,26 +1,29 @@
 # Outpost core contract
 
-Status: proposed, not built. This replaces the browser-side Claude code in `web/src/outpost/claude.ts`
-and the raw `claude.*` / `codex.*` / `process.*` methods a browser calls today.
+The contract every client uses to watch and drive coding sessions on a machine. It is built: the
+host side is `internal/host/session` (with the adapters in `internal/host/harness` and models and
+limits in `internal/host/catalog`), and the web client's side is `web/src/outpost/sessions.ts`. Where
+this document and the code disagree, the code is right and this document is out of date. The raw
+`claude.*` / `codex.*` methods in `wire/host.openrpc.json` are older than this contract and are not
+part of it.
 
 Sources: the Claude and Codex protocols as Fabric learned them, Fabric's session and event model, and
-T3 Code's orchestration contract. Where a rule is borrowed, the origin is noted. Protocol facts that
-nobody has verified against a live CLI are listed in section 13 and must be captured before the
-adapter that depends on them is written.
+T3 Code's orchestration contract. Where a rule is borrowed, the origin is noted. Protocol facts still
+open are listed in section 13. A part that is not built yet says so.
 
 ## 1. Shape of the system
 
 ```
 browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server
-                        ▲                  │
-                    relay (ciphertext)     └─ cleartext lifecycle signals → server → notifications
+                        ▲
+                    relay (ciphertext)
 ```
 
 - The host agent owns sessions. It speaks each harness's native protocol, keeps the record in SQLite,
   and serves one harness-neutral contract to every client.
 - A client never sees a harness's native protocol. It gets sessions, turns, items and requests.
-- The server relays ciphertext and receives a small cleartext lifecycle signal (section 9). It holds no
-  session content.
+- The server relays ciphertext. It holds no session content. (A cleartext lifecycle signal for
+  notifications is designed in section 9 but not built yet.)
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -95,6 +98,7 @@ Session {
   id, harness: 'claude' | 'codex', nativeId: string | null
   agent?: { job: string, iconUrl: string, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
+  titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
   git: { repo: string, branch: string | null, worktree: string | null } | null
   model: string | null, effort: string | null
   mode: 'ask' | 'accept-edits' | 'auto' | 'full-access'      // section 7
@@ -105,9 +109,11 @@ Session {
   backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output? }[]   // output: a command's latest line
   lastError: { class, message, resetAt? } | null
   contextUsage: { used: number, window: number } | null
-  external: boolean          // other clients can drive it (Codex's shared daemon)
+  external: boolean          // other clients can drive it; always false today (each session runs its own process)
   createdAt, updatedAt, archivedAt: string | null
   forkedFrom?: { sessionId, title, itemId?, turnId, nativeId, nativeTurnId?, inexact? }   // "Forking", section 5
+  preparation?: { key, attempt, branch, from, startedAt, reportedAt, phase, error?, fetchFailed?, ... }
+                             // a worktree still being set up ("Commands", section 5)
 }
 ```
 
@@ -123,7 +129,7 @@ Whether the machine is reachable is a fact about the connection, known to the cl
 ```ts
 Turn { id, sessionId, ordinal, status: 'queued' | 'starting' | 'running' | 'waiting'
          | 'completed' | 'interrupted' | 'failed',
-       trigger: 'user' | 'steer' | 'background' | 'continuation',
+       trigger: 'user' | 'steer' | 'background' | 'continuation' | 'scheduled',
        continuationOf: string | null, startedAt, endedAt,
        nativeId: string | null,           // Codex's turn id; Claude has none
        usage: { input, output, cacheRead, cacheWrite, reasoning } | null,
@@ -131,34 +137,51 @@ Turn { id, sessionId, ordinal, status: 'queued' | 'starting' | 'running' | 'wait
                   message, resetAt? } | null }
 ```
 
-A turn the CLI starts by itself after a background task completes has `trigger: 'background'`.
+A turn the CLI starts by itself after a background task completes has `trigger: 'background'`. A
+named agent's wake or scheduled assignment starts a turn with `trigger: 'scheduled'`.
 
 ### Item
 
 The rendered row. One union, the same for both harnesses.
 
 ```ts
-Item { id, sessionId, turnId, parentItemId: string | null, ordinal,
+Item { id, sessionId, turnId, parentItemId: string | null, ordinal, type,
        status: 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined',
-       startedAt, endedAt, native: { id: string | null }, ...by type }
+       startedAt, endedAt, nativeId: string | null, body }
 
-type: 'user_message'   { text, images: Ref[], intent: 'start' | 'queued' | 'steer' }
-    | 'assistant_message' { text, streaming: boolean, phase: 'commentary' | 'final' }
+type / body:
+      'user_message'   { text, images: string[], intent: 'start' | 'queued' | 'steer' | 'agent' }
+                                                  // images: paths on the machine; agent: a Codex sub-agent's prompt
+    | 'assistant_message' { text, streaming: boolean }
     | 'reasoning'      { text, streaming }
-    | 'command'        { command, cwd, exitCode, output, outputTruncated, background: boolean }
-    | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete' | 'move', diff }[] }
-    | 'web_search'     { query, results: { url, title }[] }
+    | 'command'        { command, description, cwd?, exitCode: number | null, output, outputTruncated, background: boolean }
+                                                  // cwd only from Codex, when it reports one; Claude's exitCode is null
+    | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete', diff }[], error? }
+    | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
     | 'tool'           { name, server: string | null, input, output, isError, icon? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry
     | 'plan'           { steps: { text, status }[] }
-    | 'subagent'       { title, agentType, prompt, result, childSessionId: string | null }
+    | 'subagent'       { title, agentType, prompt, result, childSessionId: string | null, background? }
     | 'request'        { requestId }                                             // the card
-    | 'notice'         { level: 'info' | 'warning' | 'error', text }
-    | 'compaction'     {}
+    | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
+    | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
+    | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
+    | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
 ```
 
+The type-specific fields are in `body`, not on the item itself. A body bigger than 256 KiB is stored
+as `{ omitted: true, bytes }` instead. A client draws an item type or body field it does not know as
+best it can and never fails on it.
+
+- `notice`: Claude's notices carry `level` (`info` or `warning`). Notices from Codex and from the host
+  itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
+- `subagent`: Claude's `childSessionId` is always null. Codex's is its own thread id, not an Outpost
+  session, and its `agentType` holds the model name.
+- `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
+  has started; the turn's status says where it is.
+
 `parentItemId` nests a sub-agent's items under its `subagent` item. An adapter that meets a native
-shape it cannot map emits `tool` with the raw input and output, and reports the shape (Fabric's
-unknown-shape capture), so nothing is silently dropped.
+shape it cannot map draws it as `tool` or `unknown`, and records the shape (Fabric's unknown-shape
+capture, section 13), so nothing is silently dropped.
 
 ### Request
 
@@ -168,20 +191,29 @@ Approvals, questions and elicitations.
 Request { id, sessionId, turnId, itemId,
           kind: 'command' | 'file_change' | 'tool' | 'question' | 'elicitation' | 'plan',
           status: 'pending' | 'resolved' | 'expired' | 'cancelled',
-          title, detail: { command?, cwd?, paths?, tool?, input? },
+          title, detail: { command?, cwd?, paths?, tool?, input?, plan?, message?, server?, url?,
+                           schema?, blockedPath? },
           options: { decision: Decision, label, warning? }[],     // which buttons exist
           questions: { id, text, header?, options: { label, description? }[], multi, freeText }[],
           answer: 'live' | 'message' | 'none',                    // how a reply can be delivered
-          resolution: { decision?, answers?, by, at } | null, createdAt }
+          resolution: { decision?, answers?, feedback?, by: 'user' | 'delegate' | 'host' | 'harness',
+                        via?, at } | null,
+          createdAt }
 
 Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
 ```
 
-- `options` comes from the adapter, so the UI never offers a decision the harness would reject.
-  Every request can be declined (T3).
+- `options` comes from the adapter, so the UI never offers a decision the harness would reject. An
+  answer is checked against `options`, so a client can send only a decision that is listed. Most
+  requests list `decline`, but not all: Codex can offer accept, accept for the session and cancel
+  only.
+- A request with `questions` (a question, or a Codex MCP form elicitation) is answered with
+  `answers`, keyed by question id.
+- A `detail` bigger than 256 KiB is stored as `{ omitted: true, bytes }`.
 - `answer` (T3's `responseCapability`) makes restart behaviour explicit. `live`: an in-memory callback
   in the running process. `message`: reply by sending a normal message. `none`: cannot be answered.
-- First answer wins. A second answer gets `conflict` with the recorded resolution.
+- First answer wins. A second answer gets `conflict` with the recorded resolution in the error's
+  `data.resolution`.
 - No automatic timeout. Fabric auto-declined Claude approvals after ten minutes and Codex never; a
   session waiting on you should wait. Resolved: nothing is ever auto-approved.
 
@@ -200,8 +232,9 @@ Event { seq: number, at: string, commandId: string | null,
 - Streaming text is a series of `item.updated` with `streaming: true` and the text so far. The adapter
   coalesces native deltas every 50 ms. Resume and multi-device sync therefore need no reassembly, and
   a client that joins mid-stream is correct after one event.
-- Live-only, never logged: command output while a command runs (`output.subscribe`, section 5). The
-  final output arrives in the item.
+- There is no live stream of a running command's output. The output arrives in the item when the
+  command ends; a background command's latest line is on its `Session.backgroundTasks` entry.
+- `turn.removed` carries `{ id, sessionId }` as its entity and `session.removed` carries `{ id }`.
 - RPC answers and session lists are never events. Fabric journalled them and one room reached 33 MB.
 - Unknown event or item types must decode to "unknown" and still advance the cursor, so an old client
   survives a newer host.
@@ -213,26 +246,35 @@ Event { seq: number, at: string, commandId: string | null,
 
 ## 5. Client API
 
-All of this runs inside the Noise channel as JSON-RPC.
+All of this runs inside the Noise channel as JSON-RPC. The scope each call needs is in
+`internal/host/peer/scopes.go`.
 
 | Call | Purpose |
 |---|---|
-| `sessions.watch { after? }` | Stream of session rows: a snapshot, then `session.updated` / `session.removed`. The home screen. No message bodies. |
-| `session.subscribe { sessionId, after? }` | A snapshot or a replay, then `synchronized`, then live events. |
-| `session.page { sessionId, before, limit }` | Older items. |
+| `sessions.watch` | The home screen. Takes no parameters and always answers with every session: `{ sub, seq, sessions }`. Changes follow as `sessions.events` notifications (`session.updated` / `session.removed`). No message bodies. |
+| `session.subscribe { sessionId, after? }` | Answers `{ sub, mode: 'snapshot', snapshot }` or `{ sub, mode: 'replay', events }`. Live events follow as `session.events` notifications. |
+| `session.page { sessionId, before, limit? }` | Older items: those with an `ordinal` below `before` (more than 0), with their turns and requests: `{ items, turns, requests, hasMore }`. |
+| `subscription.cancel { sub }` | Ends a subscription opened on this connection. |
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
+| `session.inspect { sessionId, ifRunning? }` | "Session details", below. |
+| `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
+| `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
+| `session.worktreeDraft { sessionId }` | A worktree draft's first prompt ("Commands", below). |
 | `command { id, sessionId?, op, args }` | Every mutation. Returns `{ seq }`. |
-| `output.subscribe { itemId }` | Live output of a running command. |
-| `harness.list` | Installed harnesses, versions, account, capabilities. |
 | `models.list { harness }` | Section 10. |
 | `usage.read { harness }` | Section 10. |
+| `host.info` | Who the machine is, its CLIs and their versions, and what this agent answers. |
+| `agents.*` | Named agents (section 3). |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
 
-**Snapshot or replay** is the host's decision from one cursor (T3). It replays when the gap is within
-the retained tail and under 128 events or 1 MiB; otherwise it sends a snapshot. `synchronized` marks
-the point where the client is current, so it renders once. The host subscribes the client before
-reading the log, and the client drops any `seq` it already has.
+Notifications are `sessions.events { sub, events }`, `session.events { sub, events }` and
+`subscription.closed { sub, reason }`. A snapshot is `{ seq, session, turns, items, requests, hasMore }`.
+
+**Snapshot or replay** is the host's decision from one cursor (T3). It replays when the client has
+missed at most 128 events and 1 MiB of the session's retained log; otherwise it sends a snapshot. The
+answer itself is the snapshot or the replay, so the client renders once and then applies events.
+The host subscribes the client before reading the log, and the client drops any `seq` it already has.
 
 A snapshot and a `session.page` always carry `turns`, `items` and `requests` as arrays: empty, never
 null, for a session with nothing in it yet (no prompt, or a worktree still being prepared).
@@ -240,22 +282,27 @@ null, for a session with nothing in it yet (no prompt, or a worktree still being
 **A client persists** `(sessionId, lastSeq)` and its last snapshot, written together only after an
 update is fully applied.
 
-**Backpressure.** Each subscriber has a budget of 1,000 items or 8 MiB unsent. Over it, the host fails
-that subscription with `resume_required`; the client resubscribes from its last `seq`. A slow phone
-never slows the session or another device (T3).
+**Backpressure.** Each subscriber has a budget of 1,000 events or 8 MiB unsent. Over it, the host
+ends that subscription with `subscription.closed { reason: 'resume_required' }`; the client
+resubscribes from its last `seq`. A slow phone never slows the session or another device (T3).
 
 ### Commands
 
 ```ts
 Command { id /* client UUID, the idempotency key */, sessionId?, op, args }
 
-op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, git?, worktree?, prompt?, images? }  // worktree: { branch, from?, background? } has the machine make the session a worktree on a new branch of the repository cwd is in, and start it there
-  | 'session.import'  { harness, nativeId }
+op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?, title?, git?, worktree?,
+                        prompt?, messageId?, images? }
+                        // sessionId and messageId: minted by the client, like a command id; mode
+                        // defaults to 'full-access'. worktree: { branch, from?, background? } has the
+                        // machine make the session a worktree on a new branch of the repository cwd
+                        // is in, and start it there
   | 'session.rename'  { title }
   | 'worktree.cancel' { attempt }
   | 'worktree.retry' { attempt, branch?, from?, text? }
   | 'session.configure' { mode?, plan?, model?, effort? }
-  | 'session.archive' | 'session.delete'
+  | 'session.archive' { archived? }       // archived: false un-archives
+  | 'session.delete'
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
   | 'turn.send'       { messageId, text, images?, delivery: 'auto' | 'steer' | 'queue' }
   | 'turn.interrupt'
@@ -280,7 +327,10 @@ publishes the new session folder and records the first turn together.
 - The client mints `messageId`, so its optimistic bubble and the logged item are the same thing.
 - A reconnect never replays a mutation by itself. Retrying is the caller's job, and idempotency makes
   it safe (T3).
-- `delivery: 'auto'` is resolved by the host from what the harness can do: steer if it can, else queue.
+- An unknown `op` is refused as `invalid`. Acknowledging `turn.interrupt` or `task.stop` writes no
+  event, so its `seq` is the current head.
+- `delivery: 'auto'` (or any value other than `steer` and `queue`) is resolved by the host from what
+  the harness can do: steer if it can, else queue.
   Claude Code can steer but queues first (`QueueFirst`): a message during a turn waits, and is
   steered in only when asked for (`delivery: 'steer'`, or `message.send_now`). Claude has no
   atomic "only if still running": steers it has not taken in when the turn ends are answered
@@ -296,6 +346,8 @@ publishes the new session folder and records the first turn together.
   its own (`intent: 'queued'`), which starts once nothing else is running. Any other steer failure
   marks the message `failed` and adds a notice saying why.
 - Acknowledged means "recorded", not "done".
+- A refusal is a JSON-RPC error: `invalid` 422, `not_found` 404, `conflict` 409, `forbidden` 403,
+  `unavailable` 503.
 - `command` needs the `steer` scope. Some arguments need more, and are refused with a 403 otherwise:
   a session put into `full-access` mode (by `session.start`, where it is the default when `mode` is
   left out, by `session.configure`, or by `session.fork` of a session already in it) needs
@@ -338,10 +390,12 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
 
 ### Session details
 
-`session.inspect { sessionId }` asks the session's agent what it is running with, for a person to
-look at. It starts the agent's process if it is not running and sends the model nothing. It never
-restarts a running one: an effort change that needs a new process waits for the next turn that
-starts with the process idle.
+`session.inspect { sessionId, ifRunning? }` asks the session's agent what it is running with, for a
+person to look at. It starts the agent's process if it is not running and sends the model nothing.
+With `ifRunning: true` it starts nothing: a session with no process is answered from the record
+alone, with `dormant: true`. Hosts that honour `ifRunning` list `session.inspect.ifRunning` in their
+capabilities. It never restarts a running one: an effort change that needs a new process waits for
+the next turn that starts with the process idle.
 
 ```ts
 SessionDetails {
@@ -353,9 +407,13 @@ SessionDetails {
     mcpTools, skills, commands                                          // counts on offer
   } | null
   mcpServers: [{ name, status: 'connected' | 'connecting' | 'needs_auth' | 'failed' | 'disabled', tools, scope?, error?, signIn? }]
-  total: Usage | null, lastTurn: Usage | null
+  total: TokenUsage | null, lastTurn: TokenUsage | null   // shaped like Turn.usage
+  dormant?: boolean
 }
 ```
+
+A status the harness reports in another spelling is normalised (Claude's `needs-auth` arrives as
+`needs_auth`); anything else is passed on as the harness says it.
 
 Claude Code answers from `get_context_usage` and `mcp_status`. Codex answers the servers from
 `mcpServerStatus/list` and has no breakdown of its context, so `parts` is empty for it. A server's
@@ -392,34 +450,35 @@ A frame over 4 MiB includes the number of bytes `omitted` from its end. Leaving 
 
 ## 6. Harness adapter
 
-One Go interface, two implementations. Calls return nothing; results arrive as events. That is what
-lets an outbox retry them.
+One Go interface, two implementations (`internal/host/session/adapter.go`). Calls return once the
+harness has the instruction; what it does about it arrives as events. That is what lets an outbox
+retry them.
 
 ```go
 type Adapter interface {
-    Probe(ctx) (Info, error)                 // version, account, capabilities
-    Models(ctx) ([]Model, error)
-    Usage(ctx) (Usage, error)
+    Harness() string
+    Capabilities() Capabilities
     Open(ctx, Session) (Runtime, error)      // start or resume the native session
-    Import(ctx) ([]NativeSession, error)     // sessions started elsewhere on the machine
 }
 
 type Runtime interface {
-    Events() <-chan AdapterEvent             // turn/item/request upserts, usage, terminal status
+    Events() <-chan AdapterEvent             // meta, turn started/ended, item, request opened/closed, tasks, exit
     StartTurn(TurnInput) error
-    Steer(text string, images []Ref) error
+    Steer(TurnInput) error
     Interrupt() error
-    Answer(requestID string, a Answer) error
-    Configure(Config) error                  // mode, model, effort; may restart the process
+    Answer(nativeRequestID string, a Answer) error
+    Configure(Config) error                  // mode, plan, model, effort
     StopTask(taskID string) error
-    History(before string, limit int) ([]Item, error)
     Close() error
 }
 ```
 
-Capabilities are a handful of values, not a matrix: `steer`, `sessionApproval`, `nativeResume`,
-`externalClients`, `modeSwitchNeedsRestart`, `subagentApprovals`, and `fork` (`turn`, `latest` or
-none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
+Models and usage limits are not on the adapter: each harness has a separate catalog provider
+(section 10).
+
+Capabilities are a handful of values, not a matrix: `Steer`, `QueueFirst` (section 5, "Commands"),
+`External`, `EffortAtStart` (a new effort needs the process restarted) and `Fork` (`turn`, `latest`
+or none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
 source's native conversation instead of starting one.
 
 Rules every adapter obeys (T3's hard-won list):
@@ -447,8 +506,11 @@ claude -p --input-format stream-json --output-format stream-json --verbose
        --setting-sources project  (--session-id <uuid> | --resume <uuid>)  [--model <m>] [--effort <e>]
 ```
 
-- `--allow-dangerously-skip-permissions` lets the mode be switched into bypass later, so full access
-  should not need a restart. To verify; Fabric restarted the CLI for it.
+- `--allow-dangerously-skip-permissions` lets the mode be switched into bypass later, so a mode
+  change (full access included) is a `set_permission_mode` control request, not a restart. Fabric
+  restarted the CLI for it.
+- The host also passes `--mcp-config` and `--append-system-prompt` (Outpost's notes to the agent),
+  and `--fork-session` with `--resume` to make a fork.
 - `--replay-user-messages` echoes each prompt back with its id (`isReplay: true`), so the logged item
   and the transcript line carry the same id.
 - The machine's own `claude login` is the identity. API keys are stripped from the environment. No
@@ -462,9 +524,10 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 - A Claude process has one attached client. Outpost runs its own processes and never joins a session
   that is live in a terminal or in Claude Desktop (a second writer silently corrupts the first).
 
-**Codex** is the `codex app-server` JSON-RPC protocol. The adapter joins Codex Desktop's shared daemon
-through `codex app-server proxy` (a WebSocket over stdio), so a thread is live in Outpost, Codex
-Desktop and the ChatGPT app at once.
+**Codex** is the `codex app-server` JSON-RPC protocol: one private `codex app-server` per open
+session, spoken to on its stdio. Joining Codex Desktop's shared daemon (through
+`codex app-server proxy`), so a thread is live in Outpost, Codex Desktop and the ChatGPT app at once,
+is not built yet; that is what `Session.external` is for.
 
 Anthropic's Agent SDK wraps the same Claude protocol for Node and Python. Outpost does not use it,
 because the agent is one Go binary; the SDK's type definitions are the reference for the protocol.
@@ -478,7 +541,7 @@ Four modes for both harnesses, plus a separate plan toggle.
 | `ask` | `default` | approval `untrusted`, sandbox read-only |
 | `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write |
 | `auto` | `auto` | approval `on-request` with auto review, workspace-write |
-| `full-access` | `bypassPermissions` (needs the spawn flag, so a restart) | granular policy, danger-full-access |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access |
 | plan | `plan` | not available |
 
 Codex full access uses a granular policy, not `never`, because `never` also rejects prompts the user
@@ -525,13 +588,19 @@ important part):
 Guards: deterministic command and message ids (a duplicate is a receipt replay), at most 3
 continuations in 5 minutes per session, and nothing in flight is ever replayed.
 
-Codex threads survive in its shared daemon; the adapter re-resumes every open thread after a
-reconnect, or it stops receiving their events.
+A Codex session's app-server ends with the host; the next time the session is opened its thread is
+resumed (`thread/resume`).
 
 ## 9. What the server can see
 
-Content is encrypted. The host also sends the server a small **cleartext lifecycle signal** on its
-control socket, so the server can notify you when nobody is connected:
+Content is encrypted, and the server sees none of it. What it does see is what a relay always sees
+(which machine a client talks to, frame sizes and timing, but not message types inside the
+channel), the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
+name or user), named agents' opaque wake and schedule timers, and the shape outlines an account
+chose to share (section 13).
+
+Not built yet: a small **cleartext lifecycle signal** the host would send on its control socket, so
+the server could notify you when nobody is connected:
 
 ```ts
 Lifecycle { v: 1, sessionId, seq, at,
@@ -544,14 +613,12 @@ Lifecycle { v: 1, sessionId, seq, at,
   prompts, file names, error text.
 - A notification therefore says "A session needs your approval", not what for. Opening it fetches the
   detail over the encrypted channel. Richer text would be a per-machine opt-in.
-- The server also sees what a relay always sees: which machine a client talks to, frame sizes and
-  timing. It does not see message types inside the channel.
 - The signal is authenticated by the host's socket but is not end-to-end protected, so a client must
   never act on it without checking the session itself.
 
 ## 10. Models and limits
 
-**Models** come from each CLI, cached per harness version:
+**Models** come from each CLI (`models.list { harness }`), cached for ten minutes:
 
 - Codex: `model/list` (paged) gives `id`, `displayName`, `description`, `supportedReasoningEfforts`,
   `defaultReasoningEffort`, `serviceTiers`, `isDefault`, `hidden`.
@@ -559,25 +626,30 @@ Lifecycle { v: 1, sessionId, seq, at,
   `supportsEffort`, `supportedEffortLevels`), `commands[]` and `account`.
 
 ```ts
-Model { id, name, description?, isDefault, efforts: string[], defaultEffort? }
+ModelsResult { models: Model[], fetchedAt }
+Model { id, label, description?, efforts?: string[], default?: boolean,
+        resolved? }   // resolved: the full model name an alias id stands for
 ```
 
-**Limits** (T3's normalised shape):
+**Limits** (`usage.read { harness }`, after T3's normalised shape):
 
 ```ts
-Usage { harness, checkedAt, plan: string | null, account: string | null,
-        windows: { id, kind: 'session' | 'weekly' | 'monthly' | 'other', label,
-                   usedPercent /* 0-100 */, resetsAt?, windowMinutes? }[],
-        unavailable?: 'unsupported' | 'failed' }
+UsageResult { limits: { id, label, usedPercent /* 0-100 */, resetsAt?, windowSeconds? }[],
+              plan?, reason?: 'unsupported' | 'failed' | 'unavailable' | 'none', fetchedAt }
 ```
+
+`reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
+(the CLI could not be asked), and from Codex `unavailable` (signed in with an API key, or not signed
+in) or `none` (no windows reported).
 
 - Codex: `account/rateLimits/read` for the snapshot, `account/rateLimits/updated` for sparse live
   updates merged by window, `account/read` for plan and email. Prefer the `codex` bucket.
 - Claude: the `rate_limit_event` stream message while a turn runs (utilisation 0 to 1, reset in epoch
   seconds), and a usage control request for the snapshot (five-hour and seven-day windows,
   utilisation 0 to 100, ISO reset times). Units differ between the two; normalise in the adapter.
-- Refreshed when a client is watching, at most every five minutes, and pushed live during a turn. A
-  failed probe keeps the last good values.
+- Cached for five minutes. Limits a running session reports (Claude's `rate_limit_event`, Codex's
+  `account/rateLimits/updated`) update the cached answer; nothing is pushed to clients, which ask
+  again. A failed refresh keeps the last good answer.
 
 ## 10a. User preferences
 
@@ -597,8 +669,15 @@ Preferences {
   palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
+  mcp: boolean                                                   // default: false; the Outpost MCP setting, docs/mcp.md
+  mcpSteer: boolean                                              // default: false
+  mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
 }
 ```
+
+The server fills in the defaults above and refuses a value of the wrong kind for a key it knows
+(422). A `PUT` is a patch: keys left out are kept and `null` removes one. `defaultHarness`, `defaultModel` and `palette` have no server default; a client that finds
+them missing uses its own.
 
 `followUp` is how the web composer sends a message while a turn runs: `delivery: 'steer'` or
 `'queue'`. With `queue`, a queued message has a menu to send it now or take it back; with `steer`
@@ -618,16 +697,22 @@ including when neither agent reports usage. Choosing an agent manually applies t
 One file in the agent's state directory, WAL mode, pure-Go driver (the agent is built without cgo).
 
 ```
-sessions(id PK, harness, native_id, status, archived_at, updated_seq, payload_json)
+sessions(id PK, harness, status, payload)
+turns(id PK, session_id, ordinal, status, payload)
+items(id PK, session_id, turn_id, ordinal, native_id, status, payload)
+requests(id PK, session_id, native_id, status, payload)
+events(seq INTEGER PRIMARY KEY AUTOINCREMENT, at, session_id, type, command_id, payload)
+receipts(command_id PK, session_id, op, result_seq, accepted_at)
+outbox(id PK, session_id, kind, process_bound, status, payload, created_at)
+worktree_drafts(session_id PK, payload)
 agent_documents(session_id PK, document)
-turns(id PK, session_id, ordinal, status, payload_json)
-items(id PK, session_id, turn_id, parent_item_id, ordinal, status, payload_json)
-requests(id PK, session_id, status, payload_json)
-events(seq INTEGER PRIMARY KEY AUTOINCREMENT, at, session_id, type, command_id, payload_json)
-receipts(command_id PK, session_id, op, status, result_seq, error, accepted_at)
-outbox(id PK, session_id, kind, process_bound, status, attempts, available_at, payload_json)
-attachments(id PK, session_id, path, media_type, bytes)
+agent_wakes(session_id PK, token UNIQUE, due_at, caller)
+agent_schedules(session_id PK, token UNIQUE, caller, definition, due_at, revision)
 ```
+
+The schema is in `internal/host/session/store.go`. Attachments are not in it: an image a client
+attaches is a plain file it writes to the machine with `files.write`, and a message refers to it by
+path.
 
 A command is one transaction: insert the receipt, append events, upsert entities, enqueue effects.
 
@@ -644,15 +729,18 @@ The adapters are written from what Fabric's workspaces already handle, T3 Code's
 and Codex schema (MIT licensed), and the Claude SDK's type definitions. They will meet shapes none of
 those cover. That is expected, and handled as a flywheel, not by trying to capture everything first:
 
-- An adapter never drops or guesses at a shape it does not know. It emits a `tool` or `notice` item so
+- An adapter never drops or guesses at a shape it does not know. It emits a `tool` or `unknown` item so
   the session carries on, and records the shape locally.
-- **Shape telemetry is an account preference, off by default.** When on, the host sends the server a
-  redacted outline of each new shape: the harness and its version, where it appeared, and the key
-  paths with value types. Never values. `{"command":"rm -rf x","cwd":"/home/a"}` is reported as
+- **Shape telemetry is an account preference, off by default.** When on, the server receives a
+  redacted outline of each new shape: where it appeared, the agent's version, and the key paths
+  with value types. Never values. `{"command":"rm -rf x","cwd":"/home/a"}` is reported as
   `{command: string, cwd: string}`.
-- Each distinct outline is reported once per harness version. The server stores them in a table that
+- The server stores them in a table that
   is reviewed and turned into fixtures and adapter fixes.
-- With telemetry off, `outpost-host shapes` prints the same outlines locally.
+- The host records each outline once in `<state>/shapes.jsonl` and serves them as `shapes.list`. With
+  the preference on, the web client reads that list and posts it to the server
+  (`POST /api/v1/shapes`), which refuses it for an account that has not turned sharing on. A local
+  `outpost-host shapes` command to print the outlines is not built yet.
 
 Known open points, to settle as they come up:
 

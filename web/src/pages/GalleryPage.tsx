@@ -12,7 +12,6 @@ import { Agents } from '../session/Agents'
 import { Conversation } from '../session/Conversation'
 import { toolIcon } from '../session/toolIcons'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
-import { LimitMeters } from '../session/Limits'
 import recordedClaude from '../session/recorded.json'
 import recordedCodex from '../session/recorded-codex.json'
 import { SESSION_STATUS } from './SessionPage'
@@ -482,12 +481,6 @@ export function GalleryPage() {
           <JsonTree value={{ type: 'string', request: { url: 'string', mode: 'string', schema: { properties: {}, required: ['string'] } }, uuid: 'string', retry: 'number', partial: 'boolean', parent: null }} />
         </Section>
 
-        <Section title="Usage limits" note="usage.read: one meter per limit, with what is used and when it resets.">
-          <div className="max-w-sm rounded-2xl border border-border p-4">
-            <LimitMeters limits={LIMITS} />
-          </div>
-        </Section>
-
         <Section title="Beside the conversation" note="The floating control: how many sub-agents are working and how many tasks run in the background. Each half opens the panel on its own tab; a task's row takes you to its card.">
           <Beside onStop={(id) => setLast(`stop: ${id}`)} />
         </Section>
@@ -548,14 +541,5 @@ export function GalleryPage() {
     </>
   )
 }
-
-// Reset times are measured from when the page opens, so the wording does not go stale.
-const later = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString()
-const LIMITS = [
-  { id: 'five_hour', label: 'Session', usedPercent: 42, resetsAt: later(2.25), windowSeconds: 18000 },
-  { id: 'seven_day', label: 'Weekly', usedPercent: 81, resetsAt: later(133), windowSeconds: 604800 },
-  { id: 'seven_day_fable', label: 'Weekly · Fable', usedPercent: 96, resetsAt: later(133), windowSeconds: 604800 },
-  { id: 'monthly_spend', label: 'Monthly spend', usedPercent: 8 },
-]
 
 const REQUESTS_VIEW_ONLY: Request = req('command', 'Run a command', { tool: 'Bash', command: 'make deploy', input: {} })

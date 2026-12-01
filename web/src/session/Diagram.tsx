@@ -127,7 +127,7 @@ const explain = (error: unknown) => {
   return message.split('\n').slice(0, 2).join(' ').trim() || 'unknown error'
 }
 
-export const Diagram = memo(function Diagram({ source, streaming = false }: { source: string; streaming?: boolean }) {
+export const Diagram = memo(function Diagram({ source }: { source: string }) {
   const theme = useTheme()
   const palette = usePalette()
   const text = source.trim()
@@ -143,8 +143,6 @@ export const Diagram = memo(function Diagram({ source, streaming = false }: { so
   useEffect(() => {
     if (!pending) return
     let live = true
-    // While the reply is still being written the block changes many times a second, and is
-    // rarely a whole diagram yet: draw once it has rested.
     const timer = setTimeout(
       () =>
         render(text, `${theme}/${palette}`, `diagram-${hash(key)}`).then(
@@ -155,17 +153,17 @@ export const Diagram = memo(function Diagram({ source, streaming = false }: { so
           },
           (e: unknown) => {
             const result: Result = { status: 'error', message: explain(e) }
-            if (!streaming) cache.set(key, result)
+            cache.set(key, result)
             if (live) setDone({ key, result })
           },
         ),
-      streaming ? 600 : 50,
+      50,
     )
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [key, text, theme, palette, pending, streaming])
+  }, [key, text, theme, palette, pending])
 
   return (
     <div className="my-2" data-shape-part="diagram">
@@ -175,7 +173,7 @@ export const Diagram = memo(function Diagram({ source, streaming = false }: { so
       )}
       {state.status === 'loading' && <div className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">Drawing the diagram…</div>}
       {(showSource || state.status === 'error') && <pre>{text}</pre>}
-      {state.status === 'error' && !streaming && (
+      {state.status === 'error' && (
         <p className="mt-1 text-xs text-danger" role="alert">
           The diagram did not draw: {state.message}
         </p>

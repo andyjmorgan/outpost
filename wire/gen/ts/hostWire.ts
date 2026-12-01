@@ -5,7 +5,7 @@ export interface HostHelloParams {
      */
     arch: string;
     /**
-     * The methods this agent answers.
+     * Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method plus host.ping, host.auth and stream.*.
      */
     capabilities: string[];
     claude?:      ToolVersion;
