@@ -57,6 +57,20 @@ export function whileVisible(fn: () => void, ms: number): () => void {
   }
 }
 
+/**
+ * An http(s) address, or null. Not URL.parse/URL.canParse: those are missing from the Safari
+ * versions still on older iPhones, where calling one throws.
+ */
+export function webUrl(s: unknown): URL | null {
+  if (typeof s !== 'string') return null
+  try {
+    const u = new URL(s)
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u : null
+  } catch {
+    return null
+  }
+}
+
 /** Whether a media query matches, kept current. */
 export function useMedia(query: string): boolean {
   return useSyncExternalStore(

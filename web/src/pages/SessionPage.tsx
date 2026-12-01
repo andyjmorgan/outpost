@@ -383,7 +383,10 @@ export function SessionPage() {
     }
   }
   const status = session ? SESSION_STATUS[session.status] : undefined
-  const usage = lastContext(sessionId, session?.contextUsage)
+  // Read from storage only when the reading changes, not on every streamed update.
+  const ctxUsed = session?.contextUsage?.used
+  const ctxWindow = session?.contextUsage?.window
+  const usage = useMemo(() => lastContext(sessionId, ctxUsed !== undefined && ctxWindow !== undefined ? { used: ctxUsed, window: ctxWindow } : null), [sessionId, ctxUsed, ctxWindow])
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
   const tasks = session?.backgroundTasks ?? []
 

@@ -52,6 +52,13 @@ func needsSteer(err error) bool {
 	return errors.As(err, &rpcErr) && rpcErr.Code == peer.CodeForbidden && strings.Contains(rpcErr.Message, `"steer" scope`)
 }
 
+// askSteer answers a machine that refused a command for want of steer: it records the request
+// on the machine and sends the person to approve steer there.
+func (s *Server) askSteer(ctx context.Context, c *client.Conn, u user, req *mcp.CallToolRequest, h relayHost) (*mcp.CallToolResult, SessionRead, error) {
+	recordGrantRequest(ctx, c, u, peer.ScopeSteer)
+	return s.machineApproval(u, req, h, peer.ScopeSteer)
+}
+
 func (s *Server) machineApproval(u user, req *mcp.CallToolRequest, h relayHost, scope string) (*mcp.CallToolResult, SessionRead, error) {
 	key, err := s.key(u)
 	if err != nil {

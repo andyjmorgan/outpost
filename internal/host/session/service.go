@@ -742,14 +742,9 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 	}
 	now := time.Now().UTC()
 	if s.canSteer(l, sess) {
-		var b map[string]any
-		if json.Unmarshal(item.Body, &b) != nil || b == nil {
-			b = map[string]any{}
-		}
-		b["intent"] = "steer"
 		// It joins the running turn where it lands now, after what that turn has said so far.
 		l.itemOrd++
-		item.TurnID, item.Ordinal, item.StartedAt, item.EndedAt, item.Body = *sess.ActiveTurnID, l.itemOrd, now, &now, body(b)
+		item.TurnID, item.Ordinal, item.StartedAt, item.EndedAt, item.Body = *sess.ActiveTurnID, l.itemOrd, now, &now, withIntent(item.Body, "steer")
 		w.Changes = append(w.Changes, TurnRemoved{SessionID: sess.ID, TurnID: turn.ID}, item, touch(sess))
 		return []func(){s.steerEffect(w, l, sess, in)}, nil
 	}
@@ -760,6 +755,16 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 	w.Changes = append(w.Changes, turn, touch(sess))
 	return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
+}
+
+// withIntent is a user message's body with its delivery intent changed.
+func withIntent(raw json.RawMessage, intent string) json.RawMessage {
+	var b map[string]any
+	if json.Unmarshal(raw, &b) != nil || b == nil {
+		b = map[string]any{}
+	}
+	b["intent"] = intent
+	return body(b)
 }
 
 // steerFailed deals with a message the harness did not add to the running turn, so it is never
@@ -806,14 +811,9 @@ func (s *Service) steerFailed(sessionID string, in TurnInput, cause error) error
 		}
 		l.turnOrd++
 		turn := &Turn{ID: newID("trn"), SessionID: sessionID, Ordinal: l.turnOrd, Status: status, Trigger: "user", StartedAt: now}
-		var b map[string]any
-		if json.Unmarshal(item.Body, &b) != nil || b == nil {
-			b = map[string]any{}
-		}
-		b["intent"] = "queued"
 		// It moves to the end, after what the turn it missed went on to say.
 		l.itemOrd++
-		item.TurnID, item.Ordinal, item.Body = turn.ID, l.itemOrd, body(b)
+		item.TurnID, item.Ordinal, item.Body = turn.ID, l.itemOrd, withIntent(item.Body, "queued")
 		w.Changes = append(w.Changes, turn, item)
 		if status == TurnStarting {
 			sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil

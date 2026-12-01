@@ -36,7 +36,7 @@ import { toolIcon, type IconComponent } from './toolIcons'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
-import { cn } from '../lib'
+import { cn, webUrl } from '../lib'
 import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
@@ -856,8 +856,7 @@ export function RequestControl({
   }, [keys])
   const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
   const isQuestion = r.kind === 'question'
-  const link = isURLRequest ? URL.parse(d.url) : null
-  const webLink = link && (link.protocol === 'https:' || link.protocol === 'http:') ? link : null
+  const webLink = isURLRequest ? webUrl(d.url) : null
   const Icon = requestIcon(r)
 
   if (r.status !== 'pending') {

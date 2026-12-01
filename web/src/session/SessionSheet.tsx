@@ -48,6 +48,8 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
     try {
       await onCompact()
       onClose()
+    } catch {
+      // Already reported by the caller; the sheet stays open to try again.
     } finally {
       setCompacting(false)
     }

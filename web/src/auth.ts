@@ -157,7 +157,16 @@ export const refused = (e: unknown) => e instanceof ErrorResponse
  * look the same as an ended session. Those are tried again, and then reported as an error with
  * the sign-in kept.
  */
-async function renew(): Promise<User | null> {
+// One renewal at a time: callers that ask together share it, so a rotated refresh token is not
+// spent twice (the second exchange would be refused and sign the browser out).
+let renewing: Promise<User | null> | undefined
+function renew(): Promise<User | null> {
+  return (renewing ??= renewOnce().finally(() => {
+    renewing = undefined
+  }))
+}
+
+async function renewOnce(): Promise<User | null> {
   for (let i = 0; ; i++) {
     try {
       return await manager!.signinSilent()

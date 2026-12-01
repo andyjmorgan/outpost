@@ -61,6 +61,18 @@ type TurnInput struct {
 	TurnsEnded int
 }
 
+// TurnEndedError is what Steer returns when there is no turn to add the message to: it ended
+// before the message got there. The message was not delivered; the service makes it a turn of
+// its own.
+type TurnEndedError struct{ Reason string }
+
+func (e *TurnEndedError) Error() string {
+	return "the turn had already ended, so the message was not added to it (" + e.Reason + ")"
+}
+
+// TurnEnded marks the error (steerFailed matches on this method).
+func (e *TurnEndedError) TurnEnded() bool { return true }
+
 type Answer struct {
 	Decision string
 	Answers  map[string][]string

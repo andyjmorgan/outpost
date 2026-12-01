@@ -324,7 +324,7 @@ func logged(next http.Handler) http.Handler {
 
 // withIcons gives a tool its picture.
 func withIcons(t *mcp.Tool) *mcp.Tool {
-	t.Icons = toolIcons(t.Name)
+	t.Icons = glyphIcons[t.Name]
 	return t
 }
 
@@ -341,7 +341,7 @@ func acts(destructive bool) *mcp.ToolAnnotations {
 }
 
 func (s *Server) mcp() *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL, Icons: serverIcons()}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL, Icons: brandIcons}, &mcp.ServerOptions{
 		Instructions: "Outpost reaches coding sessions on the user's own machines. A machine answers only once the user " +
 			"approves this connection in the Outpost web app. The user is normally sent there directly; when a tool's answer " +
 			"carries needs_approval and an approveUrl instead, give the user that link. " +
@@ -655,27 +655,27 @@ type hostSession struct {
 	ArchivedAt *time.Time `json:"archivedAt"`
 }
 
-func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in SessionsInput) (*mcp.CallToolResult, Sessions, error) {
-	u, err := userOf(req)
-	if err != nil {
-		return nil, Sessions{}, err
-	}
+// watched is one machine's session rows, or why it was not asked.
+type watched struct {
+	h        relayHost
+	sessions []hostSession
+	skipped  *Machine
+}
+
+// watchAll asks every machine (or the one named) for its session rows, concurrently.
+func (s *Server) watchAll(ctx context.Context, u user, machine string) ([]watched, error) {
 	hosts, err := s.hosts(ctx, u)
 	if err != nil {
-		return nil, Sessions{}, err
+		return nil, err
 	}
-	if in.Machine != "" {
-		h, err := pick(hosts, in.Machine)
+	if machine != "" {
+		h, err := pick(hosts, machine)
 		if err != nil {
-			return nil, Sessions{}, err
+			return nil, err
 		}
 		hosts = []relayHost{h}
 	}
-	type result struct {
-		sessions []Session
-		skipped  *Machine
-	}
-	results := each(hosts, func(h relayHost) result {
+	return each(hosts, func(h relayHost) watched {
 		ctx, cancel := context.WithTimeout(ctx, perHost)
 		defer cancel()
 		c, access, err := s.dial(ctx, u, h, peer.ScopeView)
@@ -684,7 +684,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 			if err != nil {
 				m.Error = err.Error()
 			}
-			return result{skipped: m}
+			return watched{h: h, skipped: m}
 		}
 		defer c.Close()
 		var res struct {
@@ -692,34 +692,58 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 			Sessions []hostSession `json:"sessions"`
 		}
 		if err := c.Call(ctx, "sessions.watch", nil, &res); err != nil {
-			return result{skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
+			return watched{h: h, skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
 		}
 		_ = c.Call(ctx, "subscription.cancel", map[string]string{"sub": res.Sub}, nil)
-		var out []Session
-		for _, hs := range res.Sessions {
-			if hs.ArchivedAt != nil && !in.Archived {
-				continue
-			}
-			row := sessionRow(h, hs)
-			out = append(out, row)
-		}
-		return result{sessions: out}
-	})
-	out := Sessions{Sessions: []Session{}}
-	// Every machine asked is waiting on approval, or none answered and one is: ask for it.
-	answered := slices.ContainsFunc(results, func(r result) bool { return r.skipped == nil })
-	if !answered && slices.ContainsFunc(results, func(r result) bool { return r.skipped != nil && r.skipped.Access == AccessNeedsApproval }) {
+		return watched{h: h, sessions: res.Sessions}
+	}), nil
+}
+
+// unanswered is what a list says about the machines that were not asked. Every machine asked is
+// waiting on approval, or none answered and one is: the client is asked (ask or err set), and
+// the caller returns that. Otherwise it is the skipped machines and, when one awaits approval,
+// the link.
+func (s *Server) unanswered(u user, req *mcp.CallToolRequest, results []watched) (ask *mcp.CallToolResult, skipped []Machine, approveURL string, err error) {
+	answered := slices.ContainsFunc(results, func(r watched) bool { return r.skipped == nil })
+	waiting := slices.ContainsFunc(results, func(r watched) bool { return r.skipped != nil && r.skipped.Access == AccessNeedsApproval })
+	if !answered && waiting {
 		if ask, err := s.approval(u, req); ask != nil || err != nil {
-			return ask, Sessions{}, err
+			return ask, nil, "", err
 		}
 	}
 	for _, r := range results {
-		out.Sessions = append(out.Sessions, r.sessions...)
 		if r.skipped != nil {
-			out.Skipped = append(out.Skipped, *r.skipped)
-			if r.skipped.Access == AccessNeedsApproval && out.ApproveURL == "" {
-				key, _ := s.key(u)
-				out.ApproveURL = s.approveURL(u, key)
+			skipped = append(skipped, *r.skipped)
+		}
+	}
+	if waiting {
+		key, err := s.key(u)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		approveURL = s.approveURL(u, key)
+	}
+	return nil, skipped, approveURL, nil
+}
+
+func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in SessionsInput) (*mcp.CallToolResult, Sessions, error) {
+	u, err := userOf(req)
+	if err != nil {
+		return nil, Sessions{}, err
+	}
+	results, err := s.watchAll(ctx, u, in.Machine)
+	if err != nil {
+		return nil, Sessions{}, err
+	}
+	ask, skipped, link, err := s.unanswered(u, req, results)
+	if ask != nil || err != nil {
+		return ask, Sessions{}, err
+	}
+	out := Sessions{Sessions: []Session{}, Skipped: skipped, ApproveURL: link}
+	for _, r := range results {
+		for _, hs := range r.sessions {
+			if hs.ArchivedAt == nil || in.Archived {
+				out.Sessions = append(out.Sessions, sessionRow(r.h, hs))
 			}
 		}
 	}
@@ -800,24 +824,25 @@ func sessionRow(h relayHost, hs hostSession) Session {
 // reach opens a channel to the machine a session is on. When the machine does not answer, the
 // channel is nil and what to tell the client comes back instead: a question that sends the
 // person to approve, or an answer saying why.
-func (s *Server) reach(ctx context.Context, req *mcp.CallToolRequest, u user, machine, scope string) (*client.Conn, relayHost, *mcp.CallToolResult, *SessionRead, error) {
+func (s *Server) reach(ctx context.Context, req *mcp.CallToolRequest, u user, machine, scope string) (*client.Conn, relayHost, *mcp.CallToolResult, SessionRead, error) {
 	hosts, err := s.hosts(ctx, u)
 	if err != nil {
-		return nil, relayHost{}, nil, nil, err
+		return nil, relayHost{}, nil, SessionRead{}, err
 	}
 	h, err := pick(hosts, machine)
 	if err != nil {
-		return nil, relayHost{}, nil, nil, err
+		return nil, relayHost{}, nil, SessionRead{}, err
 	}
 	c, access, err := s.dial(ctx, u, h, scope)
 	if c != nil {
-		return c, h, nil, nil, nil
+		return c, h, nil, SessionRead{}, nil
 	}
-	out := &SessionRead{Entries: []SessionEntry{}, Access: access}
 	if access == AccessNeedsApproval {
 		ask, result, err := s.machineApproval(u, req, h, scope)
-		return nil, h, ask, &result, err
-	} else if err != nil {
+		return nil, h, ask, result, err
+	}
+	out := SessionRead{Entries: []SessionEntry{}, Access: access}
+	if err != nil {
 		out.Error = err.Error()
 	}
 	return nil, h, nil, out, nil
@@ -865,10 +890,7 @@ func (s *Server) sessionRead(ctx context.Context, req *mcp.CallToolRequest, in S
 	defer cancel()
 	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeView)
 	if c == nil {
-		if early == nil {
-			early = &SessionRead{}
-		}
-		return ask, *early, err
+		return ask, early, err
 	}
 	defer c.Close()
 	out, err := s.read(ctx, c, h, in.Session, in.Messages)
@@ -891,17 +913,13 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 	defer cancel()
 	c, h, ask, early, err := s.reach(ctx, req, u, machine, peer.ScopeSteer)
 	if c == nil {
-		if early == nil {
-			early = &SessionRead{}
-		}
-		return ask, *early, err
+		return ask, early, err
 	}
 	defer c.Close()
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "sessionId": session, "op": op, "args": args}
 	if err := c.Call(ctx, "command", cmd, nil); err != nil {
 		if needsSteer(err) {
-			recordGrantRequest(ctx, c, u, peer.ScopeSteer)
-			return s.machineApproval(u, req, h, peer.ScopeSteer)
+			return s.askSteer(ctx, c, u, req, h)
 		}
 		return nil, SessionRead{}, err
 	}
@@ -1000,50 +1018,25 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 	if err != nil {
 		return nil, Folders{}, err
 	}
-	hosts, err := s.hosts(ctx, u)
+	results, err := s.watchAll(ctx, u, in.Machine)
 	if err != nil {
 		return nil, Folders{}, err
 	}
-	if in.Machine != "" {
-		h, err := pick(hosts, in.Machine)
-		if err != nil {
-			return nil, Folders{}, err
-		}
-		hosts = []relayHost{h}
+	ask, skipped, link, err := s.unanswered(u, req, results)
+	if ask != nil || err != nil {
+		return ask, Folders{}, err
 	}
-	type result struct {
-		folders []Folder
-		skipped *Machine
-	}
-	results := each(hosts, func(h relayHost) result {
-		ctx, cancel := context.WithTimeout(ctx, perHost)
-		defer cancel()
-		c, access, err := s.dial(ctx, u, h, peer.ScopeView)
-		if c == nil {
-			m := &Machine{ID: h.ID, Name: h.Name, Online: h.Online, Access: access}
-			if err != nil {
-				m.Error = err.Error()
-			}
-			return result{skipped: m}
-		}
-		defer c.Close()
-		var res struct {
-			Sub      string        `json:"sub"`
-			Sessions []hostSession `json:"sessions"`
-		}
-		if err := c.Call(ctx, "sessions.watch", nil, &res); err != nil {
-			return result{skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
-		}
-		_ = c.Call(ctx, "subscription.cancel", map[string]string{"sub": res.Sub}, nil)
+	out := Folders{Folders: []Folder{}, Skipped: skipped, ApproveURL: link}
+	for _, r := range results {
 		byPath := map[string]*Folder{}
-		for _, hs := range res.Sessions {
+		for _, hs := range r.sessions {
 			path, git := hs.Cwd, false
 			if hs.Git != nil && hs.Git.Repo != "" {
 				path, git = hs.Git.Repo, true
 			}
 			f := byPath[path]
 			if f == nil {
-				f = &Folder{Machine: h.Name, MachineID: h.ID, Folder: path, Agents: []string{}}
+				f = &Folder{Machine: r.h.Name, MachineID: r.h.ID, Folder: path, Agents: []string{}}
 				byPath[path] = f
 			}
 			f.Git = f.Git || git
@@ -1055,28 +1048,9 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 				f.LastUsed = hs.UpdatedAt
 			}
 		}
-		out := make([]Folder, 0, len(byPath))
 		for _, f := range byPath {
 			slices.Sort(f.Agents)
-			out = append(out, *f)
-		}
-		return result{folders: out}
-	})
-	out := Folders{Folders: []Folder{}}
-	answered := slices.ContainsFunc(results, func(r result) bool { return r.skipped == nil })
-	if !answered && slices.ContainsFunc(results, func(r result) bool { return r.skipped != nil && r.skipped.Access == AccessNeedsApproval }) {
-		if ask, err := s.approval(u, req); ask != nil || err != nil {
-			return ask, Folders{}, err
-		}
-	}
-	for _, r := range results {
-		out.Folders = append(out.Folders, r.folders...)
-		if r.skipped != nil {
-			out.Skipped = append(out.Skipped, *r.skipped)
-			if r.skipped.Access == AccessNeedsApproval && out.ApproveURL == "" {
-				key, _ := s.key(u)
-				out.ApproveURL = s.approveURL(u, key)
-			}
+			out.Folders = append(out.Folders, *f)
 		}
 	}
 	slices.SortFunc(out.Folders, func(a, b Folder) int { return b.LastUsed.Compare(a.LastUsed) })
@@ -1127,10 +1101,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	defer cancel()
 	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
 	if c == nil {
-		if early == nil {
-			early = &SessionRead{}
-		}
-		return ask, *early, err
+		return ask, early, err
 	}
 	defer c.Close()
 	id := "ses_mcp-" + hex.EncodeToString(randomBytes(12))
@@ -1151,8 +1122,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
 	if err := c.Call(ctx, "command", cmd, nil); err != nil {
 		if needsSteer(err) {
-			recordGrantRequest(ctx, c, u, peer.ScopeSteer)
-			return s.machineApproval(u, req, h, peer.ScopeSteer)
+			return s.askSteer(ctx, c, u, req, h)
 		}
 		return nil, SessionRead{}, err
 	}
