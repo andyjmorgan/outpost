@@ -924,6 +924,7 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 			tl.body["output"], tl.body["outputTruncated"] = text, cut
 		case "tool":
 			tl.body["output"] = text
+			t.reicon(tl, structured)
 		}
 		return tl.event(session.ItemRunning), true
 	}
@@ -966,13 +967,7 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		tl.body["result"] = text
 	case "tool":
 		tl.body["output"], tl.body["isError"] = text, isError
-		var r struct {
-			Meta json.RawMessage `json:"_meta"`
-		}
-		_ = json.Unmarshal(structured, &r)
-		if server, _ := tl.body["server"].(string); r.Meta != nil {
-			mcpicon.Attach(tl.body, t.Icons.Learn(server, r.Meta))
-		}
+		t.reicon(tl, structured)
 	}
 	return tl.event(status), true
 }
@@ -1163,4 +1158,24 @@ func compaction(key, status string, before, after int64) session.AdapterEvent {
 	}
 	raw, _ := json.Marshal(body)
 	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: "compaction", Status: status, Body: raw}}
+}
+
+// reicon puts the server's icon on a tool step whose output has just come in: learnt from the
+// result if it offers one, and checked again against the body limit now the output is there.
+func (t *Translator) reicon(tl *tool, structured json.RawMessage) {
+	server, _ := tl.body["server"].(string)
+	icon, _ := tl.body["icon"].(string)
+	delete(tl.body, "icon")
+	var r struct {
+		Meta json.RawMessage `json:"_meta"`
+	}
+	_ = json.Unmarshal(structured, &r)
+	if r.Meta != nil {
+		if learnt := t.Icons.Learn(server, r.Meta); learnt != "" {
+			icon = learnt
+		}
+	} else if icon == "" {
+		icon = t.Icons.Known(server)
+	}
+	mcpicon.Attach(tl.body, icon)
 }
