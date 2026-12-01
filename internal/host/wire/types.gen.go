@@ -488,9 +488,10 @@ type GitRev struct {
 }
 
 type GitBranchesResult struct {
-	Branches []string `json:"branches"`
-	Current  *string  `json:"current,omitempty"`
-	IsRepo   bool     `json:"isRepo"`
+	Branches      []string `json:"branches"`
+	Current       *string  `json:"current,omitempty"`
+	IsRepo        bool     `json:"isRepo"`
+	PublishedMain *string  `json:"publishedMain,omitempty"`
 }
 
 type GitWorktreeCreateParams struct {
@@ -498,7 +499,7 @@ type GitWorktreeCreateParams struct {
 	Branch           string `json:"branch"`
 	Path             string `json:"path"`
 	Repo             string `json:"repo"`
-	// Default HEAD.
+	// A local revision (default HEAD), or "published main" to fetch its upstream.
 	Source    *string `json:"source,omitempty"`
 	TimeoutMS *int64  `json:"timeoutMs,omitempty"`
 }
@@ -514,6 +515,7 @@ type GitWorktreeRemoveParams struct {
 type GitWorktreeResult struct {
 	Branch       *string `json:"branch,omitempty"`
 	Error        *string `json:"error,omitempty"`
+	FetchFailed  *bool   `json:"fetchFailed,omitempty"`
 	Path         *string `json:"path,omitempty"`
 	SourceBranch *string `json:"sourceBranch,omitempty"`
 	Success      bool    `json:"success"`

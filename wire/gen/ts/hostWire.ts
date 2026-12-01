@@ -609,6 +609,7 @@ export interface GitBranchesResult {
     branches: string[];
     current?: string;
     isRepo:   boolean;
+    publishedMain?: string;
 }
 
 export interface GitWorktreeCreateParams {
@@ -617,7 +618,7 @@ export interface GitWorktreeCreateParams {
     path:              string;
     repo:              string;
     /**
-     * Default HEAD.
+     * A local revision (default HEAD), or "published main" to fetch its upstream.
      */
     source?:    string;
     timeoutMs?: number;
@@ -636,6 +637,7 @@ export interface GitWorktreeRemoveParams {
 export interface GitWorktreeResult {
     branch?:       string;
     error?:        string;
+    fetchFailed?:  boolean;
     path?:         string;
     sourceBranch?: string;
     success:       boolean;

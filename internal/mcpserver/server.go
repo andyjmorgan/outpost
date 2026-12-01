@@ -1065,7 +1065,7 @@ type SessionStartInput struct {
 	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access"`
 	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code only)"`
 	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; the folder must be in a git repository"`
-	From        string `json:"from,omitempty" jsonschema:"with branch: what to branch off, such as main; the folder's current commit when left out"`
+	From        string `json:"from,omitempty" jsonschema:"with branch: a local revision such as main, or 'published main' to fetch main's upstream before branching; defaults to the current commit"`
 	Model       string `json:"model,omitempty" jsonschema:"a model id the agent offers; its default when left out"`
 	Effort      string `json:"effort,omitempty" jsonschema:"reasoning effort, where the model takes one: low, medium, high…"`
 }

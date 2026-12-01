@@ -71,7 +71,7 @@ const (
 	MethodGitRevs = "git.revs"
 	// MethodGitBranches: Local branches and the current one.
 	MethodGitBranches = "git.branches"
-	// MethodGitWorktreeCreate: git worktree add -b <branch> <path> <source>. A git failure is success: false with git's message, not a JSON-RPC error.
+	// MethodGitWorktreeCreate: Creates a worktree from a local revision or a freshly fetched published source. A Git failure returns success: false.
 	MethodGitWorktreeCreate = "git.worktreeCreate"
 	// MethodGitWorktreeRemove: git worktree remove [--force] <path>. A git failure is success: false with git's message.
 	MethodGitWorktreeRemove = "git.worktreeRemove"

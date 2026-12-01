@@ -296,7 +296,7 @@
     },
     {
       "name": "git.worktreeCreate",
-      "summary": "git worktree add -b <branch> <path> <source>. A git failure is success: false with git's message, not a JSON-RPC error.",
+      "summary": "Creates a worktree from a local revision or a freshly fetched published source. A Git failure returns success: false.",
       "x-direction": "plane",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitWorktreeCreateParams" } }],
@@ -1137,6 +1137,7 @@
         "properties": {
           "isRepo": { "type": "boolean" },
           "current": { "type": "string" },
+          "publishedMain": { "type": "string", "description": "Configured upstream to fetch for main, such as origin/main." },
           "branches": { "type": "array", "items": { "type": "string" } }
         },
         "required": ["isRepo", "branches"],
@@ -1148,7 +1149,7 @@
           "repo": { "type": "string" },
           "branch": { "type": "string" },
           "path": { "type": "string" },
-          "source": { "type": "string", "description": "Default HEAD." },
+          "source": { "type": "string", "description": "A local revision (default HEAD), or 'published main' to fetch its upstream. 'published <publishedMain>' pins the choice of upstream." },
           "timeoutMs": { "type": "integer", "minimum": 1 },
           "allowOutsideHome": { "type": "boolean" }
         },
@@ -1173,6 +1174,7 @@
           "path": { "type": "string" },
           "branch": { "type": "string" },
           "sourceBranch": { "type": "string" },
+          "fetchFailed": { "type": "boolean", "description": "Source fetch failed before worktree creation." },
           "error": { "type": "string" }
         },
         "required": ["success"],
