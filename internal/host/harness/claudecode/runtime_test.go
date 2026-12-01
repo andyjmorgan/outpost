@@ -141,6 +141,11 @@ func TestASessionThroughTheCLI(t *testing.T) {
 	if items[0].ID != "11111111-2222-4333-8444-555555555555" {
 		t.Fatalf("the prompt is item %q", items[0].ID)
 	}
+	// Asked of the CLI once the turn was over, and kept on the session for the context wheel.
+	s = r.until(id, "the context in use", func(s *session.Session) bool { return s.ContextUsage != nil })
+	if *s.ContextUsage != (session.ContextUsage{Used: 30000, Window: 200000}) {
+		t.Fatalf("context usage: %+v", *s.ContextUsage)
+	}
 	turns, _ := r.store.Turns(r.ctx, id)
 	if len(turns) != 1 || turns[0].Usage == nil || turns[0].Usage.Input != 7 {
 		t.Fatalf("turn: %+v", turns[0])

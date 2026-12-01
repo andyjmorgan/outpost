@@ -26,6 +26,19 @@ func (rt *runtime) Inspect(_ context.Context) (*session.Details, error) {
 	return d, nil
 }
 
+// measure passes on how full the context is, for the session to keep: Claude Code's figure
+// for the session itself, which its details read live.
+func (rt *runtime) measure() {
+	res, err := rt.control(map[string]any{"subtype": "get_context_usage"}, 20*time.Second)
+	if err != nil {
+		rt.a.logf("claude: get_context_usage: %v", err)
+		return
+	}
+	if c := contextDetail(res.Body); c != nil {
+		rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, ContextUsage: &session.ContextUsage{Used: c.Used, Window: c.Window}})
+	}
+}
+
 // contextDetail reads a `get_context_usage` answer. Free space is the absence of the rest, so
 // it is not a part.
 func contextDetail(raw json.RawMessage) *session.ContextDetail {

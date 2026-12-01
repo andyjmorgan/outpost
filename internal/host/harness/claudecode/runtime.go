@@ -372,6 +372,14 @@ func (rt *runtime) read(stdout io.Reader) {
 			for _, e := range res.Events {
 				rt.out.Send(e)
 			}
+			// Claude Code does not say how full its context is as it goes, so it is asked once
+			// each turn is over. Not from here: the answer is read by this goroutine.
+			for _, e := range res.Events {
+				if e.Kind == session.EventTurnEnded {
+					go rt.measure()
+					break
+				}
+			}
 		}
 		if err != nil {
 			break
@@ -487,6 +495,7 @@ func (rt *runtime) Interrupt() error {
 		rt.mu.Unlock()
 		if ok {
 			rt.out.Send(end)
+			rt.measure() // already off the reading goroutine
 		}
 	})
 	return nil
