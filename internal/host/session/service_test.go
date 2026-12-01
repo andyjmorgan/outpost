@@ -535,6 +535,32 @@ func TestSubscribeGivesASnapshotOrAReplay(t *testing.T) {
 	}
 }
 
+func TestAnEmptySessionSendsEmptyListsNotNull(t *testing.T) {
+	r := newRig(t, false)
+	id := newID("ses")
+	r.must(r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "fake", "cwd": "/work"}))
+
+	sub, snap, _, err := r.svc.Subscribe(r.ctx, id, 0)
+	if err != nil || snap == nil {
+		t.Fatalf("subscribe: %v %v", snap, err)
+	}
+	sub.Close()
+	page, err := r.svc.Page(r.ctx, id, 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, v := range map[string]any{"snapshot": snap, "page": page} {
+		raw, _ := json.Marshal(v)
+		var lists map[string]json.RawMessage
+		json.Unmarshal(raw, &lists)
+		for _, field := range []string{"turns", "items", "requests"} {
+			if got := string(lists[field]); got != "[]" {
+				t.Errorf("%s %s = %s, want []", what, field, got)
+			}
+		}
+	}
+}
+
 func TestASlowSubscriberIsCutOffNotWaitedFor(t *testing.T) {
 	r := newRig(t, false)
 	id := r.start("go")

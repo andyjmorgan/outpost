@@ -234,6 +234,9 @@ the retained tail and under 128 events or 1 MiB; otherwise it sends a snapshot. 
 the point where the client is current, so it renders once. The host subscribes the client before
 reading the log, and the client drops any `seq` it already has.
 
+A snapshot and a `session.page` always carry `turns`, `items` and `requests` as arrays: empty, never
+null, for a session with nothing in it yet (no prompt, or a worktree still being prepared).
+
 **A client persists** `(sessionId, lastSeq)` and its last snapshot, written together only after an
 update is fully applied.
 

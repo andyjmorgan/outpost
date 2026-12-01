@@ -180,9 +180,10 @@ export interface SessionEvent {
 interface Snapshot {
   seq: number
   session: Session
-  turns: Turn[]
-  items: Item[]
-  requests: Request[]
+  // Lists are arrays; a machine from before that was fixed sends null for an empty one.
+  turns: Turn[] | null
+  items: Item[] | null
+  requests: Request[] | null
   hasMore: boolean
 }
 
@@ -413,14 +414,15 @@ export class SessionView {
       this.sub = res.sub
       if (res.mode === 'snapshot' && res.snapshot) {
         const s = res.snapshot
+        const items = s.items ?? []
         this.generation++
         this.session = s.session
-        this.items = new Map(s.items.map((i) => [i.id, i]))
+        this.items = new Map(items.map((i) => [i.id, i]))
         this.orderedItems = undefined
-        this.windowStart = lowest(s.items)
-        this.turns = new Map(s.turns.map((t) => [t.id, t]))
+        this.windowStart = lowest(items)
+        this.turns = new Map((s.turns ?? []).map((t) => [t.id, t]))
         this.removedTurns = new Set()
-        this.requests = new Map(s.requests.map((r) => [r.id, r]))
+        this.requests = new Map((s.requests ?? []).map((r) => [r.id, r]))
         this.seq = s.seq
         this.hasMore = s.hasMore
       } else {
@@ -504,26 +506,27 @@ export class SessionView {
     this.loadingOlder = true
     this.emit()
     try {
-      const page = await this.conn.call<{ items: Item[]; turns: Turn[]; requests: Request[]; hasMore: boolean }>('session.page', {
+      const page = await this.conn.call<{ items: Item[] | null; turns: Turn[] | null; requests: Request[] | null; hasMore: boolean }>('session.page', {
         sessionId: this.sessionId,
         before: first,
         limit: PAGE,
       })
       // A snapshot arrived while this was on its way: the page belongs to the history it replaced.
       if (generation !== this.generation) return
-      for (const i of page.items) {
+      const items = page.items ?? []
+      for (const i of items) {
         if (this.items.has(i.id) || this.removedTurns.has(i.turnId ?? '')) continue
         this.items.set(i.id, i)
         this.orderedItems = undefined
       }
       const turns = new Map(this.turns)
-      for (const t of page.turns) if (!turns.has(t.id) && !this.removedTurns.has(t.id)) turns.set(t.id, t)
+      for (const t of page.turns ?? []) if (!turns.has(t.id) && !this.removedTurns.has(t.id)) turns.set(t.id, t)
       const requests = new Map(this.requests)
-      for (const r of page.requests) if (!requests.has(r.id)) requests.set(r.id, r)
+      for (const r of page.requests ?? []) if (!requests.has(r.id)) requests.set(r.id, r)
       this.turns = turns
       this.requests = requests
       this.hasMore = page.hasMore
-      const reached = lowest(page.items)
+      const reached = lowest(items)
       if (reached !== undefined && reached < first) this.windowStart = reached
       // The whole history is here: nothing held is outside the window any more.
       if (!page.hasMore) this.windowStart = lowest([...this.items.values()])
