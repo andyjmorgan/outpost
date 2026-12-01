@@ -5,7 +5,7 @@
 
 import { memo, useEffect, useState } from 'react'
 import DOMPurify from 'dompurify'
-import { useTheme } from '../theme'
+import { usePalette, useTheme } from '../theme'
 
 type Result = { status: 'ready'; svg: string } | { status: 'error'; message: string }
 
@@ -129,8 +129,9 @@ const explain = (error: unknown) => {
 
 export const Diagram = memo(function Diagram({ source, streaming = false }: { source: string; streaming?: boolean }) {
   const theme = useTheme()
+  const palette = usePalette()
   const text = source.trim()
-  const key = `${theme}\n${text}`
+  const key = `${theme}/${palette}\n${text}`
   const [done, setDone] = useState<{ key: string; result: Result } | null>(null)
   const [showSource, setShowSource] = useState(false)
   const [big, setBig] = useState(false)
@@ -146,7 +147,7 @@ export const Diagram = memo(function Diagram({ source, streaming = false }: { so
     // rarely a whole diagram yet: draw once it has rested.
     const timer = setTimeout(
       () =>
-        render(text, theme, `diagram-${hash(key)}`).then(
+        render(text, `${theme}/${palette}`, `diagram-${hash(key)}`).then(
           (svg) => {
             const result: Result = { status: 'ready', svg }
             cache.set(key, result)
@@ -164,7 +165,7 @@ export const Diagram = memo(function Diagram({ source, streaming = false }: { so
       live = false
       clearTimeout(timer)
     }
-  }, [key, text, theme, pending, streaming])
+  }, [key, text, theme, palette, pending, streaming])
 
   return (
     <div className="my-2" data-shape-part="diagram">

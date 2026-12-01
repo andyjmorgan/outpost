@@ -122,11 +122,13 @@ export function FolderPanel({
   };
   const { dirs, load } = useHostFs(conn);
   const [path, setPath] = useState(initial);
-  // Where the tree is rooted: the home folder, or a parent of it after "Up".
+  // Browsing starts in the supplied folder; the picker keeps its wider view.
   const [base, setBase] = useState(() =>
-    home && (initial === home || initial.startsWith(home + "/"))
-      ? home
-      : parentPath(initial),
+    browsing
+      ? initial
+      : home && (initial === home || initial.startsWith(home + "/"))
+        ? home
+        : parentPath(initial),
   );
   // Dot-files are shown from the start: on a development machine they are half of what matters.
   const [showHidden, setShowHidden] = useState(true);
@@ -161,27 +163,60 @@ export function FolderPanel({
               <X />
             </Button>
           </div>
-          <div className="space-y-2 border-b border-border px-4 py-2.5">
-            <div className="flex items-center gap-2">
+          <div className="space-y-2 border-b border-border bg-elevated/60 px-2 py-1.5 sm:px-4">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Up one folder"
+                title={parent === base ? "At the top" : `Up to ${parent}`}
+                disabled={parent === base}
+                onClick={() => (setBase(parent), setPath(parent))}
+                className={tool}
+              >
+                <CornerLeftUp className="size-4" />
+              </button>
               <Input
                 aria-label="Folder path"
-                className="font-mono text-xs"
+                className="h-8 min-w-0 flex-1 font-mono text-xs"
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
                 value={path}
                 onChange={(e) => jump(e.target.value)}
               />
-              <Button
-                variant="outline"
-                size="icon"
-                className="shrink-0"
+              <button
+                type="button"
                 aria-label="Home folder"
                 title="Home folder"
                 onClick={() => (setBase(home || "/"), setPath(home || "/"))}
+                className={tool}
               >
-                <Home />
-              </Button>
+                <Home className="size-4" />
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showHidden}
+                aria-label="Show hidden entries"
+                title="Show hidden entries"
+                onClick={() => setShowHidden((v) => !v)}
+                className={cn(tool, showHidden && "bg-accent/15 text-accent")}
+              >
+                {showHidden ? (
+                  <Eye className="size-4" />
+                ) : (
+                  <EyeOff className="size-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Refresh"
+                title="Read the folder again"
+                onClick={() => load(chosen || base, true)}
+                className={tool}
+              >
+                <RefreshCw className="size-4" />
+              </button>
             </div>
             {recent.length > 0 && (
               <div
@@ -198,7 +233,7 @@ export function FolderPanel({
                       "shrink-0 cursor-pointer rounded-md px-2 py-1.5 font-mono text-[11px] transition-colors",
                       dir === chosen
                         ? "bg-accent/15 text-foreground"
-                        : "bg-elevated text-muted-foreground hover:text-foreground",
+                        : "bg-card text-muted-foreground hover:text-foreground",
                     )}
                   >
                     {tilde(dir, home)}
@@ -206,61 +241,6 @@ export function FolderPanel({
                 ))}
               </div>
             )}
-          </div>
-          <div className="flex items-center gap-1 border-b border-border bg-elevated/60 px-2 py-1 sm:px-4">
-            <button
-              type="button"
-              aria-label="Up one folder"
-              title={parent === base ? "At the top" : `Up to ${parent}`}
-              disabled={parent === base}
-              onClick={() => (setBase(parent), setPath(parent))}
-              className={tool}
-            >
-              <CornerLeftUp className="size-4" />
-            </button>
-            <button
-              type="button"
-              role="treeitem"
-              aria-selected={chosen === base}
-              title={`Choose ${base}`}
-              onClick={() => setPath(base)}
-              className={cn(
-                "min-w-0 cursor-pointer truncate rounded-md px-2 py-1.5 font-mono text-xs transition-colors",
-                chosen === base
-                  ? "bg-accent/15 text-foreground"
-                  : "text-muted-foreground hover:bg-elevated hover:text-foreground",
-              )}
-            >
-              {tilde(base, home)}
-            </button>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={showHidden}
-              aria-label="Show hidden entries"
-              title="Show hidden entries"
-              onClick={() => setShowHidden((v) => !v)}
-              className={cn(
-                tool,
-                "ml-auto",
-                showHidden && "bg-accent/15 text-accent",
-              )}
-            >
-              {showHidden ? (
-                <Eye className="size-4" />
-              ) : (
-                <EyeOff className="size-4" />
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Refresh"
-              title="Read the folder again"
-              onClick={() => load(chosen || base, true)}
-              className={tool}
-            >
-              <RefreshCw className="size-4" />
-            </button>
           </div>
           {file && (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -300,13 +280,7 @@ export function FolderPanel({
               file && "hidden",
             )}
           />
-          <div className="flex items-center gap-3 border-t border-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-            <p
-              className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-              title={chosen}
-            >
-              {tilde(chosen, home) || "—"}
-            </p>
+          <div className="flex items-center justify-end gap-3 border-t border-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
             {browsing ? (
               <Button variant="outline" onClick={onClose}>
                 Close

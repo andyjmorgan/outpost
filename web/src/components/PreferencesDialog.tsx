@@ -14,6 +14,11 @@ const MODES = [
   ['ask', 'Ask'],
 ] as const
 
+const PALETTES = [
+  ['outpost', 'Outpost', 'Sage and graphite', ['#0b0f13', '#76947d', '#f5f7f4']],
+  ['boring', 'Boring', 'Black and white', ['#000000', '#76947d', '#ffffff']],
+] as const
+
 export function PreferencesDialog({ onClose }: { onClose: () => void }) {
   const prefs = usePreferences()
   const [shapes, setShapes] = useState<ReportedShape[] | null>(null)
@@ -28,6 +33,33 @@ export function PreferencesDialog({ onClose }: { onClose: () => void }) {
           <DialogTitle>Preferences</DialogTitle>
         </DialogHeader>
         <DialogBody>
+          <FormSection title="Theme">
+            <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-2">
+              {PALETTES.map(([id, label, hint, swatch]) => {
+                const on = (prefs.palette ?? 'outpost') === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => !on && save({ palette: id })}
+                    className={cn('flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors', on ? 'border-accent bg-accent-subtle' : 'border-border hover:border-border-strong')}
+                  >
+                    <span className="flex shrink-0 overflow-hidden rounded-md border border-border-strong">
+                      {swatch.map((c) => (
+                        <span key={c} className="h-6 w-2.5" style={{ background: c }} />
+                      ))}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">{label}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </FormSection>
           <FormSection title="New sessions start with">
             <select aria-label="Default permissions" className={inputClassName} value={prefs.defaultMode} onChange={(e) => save({ defaultMode: e.target.value as Preferences['defaultMode'] })}>
               {MODES.map(([id, label]) => (

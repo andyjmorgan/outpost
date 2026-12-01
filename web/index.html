@@ -11,6 +11,7 @@
       // Before first paint, so the first frame has the right theme. Dark is the default.
       try {
         if (localStorage.getItem('outpost-theme') === 'light') document.documentElement.classList.remove('dark')
+        if (localStorage.getItem('outpost-palette') === 'boring') document.documentElement.dataset.palette = 'boring'
       } catch {}
     </script>
   </head>

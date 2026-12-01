@@ -208,6 +208,9 @@ func TestRemovingADeviceDropsItsSocket(t *testing.T) {
 	if code, _ := h.do("DELETE", "/api/v1/devices/box1", "web:alice", ""); code != 204 {
 		t.Fatalf("remove: %d", code)
 	}
+	if code := h.client(h.ticket("web:alice"), "box1"); code != 404 {
+		t.Fatalf("a browser reaching the removed machine: %d", code)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _, err := ws.Read(ctx)
@@ -436,6 +439,12 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	// A value a known key cannot have is refused, and null puts a key back to its default.
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":"everything"}`); code != 422 {
 		t.Fatalf("a bad mode: %d", code)
+	}
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"palette":"neon"}`); code != 422 {
+		t.Fatalf("a bad palette: %d", code)
+	}
+	if code, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"palette":"boring"}`); code != 200 || !strings.Contains(body, `"palette":"boring"`) {
+		t.Fatalf("palette: %d %s", code, body)
 	}
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `[1]`); code != 400 {
 		t.Fatalf("not an object: %d", code)
