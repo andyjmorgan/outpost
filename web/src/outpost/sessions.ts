@@ -148,9 +148,13 @@ export interface Answer {
   feedback?: string
 }
 
-/** Sends a command. The id makes a retry after a dropped connection safe: it happens once. */
-export async function command(hostId: string, op: string, sessionId: string | undefined, args: unknown): Promise<void> {
-  const cmd = { id: crypto.randomUUID(), sessionId, op, args }
+/**
+ * Sends a command. The id makes a retry after a dropped connection safe: it happens once. A
+ * caller that may send the same thing again after this gives up (a message after a timeout)
+ * passes its own id, so the second try is the same command and not a second message.
+ */
+export async function command(hostId: string, op: string, sessionId: string | undefined, args: unknown, id: string = crypto.randomUUID()): Promise<void> {
+  const cmd = { id, sessionId, op, args }
   for (let attempt = 0; ; attempt++) {
     try {
       await (await connect(hostId)).call('command', cmd)
@@ -205,12 +209,17 @@ export function forkName(title: string): string {
 
 // ---- the list of sessions on one machine ----
 
-/** Follows a machine's sessions. Calls back with the whole list on every change. */
-export function watchSessions(conn: HostConnection, onChange: (sessions: Session[]) => void): () => void {
+/**
+ * Follows a machine's sessions. Calls back with the whole list on every change. When the
+ * machine will not start the watch on an open connection, onFail is told so its owner can
+ * start again; without one it is tried again here a little later.
+ */
+export function watchSessions(conn: HostConnection, onChange: (sessions: Session[]) => void, onFail?: (e: unknown) => void): () => void {
   const byId = new Map<string, Session>()
   let sub = ''
   let live = true
   let seq = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
   const publish = () => live && onChange([...byId.values()])
   const start = async () => {
     try {
@@ -221,8 +230,13 @@ export function watchSessions(conn: HostConnection, onChange: (sessions: Session
       byId.clear()
       for (const s of res.sessions) byId.set(s.id, s)
       publish()
-    } catch {
-      // The connection closing is reported to whoever owns it.
+    } catch (e) {
+      // A closed connection is reported to whoever owns it. Anything else (a refusal, a
+      // timeout) would otherwise leave the list frozen on a healthy socket.
+      if (!live || conn.closedReason !== null) return
+      sub = ''
+      if (onFail) onFail(e)
+      else retry = setTimeout(() => void start(), 5000)
     }
   }
   const offEvents = conn.on('sessions.events', (p: { sub: string; events: SessionEvent[] }) => {
@@ -241,6 +255,7 @@ export function watchSessions(conn: HostConnection, onChange: (sessions: Session
   void start()
   return () => {
     live = false
+    clearTimeout(retry)
     offEvents()
     offClosed()
     if (sub) conn.call('subscription.cancel', { sub }).catch(() => {})
@@ -271,7 +286,16 @@ const PAGE = 100
 export class SessionView {
   private session: Session | null = null
   private items = new Map<string, Item>()
+  // Held in order between updates. Undefined means it has to be sorted again; owned means it
+  // has not been handed out yet, so it can be changed in place.
   private orderedItems?: Item[]
+  private owned = false
+  // The oldest ordinal of the unbroken run of items read from the newest end. A live update to
+  // something older (a request answered long ago) lands below it and is held, not shown, so it
+  // cannot pull the cursor for older pages past everything between.
+  private windowStart?: number
+  // Bumped by every snapshot: a page asked for before it belongs to a history that was replaced.
+  private generation = 0
   private turns = new Map<string, Turn>()
   private requests = new Map<string, Request>()
   private seq = 0
@@ -293,7 +317,10 @@ export class SessionView {
   getSnapshot = () => this.snapshot
 
   private build(): SessionSnapshot {
-    const items = (this.orderedItems ??= [...this.items.values()].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)))
+    let items = (this.orderedItems ??= [...this.items.values()].sort(byOrdinal))
+    this.owned = false
+    const from = this.windowStart
+    if (from !== undefined && (items[0]?.ordinal ?? from) < from) items = items.filter((i) => (i.ordinal ?? from) >= from)
     return {
       phase: this.phase,
       error: this.error,
@@ -339,9 +366,11 @@ export class SessionView {
       this.sub = res.sub
       if (res.mode === 'snapshot' && res.snapshot) {
         const s = res.snapshot
+        this.generation++
         this.session = s.session
         this.items = new Map(s.items.map((i) => [i.id, i]))
         this.orderedItems = undefined
+        this.windowStart = lowest(s.items)
         this.turns = new Map(s.turns.map((t) => [t.id, t]))
         this.requests = new Map(s.requests.map((r) => [r.id, r]))
         this.seq = s.seq
@@ -377,8 +406,7 @@ export class SessionView {
         this.turns = new Map(this.turns).set(e.entity.id, e.entity)
         break
       case 'item.updated':
-        this.items.set(e.entity.id, e.entity)
-        this.orderedItems = undefined
+        this.place(e.entity)
         break
       case 'request.updated':
         this.requests = new Map(this.requests).set(e.entity.id, e.entity)
@@ -386,11 +414,33 @@ export class SessionView {
     }
   }
 
+  // Streaming updates one item many times a second. The list keeps every other item as the
+  // same object and is only sorted again when an item lands somewhere other than its old place
+  // or the end, so the rows that did not change are not drawn again.
+  private place(item: Item) {
+    const prev = this.items.get(item.id)
+    this.items.set(item.id, item)
+    let list = this.orderedItems
+    if (!list) return
+    if (!this.owned) {
+      list = this.orderedItems = list.slice()
+      this.owned = true
+    }
+    if (prev && prev.ordinal === item.ordinal) {
+      const at = list.lastIndexOf(prev)
+      if (at >= 0) return void (list[at] = item)
+    } else if (!prev && (list.length === 0 || byOrdinal(list[list.length - 1], item) <= 0)) {
+      return void list.push(item)
+    }
+    this.orderedItems = undefined
+  }
+
   /** Reads the page of items before the oldest one held. */
   async older() {
     if (!this.conn || !this.hasMore || this.loadingOlder) return
-    const first = this.snapshot.items.find((i) => Number.isFinite(i.ordinal))?.ordinal
+    const first = this.windowStart ?? lowest([...this.items.values()])
     if (first === undefined) return
+    const generation = this.generation
     this.loadingOlder = true
     this.emit()
     try {
@@ -399,6 +449,8 @@ export class SessionView {
         before: first,
         limit: PAGE,
       })
+      // A snapshot arrived while this was on its way: the page belongs to the history it replaced.
+      if (generation !== this.generation) return
       for (const i of page.items) {
         if (this.items.has(i.id)) continue
         this.items.set(i.id, i)
@@ -411,11 +463,16 @@ export class SessionView {
       this.turns = turns
       this.requests = requests
       this.hasMore = page.hasMore
+      const reached = lowest(page.items)
+      if (reached !== undefined && reached < first) this.windowStart = reached
+      // The whole history is here: nothing held is outside the window any more.
+      if (!page.hasMore) this.windowStart = lowest([...this.items.values()])
     } catch {
       // Left as it was; scrolling up again retries.
+    } finally {
+      this.loadingOlder = false
+      this.emit()
     }
-    this.loadingOlder = false
-    this.emit()
   }
 
   private release() {
@@ -429,4 +486,13 @@ export class SessionView {
   dispose() {
     this.release()
   }
+}
+
+const byOrdinal = (a: Item, b: Item) => (a.ordinal ?? 0) - (b.ordinal ?? 0)
+
+/** The smallest ordinal among some items, if any has one. */
+function lowest(items: Item[]): number | undefined {
+  let min: number | undefined
+  for (const i of items) if (Number.isFinite(i.ordinal) && (min === undefined || i.ordinal! < min)) min = i.ordinal
+  return min
 }

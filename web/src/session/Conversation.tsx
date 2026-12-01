@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { cn } from '../lib'
-import type { Answer, Item, Request, Turn } from '../outpost/sessions'
-import { describe, ItemControl, MachineImages, TurnNote, type Ctx } from './controls'
+import type { Item, Request, Turn } from '../outpost/sessions'
+import { describe, ItemControl, MachineImages, sameRow, TurnNote, type Ctx } from './controls'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
 // run down a rule, and in quiet mode each run is a single line until it is opened.
@@ -23,8 +23,15 @@ function clock(ms: number): string {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
+type WorkProps = { items: Item[]; quiet: boolean; ctx: Ctx }
+
+// A run is regrouped on every update, so its list is new each time; it draws again only when a
+// step in it is a different object or reads something from ctx that changed.
+const sameWork = (a: WorkProps, b: WorkProps) =>
+  a.quiet === b.quiet && a.items.length === b.items.length && a.items.every((item, n) => sameRow({ item, ctx: a.ctx }, { item: b.items[n], ctx: b.ctx }))
+
 /** A run of steps. Quiet: one line, "Working for 1m 12s" or "Worked for 48s", opened on demand. */
-function Work({ items, quiet, ctx }: { items: Item[]; quiet: boolean; ctx: Ctx }) {
+const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
   const doing = items.findLast((i) => i.status === 'running')
   const live = doing !== undefined
   const [open, setOpen] = useState(false)
@@ -67,7 +74,7 @@ function Work({ items, quiet, ctx }: { items: Item[]; quiet: boolean; ctx: Ctx }
       {open && <div className="mt-1">{renderRows()}</div>}
     </div>
   )
-}
+}, sameWork)
 
 /**
  * A session's items as a conversation: what was said in full, what was done as runs of steps,
@@ -89,7 +96,7 @@ export function Conversation({
   turns: Map<string, Turn>
   requests: Map<string, Request>
   canSteer: boolean
-  onAnswer: (requestId: string, answer: Answer) => void
+  onAnswer: Ctx['onAnswer']
   /** Fold each run of steps into one line. */
   quiet?: boolean
   image?: (path: string) => Promise<string>
@@ -115,7 +122,7 @@ export function Conversation({
     }
     return { blocks, kids }
   }, [items, requests])
-  const ctx: Ctx = { children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback, fork }
+  const ctx = useMemo<Ctx>(() => ({ children: (id) => kids.get(id) ?? [], request: (id) => requests.get(id), canSteer, onAnswer, image, loopback, fork }), [kids, requests, canSteer, onAnswer, image, loopback, fork])
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)
   return (

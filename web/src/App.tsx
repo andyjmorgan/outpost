@@ -4,7 +4,7 @@ import { AppLayout } from './components/AppLayout'
 import { SessionsPage } from './pages/SessionsPage'
 import { MachinesPage } from './pages/MachinesPage'
 import { MachinePage } from './pages/MachinePage'
-import { SessionPage } from './pages/SessionPage'
+import { SessionRoute } from './pages/SessionPage'
 import { GalleryPage } from './pages/GalleryPage'
 import { GrantPage } from './pages/GrantPage'
 
@@ -17,7 +17,7 @@ export function App() {
         <Route path="/sessions" element={<Navigate to="/activity" replace />} />
         <Route path="/machines" element={<MachinesPage />} />
         <Route path="/machines/:hostId" element={<MachinePage />} />
-        <Route path="/machines/:hostId/sessions/:sessionId" element={<SessionPage />} />
+        <Route path="/machines/:hostId/sessions/:sessionId" element={<SessionRoute />} />
         <Route path="/usage" element={<Navigate to="/activity" replace />} />
         <Route path="/terminals/:hostId" element={<TerminalPage />} />
         <Route path="/gallery" element={<GalleryPage />} />

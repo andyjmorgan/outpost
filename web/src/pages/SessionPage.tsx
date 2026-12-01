@@ -40,8 +40,27 @@ const tildeOf = (path: string, home: string) => (home && (path === home || path.
 const leaf = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path
 export const sessionTitle = (s: Pick<Session, 'title' | 'cwd'>) => s.title || leaf(s.cwd) || 'Untitled session'
 
+// What is being written in each session, kept for as long as the page is open so that going to
+// another session and back finds it as it was. A message being sent is held here too, with the
+// ids it was sent under: sending the same thing again after a failure is then the same command,
+// which the machine carries out once however many times it arrives.
+type Composer = { draft: string; sending?: { key: string; id: string; messageId: string } }
+const composers = new Map<string, Composer>()
+const composerOf = (key: string) => {
+  let c = composers.get(key)
+  if (!c) composers.set(key, (c = { draft: '' }))
+  return c
+}
+
+/** One page per session: moving to another session starts a fresh one, with nothing carried over. */
+export function SessionRoute() {
+  const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
+  return <SessionPage key={hostId + '\n' + sessionId} />
+}
+
 export function SessionPage() {
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
+  const composer = composerOf(hostId + '\n' + sessionId)
   const host = useHost(hostId)
   // The view outlives a connection: when the machine comes back it asks only for what it missed.
   const view = useMemo(() => new SessionView(sessionId), [sessionId])
@@ -55,7 +74,12 @@ export function SessionPage() {
   const canSteer = host.status === 'ready' && host.info.scopes.includes('steer')
   const online = host.status === 'ready'
   const { session, items } = snap
-  const [draft, setDraft] = useState('')
+  const [draft, setDraftState] = useState(composer.draft)
+  const setDraft = (text: string) => {
+    composer.draft = text
+    setDraftState(text)
+  }
+  const [sending, setSending] = useState(false)
   const [settings, setSettings] = useState(false)
   const [changes, setChanges] = useState(false)
   const [files, setFiles] = useState(false)
@@ -86,13 +110,21 @@ export function SessionPage() {
             const type = { png: 'image/png', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', avif: 'image/avif' }[ext] ?? 'image/jpeg'
             return URL.createObjectURL(new Blob([bytes], { type }))
           })
-        hit.catch(() => images.current.delete(path))
+        hit.catch(() => images.current.get(path) === hit && images.current.delete(path))
         images.current.set(path, hit)
       }
       return hit ?? Promise.reject(new Error('offline'))
     },
     [conn],
   )
+  // Each image read is an object URL; they go with the page.
+  useEffect(() => {
+    const cache = images.current
+    return () => {
+      for (const hit of cache.values()) void hit.then(URL.revokeObjectURL, () => {})
+      cache.clear()
+    }
+  }, [])
   const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   // The model by the name its agent gives it ("Opus 5.5"), not its id.
@@ -112,6 +144,14 @@ export function SessionPage() {
   const modelName = snap.session?.model ? (modelNames[snap.session.model] ?? snap.session.model) : ''
   const measure = useRef<CanvasRenderingContext2D | null>(null)
   const [attachments, setAttachments] = useState<Attachment[]>([])
+  const held = useRef(attachments)
+  held.current = attachments
+  // A preview is an object URL: let it go with the attachment, and with the page.
+  const unattach = (ids: Set<string>) => {
+    for (const a of held.current) if (ids.has(a.id)) URL.revokeObjectURL(a.url)
+    setAttachments((list) => list.filter((x) => !ids.has(x.id)))
+  }
+  useEffect(() => () => held.current.forEach((a) => URL.revokeObjectURL(a.url)), [])
   const picker = useRef<HTMLInputElement>(null)
   const home = host.status === 'ready' ? (host.info.host.home ?? '') : ''
   // An image is sent to the machine as soon as it is attached, so sending the message is instant.
@@ -133,7 +173,11 @@ export function SessionPage() {
   // Forking: the replies it can be done from, and the one being named in the dialog.
   const forkable = useMemo(() => (canSteer && snap.session ? forkPoints(snap.session, snap.items, snap.turns) : new Set<string>()), [canSteer, snap.session, snap.items, snap.turns])
   const [forking, setForking] = useState<{ itemId: string; name: string; busy?: boolean } | null>(null)
-  const forkFrom = (item: Item) => (snap.session && forkable.has(item.id) ? () => setForking({ itemId: item.id, name: forkName(sessionTitle(snap.session!)) }) : undefined)
+  // Read when the button is pressed, so a row kept from an earlier render still names the fork
+  // after the session's current title.
+  const titleNow = useRef('')
+  titleNow.current = snap.session ? sessionTitle(snap.session) : ''
+  const forkFrom = useCallback((item: Item) => (forkable.has(item.id) ? () => setForking({ itemId: item.id, name: forkName(titleNow.current) }) : undefined), [forkable])
   const fork = async () => {
     if (!forking?.name.trim() || forking.busy) return
     const id = 'ses_' + crypto.randomUUID()
@@ -154,7 +198,15 @@ export function SessionPage() {
     },
     [hostId, sessionId],
   )
-  const onAnswer = useCallback((requestId: string, a: Answer) => run('request.answer', { requestId, ...a }), [run])
+  // The card that asked waits on this: refused or lost, it offers the choice again.
+  const onAnswer = useCallback(
+    (requestId: string, a: Answer) =>
+      command(hostId, 'request.answer', sessionId, { requestId, ...a }).catch((e) => {
+        toast.error(refusal(e))
+        throw e
+      }),
+    [hostId, sessionId],
+  )
   // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
   const agentCtx = useMemo<Ctx>(
     () => ({
@@ -234,14 +286,30 @@ export function SessionPage() {
   }, [draft, stopShown])
   const uploading = attachments.some((a) => !a.path && !a.error)
   const sendable = attachments.filter((a) => a.path)
-  const canSend = canSteer && !!session && !uploading && (draft.trim() !== '' || sendable.length > 0)
-  const submit = () => {
+  const canSend = canSteer && !!session && !uploading && !sending && (draft.trim() !== '' || sendable.length > 0)
+  // The message and its images stay in the box until the machine has taken them. If it does not,
+  // they are still there to send again, and sending the same again reuses the same ids.
+  const submit = async () => {
     if (!canSend) return
     pinned.current = true
-    run('turn.send', { messageId: 'msg_' + crypto.randomUUID(), text: draft.trim(), images: sendable.map((a) => a.path) })
-    setDraft('')
-    attachments.forEach((a) => URL.revokeObjectURL(a.url))
-    setAttachments([])
+    const text = draft.trim()
+    const images = sendable.map((a) => a.path!)
+    const key = JSON.stringify([text, images])
+    const ids = composer.sending?.key === key ? composer.sending : { key, id: crypto.randomUUID(), messageId: 'msg_' + crypto.randomUUID() }
+    composer.sending = ids
+    setSending(true)
+    try {
+      await command(hostId, 'turn.send', sessionId, { messageId: ids.messageId, text, images }, ids.id)
+      if (composer.sending === ids) composer.sending = undefined
+      // Cleared even if this page has gone: the next visit must not offer it again.
+      if (composer.draft.trim() === text) composer.draft = ''
+      setDraftState(composer.draft)
+      unattach(new Set(sendable.map((a) => a.id)))
+    } catch (e) {
+      toast.error(refusal(e))
+    } finally {
+      setSending(false)
+    }
   }
   const status = session ? SESSION_STATUS[session.status] : undefined
   const context = session?.contextUsage && session.contextUsage.window > 0 ? Math.min(100, Math.round((100 * session.contextUsage.used) / session.contextUsage.window)) : null
@@ -401,7 +469,7 @@ export function SessionPage() {
         className="shrink-0 border-t border-border bg-background pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5"
         onSubmit={(e) => {
           e.preventDefault()
-          submit()
+          void submit()
         }}
         onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
         onDrop={(e) => {
@@ -422,7 +490,7 @@ export function SessionPage() {
                   <button
                     type="button"
                     aria-label={`Remove ${a.name}`}
-                    onClick={() => setAttachments((list) => list.filter((x) => x.id !== a.id))}
+                    onClick={() => unattach(new Set([a.id]))}
                     className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-2.5" />
@@ -462,6 +530,7 @@ export function SessionPage() {
               rows={1}
               value={draft}
               disabled={!canSteer || !session}
+              readOnly={sending}
               placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? 'Add to the queue…' : `Message ${session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
               onChange={(e) => setDraft(e.target.value)}
@@ -474,7 +543,7 @@ export function SessionPage() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
-                  submit()
+                  void submit()
                 }
               }}
             />
@@ -493,7 +562,7 @@ export function SessionPage() {
                 </Button>
               )}
               <Button variant="primary" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
-                <ArrowUp />
+                {sending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
               </Button>
             </div>
           </div>

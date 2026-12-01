@@ -41,7 +41,8 @@ export interface Ctx {
   children: (parentId: string) => Item[]
   request: (id: string) => Request | undefined
   canSteer: boolean
-  onAnswer: (requestId: string, answer: Answer) => void
+  /** Answers a request. A promise that rejects means the machine did not take the answer. */
+  onAnswer: (requestId: string, answer: Answer) => Promise<unknown> | void
   /** Replays a sign-in's callback on the machine; answers with the HTTP status it got. */
   loopback?: (port: number, pathAndQuery: string) => Promise<number>
   /** Reads an image attached to a message from the machine, as something an <img> can show. */
@@ -197,11 +198,24 @@ function Code({ children, className }: { children: ReactNode; className?: string
   return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{children}</pre>
 }
 
+// Formatting a time for the locale is slow enough to matter across a long conversation, and a
+// message's time never changes: each is worked out once.
+const clocks = new Map<string, { short: string; full: string } | null>()
+function clockOf(at: string) {
+  let c = clocks.get(at)
+  if (c === undefined) {
+    const d = new Date(at)
+    c = Number.isNaN(+d) ? null : { short: d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), full: d.toLocaleString() }
+    if (clocks.size > 5000) clocks.clear()
+    clocks.set(at, c)
+  }
+  return c
+}
+
 /** Under a message: when it was said, and buttons to copy it and to fork from it. Faint until wanted. */
 function MessageMeta({ text, at, note, end = false, onFork }: { text: string; at?: string | null; note?: string; end?: boolean; onFork?: () => void }) {
   const [copied, setCopied] = useState(false)
-  const when = at ? new Date(at) : null
-  const ok = when && !Number.isNaN(+when)
+  const when = at ? clockOf(at) : null
   const copy = () =>
     void navigator.clipboard?.writeText(text).then(
       () => {
@@ -221,9 +235,9 @@ function MessageMeta({ text, at, note, end = false, onFork }: { text: string; at
           <GitFork className="size-3" />
         </button>
       )}
-      {ok && (
-        <time dateTime={at!} title={when.toLocaleString()} className="font-mono">
-          {when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+      {when && (
+        <time dateTime={at!} title={when.full} className="font-mono">
+          {when.short}
         </time>
       )}
     </div>
@@ -314,7 +328,47 @@ export function Diff({ text }: { text: string }) {
 
 const CHANGE: Record<string, string> = { add: 'New', update: 'Edited', delete: 'Deleted', move: 'Moved' }
 
-export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
+// How much changed, counted from the diff, so the row says it without being opened. Counted
+// once per list of changes: an item's body is replaced, never edited, when it changes.
+const counted = new WeakMap<object, { added: number; removed: number }>()
+function linesChanged(changes: { diff: string }[]) {
+  let n = counted.get(changes)
+  if (!n) {
+    n = { added: 0, removed: 0 }
+    for (const c of changes)
+      for (const line of (c.diff ?? '').split('\n')) {
+        if (line.startsWith('+') && !line.startsWith('+++')) n.added++
+        else if (line.startsWith('-') && !line.startsWith('---')) n.removed++
+      }
+    counted.set(changes, n)
+  }
+  return n
+}
+
+/**
+ * Whether a row would draw the same as before. Rows are kept as they are while a reply streams
+ * in below them: the item is the same object, and what it reads from ctx has not changed.
+ */
+export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }): boolean {
+  if (a.item !== b.item) return false
+  if (a.ctx === b.ctx) return true
+  if (a.ctx.canSteer !== b.ctx.canSteer || a.ctx.onAnswer !== b.ctx.onAnswer || a.ctx.image !== b.ctx.image || a.ctx.loopback !== b.ctx.loopback) return false
+  switch (a.item.type) {
+    case 'request': {
+      const id = str(a.item.body?.requestId)
+      return a.ctx.request(id) === b.ctx.request(id)
+    }
+    case 'assistant_message':
+      return !a.ctx.fork?.(a.item) === !b.ctx.fork?.(b.item)
+    case 'subagent':
+      // Its own steps are drawn inside it, from ctx.
+      return false
+    default:
+      return true
+  }
+}
+
+export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   switch (item.type) {
     case 'user_message':
@@ -364,14 +418,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
       )
     case 'file_change': {
       const changes: { path: string; kind: string; diff: string }[] = Array.isArray(b.changes) ? b.changes : []
-      // How much changed, counted from the diff, so the row says it without being opened.
-      let added = 0
-      let removed = 0
-      for (const c of changes)
-        for (const line of (c.diff ?? '').split('\n')) {
-          if (line.startsWith('+') && !line.startsWith('+++')) added++
-          else if (line.startsWith('-') && !line.startsWith('---')) removed++
-        }
+      const { added, removed } = linesChanged(changes)
       const size = added || removed ? `  +${added} −${removed}` : ''
       const summary = (changes.length === 1 ? changes[0].path : `${changes.length} files`) + size
       return (
@@ -472,7 +519,7 @@ export function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
     default:
       return <Unknown what={`item type "${item.type}"`} value={item} />
   }
-}
+}, sameRow)
 
 /**
  * A sign-in the agent's CLI tried to open on the machine. The page is opened here instead. When
@@ -623,7 +670,7 @@ export function describe(item: Item): string {
 
 const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
 
-export function RequestControl({ request: r, canSteer, onAnswer }: { request: Request; canSteer: boolean; onAnswer: (a: Answer) => void }) {
+export function RequestControl({ request: r, canSteer, onAnswer }: { request: Request; canSteer: boolean; onAnswer: (a: Answer) => Promise<unknown> | void }) {
   const d = r.detail ?? {}
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [typed, setTyped] = useState<Record<string, string>>({})
@@ -690,7 +737,10 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
   const complete = !isQuestion || qs.every((q) => valueOf(q).length > 0)
   const click = (decision: string, p = picked, t = typed) => {
     setSent(true)
-    onAnswer(isQuestion && decision === 'accept' ? { decision, answers: Object.fromEntries(qs.map((q) => [q.id, valueOf(q, p, t)])) } : { decision })
+    const done = onAnswer(isQuestion && decision === 'accept' ? { decision, answers: Object.fromEntries(qs.map((q) => [q.id, valueOf(q, p, t)])) } : { decision })
+    // Refused or never delivered: the choice is offered again. Taken, the request's own update
+    // replaces this card.
+    if (done) done.then(undefined, () => setSent(false))
   }
   const choose = (q: Question, label: string) => {
     const had = picked[q.id] ?? []
