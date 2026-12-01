@@ -7,9 +7,9 @@ const Protocol = 1
 
 // Method names.
 const (
-	// MethodHostHello: First message on every connection: who the device is and what it can do.
+	// MethodHostHello: First message on the device socket: the device, this run of the agent and its version. The control plane gets a safe form in which hostname, user and home are empty and capabilities is null; a client reads the full form from host.info.
 	MethodHostHello = "host.hello"
-	// MethodHostPing: Keep-alive, every 15 s from the agent. The result is the pong. Either side may send it.
+	// MethodHostPing: Keep-alive on the device socket, every 15 s from the agent. The result is the pong. The agent answers one from the control plane too.
 	MethodHostPing = "host.ping"
 	// MethodHostAuth: A refreshed access token for a long-lived socket. An invalid token closes the socket with 4401.
 	MethodHostAuth = "host.auth"
@@ -55,9 +55,9 @@ const (
 	MethodFilesRemove = "files.remove"
 	// MethodFilesRealpath: The canonical path (symlinks resolved).
 	MethodFilesRealpath = "files.realpath"
-	// MethodFilesPull: Stream a file to the control plane on a new channel; the result carries its size and sha256 (computed before streaming).
+	// MethodFilesPull: Stream a file to the client on a new channel; the result carries its size and sha256 (computed before streaming).
 	MethodFilesPull = "files.pull"
-	// MethodFilesPush: Open a channel the control plane streams a file into. On its eof the agent checks size and sha256, renames the file into place and sends files.push.done.
+	// MethodFilesPush: Open a channel the client streams a file into. On its eof the agent checks size and sha256, renames the file into place and sends files.push.done.
 	MethodFilesPush = "files.push"
 	// MethodFilesPushDone: A files.push finished: written and verified, or failed (error set, nothing renamed into place).
 	MethodFilesPushDone = "files.push.done"
@@ -75,11 +75,11 @@ const (
 	MethodGitWorktreeCreate = "git.worktreeCreate"
 	// MethodGitWorktreeRemove: git worktree remove [--force] <path>. A git failure is success: false with git's message.
 	MethodGitWorktreeRemove = "git.worktreeRemove"
-	// MethodCodexAttach: Open a channel carrying the Codex app-server's JSON-RPC, one message per line, both ways. shared: boot Codex Desktop's daemon unless one runs, then `codex app-server proxy`, its WebSocket-over-stdio unwrapped by the agent. process: a private `codex app-server --listen stdio://`. The control plane sends initialize. Steps arrive as codex.step before the answer.
+	// MethodCodexAttach: Open a channel carrying the Codex app-server's JSON-RPC, one message per line, both ways. shared: boot Codex Desktop's daemon unless one runs, then `codex app-server proxy`, its WebSocket-over-stdio unwrapped by the agent. process: a private `codex app-server --listen stdio://`. The client sends initialize. Steps arrive as codex.step before the answer.
 	MethodCodexAttach = "codex.attach"
 	// MethodCodexDetach: Close a codex.attach channel and end its exec (the shared daemon keeps running).
 	MethodCodexDetach = "codex.detach"
-	// MethodCodexStep: A codex.attach step: probe, version, boot, connect, ready (like the system/workspace steps of the ssh relay).
+	// MethodCodexStep: A codex.attach step, sent by the agent before the answer: probe, version, boot, connect, ready.
 	MethodCodexStep = "codex.step"
 	// MethodClaudeSpawn: Start the Claude Code CLI in stream-json mode for a session (new or resumed) as a process with stdin; records it in the session registry with its owner.
 	MethodClaudeSpawn = "claude.spawn"
@@ -97,7 +97,7 @@ const (
 	MethodClaudeSessionsHistory = "claude.sessions.history"
 	// MethodClaudeSessionsRemove: Drop a session from the registry; delete its transcript (~/.claude/projects/<slug>/<id>.jsonl) only when deleteTranscript is true. Refused (409) while a process of this agent runs it or it is live in a terminal.
 	MethodClaudeSessionsRemove = "claude.sessions.remove"
-	// MethodHostOpenUrl: A process the agent spawned opened a URL (its BROWSER or xdg-open is the agent's open-url helper): a login link to show in the room of the session it is attributed to. Only callers that descend from a process the agent spawned, presenting that spawn's token, get here. redirectPort is the loopback port the URL's redirect_uri names (the only port http.loopbackGet then accepts, for 10 minutes). The URL never carries the callback's one-time code.
+	// MethodHostOpenUrl: A process the agent spawned opened a URL (its BROWSER or xdg-open is the agent's open-url helper): a login link to show in the room of the session it is attributed to. Only callers that descend from a process the agent spawned, presenting that spawn's token, get here. redirectPort is the loopback port the URL's redirect_uri names (the only port http.loopbackGet then accepts, for 10 minutes). The URL never carries the callback's one-time code. Sent only to the owner's browsers whose key holds steer, never to a delegated key or the control plane.
 	MethodHostOpenUrl = "host.openUrl"
 	// MethodHttpLoopbackGet: Replay a login callback: GET http://127.0.0.1:port<pathAndQuery> (then [::1]) on the machine, without a proxy and without following redirects. Only to a port a host.openUrl announced in the last 10 minutes; a 2xx or 3xx answer uses the port up. Answers the status and the start of the body, never headers. The agent does not log pathAndQuery.
 	MethodHttpLoopbackGet = "http.loopbackGet"
@@ -107,8 +107,78 @@ const (
 	MethodHostMetricsUnsubscribe = "host.metrics.unsubscribe"
 	// MethodHostMetricsSnapshot: One metrics sample now (CPU percentages measured over 250 ms).
 	MethodHostMetricsSnapshot = "host.metrics.snapshot"
-	// MethodHostMetrics: A metrics sample for a subscription. Byte counters are cumulative; the control plane derives rates.
+	// MethodHostMetrics: A metrics sample for a subscription. Byte counters are cumulative; the client derives rates.
 	MethodHostMetrics = "host.metrics"
+	// MethodHostKey: The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
+	MethodHostKey = "host.key"
+	// MethodHostWakeReady: Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
+	MethodHostWakeReady = "host.wake.ready"
+	// MethodHostWakeSet: Store or move one opaque timer on the control plane. The id and deadline are all it learns; what the timer is for stays on the machine.
+	MethodHostWakeSet = "host.wake.set"
+	// MethodHostWakeClear: Remove one timer: a cancel, or the acknowledgement of a delivered one (until then it is delivered again).
+	MethodHostWakeClear = "host.wake.clear"
+	// MethodHostWakeDue: Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
+	MethodHostWakeDue = "host.wake.due"
+	// MethodAuthToken: Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
+	MethodAuthToken = "auth.token"
+	// MethodHostInfo: Who the client is talking to and what its key may do. host (the full host.hello, naming the machine, its user and its tools) is only included for a key with view.
+	MethodHostInfo = "host.info"
+	// MethodGrantsList: The delegated keys the machine honours (only the Outpost MCP key) and the MCP setting. Only an owner's browser with admin, never a delegated key.
+	MethodGrantsList = "grants.list"
+	// MethodMcpSet: Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
+	MethodMcpSet = "mcp.set"
+	// MethodSessionsWatch: Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
+	MethodSessionsWatch = "sessions.watch"
+	// MethodSessionSubscribe: One session: a snapshot (newest window) or, when the gap since after is small (under 128 events and 1 MiB, within the retained tail), a replay of the events since. Live events follow as session.events; drop any seq already held.
+	MethodSessionSubscribe = "session.subscribe"
+	// MethodSubscriptionCancel: End a subscription. Only the connection that opened it can; the answer is the same either way. Reachable by the Outpost MCP key.
+	MethodSubscriptionCancel = "subscription.cancel"
+	// MethodSessionPage: Older items: those with an ordinal below before (0 or absent: the newest), with the turns and requests they refer to. At most limit (default and most 200) items and about 1 MiB.
+	MethodSessionPage = "session.page"
+	// MethodSessionRecent: The newest end of a session as a short account for a client that is not a browser: the session, what it waits on, and the last limit things said (default 10, at most 50) with a line per step since. Never tells a login link. Reachable by the Outpost MCP key.
+	MethodSessionRecent = "session.recent"
+	// MethodSessionRead: session.recent with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Reachable by the Outpost MCP key.
+	MethodSessionRead = "session.read"
+	// MethodSessionInspect: What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).
+	MethodSessionInspect = "session.inspect"
+	// MethodSessionWorktreeDraft: The first prompt saved for a session whose worktree is being prepared (session.start with worktree.background). Registered only on hosts that prepare worktrees.
+	MethodSessionWorktreeDraft = "session.worktreeDraft"
+	// MethodCommand: Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. Reachable by the Outpost MCP key.
+	MethodCommand = "command"
+	// MethodSessionsEvents: Changes to the list of sessions for a sessions.watch subscription, in seq order, up to 64 per notification.
+	MethodSessionsEvents = "sessions.events"
+	// MethodSessionEvents: Changes inside one session for a session.subscribe subscription, in seq order, up to 64 per notification.
+	MethodSessionEvents = "session.events"
+	// MethodSubscriptionClosed: The host ended a subscription (reason resume_required: the client fell more than 1,000 events or 8 MiB behind). Subscribe again from the last seq held.
+	MethodSubscriptionClosed = "subscription.closed"
+	// MethodAgentsCreate: Create a named agent's idle permanent session (Ask mode, home directory). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, mode, plan and model. Reachable by the Outpost MCP key.
+	MethodAgentsCreate = "agents.create"
+	// MethodAgentsSaveProfile: Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md.
+	MethodAgentsSaveProfile = "agents.saveProfile"
+	// MethodAgentsSaveDefinition: Save a standalone definition (id and prompt only). Refused for a named agent's id (409).
+	MethodAgentsSaveDefinition = "agents.saveDefinition"
+	// MethodAgentsReadDefinition: A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt.
+	MethodAgentsReadDefinition = "agents.readDefinition"
+	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile and pending timers.
+	MethodAgentsDelete = "agents.delete"
+	// MethodAgentsSetWake: Schedule (at) or cancel one future turn for a named agent's session. The machine registers an opaque timer with the control plane (host.wake.set). Reachable by the Outpost MCP key.
+	MethodAgentsSetWake = "agents.setWake"
+	// MethodAgentsGetSchedule: A named agent's scheduled assignment. Reachable by the Outpost MCP key.
+	MethodAgentsGetSchedule = "agents.getSchedule"
+	// MethodAgentsSetSchedule: Set or cancel a named agent's scheduled assignment. revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
+	MethodAgentsSetSchedule = "agents.setSchedule"
+	// MethodModelsList: A harness's model picker (cached). Reachable by the Outpost MCP key.
+	MethodModelsList = "models.list"
+	// MethodUsageRead: The signed-in account's usage limits for a harness (cached). Reachable by the Outpost MCP key.
+	MethodUsageRead = "usage.read"
+	// MethodToolsCheck: The installed coding CLIs, their versions and whether a newer one is published.
+	MethodToolsCheck = "tools.check"
+	// MethodToolsUpdate: Run a CLI's own updater (claude or codex). A running session keeps its version; the next one gets the new one.
+	MethodToolsUpdate = "tools.update"
+	// MethodShapesList: The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
+	MethodShapesList = "shapes.list"
+	// MethodHostMetricsHistory: The samples of the last 5 minutes (one every 5 s), oldest first, so a chart starts full.
+	MethodHostMetricsHistory = "host.metrics.history"
 )
 
 // Reserved method names: planned, answered with -32601 by this agent version.
@@ -176,6 +246,41 @@ var Methods = []MethodInfo{
 	{Name: MethodHostMetricsUnsubscribe, Direction: "plane", Notification: false},
 	{Name: MethodHostMetricsSnapshot, Direction: "plane", Notification: false},
 	{Name: MethodHostMetrics, Direction: "agent", Notification: true},
+	{Name: MethodHostKey, Direction: "agent", Notification: true},
+	{Name: MethodHostWakeReady, Direction: "agent", Notification: true},
+	{Name: MethodHostWakeSet, Direction: "agent", Notification: false},
+	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},
+	{Name: MethodHostWakeDue, Direction: "plane", Notification: true},
+	{Name: MethodAuthToken, Direction: "plane", Notification: false},
+	{Name: MethodHostInfo, Direction: "plane", Notification: false},
+	{Name: MethodGrantsList, Direction: "plane", Notification: false},
+	{Name: MethodMcpSet, Direction: "plane", Notification: false},
+	{Name: MethodSessionsWatch, Direction: "plane", Notification: false},
+	{Name: MethodSessionSubscribe, Direction: "plane", Notification: false},
+	{Name: MethodSubscriptionCancel, Direction: "plane", Notification: false},
+	{Name: MethodSessionPage, Direction: "plane", Notification: false},
+	{Name: MethodSessionRecent, Direction: "plane", Notification: false},
+	{Name: MethodSessionRead, Direction: "plane", Notification: false},
+	{Name: MethodSessionInspect, Direction: "plane", Notification: false},
+	{Name: MethodSessionWorktreeDraft, Direction: "plane", Notification: false},
+	{Name: MethodCommand, Direction: "plane", Notification: false},
+	{Name: MethodSessionsEvents, Direction: "agent", Notification: true},
+	{Name: MethodSessionEvents, Direction: "agent", Notification: true},
+	{Name: MethodSubscriptionClosed, Direction: "agent", Notification: true},
+	{Name: MethodAgentsCreate, Direction: "plane", Notification: false},
+	{Name: MethodAgentsSaveProfile, Direction: "plane", Notification: false},
+	{Name: MethodAgentsSaveDefinition, Direction: "plane", Notification: false},
+	{Name: MethodAgentsReadDefinition, Direction: "plane", Notification: false},
+	{Name: MethodAgentsDelete, Direction: "plane", Notification: false},
+	{Name: MethodAgentsSetWake, Direction: "plane", Notification: false},
+	{Name: MethodAgentsGetSchedule, Direction: "plane", Notification: false},
+	{Name: MethodAgentsSetSchedule, Direction: "plane", Notification: false},
+	{Name: MethodModelsList, Direction: "plane", Notification: false},
+	{Name: MethodUsageRead, Direction: "plane", Notification: false},
+	{Name: MethodToolsCheck, Direction: "plane", Notification: false},
+	{Name: MethodToolsUpdate, Direction: "plane", Notification: false},
+	{Name: MethodShapesList, Direction: "plane", Notification: false},
+	{Name: MethodHostMetricsHistory, Direction: "plane", Notification: false},
 }
 
 // Reserved lists the reserved method names.

@@ -3,7 +3,7 @@
   "info": {
     "title": "Outpost host agent wire",
     "version": "1.0.0",
-    "description": "The socket between outpost-host (the agent on a user's machine) and the control plane. One WebSocket per device, text frames only, each frame one JSON-RPC 2.0 message. Requests carry string ids `<method>:<uuid>`; notifications carry none. Byte streams (process output, stdin, file transfers, terminals) are channels: integer ids allocated by the side that opens them (odd by the agent, even by the control plane), carried by the stream.* notifications with absolute per-direction byte offsets and base64 data of at most 65536 raw bytes per message. A sender keeps at most 1 MiB unacknowledged per channel; the receiver acknowledges consumed offsets with stream.ack. This document is the source of truth: scripts/gen-host-wire.sh generates the Go, C# and TypeScript types and the method-name tables from it. x-direction says who sends: `agent` (agent to control plane), `plane` (control plane to agent) or `both`. x-notification marks notifications (no id, no answer)."
+    "description": "The JSON-RPC 2.0 wire of outpost-host (the agent on a user's machine). It runs in two places. The device socket: one WebSocket per device to the control plane, whose text frames carry the methods marked x-transport: socket (hello, ping, auth, the host key and wake timers) in cleartext, and whose binary frames carry clients' end-to-end encrypted channels, which the control plane only relays. A client's channel: a Noise session (IK to pair, KK once the key is known) inside those binary frames, each record one JSON-RPC message; every other method here is served there, to a key the machine trusts (auth.token), and the control plane cannot call them. Requests carry string ids; notifications carry none. Byte streams (process output, stdin, file transfers, terminals) are channels of a connection: integer ids allocated by the side that opens them (odd by the agent, even by the client), carried by the stream.* notifications with absolute per-direction byte offsets and base64 data of at most 65536 raw bytes per message. A sender keeps at most 1 MiB unacknowledged per channel; the receiver acknowledges consumed offsets with stream.ack. x-direction says who sends: `agent` (the agent, to the control plane on the device socket or to a client in its channel), `plane` (the other side asks the agent: the control plane on the device socket, a client in its channel) or `both`. x-notification marks notifications (no id, no answer). x-scope is the scope a client's key needs (view, steer, files, terminal, admin; a routed method left out of internal/host/peer/scopes.go needs admin); the Outpost MCP key (a delegated key) also reaches only the methods that say so. An error answer is an RpcError; its data is method-specific. Unknown fields are ignored by both sides. internal/host/wire/methods.gen.go, internal/host/wire/types.gen.go and wire/gen/ts/hostWire.ts are generated from this document (the generators are not kept in this repository); the types have not been generated for the client contract methods (sessions, agents, models, tools), whose Go types live in internal/host/session, agent, catalog and tools."
   },
   "x-protocol": 1,
   "x-limits": {
@@ -18,16 +18,18 @@
   "methods": [
     {
       "name": "host.hello",
-      "summary": "First message on every connection: who the device is and what it can do.",
+      "summary": "First message on the device socket: the device, this run of the agent and its version. The control plane gets a safe form in which hostname, user and home are empty and capabilities is null; a client reads the full form from host.info.",
       "x-direction": "agent",
       "x-notification": true,
+      "x-transport": "socket",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostHelloParams" } }]
     },
     {
       "name": "host.ping",
-      "summary": "Keep-alive, every 15 s from the agent. The result is the pong. Either side may send it.",
+      "summary": "Keep-alive on the device socket, every 15 s from the agent. The result is the pong. The agent answers one from the control plane too.",
       "x-direction": "both",
+      "x-transport": "socket",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostPingParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostPingResult" } }
@@ -36,6 +38,7 @@
       "name": "host.auth",
       "summary": "A refreshed access token for a long-lived socket. An invalid token closes the socket with 4401.",
       "x-direction": "agent",
+      "x-transport": "socket",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostAuthParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostAuthResult" } }
@@ -76,6 +79,7 @@
       "name": "process.spawn",
       "summary": "Start a process. Its output streams on new channels; it outlives the socket.",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessSpawnParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessSpawnResult" } },
@@ -85,6 +89,7 @@
       "name": "process.stdin",
       "summary": "Write to a process's stdin without a channel. Idempotent by offset: bytes before the process's stdin position are skipped.",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessStdinParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessStdinResult" } },
@@ -94,6 +99,7 @@
       "name": "process.stdin.close",
       "summary": "Close a process's stdin (the same as stream.eof on its stdin channel).",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessRef" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
@@ -103,6 +109,7 @@
       "name": "process.resize",
       "summary": "Resize a pty process or terminal.",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessResizeParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
@@ -112,6 +119,7 @@
       "name": "process.kill",
       "summary": "Signal a process's group (default TERM).",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessKillParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
@@ -121,6 +129,7 @@
       "name": "process.reattach",
       "summary": "Re-open a process's channels on this connection and replay its output from the given offsets (16 MiB ring per stream).",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ProcessReattachParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessReattachResult" } },
@@ -130,6 +139,7 @@
       "name": "process.list",
       "summary": "Every process and terminal the agent holds, running or recently exited.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ProcessListResult" } }
@@ -146,6 +156,7 @@
       "name": "terminal.open",
       "summary": "A login shell (or the given command) on a pty. One bidirectional channel; resize with process.resize; reattach with process.reattach.",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TerminalOpenParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TerminalOpenResult" } },
@@ -155,6 +166,7 @@
       "name": "tmux.list",
       "summary": "The tmux sessions on the default server (or a named socket), newest activity first. tmux not installed, or no server running, is an empty list, not an error. Read only: it never starts a server or touches a session.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TmuxListParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TmuxListResult" } },
@@ -164,6 +176,7 @@
       "name": "files.list",
       "summary": "One directory level, sorted by name.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesListParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesListResult" } },
@@ -173,6 +186,7 @@
       "name": "files.stat",
       "summary": "Whether a path exists and what it is.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPathParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesStatResult" } },
@@ -182,6 +196,7 @@
       "name": "files.read",
       "summary": "A small file inline (default 1 MiB), as utf-8 text or base64.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesReadParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesReadResult" } },
@@ -191,6 +206,7 @@
       "name": "files.write",
       "summary": "A small file inline (base64, at most 8 MiB decoded), written atomically. Larger files use files.push.",
       "x-direction": "plane",
+      "x-scope": "files",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesWriteParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesWriteResult" } },
@@ -200,6 +216,7 @@
       "name": "files.mkdir",
       "summary": "Create a directory (with parents by default).",
       "x-direction": "plane",
+      "x-scope": "files",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesMkdirParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesMkdirResult" } },
@@ -209,6 +226,7 @@
       "name": "files.remove",
       "summary": "Remove a file, or a directory (recursive: true for a non-empty one). The home directory itself is refused.",
       "x-direction": "plane",
+      "x-scope": "files",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesRemoveParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesRemoveResult" } },
@@ -218,6 +236,7 @@
       "name": "files.realpath",
       "summary": "The canonical path (symlinks resolved).",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPathParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesRealpathResult" } },
@@ -225,8 +244,9 @@
     },
     {
       "name": "files.pull",
-      "summary": "Stream a file to the control plane on a new channel; the result carries its size and sha256 (computed before streaming).",
+      "summary": "Stream a file to the client on a new channel; the result carries its size and sha256 (computed before streaming).",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPullParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesPullResult" } },
@@ -234,8 +254,9 @@
     },
     {
       "name": "files.push",
-      "summary": "Open a channel the control plane streams a file into. On its eof the agent checks size and sha256, renames the file into place and sends files.push.done.",
+      "summary": "Open a channel the client streams a file into. On its eof the agent checks size and sha256, renames the file into place and sends files.push.done.",
       "x-direction": "plane",
+      "x-scope": "files",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesPushParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesPushResult" } },
@@ -253,6 +274,7 @@
       "name": "git.info",
       "summary": "Whether a path is in a repository, and the repository's name, branch, root, slug and default branch.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitPathParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitInfoResult" } },
@@ -262,6 +284,7 @@
       "name": "git.status",
       "summary": "The working tree's status (porcelain v1, untracked files included).",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitCwdParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitStatusResult" } },
@@ -271,6 +294,7 @@
       "name": "git.diff",
       "summary": "A unified diff (renames detected), optionally for one path; text, cut at maxBytes (default 1 MiB). Without base or head: the working tree against HEAD (staged and unstaged). With head only: that commit against its parent (the empty tree for a root commit). With base only: the working tree against base. With both: base against head. stat adds per-file counts (numstat).",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitDiffParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitDiffResult" } },
@@ -280,6 +304,7 @@
       "name": "git.revs",
       "summary": "Resolves revisions to full SHAs: HEAD, its upstream (@{u}), the default branch and HEAD's merge-base with it, plus any refs asked for (null when one does not resolve).",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitRevsParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitRevsResult" } },
@@ -289,6 +314,7 @@
       "name": "git.branches",
       "summary": "Local branches and the current one.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitCwdParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitBranchesResult" } },
@@ -298,6 +324,7 @@
       "name": "git.worktreeCreate",
       "summary": "Creates a worktree from a local revision or a freshly fetched published source. A Git failure returns success: false.",
       "x-direction": "plane",
+      "x-scope": "files",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitWorktreeCreateParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitWorktreeResult" } },
@@ -307,6 +334,7 @@
       "name": "git.worktreeRemove",
       "summary": "git worktree remove [--force] <path>. A git failure is success: false with git's message.",
       "x-direction": "plane",
+      "x-scope": "files",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GitWorktreeRemoveParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GitWorktreeResult" } },
@@ -314,8 +342,9 @@
     },
     {
       "name": "codex.attach",
-      "summary": "Open a channel carrying the Codex app-server's JSON-RPC, one message per line, both ways. shared: boot Codex Desktop's daemon unless one runs, then `codex app-server proxy`, its WebSocket-over-stdio unwrapped by the agent. process: a private `codex app-server --listen stdio://`. The control plane sends initialize. Steps arrive as codex.step before the answer.",
+      "summary": "Open a channel carrying the Codex app-server's JSON-RPC, one message per line, both ways. shared: boot Codex Desktop's daemon unless one runs, then `codex app-server proxy`, its WebSocket-over-stdio unwrapped by the agent. process: a private `codex app-server --listen stdio://`. The client sends initialize. Steps arrive as codex.step before the answer.",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/CodexAttachParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/CodexAttachResult" } },
@@ -325,6 +354,7 @@
       "name": "codex.detach",
       "summary": "Close a codex.attach channel and end its exec (the shared daemon keeps running).",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/CodexDetachParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
@@ -332,7 +362,7 @@
     },
     {
       "name": "codex.step",
-      "summary": "A codex.attach step: probe, version, boot, connect, ready (like the system/workspace steps of the ssh relay).",
+      "summary": "A codex.attach step, sent by the agent before the answer: probe, version, boot, connect, ready.",
       "x-direction": "agent",
       "x-notification": true,
       "paramStructure": "by-name",
@@ -342,6 +372,7 @@
       "name": "claude.spawn",
       "summary": "Start the Claude Code CLI in stream-json mode for a session (new or resumed) as a process with stdin; records it in the session registry with its owner.",
       "x-direction": "plane",
+      "x-scope": "terminal",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeSpawnParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSpawnResult" } },
@@ -351,6 +382,7 @@
       "name": "claude.sessions.list",
       "summary": "The sessions this agent started or imported, newest first.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionsResult" } }
@@ -359,6 +391,7 @@
       "name": "claude.sessions.get",
       "summary": "One registry session.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeSessionRef" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionResult" } },
@@ -368,6 +401,7 @@
       "name": "claude.sessions.update",
       "summary": "Set a session's name, cwd, model or permissionMode (null clears), or its lastOffset.",
       "x-direction": "plane",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeSessionUpdateParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionResult" } },
@@ -377,6 +411,7 @@
       "name": "claude.sessions.hostList",
       "summary": "Every Claude session the host knows (ours, live in a terminal, idle transcripts), newest first. Read only.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeHostListParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeHostListResult" } },
@@ -386,6 +421,7 @@
       "name": "claude.sessions.import",
       "summary": "Adopt an idle host session into the registry (owner = the importer). One live in a terminal is refused (409).",
       "x-direction": "plane",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeImportParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeSessionResult" } },
@@ -395,6 +431,7 @@
       "name": "claude.sessions.history",
       "summary": "A page of a session's history, oldest first: the transcript's messages and its sub-agents' in one order, each with its uuid and its position in that order. The last limit messages, or with before the limit messages just before that one (404 when no message has that uuid). Strings cut at 4000 characters, at most 1 MiB filled from the newest, truncated when older messages exist.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeHistoryParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeHistoryResult" } },
@@ -404,6 +441,7 @@
       "name": "claude.sessions.remove",
       "summary": "Drop a session from the registry; delete its transcript (~/.claude/projects/<slug>/<id>.jsonl) only when deleteTranscript is true. Refused (409) while a process of this agent runs it or it is live in a terminal.",
       "x-direction": "plane",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeRemoveParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeRemoveResult" } },
@@ -411,7 +449,7 @@
     },
     {
       "name": "host.openUrl",
-      "summary": "A process the agent spawned opened a URL (its BROWSER or xdg-open is the agent's open-url helper): a login link to show in the room of the session it is attributed to. Only callers that descend from a process the agent spawned, presenting that spawn's token, get here. redirectPort is the loopback port the URL's redirect_uri names (the only port http.loopbackGet then accepts, for 10 minutes). The URL never carries the callback's one-time code.",
+      "summary": "A process the agent spawned opened a URL (its BROWSER or xdg-open is the agent's open-url helper): a login link to show in the room of the session it is attributed to. Only callers that descend from a process the agent spawned, presenting that spawn's token, get here. redirectPort is the loopback port the URL's redirect_uri names (the only port http.loopbackGet then accepts, for 10 minutes). The URL never carries the callback's one-time code. Sent only to the owner's browsers whose key holds steer, never to a delegated key or the control plane.",
       "x-direction": "agent",
       "x-notification": true,
       "paramStructure": "by-name",
@@ -421,6 +459,7 @@
       "name": "http.loopbackGet",
       "summary": "Replay a login callback: GET http://127.0.0.1:port<pathAndQuery> (then [::1]) on the machine, without a proxy and without following redirects. Only to a port a host.openUrl announced in the last 10 minutes; a 2xx or 3xx answer uses the port up. Answers the status and the start of the body, never headers. The agent does not log pathAndQuery.",
       "x-direction": "plane",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HttpLoopbackGetParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HttpLoopbackGetResult" } },
@@ -430,6 +469,7 @@
       "name": "host.metrics.subscribe",
       "summary": "Start host.metrics notifications on this connection every intervalSeconds (default 5, at least 1); the first one follows the answer at once. Ends with the socket.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostMetricsSubscribeParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostMetricsSubscribeResult" } },
@@ -439,6 +479,7 @@
       "name": "host.metrics.unsubscribe",
       "summary": "Stop a metrics subscription.",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostMetricsUnsubscribeParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/OkResult" } },
@@ -448,6 +489,7 @@
       "name": "host.metrics.snapshot",
       "summary": "One metrics sample now (CPU percentages measured over 250 ms).",
       "x-direction": "plane",
+      "x-scope": "view",
       "paramStructure": "by-name",
       "params": [],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostMetrics" } },
@@ -455,25 +497,364 @@
     },
     {
       "name": "host.metrics",
-      "summary": "A metrics sample for a subscription. Byte counters are cumulative; the control plane derives rates.",
+      "summary": "A metrics sample for a subscription. Byte counters are cumulative; the client derives rates.",
       "x-direction": "agent",
       "x-notification": true,
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostMetrics" } }]
+    },
+    {
+      "name": "host.key",
+      "summary": "The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).",
+      "x-direction": "agent",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostKeyParams" } }]
+    },
+    {
+      "name": "host.wake.ready",
+      "summary": "Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": []
+    },
+    {
+      "name": "host.wake.set",
+      "summary": "Store or move one opaque timer on the control plane. The id and deadline are all it learns; what the timer is for stays on the machine.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostWakeSetParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "host.wake.clear",
+      "summary": "Remove one timer: a cancel, or the acknowledgement of a delivered one (until then it is delivered again).",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostWakeClearParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "host.wake.due",
+      "summary": "Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.",
+      "x-direction": "plane",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostWakeDueParams" } }]
+    },
+    {
+      "name": "auth.token",
+      "summary": "Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AuthTokenParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AuthTokenResult" } },
+      "errors": [{ "$ref": "#/components/errors/Forbidden" }]
+    },
+    {
+      "name": "host.info",
+      "summary": "Who the client is talking to and what its key may do. host (the full host.hello, naming the machine, its user and its tools) is only included for a key with view.",
+      "x-direction": "plane",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostInfoResult" } }
+    },
+    {
+      "name": "grants.list",
+      "summary": "The delegated keys the machine honours (only the Outpost MCP key) and the MCP setting. Only an owner's browser with admin, never a delegated key.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GrantsListResult" } },
+      "errors": [{ "$ref": "#/components/errors/Forbidden" }]
+    },
+    {
+      "name": "mcp.set",
+      "summary": "Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/McpSetting" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/McpState" } },
+      "errors": [{ "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/InvalidParams" }, { "$ref": "#/components/errors/InternalError" }]
+    },
+    {
+      "name": "sessions.watch",
+      "summary": "Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionsWatchResult" } },
+      "errors": [{ "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "session.subscribe",
+      "summary": "One session: a snapshot (newest window) or, when the gap since after is small (under 128 events and 1 MiB, within the retained tail), a replay of the events since. Live events follow as session.events; drop any seq already held.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionSubscribeParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionSubscribeResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "subscription.cancel",
+      "summary": "End a subscription. Only the connection that opened it can; the answer is the same either way. Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SubscriptionCancelParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } }
+    },
+    {
+      "name": "session.page",
+      "summary": "Older items: those with an ordinal below before (0 or absent: the newest), with the turns and requests they refer to. At most limit (default and most 200) items and about 1 MiB.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionPageParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionPage" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "session.recent",
+      "summary": "The newest end of a session as a short account for a client that is not a browser: the session, what it waits on, and the last limit things said (default 10, at most 50) with a line per step since. Never tells a login link. Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionRecentParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionRecent" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "session.read",
+      "summary": "session.recent with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionRecentParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionRecent" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "session.inspect",
+      "summary": "What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionInspectParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionDetails" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "session.worktreeDraft",
+      "summary": "The first prompt saved for a session whose worktree is being prepared (session.start with worktree.background). Registered only on hosts that prepare worktrees.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionIdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/WorktreeDraft" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }]
+    },
+    {
+      "name": "command",
+      "summary": "Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/Command" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/CommandResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/Unavailable" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "sessions.events",
+      "summary": "Changes to the list of sessions for a sessions.watch subscription, in seq order, up to 64 per notification.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionEventsParams" } }]
+    },
+    {
+      "name": "session.events",
+      "summary": "Changes inside one session for a session.subscribe subscription, in seq order, up to 64 per notification.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionEventsParams" } }]
+    },
+    {
+      "name": "subscription.closed",
+      "summary": "The host ended a subscription (reason resume_required: the client fell more than 1,000 events or 8 MiB behind). Subscribe again from the last seq held.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SubscriptionClosedParams" } }]
+    },
+    {
+      "name": "agents.create",
+      "summary": "Create a named agent's idle permanent session (Ask mode, home directory). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, mode, plan and model. Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentProfile" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/Session" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.saveProfile",
+      "summary": "Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentProfile" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/Session" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.saveDefinition",
+      "summary": "Save a standalone definition (id and prompt only). Refused for a named agent's id (409).",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentProfile" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.readDefinition",
+      "summary": "A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentIdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentProfile" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.delete",
+      "summary": "Remove a named agent: its definition file, permanent session, profile and pending timers.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentIdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.setWake",
+      "summary": "Schedule (at) or cancel one future turn for a named agent's session. The machine registers an opaque timer with the control plane (host.wake.set). Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentsSetWakeParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentsSetWakeResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/Unavailable" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.getSchedule",
+      "summary": "A named agent's scheduled assignment. Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionIdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentScheduleState" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.setSchedule",
+      "summary": "Set or cancel a named agent's scheduled assignment. revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentsSetScheduleParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentScheduleState" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/Unavailable" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "models.list",
+      "summary": "A harness's model picker (cached). Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HarnessParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ModelsListResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "usage.read",
+      "summary": "The signed-in account's usage limits for a harness (cached). Reachable by the Outpost MCP key.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HarnessParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/UsageReadResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "tools.check",
+      "summary": "The installed coding CLIs, their versions and whether a newer one is published.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ToolsCheckResult" } }
+    },
+    {
+      "name": "tools.update",
+      "summary": "Run a CLI's own updater (claude or codex). A running session keeps its version; the next one gets the new one.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ToolsUpdateParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ToolsUpdateResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "shapes.list",
+      "summary": "The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ShapesListResult" } }
+    },
+    {
+      "name": "host.metrics.history",
+      "summary": "The samples of the last 5 minutes (one every 5 s), oldest first, so a chart starts full.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostMetricsHistoryResult" } }
     }
   ],
   "components": {
     "errors": {
       "NotFound": { "code": 404, "message": "not found (no such process, file or channel)" },
-      "Conflict": { "code": 409, "message": "conflict or busy (an id in use, stdin closed, an offset no longer buffered)" },
-      "BadParams": { "code": 422, "message": "bad params (missing or malformed fields, a path outside the home directory: data.reason = outsideHome)" },
+      "Conflict": { "code": 409, "message": "conflict or busy (an id in use, stdin closed, an offset no longer buffered, a stale revision; a request already answered: data.resolution)" },
+      "BadParams": { "code": 422, "message": "bad params (missing or malformed fields; a path outside the home directory: data = { reason: outsideHome, path })" },
       "AgentError": { "code": 500, "message": "agent error (the operation failed on the host)" },
       "ParseError": { "code": -32700, "message": "parse error" },
       "InvalidRequest": { "code": -32600, "message": "invalid request" },
-      "MethodNotFound": { "code": -32601, "message": "method not found (or reserved and not implemented by this agent version)" }
+      "MethodNotFound": { "code": -32601, "message": "method not found (or reserved and not implemented by this agent version)" },
+      "InvalidParams": { "code": -32602, "message": "invalid params (mcp.set)" },
+      "InternalError": { "code": -32603, "message": "internal error (mcp.set: the MCP key could not be fetched or stored)" },
+      "Unauthorized": { "code": 401, "message": "token refused (host.auth, from the control plane, which then closes the socket with 4401)" },
+      "Forbidden": { "code": 403, "message": "forbidden: the client's key is not trusted, lacks the method's scope, is a delegated key outside its methods, or a command's arguments need a scope it lacks; a path in the agent's state directory: data = { reason: protected, path })" },
+      "Unavailable": { "code": 503, "message": "unavailable (the host is shutting down, or has no wake scheduler)" }
     },
     "schemas": {
-      "ChannelId": { "type": "integer", "minimum": 1, "description": "Odd when the agent opened the channel, even when the control plane did." },
+      "ChannelId": { "type": "integer", "minimum": 1, "description": "Odd when the agent opened the channel, even when the client did." },
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
         "type": "object",
@@ -494,7 +875,7 @@
           "home": { "type": "string" },
           "agentVersion": { "type": "string" },
           "protocol": { "type": "integer", "description": "Wire protocol version (1)." },
-          "capabilities": { "type": "array", "items": { "type": "string" }, "description": "The methods this agent answers." },
+          "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method plus host.ping, host.auth and stream.*." },
           "codex": { "$ref": "#/components/schemas/ToolVersion" },
           "claude": { "$ref": "#/components/schemas/ToolVersion" },
           "python": { "$ref": "#/components/schemas/ToolVersion" }
@@ -1551,6 +1932,705 @@
         },
         "required": ["at", "uptimeSeconds", "load", "processes", "cpu", "memory", "net", "disks", "top"],
         "additionalProperties": false
+      },
+      "HostKeyParams": {
+        "type": "object",
+        "properties": { "publicKey": { "type": "string", "description": "Hex, 32 bytes." } },
+        "required": ["publicKey"]
+      },
+      "HostWakeSetParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "A random uuid, opaque to the control plane." },
+          "at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "at"]
+      },
+      "HostWakeClearParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "at": { "type": "null", "description": "Sent as null." }
+        },
+        "required": ["id"]
+      },
+      "HostWakeDueParams": {
+        "type": "object",
+        "properties": { "ids": { "type": "array", "items": { "type": "string" }, "description": "A notification with more than 32, or one arriving while the last is still being processed, is ignored; undelivered timers come again." } },
+        "required": ["ids"]
+      },
+      "EmptyResult": {
+        "type": "object",
+        "description": "An empty object: {}."
+      },
+      "AuthTokenParams": {
+        "type": "object",
+        "properties": { "idToken": { "type": "string", "description": "An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public key." } }
+      },
+      "AuthTokenResult": {
+        "type": "object",
+        "properties": {
+          "clientId": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["clientId", "scopes"]
+      },
+      "HostInfoResult": {
+        "type": "object",
+        "properties": {
+          "hostId": { "type": "string", "description": "The device id." },
+          "clientId": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "host": { "$ref": "#/components/schemas/HostHelloParams", "description": "The full host.hello (with hostname, user, home, tools and capabilities). Present only for a key with view." }
+        },
+        "required": ["hostId", "clientId", "scopes"]
+      },
+      "ClientGrant": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "lastUsed": { "type": "string", "format": "date-time" },
+          "by": { "type": "string", "description": "The browser that applied it." }
+        },
+        "required": ["id", "lastUsed", "by"]
+      },
+      "ClientKey": {
+        "type": "object",
+        "description": "A key the machine trusts.",
+        "properties": {
+          "clientId": { "type": "string" },
+          "publicKey": { "type": "string", "description": "Hex." },
+          "name": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "addedAt": { "type": "string", "format": "date-time" },
+          "lastUsed": { "type": "string", "format": "date-time" },
+          "grant": { "$ref": "#/components/schemas/ClientGrant" }
+        },
+        "required": ["clientId", "publicKey", "scopes", "addedAt"]
+      },
+      "McpSetting": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "steer": { "type": "boolean", "description": "The MCP key may steer; otherwise it only reads (view)." },
+          "revision": { "type": "integer", "description": "Assigned by the server on each change; a machine refuses one older than the last it took." }
+        },
+        "required": ["enabled", "steer"]
+      },
+      "McpState": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "steer": { "type": "boolean" },
+          "clientId": { "type": "string", "description": "The MCP key's client id, while enabled." },
+          "revision": { "type": "integer", "description": "The last setting revision the machine took." },
+          "configured": { "type": "boolean", "description": "False on a machine with no Outpost MCP service to fetch the key from." }
+        },
+        "required": ["enabled", "steer", "revision", "configured"]
+      },
+      "GrantsListResult": {
+        "type": "object",
+        "properties": {
+          "grants": { "type": "array", "items": { "$ref": "#/components/schemas/ClientKey" } },
+          "mcp": { "$ref": "#/components/schemas/McpState" }
+        },
+        "required": ["grants", "mcp"]
+      },
+      "SessionIdParams": {
+        "type": "object",
+        "properties": { "sessionId": { "type": "string" } },
+        "required": ["sessionId"]
+      },
+      "SessionsWatchResult": {
+        "type": "object",
+        "properties": {
+          "sub": { "type": "string", "description": "The subscription id sessions.events carries." },
+          "seq": { "type": "integer", "description": "The event sequence the list is current to." },
+          "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/Session" } }
+        },
+        "required": ["sub", "seq", "sessions"]
+      },
+      "SessionSubscribeParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "after": { "type": "integer", "description": "The last seq the client holds (0: none)." }
+        },
+        "required": ["sessionId"]
+      },
+      "SessionSubscribeResult": {
+        "type": "object",
+        "properties": {
+          "sub": { "type": "string" },
+          "mode": { "type": "string", "enum": ["snapshot", "replay"] },
+          "snapshot": { "$ref": "#/components/schemas/SessionSnapshot", "description": "With mode snapshot." },
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/SessionEvent" }, "description": "With mode replay: the events after after, oldest first." }
+        },
+        "required": ["sub", "mode"]
+      },
+      "SubscriptionCancelParams": {
+        "type": "object",
+        "properties": { "sub": { "type": "string" } },
+        "required": ["sub"]
+      },
+      "SessionPageParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "before": { "type": "integer", "description": "An item ordinal; 0 or absent for the newest." },
+          "limit": { "type": "integer" }
+        },
+        "required": ["sessionId"]
+      },
+      "SessionRecentParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "limit": { "type": "integer", "description": "Default 10, at most 50." }
+        },
+        "required": ["sessionId"]
+      },
+      "SessionInspectParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "ifRunning": { "type": "boolean", "description": "Start nothing: answer from the store when the agent is not running." }
+        },
+        "required": ["sessionId"]
+      },
+      "SessionEventsParams": {
+        "type": "object",
+        "properties": {
+          "sub": { "type": "string" },
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/SessionEvent" } }
+        },
+        "required": ["sub", "events"]
+      },
+      "SubscriptionClosedParams": {
+        "type": "object",
+        "properties": {
+          "sub": { "type": "string" },
+          "reason": { "type": "string", "description": "resume_required" }
+        },
+        "required": ["sub", "reason"]
+      },
+      "CommandResult": {
+        "type": "object",
+        "properties": { "seq": { "type": "integer", "description": "The event sequence the command was recorded at." } },
+        "required": ["seq"]
+      },
+      "Command": {
+        "type": "object",
+        "description": "Unknown fields are ignored.",
+        "properties": {
+          "id": { "type": "string", "description": "The client's id for the command (a UUID): its idempotency key." },
+          "sessionId": { "type": "string", "description": "The session acted on; absent only for session.start, which names its session in args." },
+          "op": { "type": "string", "description": "session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer or task.stop. Anything else is 422." },
+          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }. session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). task.stop { taskId }. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
+        },
+        "required": ["id", "op"]
+      },
+      "SessionGit": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": ["string", "null"] },
+          "worktree": { "type": ["string", "null"] }
+        },
+        "required": ["repo", "branch", "worktree"]
+      },
+      "SessionFailure": {
+        "type": "object",
+        "properties": {
+          "class": { "type": "string", "description": "usage_limit | provider | transport | permission | unknown" },
+          "message": { "type": "string" },
+          "resetAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["class", "message"]
+      },
+      "SessionUsage": {
+        "type": "object",
+        "description": "Tokens.",
+        "properties": {
+          "input": { "type": "integer" },
+          "output": { "type": "integer" },
+          "cacheRead": { "type": "integer" },
+          "cacheWrite": { "type": "integer" },
+          "reasoning": { "type": "integer" }
+        },
+        "required": ["input", "output", "cacheRead", "cacheWrite", "reasoning"]
+      },
+      "SessionAgent": {
+        "type": "object",
+        "description": "Set on a named agent's permanent session.",
+        "properties": {
+          "job": { "type": "string" },
+          "iconUrl": { "type": "string" },
+          "revision": { "type": "string" }
+        },
+        "required": ["job", "iconUrl", "revision"]
+      },
+      "SessionPreparation": {
+        "type": "object",
+        "description": "A worktree being prepared for the session (session.start with worktree.background).",
+        "properties": {
+          "key": { "type": "string" },
+          "attempt": { "type": "string" },
+          "branch": { "type": "string" },
+          "from": { "type": "string" },
+          "phase": { "type": "string", "description": "preparing, fetch, checkout, import, finalizing, failed or cancelled." },
+          "operation": { "type": "string" },
+          "done": { "type": "integer" },
+          "total": { "type": "integer" },
+          "commit": { "type": "string" },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "reportedAt": { "type": "string", "format": "date-time" },
+          "error": { "type": "string" },
+          "fetchFailed": { "type": "boolean" }
+        },
+        "required": ["key", "attempt", "branch", "from", "phase", "startedAt", "reportedAt"]
+      },
+      "SessionBackgroundTask": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "title": { "type": "string" },
+          "itemId": { "type": "string" },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "agentType": { "type": "string" },
+          "tools": { "type": "integer" },
+          "lastTool": { "type": "string" },
+          "output": { "type": "string", "description": "A command's latest line of output." }
+        },
+        "required": ["id", "kind", "title"]
+      },
+      "SessionForkedFrom": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "title": { "type": "string" },
+          "itemId": { "type": "string" },
+          "turnId": { "type": "string" },
+          "nativeId": { "type": "string" },
+          "nativeTurnId": { "type": "string" },
+          "inexact": { "type": "boolean" }
+        },
+        "required": ["sessionId", "title", "turnId", "nativeId"]
+      },
+      "Session": {
+        "type": "object",
+        "description": "One conversation with a harness in one folder (docs/contract.md, section 3). Unknown fields are ignored.",
+        "properties": {
+          "id": { "type": "string" },
+          "harness": { "type": "string", "description": "claude | codex" },
+          "nativeId": { "type": ["string", "null"] },
+          "agent": { "$ref": "#/components/schemas/SessionAgent" },
+          "preparation": { "$ref": "#/components/schemas/SessionPreparation" },
+          "title": { "type": ["string", "null"] },
+          "titleBy": { "type": "string", "description": "prompt, harness or user." },
+          "cwd": { "type": "string" },
+          "git": { "oneOf": [{ "$ref": "#/components/schemas/SessionGit" }, { "type": "null" }] },
+          "model": { "type": ["string", "null"] },
+          "effort": { "type": ["string", "null"] },
+          "mode": { "type": "string", "description": "ask | accept-edits | auto | full-access" },
+          "plan": { "type": "boolean" },
+          "status": { "type": "string", "description": "idle | starting | running | waiting | failed: of the latest turn." },
+          "activeTurnId": { "type": ["string", "null"] },
+          "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
+          "backgroundTasks": { "type": "array", "items": { "$ref": "#/components/schemas/SessionBackgroundTask" } },
+          "lastError": { "oneOf": [{ "$ref": "#/components/schemas/SessionFailure" }, { "type": "null" }] },
+          "contextUsage": { "oneOf": [{ "type": "object", "properties": { "used": { "type": "integer" }, "window": { "type": "integer" } }, "required": ["used", "window"] }, { "type": "null" }] },
+          "external": { "type": "boolean", "description": "Other clients can drive it (Codex's shared daemon)." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "archivedAt": { "type": ["string", "null"], "format": "date-time" },
+          "forkedFrom": { "$ref": "#/components/schemas/SessionForkedFrom" }
+        },
+        "required": ["id", "harness", "nativeId", "title", "cwd", "git", "model", "effort", "mode", "plan", "status", "activeTurnId", "pendingRequest", "backgroundTasks", "lastError", "contextUsage", "external", "createdAt", "updatedAt", "archivedAt"]
+      },
+      "SessionTurn": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "ordinal": { "type": "integer" },
+          "status": { "type": "string", "description": "queued | starting | running | waiting | completed | interrupted | failed" },
+          "trigger": { "type": "string", "description": "user | steer | background | continuation" },
+          "nativeId": { "type": ["string", "null"] },
+          "continuationOf": { "type": ["string", "null"] },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "endedAt": { "type": ["string", "null"], "format": "date-time" },
+          "usage": { "oneOf": [{ "$ref": "#/components/schemas/SessionUsage" }, { "type": "null" }] },
+          "failure": { "oneOf": [{ "$ref": "#/components/schemas/SessionFailure" }, { "type": "null" }] }
+        },
+        "required": ["id", "sessionId", "ordinal", "status", "trigger", "nativeId", "continuationOf", "startedAt", "endedAt", "usage", "failure"]
+      },
+      "SessionItem": {
+        "type": "object",
+        "description": "One rendered row of a conversation.",
+        "properties": {
+          "id": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "turnId": { "type": "string" },
+          "parentItemId": { "type": ["string", "null"] },
+          "ordinal": { "type": "integer" },
+          "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can." },
+          "status": { "type": "string", "description": "running | waiting | completed | failed | interrupted | declined" },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "endedAt": { "type": ["string", "null"], "format": "date-time" },
+          "nativeId": { "type": ["string", "null"] },
+          "body": { "type": "object", "description": "The fields of its type (docs/contract.md, section 3, Item): e.g. user_message { text, images, intent }, assistant_message { text, streaming, phase }, command { command, cwd, exitCode, output, outputTruncated, background }, file_change { changes }, tool { name, server, input, output, isError, icon? }, request { requestId }. At most 256 KiB." }
+        },
+        "required": ["id", "sessionId", "turnId", "parentItemId", "ordinal", "type", "status", "startedAt", "endedAt", "nativeId", "body"]
+      },
+      "SessionRequestOption": {
+        "type": "object",
+        "properties": {
+          "decision": { "type": "string", "description": "accept | accept_session | decline | cancel" },
+          "label": { "type": "string" },
+          "warning": { "type": "string" }
+        },
+        "required": ["decision", "label"]
+      },
+      "SessionQuestion": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "header": { "type": "string" },
+          "options": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "description": { "type": "string" } }, "required": ["label"] } },
+          "multi": { "type": "boolean" },
+          "freeText": { "type": "boolean" }
+        },
+        "required": ["id", "text", "options", "multi", "freeText"]
+      },
+      "SessionResolution": {
+        "type": "object",
+        "properties": {
+          "decision": { "type": "string" },
+          "answers": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+          "feedback": { "type": "string" },
+          "by": { "type": "string", "description": "user | delegate | host | harness" },
+          "via": { "type": "string", "description": "What answered for the person when by is delegate." },
+          "at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["by", "at"]
+      },
+      "SessionRequest": {
+        "type": "object",
+        "description": "Something the harness waits on the person for.",
+        "properties": {
+          "id": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "turnId": { "type": "string" },
+          "itemId": { "type": "string" },
+          "kind": { "type": "string", "description": "command | file_change | tool | question | elicitation | plan" },
+          "status": { "type": "string", "description": "pending | resolved | expired | cancelled" },
+          "title": { "type": "string" },
+          "detail": { "type": "object", "description": "{ command?, cwd?, paths?, tool?, input? }" },
+          "options": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequestOption" } },
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/SessionQuestion" } },
+          "answer": { "type": "string", "description": "live | message | none: how a reply can be delivered." },
+          "resolution": { "oneOf": [{ "$ref": "#/components/schemas/SessionResolution" }, { "type": "null" }] },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "sessionId", "turnId", "itemId", "kind", "status", "title", "detail", "options", "questions", "answer", "resolution", "createdAt"]
+      },
+      "SessionEvent": {
+        "type": "object",
+        "properties": {
+          "seq": { "type": "integer" },
+          "at": { "type": "string", "format": "date-time" },
+          "commandId": { "type": ["string", "null"] },
+          "type": { "type": "string", "description": "session.updated | session.removed | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor." },
+          "sessionId": { "type": "string" },
+          "entity": { "type": "object", "description": "The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest. session.removed carries { id }, turn.removed { id, sessionId }." }
+        },
+        "required": ["seq", "at", "commandId", "type", "sessionId", "entity"]
+      },
+      "SessionSnapshot": {
+        "type": "object",
+        "description": "A session at seq: its newest window of items (at most 200 and about 1 MiB), the turns and requests they refer to, and whatever is running, queued or pending.",
+        "properties": {
+          "seq": { "type": "integer" },
+          "session": { "$ref": "#/components/schemas/Session" },
+          "turns": { "type": "array", "items": { "$ref": "#/components/schemas/SessionTurn" } },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SessionItem" } },
+          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequest" } },
+          "hasMore": { "type": "boolean", "description": "Older items exist (session.page)." }
+        },
+        "required": ["seq", "session", "turns", "items", "requests", "hasMore"]
+      },
+      "SessionPage": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SessionItem" } },
+          "turns": { "type": "array", "items": { "$ref": "#/components/schemas/SessionTurn" } },
+          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequest" } },
+          "hasMore": { "type": "boolean" }
+        },
+        "required": ["items", "turns", "requests", "hasMore"]
+      },
+      "SessionRecentEntry": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "description": "user, assistant, step, request, notice, or (session.read) thought." },
+          "at": { "type": "string", "format": "date-time" },
+          "text": { "type": "string" },
+          "status": { "type": "string", "description": "A step's: running, completed, failed…" },
+          "detail": { "type": "string", "description": "The rest of a step, in session.read only." },
+          "clipped": { "type": "boolean", "description": "The middle of a long text was left out." }
+        },
+        "required": ["kind", "at", "text"]
+      },
+      "SessionRecentRequest": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "title": { "type": "string" },
+          "tool": { "type": "string" },
+          "command": { "type": "string" },
+          "paths": { "type": "array", "items": { "type": "string" } },
+          "plan": { "type": "string" },
+          "detail": { "type": "string", "description": "In session.read only." },
+          "answerBy": { "type": "string", "description": "live | message | none" },
+          "options": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequestOption" } },
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/SessionQuestion" } },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "kind", "title", "createdAt"]
+      },
+      "SessionRecent": {
+        "type": "object",
+        "properties": {
+          "session": { "$ref": "#/components/schemas/Session" },
+          "waitingOn": { "oneOf": [{ "$ref": "#/components/schemas/SessionRecentRequest" }, { "type": "null" }] },
+          "entries": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRecentEntry" }, "description": "Oldest first." },
+          "hasMore": { "type": "boolean" }
+        },
+        "required": ["session", "waitingOn", "entries", "hasMore"]
+      },
+      "SessionDetails": {
+        "type": "object",
+        "properties": {
+          "fetchedAt": { "type": "string", "format": "date-time" },
+          "context": { "oneOf": [{ "$ref": "#/components/schemas/SessionContext" }, { "type": "null" }] },
+          "mcpServers": { "type": "array", "items": { "$ref": "#/components/schemas/SessionMcpServer" } },
+          "total": { "oneOf": [{ "$ref": "#/components/schemas/SessionUsage" }, { "type": "null" }] },
+          "lastTurn": { "oneOf": [{ "$ref": "#/components/schemas/SessionUsage" }, { "type": "null" }] },
+          "dormant": { "type": "boolean", "description": "The agent was not running and, as asked (ifRunning), was not started: only what the store knows." }
+        },
+        "required": ["fetchedAt", "context", "mcpServers", "total", "lastTurn"]
+      },
+      "SessionContext": {
+        "type": "object",
+        "properties": {
+          "used": { "type": "integer" },
+          "window": { "type": "integer" },
+          "autoCompactAt": { "type": "integer" },
+          "parts": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "tokens": { "type": "integer" }, "kind": { "type": "string", "description": "used | reserved | deferred" } }, "required": ["name", "tokens", "kind"] } },
+          "memoryFiles": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "tokens": { "type": "integer" } }, "required": ["path", "tokens"] } },
+          "mcpTools": { "type": "integer" },
+          "skills": { "type": "integer" },
+          "commands": { "type": "integer" }
+        },
+        "required": ["used", "window", "parts", "memoryFiles", "mcpTools", "skills", "commands"]
+      },
+      "SessionMcpServer": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "status": { "type": "string", "description": "connected | connecting | needs_auth | failed | disabled, or what the harness says." },
+          "tools": { "type": "integer" },
+          "scope": { "type": "string" },
+          "error": { "type": "string" }
+        },
+        "required": ["name", "status", "tools"]
+      },
+      "WorktreeDraft": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "text": { "type": "string" },
+          "images": { "type": "array", "items": { "type": "string" } },
+          "messageId": { "type": "string" }
+        },
+        "required": ["sessionId", "text", "images", "messageId"]
+      },
+      "AgentIdParams": {
+        "type": "object",
+        "properties": { "id": { "type": "string" } },
+        "required": ["id"]
+      },
+      "AgentProfile": {
+        "type": "object",
+        "description": "A named agent's profile. name and job are required for agents.create and agents.saveProfile; agents.saveDefinition reads only id and prompt; agents.readDefinition answers only id and prompt for a standalone definition.",
+        "properties": {
+          "id": { "type": "string", "description": "The agent's id (its permanent session's). Absent for agents.create." },
+          "prompt": { "type": "string", "description": "The standing prompt, verbatim." },
+          "requestKey": { "type": "string", "description": "agents.create only: the caller's creation key." },
+          "name": { "type": "string" },
+          "job": { "type": "string" },
+          "iconUrl": { "type": "string", "description": "http or https." },
+          "harness": { "type": "string", "description": "claude | codex" },
+          "revision": { "type": "string", "description": "The revision an edit read." },
+          "mode": { "type": "string" },
+          "plan": { "type": "boolean" },
+          "model": { "type": "string" }
+        },
+        "required": ["prompt"]
+      },
+      "AgentsSetWakeParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "at": { "type": "string", "format": "date-time" },
+          "cancel": { "type": "boolean", "description": "Instead of at." }
+        },
+        "required": ["sessionId"]
+      },
+      "AgentsSetWakeResult": {
+        "type": "object",
+        "properties": { "at": { "type": ["string", "null"], "format": "date-time" } },
+        "required": ["at"]
+      },
+      "AgentScheduleSpec": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "description": "once | daily" },
+          "at": { "type": "string", "format": "date-time", "description": "once: RFC 3339." },
+          "time": { "type": "string", "description": "daily: HH:MM local." },
+          "zone": { "type": "string", "description": "daily: an IANA zone." },
+          "task": { "type": "string", "description": "Optional assignment text." }
+        },
+        "required": ["kind"]
+      },
+      "AgentsSetScheduleParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "schedule": { "$ref": "#/components/schemas/AgentScheduleSpec" },
+          "cancel": { "type": "boolean", "description": "Instead of schedule." },
+          "revision": { "type": ["string", "null"] }
+        },
+        "required": ["sessionId"]
+      },
+      "AgentScheduleState": {
+        "type": "object",
+        "properties": {
+          "schedule": { "oneOf": [{ "$ref": "#/components/schemas/AgentScheduleSpec" }, { "type": "null" }] },
+          "revision": { "type": "string" },
+          "nextAt": { "type": "string", "format": "date-time" },
+          "wakeAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["schedule", "revision"]
+      },
+      "HarnessParams": {
+        "type": "object",
+        "properties": { "harness": { "type": "string", "description": "claude | codex" } },
+        "required": ["harness"]
+      },
+      "CatalogModel": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "description": { "type": "string" },
+          "efforts": { "type": "array", "items": { "type": "string" } },
+          "default": { "type": "boolean" },
+          "resolved": { "type": "string", "description": "The full model name id stands for, when id is an alias." }
+        },
+        "required": ["id", "label"]
+      },
+      "ModelsListResult": {
+        "type": "object",
+        "properties": {
+          "models": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogModel" } },
+          "fetchedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["models", "fetchedAt"]
+      },
+      "CatalogLimit": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "usedPercent": { "type": "number", "description": "0 to 100." },
+          "resetsAt": { "type": "string", "format": "date-time" },
+          "windowSeconds": { "type": "integer" }
+        },
+        "required": ["id", "label", "usedPercent"]
+      },
+      "UsageReadResult": {
+        "type": "object",
+        "properties": {
+          "limits": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogLimit" } },
+          "plan": { "type": "string" },
+          "reason": { "type": "string", "description": "Why limits is empty." },
+          "fetchedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["limits", "fetchedAt"]
+      },
+      "ToolStatus": {
+        "type": "object",
+        "properties": {
+          "tool": { "type": "string" },
+          "current": { "type": "string" },
+          "latest": { "type": "string", "description": "Absent when it could not be found out." },
+          "available": { "type": "boolean", "description": "A newer version is published." }
+        },
+        "required": ["tool", "current", "available"]
+      },
+      "ToolsCheckResult": {
+        "type": "object",
+        "properties": { "tools": { "type": "array", "items": { "$ref": "#/components/schemas/ToolStatus" } } },
+        "required": ["tools"]
+      },
+      "ToolsUpdateParams": {
+        "type": "object",
+        "properties": { "tool": { "type": "string", "description": "claude | codex" } },
+        "required": ["tool"]
+      },
+      "ToolsUpdateResult": {
+        "type": "object",
+        "properties": {
+          "tool": { "type": "string" },
+          "before": { "type": "string" },
+          "after": { "type": "string" },
+          "changed": { "type": "boolean" },
+          "output": { "type": "string", "description": "The end of what the updater printed." }
+        },
+        "required": ["tool", "before", "after", "changed", "output"]
+      },
+      "RecordedShape": {
+        "type": "object",
+        "properties": {
+          "where": { "type": "string" },
+          "shape": { "description": "The outline: the message with every value replaced by its type name." }
+        },
+        "required": ["where", "shape"]
+      },
+      "ShapesListResult": {
+        "type": "object",
+        "properties": { "shapes": { "type": "array", "items": { "$ref": "#/components/schemas/RecordedShape" }, "description": "Newest last." } },
+        "required": ["shapes"]
+      },
+      "HostMetricsHistoryResult": {
+        "type": "object",
+        "properties": { "samples": { "type": "array", "items": { "$ref": "#/components/schemas/HostMetrics" } } },
+        "required": ["samples"]
+      },
+      "RpcError": {
+        "type": "object",
+        "description": "The error of a JSON-RPC answer. data is method-specific: a fenced path carries { reason: outsideHome (422) | protected (403), path }; command request.answer's 409 carries { resolution }.",
+        "properties": {
+          "code": { "type": "integer" },
+          "message": { "type": "string" },
+          "data": { "description": "Free-form." }
+        },
+        "required": ["code", "message"]
       }
     }
   }

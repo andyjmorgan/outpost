@@ -6,7 +6,7 @@ type HostHelloParams struct {
 	AgentVersion string `json:"agentVersion"`
 	// GOARCH: amd64, arm64
 	Arch string `json:"arch"`
-	// The methods this agent answers.
+	// Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method plus host.ping, host.auth and stream.*.
 	Capabilities []string     `json:"capabilities"`
 	Claude       *ToolVersion `json:"claude,omitempty"`
 	Codex        *ToolVersion `json:"codex,omitempty"`
