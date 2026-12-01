@@ -469,15 +469,6 @@ func TestUndeliveredLinkAnnouncesNothing(t *testing.T) {
 	}
 }
 
-func contains(xs []int, x int) bool {
-	for _, v := range xs {
-		if v == x {
-			return true
-		}
-	}
-	return false
-}
-
 func isCode(err error, code int) bool {
 	var we *wire.Error
 	return errors.As(err, &we) && we.Code == code
