@@ -22,8 +22,9 @@ export function scheduleDraft(saved?: AgentSchedule | null): Draft {
   }
 }
 
-// undefined means the user left the saved schedule alone. In particular, editing
-// a profile must never re-register a delegated assignment under the owner's grant.
+// undefined means the user left the saved schedule alone. In particular, saving a
+// profile must never take over a schedule an MCP client set: saved from here, it
+// would run as the owner's.
 export function scheduleChange(draft: Draft, saved: AgentSchedule | null): AgentSchedule | null | undefined {
   if (draft.kind === 'off') return saved ? null : undefined
   const sameTask = draft.task === (saved?.task ?? '')

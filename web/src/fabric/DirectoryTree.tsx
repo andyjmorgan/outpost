@@ -6,11 +6,11 @@ import { cn } from '../lib'
 import { joinPath, visibleEntries, type DirNode } from './host'
 
 export interface DirectoryTreeProps {
-  /** The folder the tree starts at (the workspace cwd, a thread's cwd). */
+  /** The folder the tree starts at (a session's folder, the home folder, `/`). */
   root: string
   /** Listings read so far, by absolute path; folders not in it are read on expand. */
   dirs: Record<string, DirNode>
-  /** Reads a folder (`fs/readDirectory`); called for the root and each folder as it opens. */
+  /** Reads a folder (`files.list`); called for the root and each folder as it opens. */
   onLoad: (path: string, force?: boolean) => void
   showHidden: boolean
   /** The highlighted path: a folder in the picker, a file in the browser. */
@@ -19,7 +19,7 @@ export interface DirectoryTreeProps {
   onSelectFile?: (path: string) => void
   /** Folders open from the start besides the root (the home folder inside a tree from `/`). */
   initialOpen?: string[]
-  /** A badge after an entry's name (git status in the Files drawer). */
+  /** A badge after an entry's name. */
   badge?: (path: string) => ReactNode
   className?: string
 }
@@ -29,8 +29,7 @@ const INDENT = 14
 /**
  * A lazy directory tree after the prototype's: the root open, folders first, a folder reads
  * its listing the first time it opens, hidden entries behind the toggle. Which folders are
- * open is this component's; what they hold is the controller's cache, shared with any other
- * tree of the same host.
+ * open is this component's; what they hold is the caller's cache (useHostFs in FolderPanel).
  */
 export function DirectoryTree({
   root,
@@ -45,7 +44,7 @@ export function DirectoryTree({
   className,
 }: DirectoryTreeProps) {
   const [open, setOpen] = useState<Set<string>>(() => new Set([root, ...(initialOpen ?? [])]))
-  // A new root (another thread's cwd) starts the tree over, during the render that sees it.
+  // A new root (another session's folder) starts the tree over, during the render that sees it.
   const [lastRoot, setLastRoot] = useState(root)
   if (lastRoot !== root) {
     setLastRoot(root)

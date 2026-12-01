@@ -9,8 +9,9 @@ import type { HostConnection } from "../outpost/connection";
 import { cn } from "../lib";
 import { FileView } from "../session/FileView";
 
-// Choosing a folder on a machine. It takes the whole screen on a phone and slides in from the
-// right on a desktop, because a folder tree needs room. The tree itself is Fabric's.
+// Choosing a folder on a machine, or, with nothing to choose, browsing its files. It takes the
+// whole screen on a phone and slides in from the right on a desktop, because a folder tree needs
+// room; in a desktop session's side pane it is drawn in place. The tree itself is Fabric's.
 
 /** The machine's folders as the tree reads them: one listing per folder, cached, again on force. */
 export function useHostFs(conn: HostConnection | undefined) {
