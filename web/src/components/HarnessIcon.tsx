@@ -25,6 +25,13 @@ function HarnessMark({ harness, px }: { harness: Harness; px: number }) {
   return mark.dark === mark.light ? img(mark.dark) : <>{img(mark.light, 'dark:hidden')}{img(mark.dark, 'hidden dark:block')}</>
 }
 
+/** An agent's own mark, sized by className, for drawing a step that runs that agent. */
+export function HarnessGlyph({ harness, className }: { harness: Harness; className?: string }) {
+  const mark = MARK[harness]
+  const img = (name: string, cls = '') => <img src={`/harness/${name}.svg`} alt="" aria-hidden draggable={false} className={cn(className, cls)} />
+  return mark.dark === mark.light ? img(mark.dark) : <>{img(mark.light, 'dark:hidden')}{img(mark.dark, 'hidden dark:block')}</>
+}
+
 export function HarnessLabel({ harness }: { harness: Harness }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium">
