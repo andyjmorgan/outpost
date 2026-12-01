@@ -1,6 +1,6 @@
 // Command devhub is a local control-plane stand-in for driving outpost-host by hand.
 //
-//	go run ./internal/hubtest/cmd/devhub -addr 127.0.0.1:8765
+//	go run ./internal/host/hubtest/cmd/devhub -addr 127.0.0.1:8765
 //	outpost-host run --hub ws://127.0.0.1:8765/api/v1/hosts/connect --insecure-no-auth
 //
 // It prints every message from the agent (stream data decoded and quoted) and reads commands
@@ -14,6 +14,10 @@
 //	:drop                                          drop the socket (the agent reconnects)
 //	:close 4409                                    close with a code
 //	:help
+//
+// outpost-host serves its methods only to paired clients over their encrypted channels, never
+// on this socket, so it answers a call such as process.list with "method not found". What the
+// hub shows is the socket itself: host.hello, the host key, pings, auth and close codes.
 package main
 
 import (

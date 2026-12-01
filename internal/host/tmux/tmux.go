@@ -1,6 +1,6 @@
 // Package tmux answers tmux.list: the user's tmux sessions, read with `tmux list-sessions -F`.
 // It only ever reads: it never starts a server, and never kills, renames or sends keys to a
-// session. Attaching is terminal.open with a tmux argv, which the control plane builds.
+// session. Attaching is terminal.open with a tmux argv, which the client builds.
 package tmux
 
 import (

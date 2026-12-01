@@ -1,5 +1,6 @@
 // Package hostenv knows the machine the agent runs on: the user's login environment (what a
-// terminal would have, not the service manager's bare one), the host facts for host.hello, and
+// terminal would have, not the service manager's bare one), the host facts paired clients read in
+// host.info, and
 // the versions of the agent CLIs installed.
 package hostenv
 
@@ -159,7 +160,7 @@ func withLocalBin(env []string) []string {
 	return Merge(env, map[string]*string{"PATH": &path})
 }
 
-// Facts are the host's identity for host.hello.
+// Facts are the host's identity, for host.info (never sent to the control plane).
 type Facts struct {
 	Hostname, User, Home string
 }

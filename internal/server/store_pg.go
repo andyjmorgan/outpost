@@ -8,8 +8,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PostgresStore keeps enrolments and account preferences in PostgreSQL. It holds
-// account-to-device ownership and settings, and nothing from inside a session.
+// PostgresStore keeps enrolments, agent wakes, account preferences and shared shapes in
+// PostgreSQL. It holds account-to-device ownership, opaque wake ids and times, settings and
+// message outlines, and nothing from inside a session.
 type PostgresStore struct{ pool *pgxpool.Pool }
 
 const schema = `

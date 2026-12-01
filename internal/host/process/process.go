@@ -1,10 +1,10 @@
-// Package process runs the host's processes and terminals for the control plane.
+// Package process runs the host's processes and terminals for paired clients.
 //
 // A process outlives the socket that started it. Its output goes into a ring buffer per stream
 // (stdout and stderr, or one tty for a pty), addressed by absolute byte offsets; an Attachment
 // forwards the rings to channels on one connection and feeds its stdin channel back. When the
 // socket drops the attachment ends and the process keeps running; process.reattach opens new
-// channels on the next connection and replays from the offsets the control plane had reached.
+// channels on the next connection and replays from the offsets the client had reached.
 package process
 
 import (

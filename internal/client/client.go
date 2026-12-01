@@ -33,7 +33,7 @@ type Options struct {
 	// Token is the bearer token that buys the socket ticket (anything for a dev server).
 	Token   string
 	HostID  string
-	HostKey []byte // the host's Noise public key, pinned from the pairing link
+	HostKey []byte // the host's Noise public key, as the server's host list announced it
 	Static  noise.DHKey
 	Pattern string // "IK" to pair, "KK" once paired
 	// Tamper and PrologueHostID exist for tests.

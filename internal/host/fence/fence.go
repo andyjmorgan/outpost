@@ -1,5 +1,5 @@
 // Package fence keeps paths inside the user's home directory unless a call says otherwise
-// (`allowOutsideHome: true`, which the control plane sets from a workspace's cwd roots).
+// (`allowOutsideHome: true`, which the web client sends for a session's folder and its terminals).
 package fence
 
 import (

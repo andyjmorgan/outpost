@@ -1,6 +1,6 @@
 // Command outpost-host is the Outpost host agent: it runs on your machine as you, keeps
-// one outbound WebSocket to the control plane, and serves processes, files, git and terminals
-// to your workspace rooms. See docs/host-agent.md.
+// one outbound WebSocket to the control plane, and serves coding sessions, files, git and
+// terminals to your trusted browsers over end-to-end encrypted channels.
 package main
 
 import (

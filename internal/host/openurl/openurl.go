@@ -10,11 +10,12 @@
 // (EnvToken), and the agent accepts a URL only when the kernel-reported caller (SO_PEERCRED, or
 // LOCAL_PEERPID on macOS) descends from a spawned process it still tracks and the presented token
 // is that spawn's. The session the link is attributed to comes from the agent's own records for
-// that spawn, never from the caller. The agent then reads the URL's redirect_uri and sends
-// host.openUrl up the device socket; once the link is delivered it remembers the callback's
-// loopback port and path for Window. http.loopbackGet then GETs http://127.0.0.1:PORT/PATH?… for
-// a client, only to a port and path announced that way, so the browser's failed localhost page
-// can be pasted back from any device (docs/host-agent.md, "Login links").
+// that spawn, never from the caller. The agent then reads the URL's redirect_uri and delivers
+// host.openUrl: into the session's conversation when a session's CLI opened it, else to the
+// owner's trusted browsers over their encrypted channels, never to the control plane. Once the
+// link is delivered it remembers the callback's loopback port and path for Window.
+// http.loopbackGet then GETs http://127.0.0.1:PORT/PATH?… for a client, only to a port and path
+// announced that way, so the browser's failed localhost page can be pasted back from any device.
 //
 // The callback's query holds a one-time code: nothing here logs it or keeps it.
 package openurl
@@ -88,12 +89,12 @@ type announced struct {
 
 // Service is the agent's end: the socket, the announced ports and http.loopbackGet.
 type Service struct {
-	// Dir holds bin/ (the BROWSER and xdg-open scripts) and the socket (default
-	// the agent's state directory, under open-url).
+	// Dir holds bin/ (the BROWSER and xdg-open scripts) and the socket. The agent uses open-url
+	// under its state directory.
 	Dir string
 	// Binary is the agent's executable, which the scripts run as `open-url`.
 	Binary string
-	// Notify sends a notification on the current device socket (an error when there is none).
+	// Notify delivers host.openUrl (an error when nobody could take it).
 	Notify func(method string, params any) error
 	// Now is the clock (tests).
 	Now func() time.Time
