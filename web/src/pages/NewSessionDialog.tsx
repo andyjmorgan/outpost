@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Loader2 } from "lucide-react";
+import {
+  ChevronRight,
+  ImagePlus,
+  Loader2,
+  LoaderCircle,
+  X,
+} from "lucide-react";
 import {
   Dialog,
   DialogBody,
@@ -13,8 +19,9 @@ import { Button } from "../ui/components/button";
 import { Callout } from "../components/Callout";
 import { FolderPanel } from "./FolderPanel";
 import { HarnessIcon } from "../components/HarnessIcon";
-import type { HostConnection } from "../outpost/connection";
+import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal } from "../outpost/sessions";
+import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { listModels, type Model } from "../outpost/catalog";
 import {
   connect,
@@ -130,7 +137,9 @@ export function NewSessionDialog({
   const [harnessId, setHarnessId] = useState<"claude" | "codex">(
     () => getPreferences().defaultHarness ?? "claude",
   );
-  const [modeId, setModeId] = useState<string>(() => getPreferences().defaultMode);
+  const [modeId, setModeId] = useState<string>(
+    () => getPreferences().defaultMode,
+  );
   const [path, setPath] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [repo, setRepo] = useState<{
@@ -155,6 +164,25 @@ export function NewSessionDialog({
     list: Model[] | "failed";
   }>();
   const [prompt, setPrompt] = useState("");
+  // Chosen up front: images for the first prompt are sent to the machine as they are attached,
+  // into this session's folder, before the session exists.
+  const [sessionId] = useState(() => "ses_" + crypto.randomUUID());
+  // A start whose answer was lost may still have happened. Until the machine answers, Create
+  // sends that same request again under the same command id, so the machine either runs it for
+  // the first time or returns what it already did; never a second, different start.
+  const unanswered = useRef<{ hostId: string; id: string; args: object }>(
+    undefined,
+  );
+  // While it is unanswered the form is locked: Create would not send any change made to it.
+  const [unresolved, setUnresolved] = useState(false);
+  const pending = (start?: { hostId: string; id: string; args: object }) => {
+    unanswered.current = start;
+    setUnresolved(!!start);
+  };
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const held = useRef(attachments);
+  held.current = attachments;
+  const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -192,6 +220,8 @@ export function NewSessionDialog({
   useEffect(() => {
     if (!hostId) return;
     setLink({ hostId });
+    // Images already sent went to the machine that was chosen before.
+    unattach(new Set(held.current.map((a) => a.id)));
     setRepo(null);
     setUseWorktree(false);
     setRecent([]);
@@ -217,7 +247,8 @@ export function NewSessionDialog({
           setLinkTry((n) => n + 1);
         });
         setLink({ hostId, conn, info });
-        setError(null);
+        // A start that may have happened keeps its note until it is settled.
+        if (!unanswered.current) setError(null);
         setPath((p) => p || (lastFolder(hostId) ?? info.host.home ?? "/"));
         const { sessions } = await conn.call<{
           sessions: { cwd?: string; updatedAt?: string }[];
@@ -310,6 +341,44 @@ export function NewSessionDialog({
     };
   }, [conn, folder]);
 
+  // A preview is an object URL: let it go with the attachment, and with the dialog.
+  function unattach(ids: Set<string>) {
+    for (const a of held.current) if (ids.has(a.id)) URL.revokeObjectURL(a.url);
+    setAttachments((list) => list.filter((x) => !ids.has(x.id)));
+  }
+  useEffect(
+    () => () => held.current.forEach((a) => URL.revokeObjectURL(a.url)),
+    [],
+  );
+  const attach = (files: File[]) => {
+    if (!conn || !hostId || !home || busy) return;
+    for (const file of files) {
+      const a: Attachment = {
+        id: crypto.randomUUID(),
+        name: file.name || "image",
+        url: URL.createObjectURL(file),
+      };
+      setAttachments((list) => [...list, a]);
+      // The channel open now, not the one the dialog opened with: it may have been replaced.
+      connect(hostId)
+        .then((c) => upload(c, home, sessionId, file))
+        .then(
+        (p) =>
+          setAttachments((list) =>
+            list.map((x) => (x.id === a.id ? { ...x, path: p } : x)),
+          ),
+        (e) =>
+          setAttachments((list) =>
+            list.map((x) => (x.id === a.id ? { ...x, error: refusal(e) } : x)),
+          ),
+      );
+    }
+  };
+  const uploading = attachments.some((a) => !a.path && !a.error);
+  // An image that could not be sent is taken off before starting, not quietly left behind.
+  const unsent = attachments.some((a) => a.error);
+  const images = attachments.filter((a) => a.path).map((a) => a.path!);
+
   const repoHere = repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? `claude/session-${short}`;
   const sourceBranch =
@@ -322,10 +391,37 @@ export function NewSessionDialog({
     usable &&
     folder.startsWith("/") &&
     !busy &&
+    !uploading &&
+    !unsent &&
     !branchError &&
     (!worktreeOn || !!sourceBranch);
 
   const create = async () => {
+    if (busy) return;
+    const again = unanswered.current;
+    if (again) {
+      setBusy(true);
+      setError(null);
+      try {
+        await command(
+          again.hostId,
+          "session.start",
+          undefined,
+          again.args,
+          again.id,
+        );
+        pending();
+        onClose();
+        navigate(
+          `/machines/${encodeURIComponent(again.hostId)}/sessions/${sessionId}`,
+        );
+      } catch (e) {
+        if (e instanceof RpcError) pending();
+        setError(failure(e));
+        setBusy(false);
+      }
+      return;
+    }
     if (!canCreate || !conn || !hostId) return;
     setBusy(true);
     setError(null);
@@ -347,9 +443,9 @@ export function NewSessionDialog({
       }
       // The machine starts the session; this browser only asks for it. The id is chosen here
       // so the page for it can open at once, and so asking twice cannot start two.
-      const sessionId = "ses_" + crypto.randomUUID();
       const first = prompt.trim();
-      await command(hostId, "session.start", undefined, {
+      const firstImages = images.length ? images : undefined;
+      const args = {
         sessionId,
         harness: harness.id,
         cwd,
@@ -357,10 +453,24 @@ export function NewSessionDialog({
         plan: !!mode?.plan,
         title: name.trim() || undefined,
         model: model.trim() || undefined,
-        git: worktreeOn ? { repo: repoHere!.root, branch, worktree: cwd } : undefined,
+        git: worktreeOn
+          ? { repo: repoHere!.root, branch, worktree: cwd }
+          : undefined,
         prompt: first || undefined,
-        messageId: first ? "msg_" + crypto.randomUUID() : undefined,
-      });
+        images: firstImages,
+      };
+      const start = {
+        hostId,
+        id: crypto.randomUUID(),
+        args: {
+          ...args,
+          messageId:
+            first || firstImages ? "msg_" + crypto.randomUUID() : undefined,
+        },
+      };
+      pending(start);
+      await command(hostId, "session.start", undefined, start.args, start.id);
+      pending();
       rememberFolder(hostId, folder);
       // Remember the agent's model for next time; a failure to save is not worth stopping for.
       const chosen = model.trim();
@@ -370,14 +480,19 @@ export function NewSessionDialog({
           defaultModel: { ...remembered, [harness.id]: chosen },
         }).catch(() => {});
       onClose();
-      navigate(
-        `/machines/${encodeURIComponent(hostId)}/sessions/${sessionId}`,
-      );
+      navigate(`/machines/${encodeURIComponent(hostId)}/sessions/${sessionId}`);
     } catch (e) {
-      setError(refusal(e) || "The session could not be started.");
+      // The machine said no: nothing was started, so the next Create may differ.
+      if (e instanceof RpcError) pending();
+      setError(failure(e));
       setBusy(false);
     }
   };
+  const failure = (e: unknown) =>
+    (refusal(e) || "The session could not be started.") +
+    (unanswered.current
+      ? " It may have started anyway: Create asks again with the same settings."
+      : "");
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -397,228 +512,316 @@ export function NewSessionDialog({
             <DialogTitle>New session</DialogTitle>
           </DialogHeader>
           <DialogBody className="space-y-3 p-0">
-            {machines?.length === 0 && (
-              <div className="px-4 pt-3">
-                <Callout tone="info">
-                  You have no machines yet. Add one from the Machines page.
-                </Callout>
-              </div>
-            )}
-            <div className="divide-y divide-border border-b border-border">
-              <Row label="Machine">
-                {machines === null ? (
-                  <span className="text-muted-foreground">Finding…</span>
-                ) : (machines.filter((m) => m.online).length ?? 0) > 1 ? (
-                  <Pick
-                    label="Machine"
-                    value={hostId ?? ""}
-                    onChange={setHostId}
-                    options={machines
-                      .filter((m) => m.online)
-                      .map((m) => [m.hostId, m.label])}
-                  />
-                ) : (
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium">
-                      {machines.find((m) => m.hostId === hostId)?.label ?? "—"}
-                    </span>
-                    {hostId && (
-                      <span className="size-1.5 shrink-0 rounded-full bg-success" />
-                    )}
-                  </span>
-                )}
-              </Row>
-              <Row label="Agent">
-                <div
-                  className="flex min-w-0 rounded-lg border border-border p-0.5"
-                  role="radiogroup"
-                  aria-label="Agent"
-                >
-                  {harnesses.map((h) => (
-                    <button
-                      key={h.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={h.id === harness.id}
-                      disabled={!info || !h.installed || !h.supported}
-                      title={!info ? undefined : h.installed ? h.version : "Not installed on this machine"}
-                      onClick={() => {
-                        setHarnessId(h.id);
-                        // Keep the chosen mode where the other agent has it.
-                        if (!h.modes.some((m) => m.id === modeId))
-                          setModeId(getPreferences().defaultMode);
-                      }}
-                      className={cn(
-                        "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                        h.id === harness.id && info
-                          ? "bg-elevated font-medium text-foreground"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <HarnessIcon
-                        harness={h.id}
-                        size="xs"
-                        className="size-4 rounded-none bg-transparent"
-                      />
-                      <span className="truncate">{h.name}</span>
-                      <span className="hidden font-mono text-[10.5px] text-faint-foreground sm:inline">
-                        {info && h.installed ? h.version : ""}
-                      </span>
-                    </button>
-                  ))}
+            <fieldset disabled={unresolved} className="contents">
+              {machines?.length === 0 && (
+                <div className="px-4 pt-3">
+                  <Callout tone="info">
+                    You have no machines yet. Add one from the Machines page.
+                  </Callout>
                 </div>
-              </Row>
-              <Row label="Permissions" hint={mode?.hint}>
-                <Pick
-                  label="Permissions"
-                  value={mode?.id ?? ""}
-                  onChange={setModeId}
-                  danger={mode?.yolo}
-                  disabled={harness.modes.length === 0}
-                  options={harness.modes.map((m) => [m.id, m.label])}
-                />
-              </Row>
-              <Row label="Folder">
-                <button
-                  type="button"
-                  disabled={!conn}
-                  onClick={() => setBrowsing(true)}
-                  aria-label="Folder"
-                  className="flex min-w-0 cursor-pointer items-center gap-1 text-right disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span className="min-w-0 truncate font-mono text-xs">
-                    {conn
-                      ? tilde(folder, home) || "Choose"
-                      : hostId
-                        ? "Connecting…"
-                        : "—"}
-                  </span>
-                  <ChevronRight className="size-3.5 shrink-0 text-faint-foreground" />
-                </button>
-              </Row>
-              {repoHere && (
-                <Row
-                  label="New worktree"
-                  hint={
-                    useWorktree
-                      ? `Starts in ${cwd ? tilde(cwd, home) : "—"}`
-                      : repoHere.current
-                        ? `On ${repoHere.current}`
-                        : undefined
-                  }
-                >
+              )}
+              <div className="divide-y divide-border border-b border-border">
+                <Row label="Machine">
+                  {machines === null ? (
+                    <span className="text-muted-foreground">Finding…</span>
+                  ) : (machines.filter((m) => m.online).length ?? 0) > 1 ? (
+                    <Pick
+                      label="Machine"
+                      value={hostId ?? ""}
+                      onChange={setHostId}
+                      options={machines
+                        .filter((m) => m.online)
+                        .map((m) => [m.hostId, m.label])}
+                    />
+                  ) : (
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate font-medium">
+                        {machines.find((m) => m.hostId === hostId)?.label ?? "—"}
+                      </span>
+                      {hostId && (
+                        <span className="size-1.5 shrink-0 rounded-full bg-success" />
+                      )}
+                    </span>
+                  )}
+                </Row>
+                <Row label="Agent">
+                  <div
+                    className="flex min-w-0 rounded-lg border border-border p-0.5"
+                    role="radiogroup"
+                    aria-label="Agent"
+                  >
+                    {harnesses.map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={h.id === harness.id}
+                        disabled={!info || !h.installed || !h.supported}
+                        title={
+                          !info
+                            ? undefined
+                            : h.installed
+                              ? h.version
+                              : "Not installed on this machine"
+                        }
+                        onClick={() => {
+                          setHarnessId(h.id);
+                          // Keep the chosen mode where the other agent has it.
+                          if (!h.modes.some((m) => m.id === modeId))
+                            setModeId(getPreferences().defaultMode);
+                        }}
+                        className={cn(
+                          "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                          h.id === harness.id && info
+                            ? "bg-elevated font-medium text-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <HarnessIcon
+                          harness={h.id}
+                          size="xs"
+                          className="size-4 rounded-none bg-transparent"
+                        />
+                        <span className="truncate">{h.name}</span>
+                        <span className="hidden font-mono text-[10.5px] text-faint-foreground sm:inline">
+                          {info && h.installed ? h.version : ""}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+                <Row label="Permissions" hint={mode?.hint}>
+                  <Pick
+                    label="Permissions"
+                    value={mode?.id ?? ""}
+                    onChange={setModeId}
+                    danger={mode?.yolo}
+                    disabled={harness.modes.length === 0}
+                    options={harness.modes.map((m) => [m.id, m.label])}
+                  />
+                </Row>
+                <Row label="Folder">
                   <button
                     type="button"
-                    role="switch"
-                    aria-label="Work in a new worktree"
-                    aria-checked={useWorktree}
-                    onClick={() => setUseWorktree((v) => !v)}
-                    className={cn(
-                      "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
-                      useWorktree ? "bg-accent" : "bg-border-strong",
-                    )}
+                    disabled={!conn}
+                    onClick={() => setBrowsing(true)}
+                    aria-label="Folder"
+                    className="flex min-w-0 cursor-pointer items-center gap-1 text-right disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <span
-                      className={cn(
-                        "absolute top-0.5 size-3.5 rounded-full bg-card transition-all",
-                        useWorktree ? "left-4" : "left-0.5",
-                      )}
-                    />
+                    <span className="min-w-0 truncate font-mono text-xs">
+                      {conn
+                        ? tilde(folder, home) || "Choose"
+                        : hostId
+                          ? "Connecting…"
+                          : "—"}
+                    </span>
+                    <ChevronRight className="size-3.5 shrink-0 text-faint-foreground" />
                   </button>
                 </Row>
-              )}
-              {repoHere && useWorktree && (
-                <>
+                {repoHere && (
                   <Row
-                    label="New branch"
+                    label="New worktree"
                     hint={
-                      branchError ? (
-                        <span className="text-danger">
-                          That is not a branch name git would take.
-                        </span>
-                      ) : undefined
+                      useWorktree
+                        ? `Starts in ${cwd ? tilde(cwd, home) : "—"}`
+                        : repoHere.current
+                          ? `On ${repoHere.current}`
+                          : undefined
                     }
                   >
-                    <input
-                      aria-label="New branch"
-                      className={plain + " font-mono text-xs"}
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      value={branch}
-                      onChange={(e) => setWorktreeName(e.target.value)}
-                    />
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Work in a new worktree"
+                      aria-checked={useWorktree}
+                      onClick={() => setUseWorktree((v) => !v)}
+                      className={cn(
+                        "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
+                        useWorktree ? "bg-accent" : "bg-border-strong",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-0.5 size-3.5 rounded-full bg-card transition-all",
+                          useWorktree ? "left-4" : "left-0.5",
+                        )}
+                      />
+                    </button>
                   </Row>
-                  <Row label="From branch">
-                    <Pick
-                      label="From branch"
-                      mono
-                      value={sourceBranch}
-                      onChange={setSource}
-                      options={(repoHere.branches.length
-                        ? repoHere.branches
-                        : [sourceBranch]
-                      )
-                        .filter(Boolean)
-                        .map((b) => [b, b])}
-                    />
-                  </Row>
-                </>
-              )}
-              <Row label="Model">
-                {modelList === "failed" ? (
-                  <input
-                    aria-label="Model"
-                    placeholder="Default"
-                    className={plain + " font-mono text-xs"}
-                    autoCapitalize="off"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                  />
-                ) : (
-                  <Pick
-                    label="Model"
-                    value={model}
-                    onChange={setModel}
-                    disabled={!modelList}
-                    options={[
-                      ["", "Default"],
-                      ...(modelList ?? []).map(
-                        (m) => [m.id, m.label] as [string, string],
-                      ),
-                    ]}
-                  />
                 )}
-              </Row>
-              <Row label="Name">
-                <input
-                  aria-label="Name"
-                  placeholder="Optional"
-                  className={plain}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </Row>
-            </div>
-            <div className="px-4 pb-3">
-              {here?.error && (
-                <Callout tone="danger" className="mb-3">
-                  {here.error}
-                </Callout>
-              )}
-              <textarea
-                aria-label="First prompt"
-                placeholder="First prompt"
-                rows={3}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                className="w-full resize-y rounded-lg border border-border bg-elevated px-2.5 py-2 text-[13px] leading-5 outline-none transition-[border-color,box-shadow] placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"
-              />
-              {error && (
-                <Callout tone="danger" className="mt-3">
-                  {error}
-                </Callout>
-              )}
-            </div>
+                {repoHere && useWorktree && (
+                  <>
+                    <Row
+                      label="New branch"
+                      hint={
+                        branchError ? (
+                          <span className="text-danger">
+                            That is not a branch name git would take.
+                          </span>
+                        ) : undefined
+                      }
+                    >
+                      <input
+                        aria-label="New branch"
+                        className={plain + " font-mono text-xs"}
+                        spellCheck={false}
+                        autoCapitalize="off"
+                        value={branch}
+                        onChange={(e) => setWorktreeName(e.target.value)}
+                      />
+                    </Row>
+                    <Row label="From branch">
+                      <Pick
+                        label="From branch"
+                        mono
+                        value={sourceBranch}
+                        onChange={setSource}
+                        options={(repoHere.branches.length
+                          ? repoHere.branches
+                          : [sourceBranch]
+                        )
+                          .filter(Boolean)
+                          .map((b) => [b, b])}
+                      />
+                    </Row>
+                  </>
+                )}
+                <Row label="Model">
+                  {modelList === "failed" ? (
+                    <input
+                      aria-label="Model"
+                      placeholder="Default"
+                      className={plain + " font-mono text-xs"}
+                      autoCapitalize="off"
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                    />
+                  ) : (
+                    <Pick
+                      label="Model"
+                      value={model}
+                      onChange={setModel}
+                      disabled={!modelList}
+                      options={[
+                        ["", "Default"],
+                        ...(modelList ?? []).map(
+                          (m) => [m.id, m.label] as [string, string],
+                        ),
+                      ]}
+                    />
+                  )}
+                </Row>
+                <Row label="Name">
+                  <input
+                    aria-label="Name"
+                    placeholder="Optional"
+                    className={plain}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </Row>
+              </div>
+              <div className="px-4 pb-3">
+                {here?.error && (
+                  <Callout tone="danger" className="mb-3">
+                    {here.error}
+                  </Callout>
+                )}
+                {attachments.length > 0 && (
+                  <ul
+                    className="mb-1.5 flex flex-wrap gap-1.5 px-0.5"
+                    aria-label="Attached images"
+                  >
+                    {attachments.map((a) => (
+                      <li key={a.id} className="group relative">
+                        <img
+                          src={a.url}
+                          alt={a.name}
+                          title={a.error ?? a.name}
+                          className={cn(
+                            "size-11 rounded-md border border-border object-cover shadow-sm",
+                            !a.path && !a.error && "opacity-50",
+                            a.error && "border-danger opacity-40",
+                          )}
+                        />
+                        {!a.path && !a.error && (
+                          <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin" />
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${a.name}`}
+                          disabled={busy}
+                          onClick={() => unattach(new Set([a.id]))}
+                          className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+                        >
+                          <X className="size-2.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div
+                  className="relative"
+                  onDragOver={(e) =>
+                    e.dataTransfer.types.includes("Files") && e.preventDefault()
+                  }
+                  onDrop={(e) => {
+                    const files = imagesIn(e.dataTransfer.files);
+                    if (!files.length) return;
+                    e.preventDefault();
+                    attach(files);
+                  }}
+                >
+                  <textarea
+                    aria-label="First prompt"
+                    placeholder="First prompt"
+                    rows={3}
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    onPaste={(e) => {
+                      const files = imagesIn(e.clipboardData.files);
+                      if (!files.length) return;
+                      e.preventDefault();
+                      attach(files);
+                    }}
+                    className="block w-full resize-y rounded-lg border border-border bg-elevated py-2 pl-2.5 pr-9 text-[13px] leading-5 outline-none transition-[border-color,box-shadow] placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"
+                  />
+                  <input
+                    ref={picker}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      attach(imagesIn(e.target.files));
+                      e.target.value = "";
+                    }}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="iconSm"
+                    className="absolute right-1 top-1"
+                    aria-label="Attach an image"
+                    title="Attach an image"
+                    disabled={!conn || !home || busy}
+                    onClick={() => picker.current?.click()}
+                  >
+                    <ImagePlus />
+                  </Button>
+                </div>
+                {unsent && (
+                  <p className="mt-1.5 text-xs text-danger">
+                    An image could not be sent to the machine. Remove it to
+                    start.
+                  </p>
+                )}
+                {error && (
+                  <Callout tone="danger" className="mt-3">
+                    {error}
+                  </Callout>
+                )}
+              </div>
+            </fieldset>
           </DialogBody>
           {browsing && conn && (
             <FolderPanel
