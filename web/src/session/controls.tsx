@@ -861,6 +861,9 @@ export function RequestControl({
     })),
   )
   const [sent, setSent] = useState(false)
+  // Form fields changed by hand: one cleared is sent empty, not left out.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  const touch = (q: Question) => !touched.has(q.id) && setTouched(new Set(touched).add(q.id))
   const [tab, setTab] = useState(0)
   const onKey = useRef<(e: KeyboardEvent) => boolean>(() => false)
   onKey.current = () => false
@@ -933,10 +936,21 @@ export function RequestControl({
   const qs = r.questions
   const tabbed = isQuestion && qs.length > 1
   const valueOf = (q: Question, p = picked, t = typed): string[] => {
-    // A form's text goes to the tool server as typed; a question's reply is tidied.
-    const raw = t[q.id] ?? ''
-    const text = raw.trim() ? (isForm ? raw : raw.trim()) : ''
+    const text = (t[q.id] ?? '').trim()
     return q.multi ? [...(p[q.id] ?? []), ...(text ? [text] : [])] : text ? [text] : (p[q.id] ?? [])
+  }
+  // A form field's answer, or undefined to leave it out. A field is either choices or typed (the
+  // adapter never mixes them). Once filled in, by its default or by hand, an empty value is still
+  // an answer: none chosen, or empty text, which the tool server may want. Text goes as typed.
+  const formAnswer = (q: Question, p = picked, t = typed, by = touched): string[] | undefined => {
+    const set = by.has(q.id) || q.default !== undefined
+    if (!q.freeText) {
+      const v = p[q.id] ?? []
+      return v.length || (q.multi && (set || !q.optional)) ? v : undefined
+    }
+    const raw = t[q.id] ?? ''
+    if (q.input) return raw.trim() ? [raw.trim()] : undefined
+    return raw !== '' || set ? [raw] : undefined
   }
   // A typed answer that must be a number and is not one would be dropped by the machine.
   const misfit = (q: Question) => {
@@ -945,17 +959,16 @@ export function RequestControl({
     if (q.input === 'integer') return !/^[+-]?\d+$/.test(text) || BigInt(text) > 2n ** 63n - 1n || BigInt(text) < -(2n ** 63n)
     return !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text) || !Number.isFinite(Number(text))
   }
-  // A required choice of any number may be left with none chosen: that is still an answer.
-  const noneIsAnAnswer = (q: Question) => isForm && !q.optional && q.multi && !q.freeText
-  const complete = !asks || qs.every((q) => (q.optional || noneIsAnAnswer(q) || valueOf(q).length > 0) && !misfit(q))
+  const complete = isForm
+    ? qs.every((q) => (q.optional || formAnswer(q) !== undefined) && !misfit(q))
+    : !isQuestion || qs.every((q) => valueOf(q).length > 0)
   const canAccept = complete && (!isURLRequest || (!!webLink && opened))
   const click = (decision: string, p = picked, t = typed) => {
     if (isURLRequest && decision === 'accept' && !canAccept) return
     setSent(true)
-    // Only what was answered is sent: a form field left empty is left out.
     const answers = Object.fromEntries(qs.flatMap((q) => {
-      const v = valueOf(q, p, t)
-      return v.length > 0 || noneIsAnAnswer(q) ? [[q.id, v]] : []
+      const v = isForm ? formAnswer(q, p, t) : valueOf(q, p, t)
+      return v ? [[q.id, v]] : []
     }))
     const done = onAnswer(asks && decision === 'accept' ? { decision, answers } : { decision })
     // Refused or never delivered: the choice is offered again. Taken, the request's own update
@@ -965,6 +978,7 @@ export function RequestControl({
     }, () => setSent(false))
   }
   const choose = (q: Question, label: string) => {
+    touch(q)
     const had = picked[q.id] ?? []
     if (q.multi) return setPicked({ ...picked, [q.id]: had.includes(label) ? had.filter((l) => l !== label) : [...had, label] })
     // In a form a second press takes the pick back, so a field that is not required can be left empty.
@@ -1149,6 +1163,7 @@ export function RequestControl({
                   disabled={!canSteer || sent}
                   value={typed[q.id] ?? ''}
                   onChange={(e) => {
+                    touch(q)
                     setTyped({ ...typed, [q.id]: e.target.value })
                     if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
                   }}

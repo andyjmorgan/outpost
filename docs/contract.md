@@ -211,7 +211,8 @@ Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
 - `questions` carry what a `question` asks and the fields of a Codex MCP form `elicitation`. An
   answer is `answers: { [question.id]: string[] }`: option labels, or the typed text. Every question
   needs an answer unless `optional` (a form field the server does not require; leave it out of
-  `answers`; a multi-choice field sent as `[]` means none chosen). `default` is what the field starts as, in the same terms; `input` says a typed
+  `answers`; `[]` for a multi-choice field means none chosen, `[""]` for a text field means empty
+  text). `default` is what the field starts as, in the same terms; `input` says a typed
   answer must be a number or a whole number. The adapter turns labels back into the values the
   form asked for.
 - A `detail` bigger than 256 KiB is stored as `{ omitted: true, bytes }`.
