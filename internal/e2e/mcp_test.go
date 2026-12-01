@@ -178,7 +178,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	// Read-only: every steering tool says so plainly.
 	for name, args := range map[string]any{"session_send": send, "agent_create": input, "agent_wake": wakeInput,
 		"session_complete": map[string]string{"machine": r.hostID, "session": "navi"},
-		"agent_schedule": mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
+		"agent_schedule":   mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
 		if msg := toolError(t, r.ctx, cs, name, args); msg != mcpserver.ErrReadOnly.Error() {
 			t.Fatalf("%s read-only: %q", name, msg)
 		}
