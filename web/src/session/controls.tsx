@@ -402,8 +402,8 @@ const ROW_TONE = {
  * A unified diff drawn as lines: old and new line numbers in the gutter, an edge marking what was
  * added or removed, and the words that changed within an edited line.
  */
-export function Diff({ text, className }: { text: string; className?: string }) {
-  const rows = useMemo(() => parseDiff(text), [text])
+export function Diff({ text, whole, className }: { text: string; whole?: boolean; className?: string }) {
+  const rows = useMemo(() => parseDiff(text, whole), [text, whole])
   const digits = rows.reduce((d, r) => (r.kind === 'context' || r.kind === 'added' || r.kind === 'removed' ? Math.max(d, String(r.old ?? '').length, String(r.new ?? '').length) : d), 0)
   const gutter = digits > 0
   const num = (n: number | undefined) => (
@@ -570,7 +570,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
                   {c.path}
                 </p>
               )}
-              {c.diff ? <Diff text={c.diff.replace(/\n$/, '')} /> : item.status === 'completed' && <p className="text-xs text-faint-foreground">No diff was recorded.</p>}
+              {c.diff ? <Diff text={c.diff.replace(/\n$/, '')} whole={c.kind === 'add'} /> : item.status === 'completed' && <p className="text-xs text-faint-foreground">No diff was recorded.</p>}
             </div>
           ))}
           {b.error && <p className="whitespace-pre-wrap text-xs text-danger">{str(b.error)}</p>}

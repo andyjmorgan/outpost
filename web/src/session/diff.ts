@@ -22,8 +22,13 @@ export type DiffRow = { kind: 'hunk'; line?: number; context: string } | DiffLin
 // Lines git writes about a file before its hunks; they say nothing the panel does not already show.
 const HEADER = /^(diff --git |index |--- |\+\+\+ )/
 
-/** Reads a unified diff (whole, or one file's hunks, or a tool's patch with no headers). */
-export function parseDiff(text: string): DiffRow[] {
+/**
+ * Reads a unified diff (whole, or one file's hunks). Text with no hunk in it is not a patch (a
+ * tool may send a new file's contents instead) and is kept line for line as written: as added
+ * lines when it is `whole` a new file's contents.
+ */
+export function parseDiff(text: string, whole = false): DiffRow[] {
+  if (!/^(@@|diff --git )/m.test(text)) return text.split('\n').map((line) => ({ kind: whole ? 'added' : 'context', text: line }))
   const rows: DiffRow[] = []
   // Inside a hunk: the lines still owed to each side, or null where the header gave no counts.
   let oldLeft: number | null = 0

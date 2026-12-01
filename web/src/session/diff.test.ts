@@ -28,6 +28,12 @@ describe('parseDiff', () => {
     ])
   })
 
+  it('keeps text that is not a patch as written', () => {
+    const text = 'index = 1\n\n  -x\n+y'
+    expect(parseDiff(text).map((r) => ('text' in r ? r.text : ''))).toEqual(['index = 1', '', '  -x', '+y'])
+    expect(parseDiff(text, true).every((r) => r.kind === 'added')).toBe(true)
+  })
+
   it('marks the words an edited line changed', () => {
     const rows = parseDiff(['@@ -1 +1 @@', '-  return email?.slice(0, 1)', '+  return email?.trim().at(0)'].join('\n'))
     const changed = (i: number) => ('segments' in rows[i] ? rows[i].segments ?? [] : []).filter((s) => s.changed).map((s) => s.text)

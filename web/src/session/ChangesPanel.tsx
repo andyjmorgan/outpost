@@ -42,7 +42,9 @@ function useRead<T>(load: (() => Promise<T>) | undefined, on: boolean, version: 
 function FileRow({ file, load, readFile, version, shown = true }: { file: ChangedFile; load: () => Promise<string>; readFile?: () => Promise<FileText>; version: unknown; shown?: boolean }) {
   const [open, setOpen] = useState(false)
   // A file git does not track yet has no diff to show: it opens on what it holds.
-  const [view, setView] = useState<'changes' | 'file'>(readFile && file.kind === 'untracked' ? 'file' : 'changes')
+  const [chosen, setView] = useState<'changes' | 'file'>(readFile && file.kind === 'untracked' ? 'file' : 'changes')
+  // A file that is gone (deleted since it was opened) has only its changes to show.
+  const view = readFile ? chosen : 'changes'
   // Out of sight (another tab, a folded pane) nothing is read; it is read again on coming back,
   // and whenever the folder is read again. What is shown stays until the new read arrives.
   const diff = useRead(load, open && shown && view === 'changes', version, (e) => e.message)
