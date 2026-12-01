@@ -75,6 +75,32 @@ function harnessesOf(info: HostInfo | null): Harness[] {
 }
 
 const WORKTREES_DIR = ".claude/worktrees";
+
+const RECENT_FOLDERS = 5;
+
+/** The folders sessions worked in on the machine, newest first. The machine keeps the list
+ *  (sessions.folders); a machine from before it has only its legacy list to go by. */
+async function recentFolders(conn: HostConnection, info: HostInfo): Promise<string[]> {
+  if (info.host.capabilities?.includes("sessions.folders")) {
+    const { folders } = await conn.call<{ folders: { path: string }[] }>(
+      "sessions.folders",
+      { limit: RECENT_FOLDERS },
+    );
+    return folders.map((f) => f.path);
+  }
+  const { sessions } = await conn.call<{
+    sessions: { cwd?: string; updatedAt?: string }[];
+  }>("claude.sessions.list");
+  const seen = new Set<string>();
+  return [...sessions]
+    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+    .map((s) => s.cwd)
+    .filter(
+      (c): c is string =>
+        !!c && !c.includes(`/${WORKTREES_DIR}/`) && !seen.has(c) && !!seen.add(c),
+    )
+    .slice(0, RECENT_FOLDERS);
+}
 const worktreePath = (repo: string, branch: string) =>
   `${repo.replace(/\/+$/, "")}/${WORKTREES_DIR}/${branch.replace(/\/+$/, "").split("/").pop() || branch}`;
 const validBranch = (n: string) =>
@@ -272,22 +298,9 @@ export function NewSessionDialog({
         // A start that may have happened keeps its note until it is settled.
         if (!unanswered.current) setError(null);
         setPath((p) => p || (lastFolder(hostId) ?? info.host.home ?? "/"));
-        const { sessions } = await conn.call<{
-          sessions: { cwd?: string; updatedAt?: string }[];
-        }>("claude.sessions.list");
+        const folders = await recentFolders(conn, info).catch(() => []);
         if (!live) return;
-        const seen = new Set<string>();
-        const folders = [...sessions]
-          .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
-          .map((s) => s.cwd)
-          .filter(
-            (c): c is string =>
-              !!c &&
-              !c.includes(`/${WORKTREES_DIR}/`) &&
-              !seen.has(c) &&
-              !!seen.add(c),
-          );
-        setRecent(folders.slice(0, 5));
+        setRecent(folders);
       } catch (e) {
         if (live) setLink({ hostId, error: explain(reasonOf(e)) });
       }

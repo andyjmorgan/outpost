@@ -252,6 +252,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | Call | Purpose |
 |---|---|
 | `sessions.watch` | The home screen. Takes no parameters and always answers with every session: `{ sub, seq, sessions }`. Changes follow as `sessions.events` notifications (`session.updated` / `session.removed`). No message bodies. |
+| `sessions.folders { limit? }` | `{ folders: [{ path, lastUsed }] }`: the folders sessions have worked in, most recently used first, each once (10 by default, 50 at most). The machine keeps it from its session store: a session in a worktree of its own counts as its repository, named agents are left out, and the legacy registry's folders count too. The New session dialog's recent folders. |
 | `session.subscribe { sessionId, after? }` | Answers `{ sub, mode: 'snapshot', snapshot }` or `{ sub, mode: 'replay', events }`. Live events follow as `session.events` notifications. |
 | `session.page { sessionId, before, limit? }` | Older items: those with an `ordinal` below `before` (more than 0), with their turns and requests: `{ items, turns, requests, hasMore }`. |
 | `subscription.cancel { sub }` | Ends a subscription opened on this connection. |

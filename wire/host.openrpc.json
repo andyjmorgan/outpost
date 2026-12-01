@@ -598,6 +598,16 @@
       "errors": [{ "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "sessions.folders",
+      "summary": "The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": false, "schema": { "$ref": "#/components/schemas/SessionsFoldersParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionsFoldersResult" } },
+      "errors": [{ "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "session.subscribe",
       "summary": "One session: a snapshot (newest window) or, when the gap since after is small (under 128 events and 1 MiB, within the retained tail), a replay of the events since. Live events follow as session.events; drop any seq already held.",
       "x-direction": "plane",
@@ -1704,6 +1714,27 @@
           "status": { "type": "string" }
         },
         "required": ["sessionId", "lastOffset", "status"],
+        "additionalProperties": false
+      },
+      "SessionsFoldersParams": {
+        "type": "object",
+        "properties": { "limit": { "type": "integer", "minimum": 0, "description": "Most folders to return; 0 or absent for 10, at most 50." } },
+        "additionalProperties": false
+      },
+      "SessionsFoldersResult": {
+        "type": "object",
+        "properties": { "folders": { "type": "array", "items": { "$ref": "#/components/schemas/FolderUse" } } },
+        "required": ["folders"],
+        "additionalProperties": false
+      },
+      "FolderUse": {
+        "type": "object",
+        "description": "A folder sessions have worked in, and when one last did.",
+        "properties": {
+          "path": { "type": "string", "description": "Absolute path; a repository's main folder for a session in a worktree of its own." },
+          "lastUsed": { "type": "string", "format": "date-time" }
+        },
+        "required": ["path", "lastUsed"],
         "additionalProperties": false
       },
       "ClaudeSessionsResult": {

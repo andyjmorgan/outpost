@@ -241,6 +241,9 @@ func (a *Agent) startSessions(opts Options, f fence.Fence) {
 	svc.HomeMachine = opts.DeviceID
 	svc.MCPURL = opts.MCPURL
 	svc.Folder = session.FolderCheck(&f)
+	if legacy := a.Sessions; legacy != nil {
+		svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
+	}
 	registerDefinitions(a.Router, dir, opts.StablePromptURL, opts.Home, svc)
 	if a.git != nil {
 		svc.Worktree = a.git.NewWorktree

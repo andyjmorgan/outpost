@@ -51,6 +51,7 @@ type subscription struct {
 func (s *Service) Register(r *rpc.Router) {
 	s.registerWake(r)
 	s.registerSchedules(r)
+	s.registerFolders(r)
 	subs := &subscriptions{subs: map[string]subscription{}}
 	if s.Prepare != nil {
 		r.Handle("session.worktreeDraft", rpc.Typed(func(c *rpc.Call, p *struct {
