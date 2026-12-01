@@ -1,0 +1,55 @@
+package peer
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+)
+
+// Of two changes, the later one asked wins, even when the earlier one finishes last; and the
+// same setting again changes nothing.
+func TestTheLaterMCPChangeWins(t *testing.T) {
+	key, _ := sc.GenerateKeypair()
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("account") != "alice" {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"publicKey": hex.EncodeToString(key.Public)})
+	}))
+	defer svc.Close()
+	tb := &Table{Store: &Store{}, Owner: "alice", MCPURL: svc.URL + "/mcp"}
+	ctx := context.Background()
+	if err := tb.setMCP(ctx, 2, MCPSetting{}, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tb.setMCP(ctx, 1, MCPSetting{Enabled: true, Steer: true}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if st := tb.mcpState(); st.Enabled {
+		t.Fatalf("an overtaken change was applied: %+v", st)
+	}
+	if err := tb.setMCP(ctx, 3, MCPSetting{Enabled: true}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if st := tb.mcpState(); !st.Enabled || st.Steer || st.ClientID != sc.ClientID(key.Public) {
+		t.Fatalf("after turning on: %+v", st)
+	}
+	before := tb.Store.Lookup(sc.ClientID(key.Public)).AddedAt
+	if _, gone, err := tb.Store.SetMCP(key.Public, MCPName, []string{ScopeView}, "c"); err != nil || len(gone) != 0 {
+		t.Fatalf("the same setting again: %v %v", gone, err)
+	}
+	if !tb.Store.Lookup(sc.ClientID(key.Public)).AddedAt.Equal(before) {
+		t.Fatal("the same setting replaced the record")
+	}
+	// The account named is the machine's owner, never another.
+	tb.Owner = "mallory"
+	if err := tb.setMCP(ctx, 4, MCPSetting{Enabled: true}, "a"); err == nil {
+		t.Fatal("a key was fetched for another account")
+	}
+}

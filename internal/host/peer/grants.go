@@ -97,22 +97,36 @@ func (p *Peer) grants(msg *wire.Message) {
 			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "invalid MCP setting"))
 			return
 		}
-		if err := t.setMCP(p.ctx, in, rec.ClientID); err != nil {
-			code := codeInternal
-			if errors.Is(err, errBrowserGrant) {
-				code = codeInvalidParams
+		// Fetching the key takes a network call: not on this channel's receive loop. The order
+		// is taken here, so of two changes the later one asked always wins.
+		seq := t.mcpSeq.Add(1)
+		go func() {
+			if err := t.setMCP(p.ctx, seq, in, rec.ClientID); err != nil {
+				code := codeInternal
+				if errors.Is(err, errBrowserGrant) {
+					code = codeInvalidParams
+				}
+				p.ep.Answer(msg, nil, wire.Errorf(code, "%s", err.Error()))
+				return
 			}
-			p.ep.Answer(msg, nil, wire.Errorf(code, "%s", err.Error()))
-			return
-		}
-		p.ep.Answer(msg, t.mcpState(), nil)
+			p.ep.Answer(msg, t.mcpState(), nil)
+		}()
 	}
 }
 
 // setMCP applies the setting. Turning MCP on fetches the owner's MCP public key from this
 // machine's own configured Outpost MCP service, over TLS: neither the browser nor the relay
 // supplies the key, so neither can slip in one of its own.
-func (t *Table) setMCP(ctx context.Context, in MCPSetting, by string) error {
+//
+// Changes apply one at a time, and one overtaken by a later change (from this browser or another)
+// is dropped: it answers with the state the later one left.
+func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string) error {
+	t.mcpMu.Lock()
+	defer t.mcpMu.Unlock()
+	if seq < t.mcpApplied {
+		return nil
+	}
+	t.mcpApplied = seq
 	var gone []string
 	if !in.Enabled {
 		var err error

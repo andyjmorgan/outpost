@@ -64,6 +64,11 @@ type Table struct {
 	Info func() any
 	Logf func(format string, args ...any)
 
+	// mcp.set: the order changes were asked in, and the last one applied.
+	mcpSeq     atomic.Uint64
+	mcpMu      sync.Mutex
+	mcpApplied uint64
+
 	mu     sync.Mutex
 	send   func([]byte) error
 	cancel context.CancelFunc

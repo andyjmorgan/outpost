@@ -98,6 +98,8 @@ export async function savePreferences(patch: Partial<Preferences>): Promise<void
   } catch (e) {
     set(before)
     throw e
+  } finally {
+    changes++ // a read that overlapped the save may hold what it replaced
   }
 }
 
