@@ -208,6 +208,9 @@ func TestRemovingADeviceDropsItsSocket(t *testing.T) {
 	if code, _ := h.do("DELETE", "/api/v1/devices/box1", "web:alice", ""); code != 204 {
 		t.Fatalf("remove: %d", code)
 	}
+	if code := h.client(h.ticket("web:alice"), "box1"); code != 404 {
+		t.Fatalf("a browser reaching the removed machine: %d", code)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _, err := ws.Read(ctx)

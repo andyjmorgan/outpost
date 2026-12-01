@@ -247,7 +247,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		ws.Close(websocket.StatusTryAgainLater, "storage error")
 		return
 	case dev == nil || dev.Owner != owner:
-		ws.Close(closeRevoked, "device removed")
+		s.revoke(h)
 		return
 	}
 	s.logf("host %s connected", id)
@@ -287,6 +287,18 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// revoke drops a removed machine's socket. It leaves the map first: closing waits for the
+// agent's reply to the close frame, and a browser asking for the machine in that wait must
+// already find it gone.
+func (s *Server) revoke(h *hostConn) {
+	s.mu.Lock()
+	if s.hosts[h.id] == h {
+		delete(s.hosts, h.id)
+	}
+	s.mu.Unlock()
+	h.ws.Close(closeRevoked, "device removed")
 }
 
 // hostControl answers the host's own cleartext JSON-RPC: hello, ping and auth, nothing else.
