@@ -1,7 +1,9 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -100,5 +102,40 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	}
 	if asked := after.Entries[3]; after.Waiting != nil || asked.Status != "resolved" || asked.Text != "Asked permission. Run ls: ls -la\nAnswered: Deny\nWith the note: not now\n(answered through Claude (MCP), not by the person directly)" {
 		t.Fatalf("an answered request: %+v, waiting %+v", asked, after.Waiting)
+	}
+}
+
+// A client that cannot reach git asks the machine to make the session's worktree, and the
+// session starts in it on its branch.
+func TestStartOnABranchOfItsOwn(t *testing.T) {
+	r := newRig(t, false)
+	if _, err := r.cmd("", "session.start", map[string]any{"sessionId": "ses-none", "harness": "fake", "cwd": "/work", "worktree": map[string]any{"branch": "x"}}); code(err) != "unavailable" {
+		t.Fatalf("a machine that cannot make worktrees: %v", err)
+	}
+	var asked []string
+	r.svc.Worktree = func(_ context.Context, folder, branch, from string) (string, string, error) {
+		asked = append(asked, folder+"|"+branch+"|"+from)
+		if branch == "taken" {
+			return "", "", errors.New("there is already a worktree there")
+		}
+		return "/work", "/work/.claude/worktrees/" + branch, nil
+	}
+	if _, err := r.cmd("", "session.start", map[string]any{"sessionId": "ses-taken", "harness": "fake", "cwd": "/work/pkg", "worktree": map[string]any{"branch": "taken"}}); code(err) != "invalid" {
+		t.Fatalf("a worktree that cannot be made: %v", err)
+	}
+	if s, _ := r.store.Session(r.ctx, "ses-taken"); s != nil {
+		t.Fatal("a session was started without its worktree")
+	}
+	r.must(r.cmd("", "session.start", map[string]any{"sessionId": "ses-own", "harness": "fake", "cwd": "/work/pkg", "title": "Try it",
+		"worktree": map[string]any{"branch": " try-it ", "from": "main"}}))
+	s, err := r.store.Session(r.ctx, "ses-own")
+	if err != nil || s == nil {
+		t.Fatalf("the session: %v", err)
+	}
+	if s.Cwd != "/work/.claude/worktrees/try-it" || s.Git == nil || s.Git.Repo != "/work" || *s.Git.Branch != "try-it" || *s.Git.Worktree != s.Cwd {
+		t.Fatalf("started in %q with %+v", s.Cwd, s.Git)
+	}
+	if got := asked[len(asked)-1]; got != "/work/pkg|try-it|main" {
+		t.Fatalf("the machine was asked for %q", got)
 	}
 }

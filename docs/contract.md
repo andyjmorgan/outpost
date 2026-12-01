@@ -199,7 +199,7 @@ never slows the session or another device (T3).
 ```ts
 Command { id /* client UUID, the idempotency key */, sessionId?, op, args }
 
-op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, worktree?, prompt?, images? }
+op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, git?, worktree?, prompt?, images? }  // worktree: { branch, from? } has the machine make the session a worktree on a new branch of the repository cwd is in, and start it there
   | 'session.import'  { harness, nativeId }
   | 'session.rename'  { title }
   | 'session.configure' { mode?, plan?, model?, effort? }

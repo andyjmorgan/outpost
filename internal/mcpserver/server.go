@@ -353,6 +353,15 @@ func (s *Server) mcp() *mcp.Server {
 			"When waitingOn is set the session does nothing until that is answered: session_answer answers it. " +
 			"Take machineId and id from sessions_list. With steer access each step also carries what came of it (what a command printed, " +
 			"what a tool answered) and the agent's thinking is included; with view access only, it is the messages and one line per step."}, s.sessionRead)
+	mcp.AddTool(srv, &mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
+		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
+			"A folder not listed can still be used with session_start by its full path."}, s.foldersList)
+	mcp.AddTool(srv, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
+		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code or Codex) in a folder, with a first prompt. Needs steer access. " +
+			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
+			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
+			"Pass branch to give the session a git worktree of its own on a new branch, leaving the folder's checkout untouched. " +
+			"Answers with the new session; follow it with session_read."}, s.sessionStart)
 	mcp.AddTool(srv, &mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
 		Description: "Answer what a session is waiting on the user for: a request for permission, a question, or a plan to approve. Needs steer access. " +
 			"This decides for the user, on their machine: accepting lets the coding agent run the command, change the files or use the tool it asked about, " +
@@ -603,6 +612,7 @@ type hostSession struct {
 	Title   *string `json:"title"`
 	Cwd     string  `json:"cwd"`
 	Git     *struct {
+		Repo   string  `json:"repo"`
 		Branch *string `json:"branch"`
 	} `json:"git"`
 	Model          *string `json:"model"`
@@ -932,4 +942,198 @@ type SessionStopInput struct {
 
 func (s *Server) sessionStop(ctx context.Context, req *mcp.CallToolRequest, in SessionStopInput) (*mcp.CallToolResult, SessionRead, error) {
 	return s.steer(ctx, req, in.Machine, in.Session, "turn.interrupt", map[string]any{})
+}
+
+// FoldersInput is folders_list's request.
+type FoldersInput struct {
+	Machine string `json:"machine,omitempty" jsonschema:"a machine id or name; empty for every machine"`
+}
+
+// Folder is a place sessions have worked.
+type Folder struct {
+	Machine   string    `json:"machine"`
+	MachineID string    `json:"machineId"`
+	Folder    string    `json:"folder" jsonschema:"the full path: a repository's main folder when it is one"`
+	Git       bool      `json:"git" jsonschema:"it is a git repository, so a session can have a branch of its own"`
+	Agents    []string  `json:"agents" jsonschema:"the agents that have worked here: claude, codex"`
+	Sessions  int       `json:"sessions"`
+	LastUsed  time.Time `json:"lastUsed"`
+}
+
+// Folders is folders_list's answer.
+type Folders struct {
+	Folders    []Folder  `json:"folders"`
+	Skipped    []Machine `json:"skipped,omitempty"`
+	ApproveURL string    `json:"approveUrl,omitempty"`
+}
+
+func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in FoldersInput) (*mcp.CallToolResult, Folders, error) {
+	u, err := userOf(req)
+	if err != nil {
+		return nil, Folders{}, err
+	}
+	hosts, err := s.hosts(ctx, u)
+	if err != nil {
+		return nil, Folders{}, err
+	}
+	if in.Machine != "" {
+		h, err := pick(hosts, in.Machine)
+		if err != nil {
+			return nil, Folders{}, err
+		}
+		hosts = []relayHost{h}
+	}
+	type result struct {
+		folders []Folder
+		skipped *Machine
+	}
+	results := each(hosts, func(h relayHost) result {
+		ctx, cancel := context.WithTimeout(ctx, perHost)
+		defer cancel()
+		c, access, err := s.dial(ctx, u, h)
+		if c == nil {
+			m := &Machine{ID: h.ID, Name: h.Name, Online: h.Online, Access: access}
+			if err != nil {
+				m.Error = err.Error()
+			}
+			return result{skipped: m}
+		}
+		defer c.Close()
+		var res struct {
+			Sub      string        `json:"sub"`
+			Sessions []hostSession `json:"sessions"`
+		}
+		if err := c.Call(ctx, "sessions.watch", nil, &res); err != nil {
+			return result{skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
+		}
+		_ = c.Call(ctx, "subscription.cancel", map[string]string{"sub": res.Sub}, nil)
+		byPath := map[string]*Folder{}
+		for _, hs := range res.Sessions {
+			path, git := hs.Cwd, false
+			if hs.Git != nil && hs.Git.Repo != "" {
+				path, git = hs.Git.Repo, true
+			}
+			f := byPath[path]
+			if f == nil {
+				f = &Folder{Machine: h.Name, MachineID: h.ID, Folder: path, Agents: []string{}}
+				byPath[path] = f
+			}
+			f.Git = f.Git || git
+			f.Sessions++
+			if !slices.Contains(f.Agents, hs.Harness) {
+				f.Agents = append(f.Agents, hs.Harness)
+			}
+			if hs.UpdatedAt.After(f.LastUsed) {
+				f.LastUsed = hs.UpdatedAt
+			}
+		}
+		out := make([]Folder, 0, len(byPath))
+		for _, f := range byPath {
+			slices.Sort(f.Agents)
+			out = append(out, *f)
+		}
+		return result{folders: out}
+	})
+	out := Folders{Folders: []Folder{}}
+	answered := slices.ContainsFunc(results, func(r result) bool { return r.skipped == nil })
+	if !answered && slices.ContainsFunc(results, func(r result) bool { return r.skipped != nil && r.skipped.Access == AccessNeedsApproval }) {
+		if ask, err := s.approval(u, req); ask != nil || err != nil {
+			return ask, Folders{}, err
+		}
+	}
+	for _, r := range results {
+		out.Folders = append(out.Folders, r.folders...)
+		if r.skipped != nil {
+			out.Skipped = append(out.Skipped, *r.skipped)
+			if r.skipped.Access == AccessNeedsApproval && out.ApproveURL == "" {
+				key, _ := s.key(u)
+				out.ApproveURL = s.approveURL(u, key)
+			}
+		}
+	}
+	slices.SortFunc(out.Folders, func(a, b Folder) int { return b.LastUsed.Compare(a.LastUsed) })
+	return nil, out, nil
+}
+
+// SessionStartInput is session_start's request.
+type SessionStartInput struct {
+	Machine     string `json:"machine" jsonschema:"the machine id or name, from machines_list"`
+	Agent       string `json:"agent" jsonschema:"claude (Claude Code) or codex"`
+	Folder      string `json:"folder" jsonschema:"the full path of the folder to work in, such as one from folders_list"`
+	Prompt      string `json:"prompt" jsonschema:"the first message, in the user's words: what the session is to do"`
+	Name        string `json:"name,omitempty" jsonschema:"a title for the session; left out, it is named from the prompt"`
+	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access"`
+	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code only)"`
+	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; the folder must be in a git repository"`
+	From        string `json:"from,omitempty" jsonschema:"with branch: what to branch off, such as main; the folder's current commit when left out"`
+	Model       string `json:"model,omitempty" jsonschema:"a model id the agent offers; its default when left out"`
+	Effort      string `json:"effort,omitempty" jsonschema:"reasoning effort, where the model takes one: low, medium, high…"`
+}
+
+var startModes = []string{"ask", "accept-edits", "auto", "full-access"}
+
+func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in SessionStartInput) (*mcp.CallToolResult, SessionRead, error) {
+	u, err := userOf(req)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	in.Agent, in.Folder = strings.ToLower(strings.TrimSpace(in.Agent)), strings.TrimSpace(in.Folder)
+	switch {
+	case in.Machine == "":
+		return nil, SessionRead{}, errors.New("pass the machine, from machines_list")
+	case in.Agent != "claude" && in.Agent != "codex":
+		return nil, SessionRead{}, errors.New("agent is claude or codex")
+	case !strings.HasPrefix(in.Folder, "/"):
+		return nil, SessionRead{}, errors.New("folder is a full path, starting with /; folders_list shows the ones in use")
+	case strings.TrimSpace(in.Prompt) == "":
+		return nil, SessionRead{}, errors.New("a session needs a first prompt")
+	}
+	if in.Permissions == "" {
+		// Unasked, a session started from here asks before it acts: the person is not watching it.
+		in.Permissions = "ask"
+	}
+	if !slices.Contains(startModes, in.Permissions) {
+		return nil, SessionRead{}, fmt.Errorf("permissions is one of %s", strings.Join(startModes, ", "))
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // a worktree of a large repository takes a while
+	defer cancel()
+	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine)
+	if c == nil {
+		if early == nil {
+			early = &SessionRead{}
+		}
+		return ask, *early, err
+	}
+	defer c.Close()
+	id := "ses_mcp-" + hex.EncodeToString(randomBytes(12))
+	args := map[string]any{"sessionId": id, "harness": in.Agent, "cwd": in.Folder, "mode": in.Permissions, "plan": in.Plan,
+		"prompt": in.Prompt, "messageId": "msg-mcp-" + hex.EncodeToString(randomBytes(12))}
+	if in.Name = strings.TrimSpace(in.Name); in.Name != "" {
+		args["title"] = in.Name
+	}
+	if in.Model != "" {
+		args["model"] = in.Model
+	}
+	if in.Effort != "" {
+		args["effort"] = in.Effort
+	}
+	if in.Branch = strings.TrimSpace(in.Branch); in.Branch != "" {
+		args["worktree"] = map[string]string{"branch": in.Branch, "from": strings.TrimSpace(in.From)}
+	}
+	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
+	if err := c.Call(ctx, "command", cmd, nil); err != nil {
+		if strings.Contains(err.Error(), "scope") {
+			return nil, SessionRead{}, fmt.Errorf("this connection may only look at %s; starting a session needs the steer access the user did not grant", h.Name)
+		}
+		return nil, SessionRead{}, err
+	}
+	select {
+	case <-time.After(400 * time.Millisecond):
+	case <-ctx.Done():
+	}
+	out, err := s.read(ctx, c, h, id, 3)
+	if err != nil {
+		return nil, SessionRead{Session: Session{Machine: h.Name, MachineID: h.ID, ID: id}, Entries: []SessionEntry{}, Error: "started, but the session could not be read back: " + err.Error()}, nil
+	}
+	return nil, out, nil
 }

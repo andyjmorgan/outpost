@@ -33,6 +33,10 @@ type Service struct {
 	hub      *Hub
 	adapters map[string]Adapter
 	Logf     func(format string, args ...any)
+	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
+	// from, and returns the repository's main folder and the worktree's. Nil where the machine
+	// cannot: starting a session on a branch of its own is then refused.
+	Worktree func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
 
 	// lane serialises commit-then-publish, so subscribers see events in commit order.
 	lane sync.Mutex
@@ -369,6 +373,13 @@ func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
 		Prompt    string   `json:"prompt"`
 		MessageID string   `json:"messageId"`
 		Images    []string `json:"images"`
+		// Worktree asks the machine to make the session a worktree on a new branch of the
+		// repository cwd is in, and to start it there. A browser makes its own first and passes
+		// git; a client that cannot reach git asks for it here.
+		Worktree *struct {
+			Branch string `json:"branch"`
+			From   string `json:"from"`
+		} `json:"worktree"`
 	}
 	if err := json.Unmarshal(cmd.Args, &a); err != nil {
 		return 0, errf("invalid", "bad arguments")
@@ -396,6 +407,20 @@ func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
 		return 0, err
 	} else if existing != nil {
 		return 0, errf("conflict", "that session already exists")
+	}
+	if a.Worktree != nil {
+		branch := strings.TrimSpace(a.Worktree.Branch)
+		if branch == "" {
+			return 0, errf("invalid", "a worktree needs a name for its branch")
+		}
+		if s.Worktree == nil {
+			return 0, errf("unavailable", "this machine cannot make a worktree for a session")
+		}
+		repo, path, err := s.Worktree(ctx, a.Cwd, branch, strings.TrimSpace(a.Worktree.From))
+		if err != nil {
+			return 0, errf("invalid", "%s", err.Error())
+		}
+		a.Cwd, a.Git = path, &Git{Repo: repo, Branch: &branch, Worktree: &path}
 	}
 	l.loaded = true
 	now := time.Now().UTC()
