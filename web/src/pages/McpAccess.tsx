@@ -74,13 +74,16 @@ export function McpAccess() {
   useEffect(() => {
     // Only once the account's own setting is known: the defaults (off) must never be applied
     // in its place.
-    void freshPreferences().then((p) => sync(p && settingOf(p)))
+    // A change made while this read was on its way wins: the read is dropped, not applied.
+    const before = version.current
+    void freshPreferences().then((p) => { if (version.current === before) void sync(p && settingOf(p)) })
     return () => {
       version.current++
     }
   }, [sync])
 
   const change = async (want: McpSetting) => {
+    version.current++ // nothing read before this change is applied after it
     setBusy(true)
     try {
       await savePreferences({ mcp: want.enabled, mcpSteer: want.steer })
