@@ -1032,7 +1032,8 @@ for (const engine of engines) {
     const destination = page.context().waitForEvent('page')
     await openLink.click()
     const external = await destination
-    await external.getByRole('button', { name: 'Finish' }).click()
+    // Finish closes its own window, which Firefox reports as the click failing: the close is what counts.
+    await Promise.all([external.waitForEvent('close'), external.getByRole('button', { name: 'Finish' }).click().catch(() => {})])
     ok('finishing the external step leaves the elicitation pending', await confirmReturn.isEnabled() && await page.getByTestId('gallery-answer').count() === 0)
     await confirmReturn.click()
     ok('returning and confirming explicitly accepts the elicitation', (await page.getByTestId('gallery-answer').innerText()).includes('"decision":"accept"'))
