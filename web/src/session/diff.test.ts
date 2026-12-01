@@ -20,6 +20,10 @@ describe('parseDiff', () => {
     expect(rows[4]).toMatchObject({ new: 6, text: 'z' })
   })
 
+  it('reads a fragment whose headers were cut off', () => {
+    expect(parseDiff(['ext line', ' a', '-b', '+c'].join('\n')).map((r) => r.kind)).toEqual(['note', 'context', 'removed', 'added'])
+  })
+
   it('shows a patch without numbers as lines without numbers', () => {
     const rows = parseDiff(['@@', '-old', '+new'].join('\n'))
     expect(rows).toEqual([
@@ -30,7 +34,7 @@ describe('parseDiff', () => {
 
   it('keeps text that is not a patch as written', () => {
     const text = 'index = 1\n\n  -x\n+y'
-    expect(parseDiff(text).map((r) => ('text' in r ? r.text : ''))).toEqual(['index = 1', '', '  -x', '+y'])
+    expect(parseDiff(text, 'added').map((r) => ('text' in r ? r.text : ''))).toEqual(['index = 1', '', '  -x', '+y'])
     expect(parseDiff(text, 'added').every((r) => r.kind === 'added')).toBe(true)
     // A new file that holds a diff of its own is still the file's contents.
     const doc = '# Example\n\n```diff\n@@ -1 +1 @@\n-a\n+b\n```'
