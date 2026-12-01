@@ -347,7 +347,7 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 			h.ws.Close(closeUnauthorized, "token refused")
 			return false
 		}
-		res, _ := wire.NewResult(msg.ID, struct{}{})
+		res, _ := wire.NewResult(msg.ID, wire.HostAuthResult{Ok: true})
 		h.reply(res)
 	default:
 		if msg.IsRequest() {

@@ -626,3 +626,35 @@ func TestDevModeRefusesOtherOrigins(t *testing.T) {
 		t.Errorf("preferences without a JSON content type: %d", code)
 	}
 }
+
+// host.auth answers with the schema's result, ok included, for a token it takes.
+func TestHostAuthAnswersOK(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1"}`)
+	ws, _ := h.host("host:alice", "box1")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":"a1","method":"host.auth","params":{"token":"host:alice"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		typ, data, err := ws.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		var resp struct {
+			ID     string          `json:"id"`
+			Result json.RawMessage `json:"result"`
+		}
+		if json.Unmarshal(data, &resp) != nil || resp.ID != "a1" {
+			continue
+		}
+		if string(resp.Result) != `{"ok":true}` {
+			t.Fatalf("host.auth result: %s", resp.Result)
+		}
+		return
+	}
+}
