@@ -52,8 +52,9 @@ func (s *Server) changeWake(h *hostConn, msg *wire.Message) {
 	h.reply(res)
 }
 
-// Send due controls on the live heartbeat. A missed control is sent again until
-// the machine acknowledges it, including on the first heartbeat after reconnect.
+// deliverWakes sends the machine its due wakes, when it says it is ready for them and on each
+// heartbeat. A wake is sent again until the machine clears it, so one that fell due while it was
+// offline goes out once it reconnects.
 func (s *Server) deliverWakes(h *hostConn) {
 	if !h.wakesEnabled {
 		return

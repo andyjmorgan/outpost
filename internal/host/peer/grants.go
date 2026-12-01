@@ -26,7 +26,7 @@ var errBrowserGrant = errors.New("that key is a browser's, not a service's")
 
 // GrantMethods are the only routed methods a delegated key may call, on top of its scopes. The
 // view and steer scopes also cover files, git, processes and metrics for a browser; a grant
-// reaches sessions and nothing else.
+// reaches sessions, named agents, models and usage, and nothing else.
 //
 // Not session.subscribe or session.page: a session's history holds the login links its CLI
 // opened. A grant reads a session through session.recent, or session.read when it may steer;

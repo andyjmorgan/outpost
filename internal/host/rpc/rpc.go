@@ -1,4 +1,5 @@
-// Package rpc dispatches the control plane's JSON-RPC calls to typed handlers.
+// Package rpc dispatches JSON-RPC calls, from a client's encrypted channel or the relay socket,
+// to typed handlers.
 package rpc
 
 import (
@@ -67,8 +68,8 @@ type Router struct {
 // NewRouter returns an empty router.
 func NewRouter() *Router { return &Router{routes: map[string]route{}} }
 
-// Handle registers h for method. Inline handlers run on the connection's read loop, in arrival
-// order (stdin writes, resizes); the rest run concurrently.
+// Handle registers h for method. Inline handlers run one at a time in arrival order (stdin
+// writes, resizes), on the endpoint's Run loop; the rest run concurrently.
 func (r *Router) Handle(method string, h Handler, inline bool) {
 	r.routes[method] = route{h: h, inline: inline}
 }
@@ -90,7 +91,7 @@ func (r *Router) Methods() []string {
 }
 
 // Typed adapts fn to a Handler that decodes the params into P. Unknown fields are ignored, so a
-// newer control plane can add optional fields without breaking older agents; missing params
+// newer client can add optional fields without breaking older agents; missing params
 // decode as the zero P.
 func Typed[P any, R any](fn func(c *Call, p *P) (R, error)) Handler {
 	return func(c *Call) (any, error) {

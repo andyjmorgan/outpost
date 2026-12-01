@@ -31,7 +31,7 @@ const maxPreferences = 16 << 10
 var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
 	"mcp": false, "mcpSteer": false}
 
-// valid says whether a known key has a value this server understands. Keys it does not know
+// validPreference says whether a known key has a value this server understands. Keys it does not know
 // are kept as they are, so an older server or client never erases a newer one's settings.
 func validPreference(key string, v any) bool {
 	switch key {

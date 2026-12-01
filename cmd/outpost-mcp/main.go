@@ -1,5 +1,6 @@
-// Command outpost-mcp is Outpost's MCP service: claude.ai signs in through the identity
-// provider, and a trusted browser grants the sign-in a time-boxed key on chosen machines.
+// Command outpost-mcp is Outpost's MCP service: claude.ai and other MCP clients sign in through
+// the identity provider and reach the account's machines with its one Outpost MCP key, which a
+// trusted browser turns on from Preferences.
 package main
 
 import (

@@ -25,7 +25,8 @@ const (
 type Spec struct {
 	// Binary is the absolute path of outpost-host.
 	Binary string
-	// Env is passed to the service (OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR when set).
+	// Env is passed to the service (OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR and
+	// the update settings, when set).
 	Env map[string]string
 	// Home is the user's home directory.
 	Home string

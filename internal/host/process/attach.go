@@ -179,7 +179,7 @@ func (a *Attachment) inputChannel() *channel.Channel {
 }
 
 // feed writes what arrives on the input channel to the process, acknowledging each chunk once
-// written (so a child that does not read holds the control plane back). eof closes stdin.
+// written (so a child that does not read holds the client back). eof closes stdin.
 func (a *Attachment) feed(ch *channel.Channel) {
 	for {
 		data, err := ch.Read(a.ctx)
@@ -209,7 +209,7 @@ func forward(ctx context.Context, rg *ring.Ring, ch *channel.Channel, from int64
 	for {
 		data, closed, wait, err := rg.ReadAt(pos, wire.StreamChunk)
 		if err != nil {
-			// The reader fell more than the ring behind (output faster than the control plane).
+			// The reader fell more than the ring behind (output faster than the client reads it).
 			ch.Fail(wire.CodeConflict, "output lost: "+err.Error())
 			return false
 		}

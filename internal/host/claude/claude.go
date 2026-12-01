@@ -1,5 +1,5 @@
 // Package claude answers claude.spawn and claude.sessions.*: the Claude Code CLI in stream-json
-// mode as a process with stdin (the control plane speaks the SDK protocol on its channels), and
+// mode as a process with stdin (the client speaks the SDK protocol on its channels), and
 // the session registry. The host's Claude login is the identity: API keys and tokens in the
 // login environment never reach the CLI; a gateway, when given, adds only its base URL and an
 // identity header.

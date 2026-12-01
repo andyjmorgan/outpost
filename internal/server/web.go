@@ -10,9 +10,10 @@ import (
 // WebApp serves the built web client from dir: real files as they are, and index.html for
 // every other path so the client's own routes survive a reload.
 //
-// The client holds the keys that decrypt everything, so the page is locked down: scripts and
-// styles from this origin only, connections to this origin only, no framing, no
-// referrer. Sign-in navigates to the identity provider; the page never fetches from it.
+// The client holds the keys that decrypt everything, so the page is locked down: scripts from
+// this origin only (and the one inline theme script, by its hash), connections to this origin
+// only, no framing, no referrer. Sign-in navigates to the identity provider; the page never
+// fetches from it.
 func WebApp(dir string) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

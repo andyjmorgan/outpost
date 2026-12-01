@@ -35,7 +35,7 @@ type DeviceStore interface {
 	Remove(ctx context.Context, owner, id string) (bool, error)
 }
 
-// MemoryStore keeps enrolments in memory (development and tests).
+// MemoryStore keeps enrolments, wakes, preferences and shapes in memory (development and tests).
 type MemoryStore struct {
 	mu      sync.Mutex
 	devices map[string]Device

@@ -5,10 +5,10 @@
 // stop. Processes and terminals live in the agent, not the connection, so they survive all of
 // this; their channels end with the socket and are re-opened by process.reattach.
 //
-// Text frames on this socket are the control plane's JSON-RPC, in the clear. Binary frames are
-// opaque: they belong to clients' encrypted channels and go to Config.Peers untouched. In
-// production the control plane gets an empty Router, so it can route to this machine but can
-// neither read nor run anything on it.
+// Text frames on this socket are the control plane's JSON-RPC, in the clear: hello, the host
+// key, pings, auth and wakes. Binary frames are opaque: they belong to clients' encrypted
+// channels and go to Config.Peers untouched. In production the control plane gets no Router,
+// so it can route to this machine but can neither read nor run anything on it.
 package conn
 
 import (
@@ -74,9 +74,10 @@ type Config struct {
 	Peers PeerFrames
 	// Hello builds host.hello for each connection.
 	Hello func() wire.HostHelloParams
+	// Wake runs a due wake. The control plane sends only its opaque id; the device looks up
+	// what it was for in its own records. Nil: the device takes no wakes.
+	Wake func(context.Context, string) error
 	// Announce, when set, sends further notifications right after host.hello.
-	// Wake delivers only an opaque ID. The device verifies its own scheduled intent.
-	Wake      func(context.Context, string) error
 	Announce  func(notify func(method string, params any) error)
 	UserAgent string
 
@@ -398,7 +399,8 @@ func (s *session) readLoop() error {
 	}
 }
 
-// local answers the control plane's host.ping; everything else goes to the router.
+// local answers the control plane's host.ping and runs its host.wake.due; everything else goes
+// to the router.
 func (s *session) local(msg *wire.Message) bool {
 	if msg.Method == "host.wake.due" && !msg.IsRequest() && s.c.cfg.Wake != nil {
 		var p struct {

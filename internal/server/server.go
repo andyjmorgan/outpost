@@ -308,7 +308,8 @@ func (s *Server) revoke(h *hostConn) {
 	h.ws.Close(closeRevoked, "device removed")
 }
 
-// hostControl answers the host's own cleartext JSON-RPC: hello, ping and auth, nothing else.
+// hostControl answers the host's own cleartext JSON-RPC: hello, its key, wakes, ping and auth,
+// nothing else.
 func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	var msg wire.Message
 	if json.Unmarshal(data, &msg) != nil || msg.JSONRPC != wire.Version || msg.IsResponse() {

@@ -154,7 +154,8 @@ func (t *Table) Detach() {
 	t.send, t.cancel, t.peers = nil, nil, nil
 }
 
-// sweep closes the channels of keys revoked from another process (the CLI).
+// sweep keeps connected browsers' idle timers fresh, drops keys that are no longer active, and
+// closes the channels of keys revoked or dropped, including from another process (the CLI).
 func (t *Table) sweep(ctx context.Context) {
 	tick := time.NewTicker(revokeSweep)
 	defer tick.Stop()
