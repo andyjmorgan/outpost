@@ -114,6 +114,16 @@ function rememberFolder(hostId: string, path: string) {
   }
 }
 
+/** A session start as sent, kept to send again unchanged if its answer was lost. */
+interface Start {
+  hostId: string;
+  id: string;
+  args: object;
+  folder: string;
+  harness: Harness["id"];
+  model: string;
+}
+
 interface MachineRow extends RelayHost {
   label: string;
 }
@@ -170,12 +180,10 @@ export function NewSessionDialog({
   // A start whose answer was lost may still have happened. Until the machine answers, Create
   // sends that same request again under the same command id, so the machine either runs it for
   // the first time or returns what it already did; never a second, different start.
-  const unanswered = useRef<{ hostId: string; id: string; args: object }>(
-    undefined,
-  );
+  const unanswered = useRef<Start>(undefined);
   // While it is unanswered the form is locked: Create would not send any change made to it.
   const [unresolved, setUnresolved] = useState(false);
-  const pending = (start?: { hostId: string; id: string; args: object }) => {
+  const pending = (start?: Start) => {
     unanswered.current = start;
     setUnresolved(!!start);
   };
@@ -351,7 +359,7 @@ export function NewSessionDialog({
     [],
   );
   const attach = (files: File[]) => {
-    if (!conn || !hostId || !home || busy) return;
+    if (!conn || !hostId || !home || busy || unresolved) return;
     for (const file of files) {
       const a: Attachment = {
         id: crypto.randomUUID(),
@@ -398,30 +406,7 @@ export function NewSessionDialog({
 
   const create = async () => {
     if (busy) return;
-    const again = unanswered.current;
-    if (again) {
-      setBusy(true);
-      setError(null);
-      try {
-        await command(
-          again.hostId,
-          "session.start",
-          undefined,
-          again.args,
-          again.id,
-        );
-        pending();
-        onClose();
-        navigate(
-          `/machines/${encodeURIComponent(again.hostId)}/sessions/${sessionId}`,
-        );
-      } catch (e) {
-        if (e instanceof RpcError) pending();
-        setError(failure(e));
-        setBusy(false);
-      }
-      return;
-    }
+    if (unanswered.current) return void send(unanswered.current);
     if (!canCreate || !conn || !hostId) return;
     setBusy(true);
     setError(null);
@@ -459,7 +444,7 @@ export function NewSessionDialog({
         prompt: first || undefined,
         images: firstImages,
       };
-      const start = {
+      await send({
         hostId,
         id: crypto.randomUUID(),
         args: {
@@ -467,26 +452,47 @@ export function NewSessionDialog({
           messageId:
             first || firstImages ? "msg_" + crypto.randomUUID() : undefined,
         },
-      };
-      pending(start);
-      await command(hostId, "session.start", undefined, start.args, start.id);
-      pending();
-      rememberFolder(hostId, folder);
-      // Remember the agent's model for next time; a failure to save is not worth stopping for.
-      const chosen = model.trim();
-      const remembered = getPreferences().defaultModel ?? {};
-      if ((remembered[harness.id] ?? "") !== chosen)
-        void savePreferences({
-          defaultModel: { ...remembered, [harness.id]: chosen },
-        }).catch(() => {});
-      onClose();
-      navigate(`/machines/${encodeURIComponent(hostId)}/sessions/${sessionId}`);
+        folder,
+        harness: harness.id,
+        model: model.trim(),
+      });
+    } catch (e) {
+      setError(refusal(e) || "The session could not be started.");
+      setBusy(false);
+    }
+  };
+  // Sends a start, and sends the same one again until the machine answers it.
+  const send = async (start: Start) => {
+    setBusy(true);
+    setError(null);
+    pending(start);
+    try {
+      await command(
+        start.hostId,
+        "session.start",
+        undefined,
+        start.args,
+        start.id,
+      );
     } catch (e) {
       // The machine said no: nothing was started, so the next Create may differ.
       if (e instanceof RpcError) pending();
       setError(failure(e));
       setBusy(false);
+      return;
     }
+    pending();
+    rememberFolder(start.hostId, start.folder);
+    // Remember the agent's model for next time; a failure to save is not worth stopping for.
+    const remembered = getPreferences().defaultModel ?? {};
+    if ((remembered[start.harness] ?? "") !== start.model)
+      void savePreferences({
+        defaultModel: { ...remembered, [start.harness]: start.model },
+      }).catch(() => {});
+    onClose();
+    navigate(
+      `/machines/${encodeURIComponent(start.hostId)}/sessions/${sessionId}`,
+    );
   };
   const failure = (e: unknown) =>
     (refusal(e) || "The session could not be started.") +
