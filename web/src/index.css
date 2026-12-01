@@ -147,9 +147,13 @@
   --animate-pinned-out: pinned-out 180ms ease-in both;
 }
 
-* {
-  box-sizing: border-box;
-  border-color: var(--border);
+/* In the base layer, under the utilities: unlayered, it beat every border-<colour> class and
+   drew each coloured edge grey. */
+@layer base {
+  * {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
 }
 html {
   font-family: var(--font-sans);
