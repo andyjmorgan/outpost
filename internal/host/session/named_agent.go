@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -78,7 +79,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	if sess.Model != nil {
 		currentModel = *sess.Model
 	}
-	mode := pick(settings.Mode, sess.Mode)
+	mode := cmp.Or(settings.Mode, sess.Mode)
 	if !validMode(mode) {
 		return nil, errf("invalid", "unknown permission mode %q", mode)
 	}

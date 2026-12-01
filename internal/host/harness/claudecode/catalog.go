@@ -3,6 +3,7 @@ package claudecode
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -158,7 +159,7 @@ func (b *initBody) models() []catalog.Model {
 			defaultResolved = m.ResolvedModel
 			continue
 		}
-		model := catalog.Model{ID: m.Value, Label: pick(m.DisplayName, m.Value), Description: m.Description, Default: m.Value == "default", Resolved: m.ResolvedModel}
+		model := catalog.Model{ID: m.Value, Label: cmp.Or(m.DisplayName, m.Value), Description: m.Description, Default: m.Value == "default", Resolved: m.ResolvedModel}
 		if m.SupportsEffort {
 			model.Efforts = m.EffortLevels
 		}
@@ -175,7 +176,7 @@ func (b *initBody) models() []catalog.Model {
 		// The default is a model the list does not otherwise offer.
 		for _, m := range b.Models {
 			if m.Value == "default" {
-				d := catalog.Model{ID: m.Value, Label: pick(m.DisplayName, "Default"), Description: m.Description, Default: true, Resolved: m.ResolvedModel}
+				d := catalog.Model{ID: m.Value, Label: cmp.Or(m.DisplayName, "Default"), Description: m.Description, Default: true, Resolved: m.ResolvedModel}
 				if m.SupportsEffort {
 					d.Efforts = m.EffortLevels
 				}
@@ -336,7 +337,7 @@ func (c *Catalog) Usage(ctx context.Context) (catalog.Usage, error) {
 		return catalog.Usage{}, p.usageErr
 	}
 	u, _ := p.usage.usage()
-	u.Plan = pick(p.init.Account.SubscriptionType, u.Plan)
+	u.Plan = cmp.Or(p.init.Account.SubscriptionType, u.Plan)
 	return u, nil
 }
 
@@ -373,7 +374,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 		a = &Adapter{}
 	}
 	env := a.environment()
-	binary := pick(a.Binary, "claude")
+	binary := cmp.Or(a.Binary, "claude")
 	if !strings.Contains(binary, "/") {
 		for _, dir := range filepath.SplitList(lookup(env, "PATH")) {
 			if st, err := os.Stat(filepath.Join(dir, binary)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
@@ -449,7 +450,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 		id := fmt.Sprintf("cat_%d_%s", n, newUUID()[:8])
 		line, _ := json.Marshal(ControlRequest(id, request))
 		if _, err := stdin.Write(append(line, '\n')); err != nil {
-			return nil, errors.New(pick(stderr.String(), "Claude Code exited"))
+			return nil, errors.New(cmp.Or(stderr.String(), "Claude Code exited"))
 		}
 		deadline := time.NewTimer(timeout)
 		defer deadline.Stop()
@@ -457,7 +458,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 			select {
 			case raw, ok := <-lines:
 				if !ok {
-					return nil, errors.New(pick(stderr.String(), "Claude Code exited"))
+					return nil, errors.New(cmp.Or(stderr.String(), "Claude Code exited"))
 				}
 				var m struct {
 					Type     string `json:"type"`
@@ -473,7 +474,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 					continue
 				}
 				if m.Response.Subtype != "success" {
-					return nil, &refusal{message: pick(m.Response.Error, "the request was refused"), code: m.Response.ErrorCode}
+					return nil, &refusal{message: cmp.Or(m.Response.Error, "the request was refused"), code: m.Response.ErrorCode}
 				}
 				return m.Response.Response, nil
 			case <-deadline.C:

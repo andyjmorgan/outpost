@@ -3,6 +3,7 @@ package claudecode
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -114,7 +115,7 @@ func lookup(env []string, name string) string {
 func (a *Adapter) hasTranscript(env []string, id string) bool {
 	home := a.ClaudeHome
 	if home == "" {
-		home = pick(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(lookup(env, "HOME"), ".claude"))
+		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(lookup(env, "HOME"), ".claude"))
 	}
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	return len(matches) > 0
@@ -126,7 +127,7 @@ func (a *Adapter) hasTranscript(env []string, id string) bool {
 func (a *Adapter) transcriptTitle(env []string, id string) string {
 	home := a.ClaudeHome
 	if home == "" {
-		home = pick(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(lookup(env, "HOME"), ".claude"))
+		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(lookup(env, "HOME"), ".claude"))
 	}
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	if len(matches) == 0 {
@@ -158,7 +159,7 @@ func (a *Adapter) transcriptTitle(env []string, id string) string {
 		if json.Unmarshal(line, &l) != nil {
 			continue
 		}
-		if t := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(pick(l.Custom, l.AI)), "⑂")); t != "" && (l.Type == "ai-title" || l.Type == "custom-title") {
+		if t := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(cmp.Or(l.Custom, l.AI)), "⑂")); t != "" && (l.Type == "ai-title" || l.Type == "custom-title") {
 			title = t
 		}
 	}
@@ -207,7 +208,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		}
 		nativeID, fork = f.NativeID, true
 	}
-	binary := pick(a.Binary, "claude")
+	binary := cmp.Or(a.Binary, "claude")
 	if !strings.Contains(binary, "/") {
 		// Found on the session environment's PATH, not the agent's own.
 		for _, dir := range filepath.SplitList(lookup(env, "PATH")) {
@@ -449,7 +450,7 @@ func (rt *runtime) read(stdout io.Reader) {
 		// The process died here, on this machine, in the middle of a turn: a transport
 		// failure, not something the model's provider said.
 		exit.Status = session.TurnFailed
-		exit.Failure = &session.Failure{Class: "transport", Message: pick(rt.stderr.String(), "Claude Code stopped unexpectedly.")}
+		exit.Failure = &session.Failure{Class: "transport", Message: cmp.Or(rt.stderr.String(), "Claude Code stopped unexpectedly.")}
 	}
 	// Never waits: the feed queues, and delivers the exit after everything before it.
 	rt.out.Finish(append(last, exit)...)
@@ -461,7 +462,7 @@ func (rt *runtime) control(request map[string]any, timeout time.Duration) (*Cont
 	rt.mu.Lock()
 	if rt.exited {
 		rt.mu.Unlock()
-		return nil, errors.New(pick(rt.stderr.String(), "the process exited"))
+		return nil, errors.New(cmp.Or(rt.stderr.String(), "the process exited"))
 	}
 	rt.nextReq++
 	id := fmt.Sprintf("req_%d_%s", rt.nextReq, newUUID()[:8])
@@ -474,10 +475,10 @@ func (rt *runtime) control(request map[string]any, timeout time.Duration) (*Cont
 	select {
 	case res, ok := <-ch:
 		if !ok || res == nil {
-			return nil, errors.New(pick(rt.stderr.String(), "the process exited"))
+			return nil, errors.New(cmp.Or(rt.stderr.String(), "the process exited"))
 		}
 		if !res.OK {
-			return res, errors.New(pick(res.Error, "the request was refused"))
+			return res, errors.New(cmp.Or(res.Error, "the request was refused"))
 		}
 		return res, nil
 	case <-time.After(timeout):

@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -74,7 +75,7 @@ func (c *Catalog) Models(ctx context.Context) ([]catalog.Model, error) {
 			if m.Hidden {
 				continue
 			}
-			model := catalog.Model{ID: pick(m.Model, m.ID), Label: pick(m.DisplayName, m.Model, m.ID), Description: m.Description, Default: m.IsDefault}
+			model := catalog.Model{ID: cmp.Or(m.Model, m.ID), Label: cmp.Or(m.DisplayName, m.Model, m.ID), Description: m.Description, Default: m.IsDefault}
 			for _, e := range m.Efforts {
 				model.Efforts = append(model.Efforts, e.Effort)
 			}

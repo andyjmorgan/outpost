@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -98,7 +99,7 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 	// way round would take the two in the opposite order. Nothing can use the new id before it
 	// exists, and the write makes it only if it still does not (Write.Creates), so a session
 	// started under the same id meanwhile wins and this fork is refused.
-	id := pick(a.SessionID, newID("ses"))
+	id := cmp.Or(a.SessionID, newID("ses"))
 	if id == src.ID {
 		return nil, errf("conflict", "that session already exists")
 	}

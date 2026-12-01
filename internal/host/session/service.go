@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -514,7 +515,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 		return 0, errNoPaths
 	}
 	if a.SessionID == "" {
-		a.SessionID = pick(cmd.SessionID, newID("ses"))
+		a.SessionID = cmp.Or(cmd.SessionID, newID("ses"))
 	}
 	l := s.session(a.SessionID)
 	l.mu.Lock()
@@ -557,7 +558,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 			return 0, errf("invalid", "a worktree needs a branch name")
 		}
 		sess.Preparation = &Preparation{Key: newID("prep"), Branch: strings.TrimSpace(a.Worktree.Branch), From: strings.TrimSpace(a.Worktree.From)}
-		w.Draft = &worktreeDraft{SessionID: sess.ID, Text: a.Prompt, Images: a.Images, MessageID: pick(a.MessageID, newID("itm"))}
+		w.Draft = &worktreeDraft{SessionID: sess.ID, Text: a.Prompt, Images: a.Images, MessageID: cmp.Or(a.MessageID, newID("itm"))}
 		return s.beginSetup(ctx, l, sess, w)
 	}
 	var after []func()
@@ -578,15 +579,6 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 		l.effects.push(f)
 	}
 	return seq, nil
-}
-
-func pick(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // effect records a process-bound side effect in the write and returns the function that
@@ -1227,7 +1219,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			}
 			w.Changes = append(w.Changes, touch(sess))
 		}
-		item.Type, item.Status, item.Body = u.Type, pick(u.Status, ItemRunning), u.Body
+		item.Type, item.Status, item.Body = u.Type, cmp.Or(u.Status, ItemRunning), u.Body
 		if len(item.Body) == 0 {
 			item.Body = json.RawMessage(`{}`)
 		}
@@ -1253,7 +1245,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 		l.itemOrd++
 		req := &Request{ID: newID("req"), SessionID: sessionID, TurnID: turn.ID, NativeID: r.Key, Kind: r.Kind, Status: RequestPending, Title: r.Title,
-			Detail: r.Detail, Options: r.Options, Questions: r.Questions, Answer: pick(r.Answer, AnswerLive), CreatedAt: now}
+			Detail: r.Detail, Options: r.Options, Questions: r.Questions, Answer: cmp.Or(r.Answer, AnswerLive), CreatedAt: now}
 		if len(req.Detail) == 0 {
 			req.Detail = json.RawMessage(`{}`)
 		}
@@ -1283,7 +1275,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if err != nil || req == nil || req.Status != RequestPending {
 			return err
 		}
-		req.Status = pick(ev.Outcome, RequestCancelled)
+		req.Status = cmp.Or(ev.Outcome, RequestCancelled)
 		req.Resolution = &Resolution{By: "harness", At: now}
 		w.Changes = append(w.Changes, req)
 		if item, err := s.store.Item(ctx, req.ItemID); err != nil {
@@ -1343,7 +1335,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			}
 			break
 		}
-		status := pick(ev.Status, TurnInterrupted)
+		status := cmp.Or(ev.Status, TurnInterrupted)
 		if err := s.settle(ctx, sess, &w, status, ev.Failure, ev.Usage, exited); err != nil {
 			return err
 		}

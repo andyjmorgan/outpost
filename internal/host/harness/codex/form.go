@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"encoding/json"
 	"math/big"
 	"sort"
@@ -83,7 +84,7 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 			values[label] = v
 		}
 		for _, o := range opts {
-			values[pick(o.Title, o.Const)] = o.Const
+			values[cmp.Or(o.Title, o.Const)] = o.Const
 		}
 		return values
 	}
@@ -92,7 +93,7 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 		if json.Unmarshal(schema.Properties[name], &pr) != nil {
 			return nil, false
 		}
-		q := session.Question{ID: name, Text: pick(pr.Description, pr.Title, name), Optional: !required[name]}
+		q := session.Question{ID: name, Text: cmp.Or(pr.Description, pr.Title, name), Optional: !required[name]}
 		if pr.Description != "" && pr.Title != "" {
 			q.Header = pr.Title
 		}
@@ -199,7 +200,7 @@ func labels(enum, names []string, opts []option) []string {
 		out = append(out, v)
 	}
 	for _, o := range opts {
-		out = append(out, pick(o.Title, o.Const))
+		out = append(out, cmp.Or(o.Title, o.Const))
 	}
 	return out
 }
