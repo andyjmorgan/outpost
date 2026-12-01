@@ -327,7 +327,7 @@ func TestInspectingASession(t *testing.T) {
 		t.Fatalf("memory files: %+v", c.MemoryFiles)
 	}
 	if len(d.MCPServers) != 3 || d.MCPServers[0] != (session.MCPServer{Name: "github", Status: "connected", Tools: 2, Scope: "user"}) ||
-		d.MCPServers[1].Status != "needs_auth" || d.MCPServers[2].Error != "spawn ENOENT" {
+		d.MCPServers[1].Status != "needs_auth" || !d.MCPServers[1].SignIn || d.MCPServers[2].Error != "spawn ENOENT" || d.MCPServers[2].SignIn {
 		t.Fatalf("servers: %+v", d.MCPServers)
 	}
 	// A server's address stays on the machine.
@@ -339,6 +339,18 @@ func TestInspectingASession(t *testing.T) {
 	}
 	if n := len(r.launches()); n != 1 {
 		t.Fatalf("inspecting started the CLI again (%d launches)", n)
+	}
+
+	// A server that needs signing in is signed in from here: the CLI answers with the page.
+	in, err := r.svc.SignInMCP(r.ctx, id, "drive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.Callback || !strings.Contains(in.URL, "redirect_uri=http%3A%2F%2Flocalhost%3A41999") {
+		t.Fatalf("sign-in: %+v", in)
+	}
+	if err := r.svc.ReconnectMCP(r.ctx, id, "local"); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -60,8 +60,14 @@ for line in sys.stdin:
         elif sub == 'mcp_status':
             body = {'mcpServers': [{'name': 'github', 'status': 'connected', 'scope': 'user', 'tools': [{'name': 'x'}, {'name': 'y'}],
                                     'config': {'type': 'http', 'url': 'https://secret.example.invalid/mcp'}},
-                                   {'name': 'drive', 'status': 'needs-auth', 'scope': 'user'},
-                                   {'name': 'local', 'status': 'failed', 'scope': 'project', 'error': 'spawn ENOENT'}]}
+                                   {'name': 'drive', 'status': 'needs-auth', 'scope': 'user', 'transport': 'http'},
+                                   {'name': 'local', 'status': 'failed', 'scope': 'project', 'error': 'spawn ENOENT', 'transport': 'stdio'}]}
+        elif sub == 'mcp_reconnect':
+            body = {}
+        elif sub == 'mcp_authenticate':
+            body = {'authUrl': 'https://auth.example/authorize?client_id=c&redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback',
+                    'requiresUserAction': True, 'callbackExpected': True, 'redirectScheme': 'localhost', 'callbackPort': 41999,
+                    'server': m['request'].get('serverName')}
         elif sub == 'interrupt' and current in ('stoppable', 'slowstop'):
             out({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': m['request_id'], 'response': {'still_queued': []}}})
             if current == 'slowstop':

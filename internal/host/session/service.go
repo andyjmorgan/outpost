@@ -38,6 +38,9 @@ type Service struct {
 	hub         *Hub
 	adapters    map[string]Adapter
 	Logf        func(format string, args ...any)
+	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
+	// its localhost callback be replayed from another device. Nil: the item alone.
+	OpenLink func(sessionID string, link map[string]any) error
 	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
 	// from, and returns the repository's main folder and the worktree's. Nil where the machine
 	// cannot: starting a session on a branch of its own is then refused.

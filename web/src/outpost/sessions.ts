@@ -148,11 +148,18 @@ export interface SessionDetails {
     skills: number
     commands: number
   } | null
-  mcpServers: { name: string; status: string; tools: number; scope?: string; error?: string }[]
+  /** signIn: reached over the network, so it can be signed in from here (`session.mcpSignIn`). */
+  mcpServers: { name: string; status: string; tools: number; scope?: string; error?: string; signIn?: boolean }[]
   total: Usage | null
   lastTurn: Usage | null
   /** The agent was not running and, as asked (ifRunning), was not started: only what is stored. */
   dormant?: boolean
+}
+
+/** A tool server's sign-in, as the agent started it (`session.mcpSignIn`). callback: it ends on a localhost address on the machine. */
+export interface MCPSignIn {
+  url: string
+  callback: boolean
 }
 
 export interface Usage {

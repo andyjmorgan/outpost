@@ -349,7 +349,7 @@ SessionDetails {
     memoryFiles: [{ path, tokens }],
     mcpTools, skills, commands                                          // counts on offer
   } | null
-  mcpServers: [{ name, status: 'connected' | 'connecting' | 'needs_auth' | 'failed' | 'disabled', tools, scope?, error? }]
+  mcpServers: [{ name, status: 'connected' | 'connecting' | 'needs_auth' | 'failed' | 'disabled', tools, scope?, error?, signIn? }]
   total: Usage | null, lastTurn: Usage | null
 }
 ```
@@ -357,6 +357,20 @@ SessionDetails {
 Claude Code answers from `get_context_usage` and `mcp_status`. Codex answers the servers from
 `mcpServerStatus/list` and has no breakdown of its context, so `parts` is empty for it. A server's
 address and configuration are never passed on.
+
+`signIn` on a server says it is reached over the network (HTTP, SSE or a claude.ai connector), so
+it can be signed in from here.
+
+`session.mcpSignIn { sessionId, server }` (steer) starts a tool server's sign-in, Claude Code
+only, with its `mcp_authenticate`, and answers `{ url, callback }`. Like `session.inspect` it
+starts the process if it is not running and never replaces one. The CLI opens no browser: the
+page is given to the client, and also added to the conversation as a `link` item with
+`server` set. When `callback` is true the sign-in ends on a localhost address on the machine; the
+CLI listens there and reconnects the server by itself, and the item carries the redirect port so
+that address can be pasted back from another device (`http.loopbackGet`, for ten minutes). When it is
+false (a claude.ai connector) the sign-in ends on the provider's site, and
+`session.mcpReconnect { sessionId, server }` (steer, `mcp_reconnect`) connects the server again
+afterwards. It also retries a server that failed for another reason.
 
 ## 6. Harness adapter
 

@@ -1069,3 +1069,13 @@ func TestNamedProfileRetriesAndPermanentChat(t *testing.T) {
 		t.Fatal("list leaked the private document", err)
 	}
 }
+
+func (r *fakeRuntime) MCPReconnect(_ context.Context, server string) error {
+	r.record("mcp-reconnect:" + server)
+	return nil
+}
+
+func (r *fakeRuntime) MCPAuthenticate(_ context.Context, server string) (*MCPSignIn, error) {
+	r.record("mcp-auth:" + server)
+	return &MCPSignIn{URL: "https://auth.example/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback", Callback: true}, nil
+}

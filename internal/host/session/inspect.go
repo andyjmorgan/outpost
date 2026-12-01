@@ -55,6 +55,9 @@ type MCPServer struct {
 	Tools  int    `json:"tools"`
 	Scope  string `json:"scope,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// SignIn says the server can be signed in from here (session.mcpSignIn): it is reached over
+	// the network, not a process on the machine.
+	SignIn bool `json:"signIn,omitempty"`
 }
 
 // Inspector is a runtime that can say what it is running with.

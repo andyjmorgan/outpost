@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -208,6 +209,28 @@ func (a *Agent) startSessions(opts Options) {
 	a.startCatalog(claudeAdapter, codexAdapter)
 	svc := session.New(store, claudeAdapter, codexAdapter)
 	svc.Logf = log.Printf
+	if links := a.OpenURL; links != nil {
+		// A tool server's sign-in link, from the session's harness rather than a spawned
+		// process: it goes in the conversation like one, and its callback may be replayed.
+		svc.OpenLink = func(sessionID string, link map[string]any) error {
+			raw, _ := link["url"].(string)
+			u, err := url.Parse(raw)
+			if err != nil {
+				return err
+			}
+			host, port, path, callback := openurl.ParseRedirect(u)
+			if callback {
+				link["redirectPort"], link["redirectHost"], link["redirectPath"] = port, host, path
+			}
+			if err := svc.AddItem(context.Background(), sessionID, "link", link); err != nil {
+				return err
+			}
+			if callback {
+				links.Announce(host, port, path)
+			}
+			return nil
+		}
+	}
 	if err := svc.EachAgentDocument(context.Background(), func(id, doc string) error {
 		return restoreDocument(dir, id, doc)
 	}); err != nil {

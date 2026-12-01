@@ -100,11 +100,12 @@ func contextDetail(raw json.RawMessage) *session.ContextDetail {
 func mcpServers(raw json.RawMessage) []session.MCPServer {
 	var b struct {
 		Servers []struct {
-			Name   string            `json:"name"`
-			Status string            `json:"status"`
-			Scope  string            `json:"scope"`
-			Error  string            `json:"error"`
-			Tools  []json.RawMessage `json:"tools"`
+			Name      string            `json:"name"`
+			Status    string            `json:"status"`
+			Scope     string            `json:"scope"`
+			Error     string            `json:"error"`
+			Transport string            `json:"transport"`
+			Tools     []json.RawMessage `json:"tools"`
 		} `json:"mcpServers"`
 	}
 	if json.Unmarshal(raw, &b) != nil {
@@ -116,7 +117,41 @@ func mcpServers(raw json.RawMessage) []session.MCPServer {
 		if status == "pending" {
 			status = "connecting"
 		}
-		out = append(out, session.MCPServer{Name: s.Name, Status: status, Tools: len(s.Tools), Scope: s.Scope, Error: s.Error})
+		out = append(out, session.MCPServer{Name: s.Name, Status: status, Tools: len(s.Tools), Scope: s.Scope, Error: s.Error,
+			SignIn: signInTransports[s.Transport]})
 	}
 	return out
+}
+
+// signInTransports are the servers `mcp_authenticate` can sign in: those reached over HTTP, and
+// claude.ai connectors (signed in on claude.ai).
+var signInTransports = map[string]bool{"http": true, "sse": true, "claudeai-proxy": true}
+
+// MCPReconnect asks the CLI to connect a tool server again (`mcp_reconnect`): after a sign-in
+// finished somewhere it does not hear of (claude.ai), or a failure that has since cleared.
+func (rt *runtime) MCPReconnect(_ context.Context, server string) error {
+	_, err := rt.control(map[string]any{"subtype": "mcp_reconnect", "serverName": server}, 60*time.Second)
+	return err
+}
+
+// MCPAuthenticate starts a tool server's sign-in with `mcp_authenticate`. The CLI opens no
+// browser: it answers with the page to open and listens for the callback on a localhost port,
+// then reconnects the server by itself. A claude.ai connector is signed in on claude.ai, with no
+// callback here.
+func (rt *runtime) MCPAuthenticate(_ context.Context, server string) (*session.MCPSignIn, error) {
+	res, err := rt.control(map[string]any{"subtype": "mcp_authenticate", "serverName": server}, 60*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return mcpSignIn(res.Body), nil
+}
+
+// mcpSignIn reads an `mcp_authenticate` answer.
+func mcpSignIn(raw json.RawMessage) *session.MCPSignIn {
+	var b struct {
+		AuthURL          string `json:"authUrl"`
+		CallbackExpected bool   `json:"callbackExpected"`
+	}
+	_ = json.Unmarshal(raw, &b)
+	return &session.MCPSignIn{URL: b.AuthURL, Callback: b.CallbackExpected}
 }

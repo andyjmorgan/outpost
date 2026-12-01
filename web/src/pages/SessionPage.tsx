@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '../ui/components/input'
 import { HarnessIcon, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { command, forkName, forkPoints, refusal, SessionView, type Answer, type Item, type Session, type SessionStatus } from '../outpost/sessions'
+import { command, forkName, forkPoints, refusal, SessionView, type Answer, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
@@ -384,6 +384,14 @@ export function SessionPage() {
       throw e
     }
   }
+  // A tool server's sign-in: its link lands in the conversation too. Offered only by a machine
+  // that has it, and to a browser that may steer.
+  const signIn = canSteer && conn && host.status === 'ready' && host.info.host.capabilities?.includes('session.mcpSignIn')
+    ? (server: string) => conn.call<MCPSignIn>('session.mcpSignIn', { sessionId, server }, 90000)
+    : undefined
+  const reconnect = canSteer && conn && host.status === 'ready' && host.info.host.capabilities?.includes('session.mcpReconnect')
+    ? (server: string) => conn.call<unknown>('session.mcpReconnect', { sessionId, server }, 90000).then(() => undefined)
+    : undefined
   const status = session ? SESSION_STATUS[session.status] : undefined
   // Read from storage only when the reading changes, not on every streamed update.
   const ctxUsed = session?.contextUsage?.used
@@ -671,7 +679,7 @@ export function SessionPage() {
           available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', ...(canTerminal ? (['terminal'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: sideLive || (sideAgents.length + tasks.length) || undefined }}
           render={(tab, shown) =>
-            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} />
+            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
@@ -684,7 +692,7 @@ export function SessionPage() {
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
-      {!desktop && sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} />}
+      {!desktop && sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>
