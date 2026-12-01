@@ -22,30 +22,28 @@ Open design questions:
 
 ## Parity with Fabric: what the 2026-11-30 audit found missing
 
-An audit of Fabric's session UI against Outpost. Not yet built, most visible first. "Ready" means
-the machine already has the data or the call.
+An audit of Fabric's session UI against Outpost, trued up 2026-12-01. What is still left, most
+visible first. "Ready" means the machine already has the data or the call. Done since the audit:
+the changes panel, the files panel in a session, login links, tmux, and failed MCP servers.
 
-1. Changes panel in a session: changed-file count, git status, per-file diffs (ready: `git.status`,
-   `git.diff`, `git.revs`).
-2. Files panel from inside a session, rooted at its folder (ready; the panel exists on the machine page).
-3. Login links: when a CLI on the machine opens a URL (a sign-in), show it to the person, and replay
-   the callback on the machine. The machine half exists (`internal/host/openurl`, `host.openUrl`,
-   `http.loopbackGet`); the new session adapters do not mint its tokens and the web does not show it.
-4. A request waiting on you pinned above the composer, with y / n keys.
-5. Branch and worktree on list rows; live git state for any session, not only worktree ones.
-6. Switching sessions from inside one, and a filter on the list.
-7. Background task detail: elapsed, exit code, output, a count (needs host work for output).
-8. Tokens and cost per turn and in the context meter (cost needs host work).
-9. Copy buttons on commands, output and answers.
-10. Live command output and per-step duration (`output.subscribe` is in the contract, not built).
-11. Git commit and push cards in the conversation (ready).
-12. A needs-you strip and in-app toast (the push half is step 8, notifications).
-13. tmux sessions on the machine page (ready: `tmux.list`), with the floating terminal.
-14. "Applies next turn" / "restarts the session" hints when settings change.
-15. MCP servers that failed to connect.
-16. Metrics and session counts on the Machines list.
-17. File download, upload and git badges in the files panel.
-18. Import a session started outside Outpost; pull request chips (GitHub integration, above).
+1. A request waiting on you pinned above the composer, with y / n keys.
+2. Copy buttons on commands and their output (messages have one).
+3. A needs-you strip and in-app toast (the push half is step 8, notifications).
+4. Branch and a worktree mark on list rows: on Activity, and on the phone (the session header
+   already shows live git for any session).
+5. A filter on the session list; the sidebar lists only ten current sessions.
+6. Live command output and per-step duration (`output.subscribe` is in the contract, not built;
+   only a folded run of steps shows how long it took).
+7. Background task detail: elapsed, exit code, output (needs host work: a task carries only its
+   id, kind and title).
+8. Tokens per turn in the conversation, and cost anywhere (cost needs host work; Details shows
+   last-turn and session tokens).
+9. Git commit and push cards in the conversation (ready).
+10. "Applies next turn" / "restarts the session" hints when settings change.
+11. Metrics and session counts on the Machines list.
+12. File download, upload and git badges in the files panel (`DirectoryTree` takes a `badge`).
+13. Import a session started outside Outpost (the machine has `claude.sessions.import`; the web
+    does not call it); pull request chips (GitHub integration, above).
 
 Slash commands are parked (researched 2026-11-30: a `/` menu from Claude's command list, command
 output, `/compact` for both agents, queueing, `/model` and `/clear` as Outpost's own, Codex skills).
