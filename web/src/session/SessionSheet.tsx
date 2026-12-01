@@ -72,7 +72,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   // then when it ends and as its context is reported (a moment after). Not during a turn: the
   // context moves with every step, and each ask is work for the machine.
   const working = !!session.activeTurnId || busy
-  const turnKey = !inline ? '' : working ? `turn|${session.activeTurnId ?? ''}` : `${session.status}|${session.contextUsage?.used ?? ''}`
+  const turnKey = !inline || legacy ? '' : working ? `turn|${session.activeTurnId ?? ''}` : `${session.status}|${session.contextUsage?.used ?? ''}`
   useEffect(() => {
     if (!conn || !shown || (legacy && !forced.current)) return
     let live = true
