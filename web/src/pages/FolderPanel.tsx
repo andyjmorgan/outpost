@@ -127,8 +127,12 @@ export function FolderPanel({
           setFile((f) => (f?.path === path ? { path, note: e.message } : f)),
       );
   };
+  // Read again, when the tab comes back into view or on Refresh: the folder, and the open file.
   const reread = useRef(() => {});
-  reread.current = () => file && openFile(file.path, true);
+  reread.current = () => {
+    load(chosen || base, true);
+    if (file) openFile(file.path, true);
+  };
   useEffect(() => {
     if (shown) reread.current();
   }, [shown]);
@@ -204,10 +208,7 @@ export function FolderPanel({
                 type="button"
                 aria-label="Refresh"
                 title="Read the folder again"
-                onClick={() => {
-                  load(chosen || base, true);
-                  reread.current();
-                }}
+                onClick={() => reread.current()}
                 className={tool}
               >
                 <RefreshCw className="size-4" />

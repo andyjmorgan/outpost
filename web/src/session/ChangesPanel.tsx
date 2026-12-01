@@ -18,14 +18,10 @@ const MARK: Record<string, { letter: string; tone: string; word: string }> = {
 function FileRow({ conn, cwd, file, version }: { conn: HostConnection; cwd: string; file: GitState['files'][number]; version: GitState }) {
   const [open, setOpen] = useState(false)
   const [diff, setDiff] = useState<string | null>(null)
-  // The folder was read again: a diff already shown is read again too, as it may have moved.
-  const [readFor, setReadFor] = useState(version)
-  if (readFor !== version) {
-    setReadFor(version)
-    setDiff(null)
-  }
+  // Read on opening, and again whenever the folder is read again (it may have moved); what is
+  // shown stays until the new diff arrives.
   useEffect(() => {
-    if (!open || diff !== null) return
+    if (!open) return
     let live = true
     fileDiff(conn, cwd, file.path).then(
       (d) => live && setDiff(d),
@@ -34,7 +30,7 @@ function FileRow({ conn, cwd, file, version }: { conn: HostConnection; cwd: stri
     return () => {
       live = false
     }
-  }, [open, diff, conn, cwd, file.path, version])
+  }, [open, conn, cwd, file.path, version])
   const mark = MARK[file.kind] ?? MARK.modified
   const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/') + 1) : ''
   return (

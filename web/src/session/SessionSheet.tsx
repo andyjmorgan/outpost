@@ -65,7 +65,8 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   const forced = useRef(false)
   const held = !!inline && !passive && wake === 0
   useEffect(() => {
-    if (!conn || !shown || held) return
+    // An older machine starts the session to answer whatever it is asked: there, only a click asks.
+    if (!conn || !shown || held || (inline && !passive && !forced.current)) return
     let live = true
     const force = forced.current
     forced.current = false
