@@ -134,6 +134,6 @@ Outpost runs tighter and squarer than the am.ai family default, because the firs
   when it is somewhere to write at length.
 - **The canvas:** 13px text. A step is a row down a rule, not a card. Cards are for containers (a
   sub-agent) and for things waiting on you, which carry a coloured left edge.
-- **Lists:** sessions are grouped under folding headings (Active, Idle, Archived, the last folded),
+- **Lists:** sessions are grouped under folding headings (Active, Idle, Complete, the last folded),
   and a row repeats the state only where the group does not already say it.
 - **No narration:** titles without subtitles; a section says something only when it is empty.

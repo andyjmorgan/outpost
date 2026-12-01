@@ -25,24 +25,23 @@ Open design questions:
 An audit of Fabric's session UI against Outpost, trued up 2026-12-01. What is still left, most
 visible first. Done since the audit:
 the changes panel, the files panel in a session, login links, tmux, failed MCP servers, the request
-waiting on you pinned above the composer, the needs-you strip and in-app toast, and git commit and
-push cards in the conversation.
+waiting on you pinned above the composer (answerable with y and n), the needs-you strip and in-app
+toast, and git commit and push cards in the conversation.
 
-1. y / n keys for the request pinned above the composer.
-2. Copy buttons on commands and their output (messages have one).
-3. Branch and a worktree mark on list rows: on Activity, and on the phone (the session header
+1. Copy buttons on commands and their output (messages have one).
+2. Branch and a worktree mark on list rows: on Activity, and on the phone (the session header
    already shows live git for any session).
-4. A filter on the session list; the sidebar lists only ten current sessions.
-5. Live command output and per-step duration (needs host work: the contract has no live output for
+3. A filter on the session list; the sidebar lists only ten current sessions.
+4. Live command output and per-step duration (needs host work: the contract has no live output for
    a running command; only a folded run of steps shows how long it took).
-6. Background task detail: exit code and full output (needs host work: a task carries its start
+5. Background task detail: exit code and full output (needs host work: a task carries its start
    and latest line of output, which the Agents sheet shows, but not how it ended).
-7. Tokens per turn in the conversation, and cost anywhere (cost needs host work; Details shows
+6. Tokens per turn in the conversation, and cost anywhere (cost needs host work; Details shows
    last-turn and session tokens).
-8. "Applies next turn" / "restarts the session" hints when settings change.
-9. Metrics and session counts on the Machines list.
-10. File download, upload and git badges in the files panel (`DirectoryTree` takes a `badge`).
-11. Import a session started outside Outpost (the machine has `claude.sessions.import`; the web
+7. "Applies next turn" / "restarts the session" hints when settings change.
+8. Metrics and session counts on the Machines list.
+9. File download, upload and git badges in the files panel (`DirectoryTree` takes a `badge`).
+10. Import a session started outside Outpost (the machine has `claude.sessions.import`; the web
     does not call it); pull request chips (GitHub integration, above).
 
 Slash commands are parked (researched 2026-11-30: a `/` menu from Claude's command list, command

@@ -625,7 +625,7 @@ type ClaudeSessionsResult struct {
 	Sessions []ClaudeSession `json:"sessions"`
 }
 
-// A registry record (docs/claude-workspaces.md Thread, without open). status: busy (a child
+// A claude.sessions registry record. status: busy (a child
 // of this agent runs it), idle (one ran in this agent's lifetime), notLoaded.
 type ClaudeSession struct {
 	CreatedAt *string `json:"createdAt,omitempty"`

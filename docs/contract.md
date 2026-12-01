@@ -85,7 +85,7 @@ The harness receives the usual Outpost client notes, agent name and job, and the
 document when opening or resuming the conversation. Edits take effect when the next turn can
 safely resume the harness. A running turn, pending approval or background task keeps its process.
 
-The encrypted host method `agents.setWake { sessionId, at }` requires steer access and a named session. Pass `cancel: true` in place of `at` to cancel. The device registers an opaque timer ID and deadline with the server, then stores its conversation and scheduling key locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that the scheduling key may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. A repeated or cancelled delivery cannot create a turn. Chat content stays on the encrypted channel.
+The encrypted host method `agents.setWake { sessionId, at }` requires steer access and a named session. Pass `cancel: true` in place of `at` to cancel. The device registers an opaque timer ID and deadline with the server, then stores its conversation and the caller's key (the Outpost MCP key when an MCP client set the wake) locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that a key that set the wake may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. A repeated or cancelled delivery cannot create a turn. Chat content stays on the encrypted channel.
 
 Each named chat also has one independent scheduled assignment. The encrypted `agents.getSchedule { sessionId }` and `agents.setSchedule { sessionId, schedule?, cancel?, revision? }` methods require steer access. The result contains `schedule` (null when absent), `revision`, and the deadlines `nextAt` and `wakeAt` when present. Supplying the revision on an edit detects changes from another client. The empty revision represents an empty schedule.
 
@@ -755,8 +755,7 @@ those cover. That is expected, and handled as a flywheel, not by trying to captu
   is reviewed and turned into fixtures and adapter fixes.
 - The host records each outline once in `<state>/shapes.jsonl` and serves them as `shapes.list`. With
   the preference on, the web client reads that list and posts it to the server
-  (`POST /api/v1/shapes`), which refuses it for an account that has not turned sharing on. A local
-  `outpost-host shapes` command to print the outlines is not built yet.
+  (`POST /api/v1/shapes`), which refuses it for an account that has not turned sharing on.
 
 Known open points, to settle as they come up:
 
