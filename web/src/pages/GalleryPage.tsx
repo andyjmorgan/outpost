@@ -1,7 +1,8 @@
 // Every control the session view can draw, from fixed data, with no machine needed
 // (docs/ux.md). The first half is one example of each shape in each state it can have; the
-// second half is real recordings run through the adapter (see gallery_test.go). The browser
-// tests open this page and fail if any shape falls through to the "unknown" control.
+// second half is real recordings run through each agent's adapter (recorded.json and
+// recorded-codex.json, written by the gallery_test.go of each harness). The browser tests open
+// this page and fail if any shape falls through to the "unknown" control.
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { JsonTree } from '../components/JsonTree'

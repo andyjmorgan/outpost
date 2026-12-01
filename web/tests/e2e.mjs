@@ -1,5 +1,5 @@
-// Drives the built web client in real browsers against the real server and host agent, with a
-// stand-in `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
+// Drives the built web client in real browsers against the real server and host agent, with
+// stand-in `claude` and `codex` CLIs on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'

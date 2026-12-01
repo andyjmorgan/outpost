@@ -42,7 +42,10 @@ const RING: Record<string, string> = { warning: 'outline outline-1 outline-offse
 const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors'
 const SUB_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
 
-/** Under Activity on a desktop: the ten sessions still in play, each agent's mark showing what it is doing. */
+/**
+ * Under Activity in the sidebar: the first ten sessions still in play, in Activity's order. With
+ * `named`, under Agents: every named agent, by name. Each agent's mark shows what it is doing.
+ */
 function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: boolean; named?: boolean; onOpen: () => void }) {
   const { rows } = useActivity()
   const eligible = rows.filter((r) => !r.session.archivedAt && !!r.session.agent === named)

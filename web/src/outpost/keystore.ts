@@ -1,4 +1,4 @@
-// What this browser keeps: its long-term Noise key and the hosts it has paired with, in
+// What this browser keeps: its long-term Noise key and the hosts it has connected to, in
 // IndexedDB. Where the browser supports X25519 in WebCrypto the private key is generated
 // non-extractable: page script can use it, nothing can read its bytes. Otherwise it falls
 // back to a raw key and says so.

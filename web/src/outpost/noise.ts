@@ -1,5 +1,6 @@
-// Noise initiator for the two patterns Outpost uses, IK (pairing) and KK
-// (paired), with the fixed suite 25519 / ChaChaPoly / SHA256.
+// Noise initiator for the two patterns Outpost uses, IK (a machine that does not
+// know this browser yet) and KK (one that does), with the fixed suite
+// 25519 / ChaChaPoly / SHA256.
 //
 // Only the handshake state machine is written here. Every primitive comes
 // from the audited @noble packages, and the static-key DH goes through an
