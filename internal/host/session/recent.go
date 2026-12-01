@@ -151,6 +151,13 @@ func recentEntry(item *Item, full bool) (RecentEntry, bool) {
 		e.Kind, e.Status, e.Text = "step", item.Status, firstLine("Sub-agent: "+b.Title)
 	case "compaction":
 		e.Kind, e.Text = "notice", "The conversation was compacted."
+		switch item.Status {
+		case ItemRunning:
+			e.Text = "Compacting the conversation…"
+		case ItemCompleted:
+		default:
+			e.Text = "The conversation was not compacted."
+		}
 	default:
 		return RecentEntry{}, false
 	}

@@ -139,3 +139,18 @@ func TestStartOnABranchOfItsOwn(t *testing.T) {
 		t.Fatalf("the machine was asked for %q", got)
 	}
 }
+
+// A compaction says how it went: under way, done, or not done.
+func TestRecentSaysHowACompactionWent(t *testing.T) {
+	for status, want := range map[string]string{
+		ItemRunning:     "Compacting the conversation…",
+		ItemCompleted:   "The conversation was compacted.",
+		ItemFailed:      "The conversation was not compacted.",
+		ItemInterrupted: "The conversation was not compacted.",
+	} {
+		e, ok := recentEntry(&Item{Type: "compaction", Status: status, Body: []byte(`{}`)}, false)
+		if !ok || e.Kind != "notice" || e.Text != want {
+			t.Errorf("%s: %+v", status, e)
+		}
+	}
+}

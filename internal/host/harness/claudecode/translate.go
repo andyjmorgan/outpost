@@ -47,6 +47,9 @@ type Translator struct {
 	rejected  *time.Time // when a limit the CLI said it hit this turn resets
 	strays    []session.AdapterEvent
 	unknowns  map[string]int
+	// The compaction under way: its item's key, from the status that started it until the
+	// boundary that ends it.
+	compacting string
 }
 
 type message struct {
@@ -99,7 +102,7 @@ func (t *Translator) InTurn() bool { return t.inTurn }
 
 // EndTurn ends the turn from our side: the CLI was interrupted and said nothing more.
 func (t *Translator) EndTurn(status string) session.AdapterEvent {
-	t.inTurn, t.interrupting, t.rejected = false, false, nil
+	t.inTurn, t.interrupting, t.rejected, t.compacting = false, false, nil, ""
 	t.messages = map[string]*message{}
 	t.requests = map[string]*request{}
 	t.tools = map[string]*tool{}
@@ -191,6 +194,11 @@ type line struct {
 	Summary         string          `json:"summary"`
 	ToolUseID       string          `json:"tool_use_id"`
 	Status          string          `json:"status"`
+	CompactResult   string          `json:"compact_result"`
+	CompactMetadata *struct {
+		PreTokens  int64 `json:"pre_tokens"`
+		PostTokens int64 `json:"post_tokens"`
+	} `json:"compact_metadata"`
 
 	RateLimit *struct {
 		Status   string  `json:"status"`
@@ -319,8 +327,24 @@ func (t *Translator) Line(raw []byte) (res Result) {
 					break
 				}
 			}
+		case l.Subtype == "status" && l.Status == "compacting":
+			// Compaction has begun (/compact, or the window filled): its row shows it working.
+			t.compacting = "compact:" + l.UUID
+			emit(compaction(t.compacting, session.ItemRunning, 0, 0))
+		case l.Subtype == "status" && l.CompactResult != "" && l.CompactResult != "success":
+			// It failed; no boundary follows.
+			if t.compacting != "" {
+				emit(compaction(t.compacting, session.ItemFailed, 0, 0))
+				t.compacting = ""
+			}
 		case l.Subtype == "compact_boundary":
-			emit(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "compact:" + l.UUID, Type: "compaction", Status: session.ItemCompleted, Body: json.RawMessage(`{}`)}})
+			key := pick(t.compacting, "compact:"+l.UUID)
+			t.compacting = ""
+			var before, after int64
+			if m := l.CompactMetadata; m != nil {
+				before, after = m.PreTokens, m.PostTokens
+			}
+			emit(compaction(key, session.ItemCompleted, before, after))
 		case quietSystem[l.Subtype]:
 		default:
 			t.unknown("claude system/"+l.Subtype, raw)
@@ -995,4 +1019,15 @@ func (t *Translator) OpenTools() []string {
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+// compaction is the row for one compaction; before and after are the context's size around it,
+// when the CLI said.
+func compaction(key, status string, before, after int64) session.AdapterEvent {
+	body := map[string]any{}
+	if before > 0 && after > 0 {
+		body["before"], body["after"] = before, after
+	}
+	raw, _ := json.Marshal(body)
+	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: "compaction", Status: status, Body: raw}}
 }

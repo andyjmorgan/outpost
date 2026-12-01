@@ -891,7 +891,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		}
 		return ag.event(), true
 	case "contextCompaction":
-		return emit("compaction", session.ItemCompleted, map[string]any{})
+		return emit("compaction", done, map[string]any{})
 	case "imageView":
 		return emit("tool", done, map[string]any{"name": "View image", "server": nil, "input": map[string]any{"path": it.Path}, "output": "", "isError": false})
 	case "enteredReviewMode", "exitedReviewMode":

@@ -542,3 +542,39 @@ func TestFailureClassesAndResets(t *testing.T) {
 		t.Fatalf("resets 7:30pm: %v", at)
 	}
 }
+
+// A compaction is one row: working from the status that starts it, done at its boundary with
+// how far it shrank the context, and failed when the CLI says so.
+func TestACompactionShowsWhileItRuns(t *testing.T) {
+	tr := NewTranslator()
+	item := func(res Result) *session.ItemUpdate {
+		for _, e := range res.Events {
+			if e.Item != nil && e.Item.Type == "compaction" {
+				return e.Item
+			}
+		}
+		return nil
+	}
+	started := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"s1"}`)))
+	if started == nil || started.Status != session.ItemRunning {
+		t.Fatalf("when it starts: %+v", started)
+	}
+	if got := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":null,"compact_result":"success","uuid":"s2"}`))); got != nil {
+		t.Fatalf("success before the boundary: %+v", got)
+	}
+	done := item(tr.Line([]byte(`{"type":"system","subtype":"compact_boundary","uuid":"b1","compact_metadata":{"trigger":"manual","pre_tokens":27445,"post_tokens":1192}}`)))
+	if done == nil || done.Key != started.Key || done.Status != session.ItemCompleted || string(done.Body) != `{"after":1192,"before":27445}` {
+		t.Fatalf("when it is done: %+v %s", done, done.Body)
+	}
+
+	again := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"s3"}`)))
+	failed := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":null,"compact_result":"failed","uuid":"s4"}`)))
+	if failed == nil || failed.Key != again.Key || failed.Status != session.ItemFailed {
+		t.Fatalf("when it fails: %+v", failed)
+	}
+
+	// A boundary with no status before it is still a finished compaction.
+	if lone := item(tr.Line([]byte(`{"type":"system","subtype":"compact_boundary","uuid":"b2"}`))); lone == nil || lone.Key != "compact:b2" || lone.Status != session.ItemCompleted || string(lone.Body) != `{}` {
+		t.Fatalf("a boundary alone: %+v", lone)
+	}
+}
