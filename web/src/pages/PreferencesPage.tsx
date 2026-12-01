@@ -87,7 +87,7 @@ export function PreferencesPage() {
           <Row label="Permissions">
             <Pick label="Default permissions" value={prefs.defaultMode} onChange={(v) => save({ defaultMode: v as Preferences['defaultMode'] })} options={MODES} />
           </Row>
-          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Picks whichever agent has the most headroom left on its plan.'}>
+          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Optimize subscription usage.'}>
             <Pick label="Default agent" value={prefs.defaultHarness ?? 'claude'} onChange={(v) => save({ defaultHarness: v as Preferences['defaultHarness'] })} options={AGENTS} />
           </Row>
         </div>
