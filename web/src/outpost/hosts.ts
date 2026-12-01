@@ -9,7 +9,7 @@ import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
 import { loadIdentity, pinHost, pinnedHosts, unpinHost, type PinnedHost } from './keystore'
 import { applyMcp, settingOf } from './mcp'
-import { loadedPreferences } from '../preferences'
+import { freshPreferences } from '../preferences'
 
 export interface RelayHost {
   hostId: string
@@ -113,7 +113,7 @@ async function dial(hostId: string): Promise<HostConnection> {
   await pinHost({ hostId, hostKey: listed.hostKey, name: listed.name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
   // This browser was just trusted here, so it carries the account's MCP setting over, with no
   // prompt: the person already chose it in Preferences. Only once the setting has been read.
-  void loadedPreferences().then((p) => p && applyMcp(conn, settingOf(p))).catch(() => {})
+  void freshPreferences().then((p) => p && applyMcp(hostId, conn, settingOf(p))).catch(() => {})
   return conn
 }
 

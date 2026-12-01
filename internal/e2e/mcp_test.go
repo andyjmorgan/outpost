@@ -203,6 +203,9 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatal("create overwrote a profile")
 	}
 	state := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
+	if state.Detail != "full" {
+		t.Fatalf("steering account read a summary: %+v", state)
+	}
 	if state.Session.Title != "Navi" || state.Session.Status != "idle" || len(state.Entries) != 0 {
 		t.Fatalf("permanent chat: %+v", state)
 	}
@@ -302,6 +305,11 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 
 	// Back to read-only, then off: each takes effect at once.
 	prefs(`{"mcpSteer":false}`)
+	// Read-only on the account is read-only at once, even on a machine that still holds steer:
+	// no tool output or thinking.
+	if got := callTool[mcpserver.SessionRead](t, r.ctx, other, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID}); got.Detail != "summary" {
+		t.Fatalf("read-only account read in full: %+v", got)
+	}
 	apply(true, false)
 	if msg := toolError(t, r.ctx, other, "session_stop", map[string]string{"machine": r.hostID, "session": created.SessionID}); msg != mcpserver.ErrReadOnly.Error() {
 		t.Fatalf("stop after steering was turned off: %q", msg)

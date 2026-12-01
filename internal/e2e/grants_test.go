@@ -108,6 +108,10 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 	if !slices.Equal(info.Scopes, []string{peer.ScopeView, peer.ScopeSteer}) {
 		t.Fatalf("steer scopes: %v", info.Scopes)
 	}
+	// Applying the same setting again (as each browser does) leaves the open channel be.
+	_, err = set(true, true)
+	must(t, err)
+	must(t, s.Call(r.ctx, "sessions.watch", nil, nil))
 	// Still never the terminal: a raw CLI is a shell.
 	if err := s.Call(r.ctx, wire.MethodClaudeSpawn, wire.ClaudeSpawnParams{Cwd: "work"}, nil); code(err) != peer.CodeForbidden {
 		t.Fatalf("the MCP key spawned a CLI: %v", err)

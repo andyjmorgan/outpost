@@ -83,16 +83,16 @@ func TestGatesFollowTheSetting(t *testing.T) {
 		{Access{Enabled: true, Steer: true}, nil, nil},
 	} {
 		setting = c.setting
-		if err := s.gate(ctx, u, false); !errors.Is(err, c.read) && !(err == nil && c.read == nil) {
+		if _, err := s.gate(ctx, u, false); !errors.Is(err, c.read) && !(err == nil && c.read == nil) {
 			t.Fatalf("%+v read: %v", c.setting, err)
 		}
-		if err := s.gate(ctx, u, true); !errors.Is(err, c.steer) && !(err == nil && c.steer == nil) {
+		if _, err := s.gate(ctx, u, true); !errors.Is(err, c.steer) && !(err == nil && c.steer == nil) {
 			t.Fatalf("%+v steer: %v", c.setting, err)
 		}
 	}
 	// Not knowing the setting is not taken as on.
 	fail = true
-	if err := s.gate(ctx, u, false); err == nil {
+	if _, err := s.gate(ctx, u, false); err == nil {
 		t.Fatal("an unreadable setting let a tool through")
 	}
 }

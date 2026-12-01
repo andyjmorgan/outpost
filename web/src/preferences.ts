@@ -61,6 +61,22 @@ export async function loadedPreferences(): Promise<Preferences | null> {
   return loaded ? current : null
 }
 
+/**
+ * Reads the account's preferences again, now: for acting on a setting another browser may
+ * have changed since this tab read it. Null when they could not be read.
+ */
+export async function freshPreferences(): Promise<Preferences | null> {
+  try {
+    const res = await api('/api/v1/preferences', { cache: 'no-store' })
+    if (!res.ok) return null
+    set({ ...current, ...(await res.json()) })
+    loaded = true
+    return current
+  } catch {
+    return null
+  }
+}
+
 /** Changes preferences here at once and on the server; a refusal puts them back. */
 export async function savePreferences(patch: Partial<Preferences>): Promise<void> {
   const before = current

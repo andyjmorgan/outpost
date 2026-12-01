@@ -74,18 +74,19 @@ func (s *Server) access(ctx context.Context, u user) (Access, error) {
 	return a, nil
 }
 
-// gate refuses a tool the account's setting does not allow, in words a person can act on.
-func (s *Server) gate(ctx context.Context, u user, steer bool) error {
+// gate refuses a tool the account's setting does not allow, in words a person can act on, and
+// otherwise answers the setting.
+func (s *Server) gate(ctx context.Context, u user, steer bool) (Access, error) {
 	a, err := s.access(ctx, u)
 	switch {
 	case err != nil:
-		return err
+		return a, err
 	case !a.Enabled:
-		return ErrMCPOff
+		return a, ErrMCPOff
 	case steer && !a.Steer:
-		return ErrReadOnly
+		return a, ErrReadOnly
 	}
-	return nil
+	return a, nil
 }
 
 // needsSteer reports a machine refusing a call for want of the steer scope.

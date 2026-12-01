@@ -4,10 +4,10 @@ import { Server } from 'lucide-react'
 import { FormSection } from '../components/FormField'
 import { Row, Switch } from '../components/SettingsList'
 import { connect, listRelayHosts, type RelayHost } from '../outpost/hosts'
-import { applyMcp, settingOf, type McpSetting, type McpState } from '../outpost/mcp'
+import { applyMcp, readMcp, settingOf, type McpSetting, type McpState } from '../outpost/mcp'
 import { RpcError } from '../outpost/connection'
 import { refusal } from '../outpost/sessions'
-import { loadedPreferences, savePreferences, usePreferences } from '../preferences'
+import { freshPreferences, savePreferences, usePreferences } from '../preferences'
 import { cn } from '../lib'
 
 // Outpost MCP, on Preferences: one setting for the account. MCP clients the person signs in to
@@ -59,7 +59,7 @@ export function McpAccess() {
         let s: Status
         try {
           const conn = await connect(h.hostId)
-          const state = want ? await applyMcp(conn, want) : null
+          const state = want ? await applyMcp(h.hostId, conn, want) : await readMcp(conn)
           s = state ? { kind: 'state', state } : { kind: 'old' }
         } catch (e) {
           s = e instanceof RpcError && /method not found|admin/i.test(e.message) ? { kind: 'old' } : { kind: 'error', message: refusal(e) }
@@ -74,7 +74,7 @@ export function McpAccess() {
   useEffect(() => {
     // Only once the account's own setting is known: the defaults (off) must never be applied
     // in its place.
-    void loadedPreferences().then((p) => sync(p && settingOf(p)))
+    void freshPreferences().then((p) => sync(p && settingOf(p)))
     return () => {
       version.current++
     }

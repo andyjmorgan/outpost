@@ -271,6 +271,12 @@ func (s *Store) SetMCP(pub []byte, name string, scopes []string, by string) (*Re
 		if slices.ContainsFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID && r.Grant == nil }) {
 			return errBrowserGrant
 		}
+		// The same key with the same scopes, and nothing else: leave it, and its channels, be.
+		if grants := slices.DeleteFunc(slices.Clone(st.Peers), func(r *Record) bool { return r.Grant == nil }); len(grants) == 1 &&
+			grants[0].ClientID == clientID && grants[0].Active(time.Now()) && slices.Equal(grants[0].Scopes, scopes) {
+			rec = *grants[0].clone()
+			return nil
+		}
 		gone = dropGrants(st)
 		now := time.Now().UTC()
 		r := &Record{ClientID: clientID, PublicKey: hex.EncodeToString(pub), Name: name, Scopes: scopes, AddedAt: now,

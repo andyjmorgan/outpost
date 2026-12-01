@@ -429,7 +429,7 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 	if err != nil {
 		return nil, Machines{}, err
 	}
-	if err := s.gate(ctx, u, false); err != nil {
+	if _, err := s.gate(ctx, u, false); err != nil {
 		return nil, Machines{}, err
 	}
 	hosts, err := s.hosts(ctx, u)
@@ -602,7 +602,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, Sessions{}, err
 	}
-	if err := s.gate(ctx, u, false); err != nil {
+	if _, err := s.gate(ctx, u, false); err != nil {
 		return nil, Sessions{}, err
 	}
 	results, err := s.watchAll(ctx, u, in.Machine)
@@ -694,9 +694,14 @@ func sessionRow(h relayHost, hs hostSession) Session {
 // the machine a session is on. When the machine does not answer, the channel is nil and what to
 // tell the client comes back instead.
 func (s *Server) reach(ctx context.Context, u user, machine string, steer bool) (*client.Conn, relayHost, SessionRead, error) {
-	if err := s.gate(ctx, u, steer); err != nil {
+	if _, err := s.gate(ctx, u, steer); err != nil {
 		return nil, relayHost{}, SessionRead{}, err
 	}
+	return s.reachGated(ctx, u, machine)
+}
+
+// reachGated is reach once the setting has been checked.
+func (s *Server) reachGated(ctx context.Context, u user, machine string) (*client.Conn, relayHost, SessionRead, error) {
 	hosts, err := s.hosts(ctx, u)
 	if err != nil {
 		return nil, relayHost{}, SessionRead{}, err
@@ -716,10 +721,11 @@ func (s *Server) reach(ctx context.Context, u user, machine string, steer bool) 
 	return nil, h, out, nil
 }
 
-// read asks the machine for the newest end of a session. A key that may steer reads in full.
-// One that may only look, or an agent from before the full read, is refused that and gets the
-// summary.
-func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session string, messages int) (SessionRead, error) {
+// read asks the machine for the newest end of a session. With full, a key that may steer reads
+// in full; one that may only look, or an agent from before the full read, is refused that and
+// gets the summary. Without full (the account is read-only) it is the summary whatever the
+// machine's key may do: a machine that missed the change to read-only still holds steer.
+func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session string, messages int, full bool) (SessionRead, error) {
 	var res struct {
 		Session   hostSession     `json:"session"`
 		WaitingOn *SessionWaiting `json:"waitingOn"`
@@ -728,8 +734,11 @@ func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session 
 	}
 	args := map[string]any{"sessionId": session, "limit": messages}
 	level := "full"
-	err := c.Call(ctx, "session.read", args, &res)
-	if err != nil && (strings.Contains(err.Error(), "scope") || strings.Contains(err.Error(), "session.read")) {
+	var err error
+	if full {
+		err = c.Call(ctx, "session.read", args, &res)
+	}
+	if !full || err != nil && (strings.Contains(err.Error(), "scope") || strings.Contains(err.Error(), "session.read")) {
 		level = "summary"
 		err = c.Call(ctx, "session.recent", args, &res)
 	}
@@ -756,12 +765,16 @@ func (s *Server) sessionRead(ctx context.Context, req *mcp.CallToolRequest, in S
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost)
 	defer cancel()
-	c, h, early, err := s.reach(ctx, u, in.Machine, false)
+	a, err := s.gate(ctx, u, false)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	c, h, early, err := s.reachGated(ctx, u, in.Machine)
 	if c == nil {
 		return nil, early, err
 	}
 	defer c.Close()
-	out, err := s.read(ctx, c, h, in.Session, in.Messages)
+	out, err := s.read(ctx, c, h, in.Session, in.Messages, a.Steer)
 	return nil, out, err
 }
 
@@ -796,7 +809,7 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 	case <-time.After(400 * time.Millisecond):
 	case <-ctx.Done():
 	}
-	out, err := s.read(ctx, c, h, session, 3)
+	out, err := s.read(ctx, c, h, session, 3, true)
 	if err != nil {
 		// It was done; only the look afterwards failed.
 		return nil, SessionRead{Entries: []SessionEntry{}, Error: "done, but the session could not be read back: " + err.Error()}, nil
@@ -885,7 +898,7 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 	if err != nil {
 		return nil, Folders{}, err
 	}
-	if err := s.gate(ctx, u, false); err != nil {
+	if _, err := s.gate(ctx, u, false); err != nil {
 		return nil, Folders{}, err
 	}
 	results, err := s.watchAll(ctx, u, in.Machine)
@@ -996,7 +1009,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	case <-time.After(400 * time.Millisecond):
 	case <-ctx.Done():
 	}
-	out, err := s.read(ctx, c, h, id, 3)
+	out, err := s.read(ctx, c, h, id, 3, true)
 	if err != nil {
 		return nil, SessionRead{Session: Session{Machine: h.Name, MachineID: h.ID, ID: id}, Entries: []SessionEntry{}, Error: "started, but the session could not be read back: " + err.Error()}, nil
 	}
