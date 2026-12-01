@@ -120,7 +120,7 @@ function WireFeed({ conn, sessionId, shown }: { conn: HostConnection; sessionId:
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-label="Raw wire messages">
       <div className="flex shrink-0 items-baseline justify-between gap-2 border-b border-border px-3 py-2">
-        <h3 className="text-xs font-medium">Wire messages</h3>
+        <h3 className="text-xs font-semibold">Wire messages</h3>
         <span className="text-xs tabular-nums text-muted-foreground">{rows.length} captured</span>
       </div>
       {error && <p role="status" className="p-3 text-xs text-danger">{error}</p>}

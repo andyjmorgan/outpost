@@ -27,7 +27,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   return (
     <section className="px-4 py-3">
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+        <h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
         {aside && <span className="font-mono text-[11px] text-faint-foreground">{aside}</span>}
       </div>
       {children}

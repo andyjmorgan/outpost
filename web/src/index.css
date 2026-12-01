@@ -147,54 +147,56 @@
   --animate-pinned-out: pinned-out 180ms ease-in both;
 }
 
-/* In the base layer, under the utilities: unlayered, it beat every border-<colour> class and
-   drew each coloured edge grey. */
+/* Element defaults sit in the base layer, under the utilities, so a class on an element always
+   wins: unlayered, `* { border-color }` beat every border-<colour> class and drew each coloured
+   edge grey, and the heading weight beat font-medium. */
 @layer base {
   * {
     box-sizing: border-box;
     border-color: var(--border);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 30%, transparent) transparent;
   }
-}
-html {
-  font-family: var(--font-sans);
-  background: var(--background);
-}
-html,
-body,
-#root {
-  height: 100%;
-}
-body {
-  margin: 0;
-  min-width: 320px;
-  background: var(--background);
-  color: var(--foreground);
-  font-size: 14px;
-  line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
-}
-h1,
-h2,
-h3 {
-  font-weight: 600;
-}
-code,
-kbd,
-pre {
-  font-family: var(--font-mono);
-}
-::selection {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-@layer base {
+  html {
+    font-family: var(--font-sans);
+    background: var(--background);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  /* The app is one fixed screen; only its own panes scroll. Stops the page rubber-banding on a phone. */
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  body {
+    margin: 0;
+    min-width: 320px;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+  }
+  code,
+  kbd,
+  pre {
+    font-family: var(--font-mono);
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
   :focus-visible:not(input, textarea, select) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-}
-* {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 30%, transparent) transparent;
 }
 
 @keyframes overlay-in {
@@ -296,8 +298,6 @@ pre {
 .prose-outpost th, .prose-outpost td { border: 1px solid var(--border); padding: 0.375rem 0.625rem; text-align: left; }
 .prose-outpost th { background: var(--elevated); font-weight: 600; }
 
-/* The app is one fixed screen; only its own panes scroll. Stops the page rubber-banding on a phone. */
-html, body { overscroll-behavior: none; }
 
 /* A panel that flies up from the bottom edge (the session's settings). */
 @keyframes sheet-in {
