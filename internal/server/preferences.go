@@ -129,6 +129,8 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "preferences must be a JSON object", http.StatusBadRequest)
 		return
 	}
+	s.prefsMu.Lock()
+	defer s.prefsMu.Unlock()
 	raw, err := store.Preferences(r.Context(), owner)
 	if err != nil {
 		http.Error(w, "storage error", http.StatusInternalServerError)

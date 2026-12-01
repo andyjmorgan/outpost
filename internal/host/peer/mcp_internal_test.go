@@ -41,7 +41,7 @@ func TestTheLaterMCPChangeWins(t *testing.T) {
 		t.Fatalf("after turning on: %+v", st)
 	}
 	before := tb.Store.Lookup(sc.ClientID(key.Public)).AddedAt
-	if _, gone, err := tb.Store.SetMCP(key.Public, MCPName, []string{ScopeView}, "c"); err != nil || len(gone) != 0 {
+	if _, gone, err := tb.Store.SetMCP(key.Public, MCPName, []string{ScopeView}, "c", 0); err != nil || len(gone) != 0 {
 		t.Fatalf("the same setting again: %v %v", gone, err)
 	}
 	if !tb.Store.Lookup(sc.ClientID(key.Public)).AddedAt.Equal(before) {
@@ -72,8 +72,20 @@ func TestTheLaterMCPChangeWins(t *testing.T) {
 	if st := tb.mcpState(); st.Enabled {
 		t.Fatalf("a newer revision was refused: %+v", st)
 	}
+	// A newer revision wins even when it reaches the lock after a later-asked older one.
+	tb.Owner = "alice"
+	if err := tb.setMCP(ctx, 21, MCPSetting{Enabled: true, Revision: 20}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tb.setMCP(ctx, 20, MCPSetting{Revision: 21}, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if st := tb.mcpState(); st.Enabled || st.Revision != 21 {
+		t.Fatalf("the newer revision lost to arrival order: %+v", st)
+	}
+	tb.Owner = "mallory"
 	// With nothing held, a key-service failure is an error.
-	if err := tb.setMCP(ctx, 8, MCPSetting{Enabled: true, Revision: 12}, "a"); err == nil {
+	if err := tb.setMCP(ctx, 8, MCPSetting{Enabled: true, Revision: 22}, "a"); err == nil {
 		t.Fatal("turned on with no key")
 	}
 }

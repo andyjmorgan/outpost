@@ -124,19 +124,20 @@ func (p *Peer) grants(msg *wire.Message) {
 // machine's own configured Outpost MCP service, over TLS: neither the browser nor the relay
 // supplies the key, so neither can slip in one of its own.
 //
-// Changes apply one at a time, and one overtaken by a later change (from this browser or another)
-// is dropped: it answers with the state the later one left.
+// Changes apply one at a time. One with an older revision than the machine took is dropped, as is
+// one asked before another of the same revision that already applied: it answers with the state
+// the later one left.
 func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string) error {
 	t.mcpMu.Lock()
 	defer t.mcpMu.Unlock()
-	if seq < t.mcpApplied || in.Revision < t.Store.mcpRevision() {
+	if stored := t.Store.mcpRevision(); in.Revision < stored || (in.Revision == stored && seq < t.mcpApplied) {
 		return nil
 	}
-	t.mcpApplied = seq
+	t.mcpApplied = max(t.mcpApplied, seq)
 	var gone []string
 	if !in.Enabled {
 		var err error
-		if gone, err = t.Store.ClearGrants(); err != nil {
+		if gone, err = t.Store.ClearGrants(in.Revision); err != nil {
 			return err
 		}
 		t.logf("Outpost MCP turned off by %s", by)
@@ -165,13 +166,10 @@ func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string
 			scopes = append(scopes, ScopeSteer)
 		}
 		var r *Record
-		if r, gone, err = t.Store.SetMCP(pub, MCPName, scopes, by); err != nil {
+		if r, gone, err = t.Store.SetMCP(pub, MCPName, scopes, by, in.Revision); err != nil {
 			return err
 		}
 		t.logf("Outpost MCP key %s set to %v by %s", r.ClientID, r.Scopes, by)
-	}
-	if err := t.Store.setMCPRevision(in.Revision); err != nil {
-		return err
 	}
 	// Channels opened under the old setting end, and reopen under the new one.
 	for _, id := range slices.Compact(gone) {

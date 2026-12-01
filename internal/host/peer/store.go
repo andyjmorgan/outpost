@@ -104,13 +104,6 @@ func (s *Store) mcpRevision() (rev int64) {
 	return rev
 }
 
-func (s *Store) setMCPRevision(rev int64) error {
-	return s.update(func(st *state) error {
-		st.MCPRevision = max(st.MCPRevision, rev)
-		return nil
-	})
-}
-
 // mcpRecord is the MCP key's record, or nil.
 func (s *Store) mcpRecord() (out *Record) {
 	_ = s.update(func(st *state) error {
@@ -290,10 +283,10 @@ func (s *Store) Add(clientID string, pub []byte, name string, scopes []string) (
 	return &rec, err
 }
 
-// SetMCP makes key the machine's one delegated key, with scopes, and forgets every other grant.
-// It returns the client ids whose channels must close: any grant replaced or dropped. A
-// browser's own key is never turned into a grant.
-func (s *Store) SetMCP(pub []byte, name string, scopes []string, by string) (*Record, []string, error) {
+// SetMCP makes key the machine's one delegated key, with scopes, and forgets every other grant,
+// recording the setting's revision in the same write. It returns the client ids whose channels
+// must close: any grant replaced or dropped. A browser's own key is never turned into a grant.
+func (s *Store) SetMCP(pub []byte, name string, scopes []string, by string, revision int64) (*Record, []string, error) {
 	clientID := sc.ClientID(pub)
 	var rec Record
 	var gone []string
@@ -301,6 +294,7 @@ func (s *Store) SetMCP(pub []byte, name string, scopes []string, by string) (*Re
 		if slices.ContainsFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID && r.Grant == nil }) {
 			return errBrowserGrant
 		}
+		st.MCPRevision = max(st.MCPRevision, revision)
 		// The same key with the same scopes, and nothing else: leave it, and its channels, be.
 		if grants := slices.DeleteFunc(slices.Clone(st.Peers), func(r *Record) bool { return r.Grant == nil }); len(grants) == 1 &&
 			grants[0].ClientID == clientID && grants[0].Active(time.Now()) && slices.Equal(grants[0].Scopes, scopes) {
@@ -318,9 +312,11 @@ func (s *Store) SetMCP(pub []byte, name string, scopes []string, by string) (*Re
 	return &rec, gone, err
 }
 
-// ClearGrants forgets every delegated key and returns their client ids.
-func (s *Store) ClearGrants() (gone []string, err error) {
+// ClearGrants forgets every delegated key, recording the setting's revision in the same write,
+// and returns their client ids.
+func (s *Store) ClearGrants(revision int64) (gone []string, err error) {
 	err = s.update(func(st *state) error {
+		st.MCPRevision = max(st.MCPRevision, revision)
 		gone = dropGrants(st)
 		return nil
 	})
