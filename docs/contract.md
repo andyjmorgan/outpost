@@ -219,6 +219,11 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, work
   it safe (T3).
 - `delivery: 'auto'` is resolved by the host from what the harness can do: steer if it can, else queue.
 - Acknowledged means "recorded", not "done".
+- `command` needs the `steer` scope. Some arguments need more, and are refused with a 403 otherwise:
+  a session put into `full-access` mode (by `session.start`, where it is the default when `mode` is
+  left out, by `session.configure`, or by `session.fork` of a session already in it) needs
+  `terminal`, since its agent then runs commands without asking. Sending to, answering or stopping
+  a session already in that mode needs only `steer`: its owner chose the mode.
 
 ### Forking
 

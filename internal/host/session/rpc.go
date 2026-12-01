@@ -24,6 +24,12 @@ const (
 	NotifySubscriptionClosed = "subscription.closed" // {sub, reason}: resubscribe from the last sequence
 )
 
+// The scopes (peer.ScopeTerminal) a command's arguments can need beyond the steer scope that
+// reaches it.
+const (
+	ScopeTerminal = "terminal"
+)
+
 type subscriptions struct {
 	mu   sync.Mutex
 	subs map[string]*Subscriber
@@ -146,10 +152,13 @@ func (s *Service) Register(r *rpc.Router) {
 		return d, wireErr(err)
 	}), false)
 
-	r.Handle(MethodCommand, rpc.Typed(func(_ *rpc.Call, cmd *Command) (any, error) {
+	r.Handle(MethodCommand, rpc.Typed(func(c *rpc.Call, cmd *Command) (any, error) {
+		// The command scope is steer, which covers talking to sessions. Running commands unasked
+		// is what the terminal scope is for.
+		may := Allowed{FullAccess: c.Caller.Has(ScopeTerminal)}
 		// A command outlives the connection that sent it: a dropped client retries with the
 		// same id and gets this result.
-		seq, err := s.Execute(context.Background(), *cmd)
+		seq, err := s.ExecuteAs(context.Background(), *cmd, may)
 		if err != nil {
 			return nil, wireErr(err)
 		}
@@ -163,7 +172,7 @@ func wireErr(err error) error {
 	if err == nil || !errors.As(err, &e) {
 		return err
 	}
-	code := map[string]int{"invalid": wire.CodeBadParams, "not_found": wire.CodeNotFound, "conflict": wire.CodeConflict, "unavailable": 503}[e.Code]
+	code := map[string]int{"invalid": wire.CodeBadParams, "not_found": wire.CodeNotFound, "conflict": wire.CodeConflict, "forbidden": 403, "unavailable": 503}[e.Code]
 	if code == 0 {
 		code = wire.CodeAgentError
 	}

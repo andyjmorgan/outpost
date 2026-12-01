@@ -14,7 +14,7 @@ import (
 
 // Error is a command or query refused, with a code a client can act on.
 type Error struct {
-	Code    string // invalid | not_found | conflict | unavailable
+	Code    string // invalid | not_found | conflict | forbidden | unavailable
 	Message string
 	// Resolution is set on a conflict over a request someone else already answered.
 	Resolution *Resolution
@@ -197,9 +197,25 @@ func body(v any) json.RawMessage {
 
 // ---- commands ----
 
-// Execute carries out a command. The same command id again returns the first result and does
-// nothing, so a client can safely retry after a dropped connection.
+// Allowed is what a command's caller may ask of the machine beyond steering its sessions.
+type Allowed struct {
+	// FullAccess lets the caller put a session into full-access mode, where its agent runs
+	// commands without asking anyone: as much as a terminal on the machine.
+	FullAccess bool
+}
+
+// Everything is what the machine's owner may ask.
+var Everything = Allowed{FullAccess: true}
+
+// Execute carries out a command for a caller who may ask everything.
 func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
+	return s.ExecuteAs(ctx, cmd, Everything)
+}
+
+// ExecuteAs carries out a command for a caller allowed only what may says. The same command id
+// again returns the first result and does nothing, so a client can safely retry after a
+// dropped connection; a retry is not judged again, since what it asked for is already done.
+func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int64, error) {
 	if cmd.ID == "" || cmd.Op == "" {
 		return 0, errf("invalid", "a command needs an id and an op")
 	}
@@ -215,7 +231,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 		return r.ResultSeq, nil
 	}
 	if cmd.Op == "session.start" {
-		return s.start(ctx, cmd)
+		return s.start(ctx, cmd, may)
 	}
 	if cmd.SessionID == "" {
 		return 0, errf("invalid", "%s needs a session", cmd.Op)
@@ -288,6 +304,11 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 			if !validMode(*a.Mode) {
 				return 0, errf("invalid", "unknown permission mode %q", *a.Mode)
 			}
+			// Leaving a session in full access is the owner's choice and stays allowed; moving
+			// one into it is not this caller's.
+			if *a.Mode == ModeFullAccess && sess.Mode != ModeFullAccess && !may.FullAccess {
+				return 0, errNoFullAccess
+			}
 			sess.Mode = *a.Mode
 		}
 		if a.Plan != nil {
@@ -305,6 +326,10 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 			after = append(after, s.effect(&w, sess.ID, "session.configure", func() error { return rt.Configure(cfg) }))
 		}
 	case "session.fork":
+		// A fork keeps its source's mode, so forking a full-access session makes another one.
+		if sess.Mode == ModeFullAccess && !may.FullAccess {
+			return 0, errNoFullAccess
+		}
 		after, err = s.planFork(ctx, sess, &w, cmd.Args)
 	case "session.archive":
 		var a struct {
@@ -346,6 +371,12 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 	return seq, nil
 }
 
+// The refusals of a caller who may not ask for something. Sending to, answering or stopping a
+// session that is already in full access is not refused: its owner chose that mode.
+var (
+	errNoFullAccess = errf("forbidden", "full-access mode runs commands without asking, which needs the terminal scope this key lacks")
+)
+
 func validMode(m string) bool {
 	return m == ModeAsk || m == ModeAcceptEdits || m == ModeAuto || m == ModeFullAccess
 }
@@ -355,7 +386,7 @@ func touch(sess *Session) *Session {
 	return sess
 }
 
-func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
+func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, error) {
 	var a struct {
 		SessionID string   `json:"sessionId"`
 		Harness   string   `json:"harness"`
@@ -385,6 +416,10 @@ func (s *Service) start(ctx context.Context, cmd Command) (int64, error) {
 	}
 	if !validMode(a.Mode) {
 		return 0, errf("invalid", "unknown permission mode %q", a.Mode)
+	}
+	// Checked after the default is filled in: a caller who leaves the mode out gets full access.
+	if a.Mode == ModeFullAccess && !may.FullAccess {
+		return 0, errNoFullAccess
 	}
 	if a.SessionID == "" {
 		a.SessionID = pick(cmd.SessionID, newID("ses"))
