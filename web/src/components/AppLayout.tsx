@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/components/dropdown-menu'
-import { cn, initials } from '../lib'
+import { cn, DESKTOP, initials, useMedia } from '../lib'
 import { isDev, logout, me } from '../auth'
 import { toggleTheme, useTheme } from '../theme'
 import { loadPreferences } from '../preferences'
@@ -146,6 +146,30 @@ function useCollapsed() {
   return [collapsed, toggle] as const
 }
 
+// On an iPhone the on-screen keyboard shrinks only the visual viewport: a 100dvh shell stays
+// full height and the composer at its foot ends up under the keyboard. There the shell takes
+// its height from the visual viewport instead, through --app-height. Only while not zoomed:
+// pinching in also shrinks the visual viewport, and the layout must not follow that.
+const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+function useKeyboardAwareHeight() {
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!IOS || !vv) return
+    const root = document.documentElement
+    const sync = () => {
+      if (Math.abs(vv.scale - 1) > 0.01) return
+      root.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
+    }
+    sync()
+    vv.addEventListener('resize', sync)
+    return () => {
+      vv.removeEventListener('resize', sync)
+      root.style.removeProperty('--app-height')
+    }
+  }, [])
+}
+
 export function AppLayout({ children }: { children: ReactNode }) {
   const fill = /\/sessions\/[^/]+$|^\/terminals\//.test(useLocation().pathname)
   const [prefsOpen, setPrefsOpen] = useState(false)
@@ -156,13 +180,34 @@ export function AppLayout({ children }: { children: ReactNode }) {
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
   const [collapsed, toggleCollapsed] = useCollapsed()
   const theme = useTheme()
+  useKeyboardAwareHeight()
+  // Below md the sidebar is a drawer moved off screen when closed: it must then be out of the tab
+  // order and hidden from assistive technology, and opening it puts focus inside it.
+  const desktop = useMedia(DESKTOP)
+  const stowed = !desktop && !open
+  const drawer = useRef<HTMLElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (desktop) return
+    if (open) drawer.current?.querySelector<HTMLElement>('button, a[href]')?.focus()
+    else if (drawer.current?.contains(document.activeElement)) opener.current?.focus()
+  }, [open, desktop])
+  useEffect(() => {
+    if (!open || desktop) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [open, desktop])
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+    <div className="flex h-[var(--app-height,100dvh)] overflow-hidden bg-background text-foreground">
       {open && (
         <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setOpen(false)} />
       )}
       <aside
+        ref={drawer}
+        inert={stowed}
+        aria-hidden={stowed || undefined}
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-border bg-sidebar transition-[transform,width] duration-200 md:relative md:translate-x-0',
           open ? 'translate-x-0' : '-translate-x-full',
@@ -236,7 +281,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background px-3 md:px-5">
-          <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" onClick={() => setOpen(true)}>
+          <Button ref={opener} variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}>
             <Menu />
           </Button>
           <div className="flex-1" />
