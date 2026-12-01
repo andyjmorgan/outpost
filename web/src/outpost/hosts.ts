@@ -28,10 +28,30 @@ export interface HostInfo {
   host: { hostname?: string; user?: string; home?: string; os?: string; arch?: string; agentVersion?: string; claude?: { version: string }; codex?: { version: string } }
 }
 
-export async function listRelayHosts(): Promise<RelayHost[]> {
-  const res = await api('/api/v1/hosts')
-  if (!res.ok) throw new Error(`the server answered ${res.status}`)
-  return (await res.json()).hosts
+let listing: Promise<RelayHost[]> | undefined
+
+// Page refreshes and simultaneous socket drops can all ask the same question at once.
+export function listRelayHosts(): Promise<RelayHost[]> {
+  listing ??= readRelayHosts()
+    .catch((e) => {
+      if (e instanceof TypeError || e?.name === 'TimeoutError' || e?.name === 'AbortError') relayDisconnected()
+      throw e
+    })
+    .finally(() => { listing = undefined })
+  return listing
+}
+
+async function readRelayHosts(): Promise<RelayHost[]> {
+  const res = await api('/api/v1/hosts', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+  if (!res.ok) {
+    if (res.status >= 500) relayDisconnected()
+    else relayReconnected()
+    if (res.status === 401) throw new ChannelClosed('signed_out')
+    throw new Error(`the server answered ${res.status}`)
+  }
+  const { hosts } = await res.json()
+  relayReconnected()
+  return hosts
 }
 
 /** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
@@ -43,12 +63,29 @@ async function ticket(): Promise<string> {
 
 const open = new Map<string, Promise<HostConnection>>()
 
+const connectionToastClasses = {
+  content: 'min-w-0 flex-1 flex-row! items-center justify-between gap-3!',
+  title: 'truncate',
+  description: 'shrink-0 whitespace-nowrap text-xs tabular-nums',
+  actionButton: 'shrink-0',
+}
+
 async function dial(hostId: string): Promise<HostConnection> {
   const [identity, pinned, relay] = await Promise.all([loadIdentity(), pinnedHosts(), listRelayHosts()])
   const known = pinned.find((h) => h.hostId === hostId)
   const listed = relay.find((h) => h.hostId === hostId)
   if (!listed) throw new ChannelClosed('not_yours')
   names.set(hostId, listed.name || known?.name || '')
+  const recovery = recovering.get(hostId)
+  if (recovery && !relayPoll && (!recovery.afterRelay || recovery.attempt > 1)) {
+    recovery.afterRelay = false
+    toast.loading(`Reconnecting to ${names.get(hostId) || 'your machine'}…`, {
+      id: 'connection-' + hostId,
+      classNames: connectionToastClasses,
+      description: recovery.attempt > 1 ? `Try ${recovery.attempt} of ${ATTEMPTS}` : undefined,
+      duration: Infinity, action: undefined,
+    })
+  }
   if (!listed.online || !listed.hostKey) throw new ChannelClosed('host_offline')
   // The key was pinned on first contact. A different one now is either a reinstalled agent or
   // something pretending to be this machine; either way a person decides, not this code.
@@ -79,7 +116,7 @@ async function dial(hostId: string): Promise<HostConnection> {
 export const FINAL = new Set(['browser_key_changed', 'clock_skew', 'no_identity_token', 'not_yours', 'not_trusted', 'host_key_changed', 'host_key_mismatch', 'handshake_failed', 'approval_required', 'signed_out'])
 
 const names = new Map<string, string>()
-const recovering = new Map<string, { attempt: number; timer?: ReturnType<typeof setTimeout> }>()
+const recovering = new Map<string, { attempt: number; running: boolean; afterRelay: boolean; timer?: ReturnType<typeof setTimeout> }>()
 const gaveUp = new Set<string>()
 // Five tries, with a longer wait before each: 2 s, 5 s, 10 s and 20 s. A machine that restarts
 // its agent is back within the first two; one that is really off is not worth hammering.
@@ -87,6 +124,35 @@ const WAITS = [2000, 5000, 10000, 20000]
 const ATTEMPTS = WAITS.length + 1
 const waiters = new Map<string, Set<() => void>>()
 const watching = new Map<string, ReturnType<typeof setInterval>>()
+
+// While the browser cannot reach Outpost, the host list cannot say which machines are down.
+// One poll serves all of them, including when there were no open host connections.
+let relayPoll: ReturnType<typeof setInterval> | undefined
+const relayToast = 'outpost-connection'
+
+function relayDisconnected() {
+  if (relayPoll) return
+  relayPoll = setInterval(() => void listRelayHosts().catch(() => {}), 5000)
+  for (const [hostId, state] of recovering) {
+    clearTimeout(state.timer)
+    state.attempt = 0
+    state.afterRelay = true
+    toast.dismiss('connection-' + hostId)
+  }
+  for (const hostId of gaveUp) {
+    unwatch(hostId)
+    toast.dismiss('connection-' + hostId)
+  }
+  toast.loading('Reconnecting to Outpost…', { id: relayToast, classNames: connectionToastClasses, duration: Infinity })
+}
+
+function relayReconnected() {
+  if (!relayPoll) return
+  clearInterval(relayPoll)
+  relayPoll = undefined
+  toast.success('Reconnected to Outpost', { id: relayToast, classNames: connectionToastClasses, duration: 2000 })
+  for (const hostId of [...recovering.keys(), ...gaveUp]) recover(hostId, true)
+}
 
 /** Calls fn each time a connection to the machine is made again. Returns how to stop. */
 export function whenBack(hostId: string, fn: () => void): () => void {
@@ -116,52 +182,54 @@ function unwatch(hostId: string) {
 
 /**
  * A connection that drops is reopened here, whatever page is showing, and a small toast says
- * so: phones drop sockets whenever the browser is put away, and silence looks like a hang. It
- * is the same whether this browser lost its link or the machine lost its own.
+ * so. Only name the machine once the relay has answered.
  */
-export function recover(hostId: string, now = false) {
+export async function recover(hostId: string, now = false) {
   let state = recovering.get(hostId)
-  if (state && !now) return
-  if (!state) recovering.set(hostId, (state = { attempt: 0 }))
+  if (state && (!now || state.running)) return
+  if (!state) {
+    state = { attempt: 0, running: false, afterRelay: !!relayPoll }
+    recovering.set(hostId, state)
+  }
   gaveUp.delete(hostId)
   unwatch(hostId)
   clearTimeout(state.timer)
+  if (relayPoll) return
+
   const id = 'connection-' + hostId
-  const name = names.get(hostId) || 'your machine'
-  const attempt = async () => {
-    const st = recovering.get(hostId)
-    if (!st) return
-    st.attempt++
-    toast.loading(`Reconnecting to ${name}…`, { id, description: st.attempt > 1 ? `Attempt ${st.attempt} of ${ATTEMPTS}` : undefined, duration: Infinity, action: undefined })
-    try {
-      await connect(hostId)
-      recovering.delete(hostId)
-      toast.success(`Reconnected to ${name}`, { id, description: undefined, duration: 2000, action: undefined })
-    } catch (e) {
-      const reason = reasonOf(e)
-      if (FINAL.has(reason)) {
-        recovering.delete(hostId)
-        toast.error(explain(reason), { id, description: undefined, duration: 8000 })
-        return
-      }
-      if (st.attempt >= ATTEMPTS) {
-        // Five tries, each after a longer wait, then stop: a toast that spins for ever says
-        // nothing. Retry is one tap, and coming back to the page tries again by itself.
-        recovering.delete(hostId)
-        gaveUp.add(hostId)
-        watchOnline(hostId)
-        toast.error(`Could not reconnect to ${name}`, {
-          id,
-          description: reason === 'host_offline' ? 'It is offline.' : undefined,
-          duration: Infinity,
-          action: { label: 'Retry', onClick: () => recover(hostId) },
-        })
-        return
-      }
-      st.timer = setTimeout(attempt, WAITS[st.attempt - 1])
+  state.attempt++
+  state.running = true
+  try {
+    await connect(hostId)
+    recovering.delete(hostId)
+    if (!state.afterRelay && !relayPoll) {
+      toast.success(`Reconnected to ${names.get(hostId) || 'your machine'}`, { id, classNames: connectionToastClasses, description: undefined, duration: 2000, action: undefined })
     }
+  } catch (e) {
+    if (relayPoll) return
+    const reason = reasonOf(e)
+    if (FINAL.has(reason)) {
+      recovering.delete(hostId)
+      toast.error(explain(reason), { id, classNames: undefined, description: undefined, duration: 8000, action: undefined })
+      return
+    }
+    if (state.attempt >= ATTEMPTS) {
+      recovering.delete(hostId)
+      gaveUp.add(hostId)
+      watchOnline(hostId)
+      toast.error(`Could not reconnect to ${names.get(hostId) || 'your machine'}`, {
+        id,
+        classNames: connectionToastClasses,
+        description: reason === 'host_offline' ? 'Offline' : undefined,
+        duration: Infinity,
+        action: { label: 'Retry', onClick: () => { void recover(hostId) } },
+      })
+      return
+    }
+    state.timer = setTimeout(() => void recover(hostId, true), WAITS[Math.max(0, state.attempt - 1)])
+  } finally {
+    state.running = false
   }
-  void attempt()
 }
 
 if (typeof document !== 'undefined') {
@@ -169,6 +237,7 @@ if (typeof document !== 'undefined') {
   // do not trust a socket that only looks open.
   const wake = () => {
     if (document.visibilityState !== 'visible') return
+    if (relayPoll) void listRelayHosts().catch(() => {})
     for (const hostId of recovering.keys()) recover(hostId, true)
     for (const hostId of [...gaveUp]) recover(hostId)
     for (const [hostId, pending] of open) {
