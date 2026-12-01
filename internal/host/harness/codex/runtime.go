@@ -36,6 +36,7 @@ type Adapter struct {
 	// It is how a sign-in link the CLI opens is tied to its session.
 	Spawn     func(sessionID string) (env []string, started func(pid int), done func())
 	OnUnknown func(where string, raw json.RawMessage)
+	OnWire    func(sessionID, direction string, line []byte)
 	// OnRateLimits is given the account's limits whenever a session's app-server reports them.
 	OnRateLimits func(raw json.RawMessage)
 }
@@ -289,6 +290,9 @@ func (rt *runtime) write(v any) error {
 	}
 	rt.wmu.Lock()
 	defer rt.wmu.Unlock()
+	if rt.a.OnWire != nil {
+		rt.a.OnWire(rt.conf.ID, "out", line)
+	}
 	_, err = rt.stdin.Write(append(line, '\n'))
 	return err
 }
@@ -297,6 +301,9 @@ func (rt *runtime) read(stdout io.Reader) {
 	reader := bufio.NewReaderSize(stdout, 1<<20)
 	for {
 		line, err := reader.ReadBytes('\n')
+		if len(line) > 0 && rt.a.OnWire != nil {
+			rt.a.OnWire(rt.conf.ID, "in", bytes.TrimSuffix(line, []byte{'\n'}))
+		}
 		if line = bytes.TrimSpace(line); len(line) > 0 {
 			rt.mu.Lock()
 			res := rt.tr.Frame(line)

@@ -303,6 +303,7 @@ for (const engine of engines) {
     await page.getByText('Run a command').first().waitFor()
     await page.locator('[data-session-status="waiting"]').waitFor()
     ok('the machine started the session, streamed, and waits for approval', true)
+    ok('the Debug tab is hidden by default', await page.getByRole('tab', { name: 'Debug', exact: true }).count() === 0)
     await shot('4-approval')
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
@@ -740,6 +741,9 @@ for (const engine of engines) {
     // The same again with Codex: one contract, a different agent underneath.
     const saved = () => page.waitForResponse((r) => r.url().endsWith('/api/v1/preferences') && r.request().method() === 'PUT')
     await page.getByRole('link', { name: 'Preferences' }).click()
+    const debugSwitch = page.getByRole('switch', { name: 'Show wire debug view' })
+    ok('wire debug starts off', await debugSwitch.getAttribute('aria-checked') === 'false')
+    await Promise.all([saved(), debugSwitch.click()])
     await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('button', { name: 'New session' }).click()
@@ -774,6 +778,33 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message Codex…').waitFor()
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
     ok('something the agent said that has no control is shown, not dropped', (await page.locator('[data-shape="unknown"]').innerText()).includes('notification something/new'))
+
+    await page.getByRole('tab', { name: 'Debug', exact: true }).click()
+    const wire = page.getByRole('tabpanel', { name: 'Debug' })
+    await wire.getByRole('button', { name: /^initialize To CLI/ }).waitFor()
+    await wire.getByRole('button', { name: /something\/new From CLI/ }).click()
+    const params = wire.getByRole('button', { name: /^params/ })
+    const secret = wire.getByText('"do-not-leak"', { exact: true })
+    await secret.waitFor()
+    await params.click()
+    await secret.waitFor({ state: 'hidden' })
+    await params.click()
+    await secret.waitFor()
+    ok('the unknown wire notification opens as a JSON tree with collapsible fields', await wire.getByText('"something/new"', { exact: true }).isVisible() && await wire.getByText('3', { exact: true }).isVisible())
+    if (shots) {
+      await params.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await page.getByTestId('side-pane').screenshot({ path: join(shots, `${engine}-wire-debug.png`) })
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: 'Session menu' }).click()
+    await page.getByRole('menuitem', { name: 'Debug' }).click()
+    const phoneWire = page.getByRole('dialog', { name: 'Debug' })
+    await phoneWire.getByRole('button', { name: /something\/new From CLI/ }).click()
+    await phoneWire.getByText('"do-not-leak"', { exact: true }).waitFor()
+    ok('phone debug shows the same JSON tree', await phoneWire.getByRole('button', { name: /^params/ }).getAttribute('aria-expanded') === 'true')
+    await phoneWire.getByRole('button', { name: 'Close' }).click()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.getByRole('tab', { name: 'Details', exact: true }).click()
 
     // The session's sheet: what fills its context and which tool servers it has, asked of the
     // machine when the sheet opens. The context wheel opens it.
@@ -897,6 +928,15 @@ for (const engine of engines) {
     await page.getByTestId('mcp-retry-local').click()
     await page.getByTestId('mcp-retry-local').waitFor()
     await shot('side-pane-details')
+    const debugTab = page.getByRole('tab', { name: 'Debug', exact: true })
+    await debugTab.click()
+    // Opening Details again asks the running Claude CLI for its context and tool servers.
+    await page.getByRole('tab', { name: 'Details', exact: true }).click()
+    await debugTab.click()
+    const claudeWire = page.getByRole('tabpanel', { name: 'Debug' })
+    await claudeWire.getByRole('button', { name: /control_response From CLI/ }).first().waitFor()
+    ok('Claude debug shows both directions and only this session', await claudeWire.getByRole('button', { name: /control_request To CLI/ }).count() > 0 && await claudeWire.getByRole('button', { name: /something\/new/ }).count() === 0)
+    await page.getByRole('tab', { name: 'Details', exact: true }).click()
     // A phone is as it was: no pane, and the menu still opens the details as a sheet.
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByTestId('side-pane').waitFor({ state: 'hidden' })
@@ -987,6 +1027,7 @@ for (const engine of engines) {
     // Shape reporting is a choice. On, the outline of what the machine could not map is shared:
     // field names and types, and nothing that was said.
     await account()
+    await Promise.all([saved(), debugSwitch.click()])
     await page.getByLabel('Light or dark').selectOption('light')
     ok('light or dark is picked on Preferences', await page.evaluate(() => !document.documentElement.classList.contains('dark') && localStorage.getItem('outpost-theme') === 'light'))
     await page.getByLabel('Light or dark').selectOption('dark')

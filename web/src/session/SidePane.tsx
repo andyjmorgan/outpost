@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { FileDiff, FolderTree, Gauge, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
+import { Bug, FileDiff, FolderTree, Gauge, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
 import { cn } from '../lib'
 
 // A desktop session's third column, right of the conversation: its details, its changes, its
@@ -7,7 +7,7 @@ import { cn } from '../lib'
 // rail of icons, its edge drags to any width, and it remembers all of that across sessions.
 // A phone keeps its sheets.
 
-export type PaneTab = 'details' | 'changes' | 'files' | 'agents' | 'terminal'
+export type PaneTab = 'details' | 'changes' | 'files' | 'agents' | 'terminal' | 'debug'
 
 const TABS: { id: PaneTab; name: string; icon: typeof Gauge }[] = [
   { id: 'details', name: 'Details', icon: Gauge },
@@ -15,6 +15,7 @@ const TABS: { id: PaneTab; name: string; icon: typeof Gauge }[] = [
   { id: 'files', name: 'Files', icon: FolderTree },
   { id: 'agents', name: 'Agents', icon: Workflow },
   { id: 'terminal', name: 'Terminal', icon: SquareTerminal },
+  { id: 'debug', name: 'Debug', icon: Bug },
 ]
 
 const KEY = 'outpost.sidePane'
@@ -165,7 +166,7 @@ export function SidePane({
       ) : null}
       {open ? (
         <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-[11px]">
-          {/* Each tab is its icon; the open one says its name too, so five fit a narrow pane. */}
+          {/* Only the current tab adds a text label so the controls fit a narrow pane. */}
           <div role="tablist" aria-label="Session pane" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
             {tabs.map((t) => (
               <button

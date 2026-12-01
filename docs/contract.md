@@ -372,6 +372,21 @@ false (a claude.ai connector) the sign-in ends on the provider's site, and
 `session.mcpReconnect { sessionId, server }` (steer, `mcp_reconnect`) connects the server again
 afterwards. It also retries a server that failed for another reason.
 
+### Raw wire messages
+
+With **Show wire debug view** enabled in Preferences, an admin browser captures the CLI’s stdin and
+stdout for the session it has open. The Debug tab shows each line in order of arrival, newest first,
+with its direction and timestamp. Opening a message shows its JSON fields in a collapsible tree.
+Malformed or incomplete messages show the captured text. On a phone, Debug opens from the session menu.
+
+The encrypted `session.debug` method accepts `sessionId` and an `action`. Use `prime` before
+starting or forking a session to include its handshake, then `open` when visiting the session.
+`read` with an exclusive `after` sequence returns `first`, `last` and a page of `frames` in
+ascending sequence order. Each frame has `seq`, `at`, `direction` (`in` from the CLI, `out`
+to it) and `raw`. Each connection keeps up to 512 messages or 4 MiB per open session in memory.
+A frame over 4 MiB includes the number of bytes `omitted` from its end. Leaving the session sends
+`close`. Disconnecting also releases the capture. Shape telemetry has its own preference.
+
 ## 6. Harness adapter
 
 One Go interface, two implementations. Calls return nothing; results arrive as events. That is what
@@ -572,6 +587,7 @@ erase a newer one's settings.
 Preferences {
   defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
   quiet: boolean                                                 // default: true; see docs/ux.md
+  wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
   defaultModel?: { claude?: string, codex?: string }
