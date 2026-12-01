@@ -39,30 +39,33 @@ func (s *Service) window(ctx context.Context, sess *Session, before, limit int) 
 	if err != nil {
 		return nil, nil, nil, false, err
 	}
-	// Keep from the newest end until the size limit; the newest item is always kept.
+	// Keep from the newest end until the size limit; the newest item is always kept. A request
+	// card's request travels with it, so it counts too: its detail can be far larger than the
+	// card.
 	size, start := 0, len(all)
+	var kept []*Request // newest first
 	for i := len(all) - 1; i >= 0; i-- {
 		size += len(all[i].Body) + 256
+		r, err := s.itemRequest(ctx, all[i])
+		if err != nil {
+			return nil, nil, nil, false, err
+		}
+		size += requestSize(r)
 		if start < len(all) && (size > windowBytes || len(all)-i > limit) {
 			break
 		}
 		start = i
+		if r != nil {
+			kept = append(kept, r)
+		}
 	}
 	items, more = all[start:], start > 0
+	for i := len(kept) - 1; i >= 0; i-- {
+		requests = append(requests, kept[i])
+	}
 	turnIDs := map[string]bool{}
 	for _, item := range items {
 		turnIDs[item.TurnID] = true
-		if item.Type == "request" {
-			var b struct {
-				RequestID string `json:"requestId"`
-			}
-			_ = json.Unmarshal(item.Body, &b)
-			if r, err := s.store.Request(ctx, b.RequestID); err != nil {
-				return nil, nil, nil, false, err
-			} else if r != nil {
-				requests = append(requests, r)
-			}
-		}
 	}
 	if before <= 0 {
 		// The newest window also needs what is live now, shown or not: the running turn,
@@ -108,6 +111,45 @@ func (s *Service) window(ctx context.Context, sess *Session, before, limit int) 
 		requests = []*Request{}
 	}
 	return items, turns, requests, more, nil
+}
+
+// itemRequest returns the request a request card is for, or nil for any other item.
+func (s *Service) itemRequest(ctx context.Context, item *Item) (*Request, error) {
+	if item.Type != "request" {
+		return nil, nil
+	}
+	var b struct {
+		RequestID string `json:"requestId"`
+	}
+	_ = json.Unmarshal(item.Body, &b)
+	return s.store.Request(ctx, b.RequestID)
+}
+
+// requestSize is roughly what a request adds to a message that carries it.
+func requestSize(r *Request) int {
+	if r == nil {
+		return 0
+	}
+	n := 256 + len(r.Title) + len(r.Detail)
+	for _, q := range r.Questions {
+		n += len(q.Text) + len(q.Header) + 64
+		for _, o := range q.Options {
+			n += len(o.Label) + len(o.Description) + 32
+		}
+	}
+	for _, o := range r.Options {
+		n += len(o.Label) + len(o.Warning) + 32
+	}
+	if res := r.Resolution; res != nil {
+		n += len(res.Feedback)
+		for k, v := range res.Answers {
+			n += len(k)
+			for _, a := range v {
+				n += len(a) + 4
+			}
+		}
+	}
+	return n
 }
 
 // Subscribe follows one session. It returns either the events since after (when that gap is

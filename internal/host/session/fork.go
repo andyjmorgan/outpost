@@ -132,6 +132,7 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 		}
 	}
 	var items []*Item
+	requests := map[string]*Request{} // by the card's item id; a request is counted with its card
 	size, before := 0, 0
 read:
 	for {
@@ -146,10 +147,17 @@ read:
 			if carried[page[i].TurnID] == nil {
 				continue // said after the fork point, or waiting behind it
 			}
-			if size += len(page[i].Body); len(items) >= forkMaxItems || (size > forkMaxBytes && len(items) > 0) {
+			req, err := s.itemRequest(ctx, page[i])
+			if err != nil {
+				return nil, err
+			}
+			if size += len(page[i].Body) + requestSize(req); len(items) >= forkMaxItems || (size > forkMaxBytes && len(items) > 0) {
 				break read
 			}
 			items = append(items, page[i])
+			if req != nil {
+				requests[page[i].ID] = req
+			}
 		}
 		before = page[0].Ordinal
 	}
@@ -185,15 +193,7 @@ read:
 			c.Status, c.EndedAt = ItemInterrupted, &now
 		}
 		if c.Type == "request" {
-			var b struct {
-				RequestID string `json:"requestId"`
-			}
-			_ = json.Unmarshal(c.Body, &b)
-			req, err := s.store.Request(ctx, b.RequestID)
-			if err != nil {
-				return nil, err
-			}
-			if req != nil {
+			if req := requests[items[i].ID]; req != nil {
 				r := *req
 				r.ID, r.SessionID, r.TurnID, r.ItemID, r.NativeID = newID("req"), id, c.TurnID, c.ID, ""
 				if r.Status == RequestPending {

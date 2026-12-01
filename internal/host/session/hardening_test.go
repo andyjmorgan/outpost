@@ -2,6 +2,8 @@ package session
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -485,5 +487,80 @@ func TestAnAnswerLostInARestartIsNotTakenAsGiven(t *testing.T) {
 	}
 	if n := r.notices(id); len(n) != 1 || n[0] != noticeAnswerLost {
 		t.Fatalf("notices: %q", n)
+	}
+}
+
+// openRequests plays a turn that asks n approvals, each with a detail of size bytes, and ends.
+func openRequests(r *rig, n, size int) (string, *fakeRuntime) {
+	r.t.Helper()
+	id := r.start("ask a lot")
+	rt := r.runtimeOf(r.fake, id)
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-" + id)}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	detail := body(map[string]string{"input": strings.Repeat("d", size)})
+	for i := range n {
+		rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: fmt.Sprint("req-", i), Kind: "tool", Title: "Write", Detail: detail}}
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	return id, rt
+}
+
+// A request's detail counts against every byte budget a request travels under.
+func TestRequestsCountAgainstTheByteBudgets(t *testing.T) {
+	r := newRig(t, false)
+	r.fake.fork = ForkLatest
+
+	// A detail too large for any message is not stored whole.
+	id, _ := openRequests(r, 1, 2<<20)
+	reqs, _ := r.store.Requests(r.ctx, id, false)
+	if len(reqs) != 1 || len(reqs[0].Detail) > 1024 {
+		t.Fatalf("an oversized request detail was stored whole: %d bytes", len(reqs[0].Detail))
+	}
+
+	// A snapshot stays within its estimate.
+	id, _ = openRequests(r, 10, 200<<10)
+	sub, snap, _, err := r.svc.Subscribe(r.ctx, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.Close()
+	raw, _ := json.Marshal(snap)
+	if len(raw) > windowBytes+MaxItemBody+(64<<10) || !snap.HasMore {
+		t.Fatalf("a snapshot of %d items and %d requests is %d bytes, more=%v", len(snap.Items), len(snap.Requests), len(raw), snap.HasMore)
+	}
+
+	// A fork's copy stays within its cap.
+	id, _ = openRequests(r, 70, 250<<10)
+	r.must(r.cmd(id, "session.fork", map[string]any{"sessionId": "ses-fork"}))
+	copied, _ := r.store.Requests(r.ctx, "ses-fork", false)
+	total := 0
+	for _, q := range copied {
+		total += len(q.Detail)
+	}
+	if total > forkMaxBytes || len(copied) == 0 {
+		t.Fatalf("a fork copied %d requests, %d bytes of detail", len(copied), total)
+	}
+}
+
+// A subscriber that does not read is cut off by bytes as well as by count.
+func TestASubscriberIsCutOffByBytes(t *testing.T) {
+	h := newHub()
+	sub := h.Subscribe(nil)
+	big := body(map[string]string{"detail": strings.Repeat("x", 250<<10)})
+	for i := range 40 {
+		h.Publish([]Event{{Seq: int64(i + 1), Type: EventRequestUpdated, SessionID: "s", Entity: big}})
+	}
+	if !sub.Lost() {
+		t.Fatal("a subscriber with 10 MiB unsent was not cut off")
+	}
+	// One that keeps up is never cut off, however much passes through it.
+	sub = h.Subscribe(nil)
+	for i := range 100 {
+		h.Publish([]Event{{Seq: int64(i + 1), Type: EventRequestUpdated, SessionID: "s", Entity: big}})
+		<-sub.C
+	}
+	if sub.Lost() {
+		t.Fatal("a subscriber that read every event was cut off")
 	}
 }

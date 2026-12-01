@@ -885,6 +885,12 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if len(req.Detail) == 0 {
 			req.Detail = json.RawMessage(`{}`)
 		}
+		if len(req.Detail) > MaxItemBody {
+			// Like an item's body: every message that carries a request has to fit the
+			// transport, so an oversized detail is recorded as omitted.
+			s.Logf("session %s: a %s request's detail of %d bytes was dropped", sessionID, r.Kind, len(req.Detail))
+			req.Detail = body(map[string]any{"omitted": true, "bytes": len(req.Detail)})
+		}
 		if req.Options == nil {
 			req.Options = []Option{}
 		}

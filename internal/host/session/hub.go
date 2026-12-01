@@ -5,9 +5,13 @@ import (
 	"sync/atomic"
 )
 
-// SubscriberBudget is how many events may wait for one subscriber before it is cut off. A slow
-// client is told to resume; it never slows a session or another client.
-const SubscriberBudget = 1000
+// SubscriberBudget is how many events, and SubscriberBytes how many bytes of them, may wait for
+// one subscriber before it is cut off. A slow client is told to resume; it never slows a
+// session or another client.
+const (
+	SubscriberBudget = 1000
+	SubscriberBytes  = 8 << 20
+)
 
 // Subscriber receives committed events in order.
 type Subscriber struct {
@@ -15,6 +19,11 @@ type Subscriber struct {
 	filter func(Event) bool
 	hub    *Hub
 	lost   atomic.Bool
+
+	// The sizes of the events sent to C, oldest first. Whatever the client has taken off C is
+	// dropped from the front when the next event is sent, so unsent is what still waits.
+	sizes  []int
+	unsent int
 }
 
 // Lost reports that the subscriber fell behind and was cut off: resume from the last sequence.
@@ -56,8 +65,20 @@ func (h *Hub) Publish(events []Event) {
 			if s.filter != nil && !s.filter(e) {
 				continue
 			}
+			for len(s.sizes) > len(s.C) {
+				s.unsent -= s.sizes[0]
+				s.sizes = s.sizes[1:]
+			}
+			if s.unsent+len(e.Entity) > SubscriberBytes {
+				s.lost.Store(true)
+				delete(h.subs, s)
+				close(s.C)
+				break
+			}
 			select {
 			case s.C <- e:
+				s.sizes = append(s.sizes, len(e.Entity))
+				s.unsent += len(e.Entity)
 			default:
 				s.lost.Store(true)
 				delete(h.subs, s)
