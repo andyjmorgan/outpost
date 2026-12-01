@@ -34,7 +34,7 @@ import {
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn } from "../lib";
-import { Pick, plain, Row } from "../components/SettingsList";
+import { Pick, plain, Row, Switch } from "../components/SettingsList";
 import { MODES, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
 
@@ -702,27 +702,14 @@ export function NewSessionDialog({
                           : undefined
                     }
                   >
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="Work in a new worktree"
-                      aria-checked={useWorktree}
-                      onClick={() => {
+                    <Switch
+                      label="Work in a new worktree"
+                      on={useWorktree}
+                      onChange={(on) => {
                         setFetchError(null);
-                        setUseWorktree((v) => !v);
+                        setUseWorktree(on);
                       }}
-                      className={cn(
-                        "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
-                        useWorktree ? "bg-accent" : "bg-border-strong",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "absolute top-0.5 size-3.5 rounded-full bg-card transition-all",
-                          useWorktree ? "left-4" : "left-0.5",
-                        )}
-                      />
-                    </button>
+                    />
                   </Row>
                 )}
                 {repoHere && useWorktree && (

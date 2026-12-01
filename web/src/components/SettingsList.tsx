@@ -72,3 +72,35 @@ export function Pick({
     </span>
   );
 }
+
+/** An on/off value for a settings row: the switch sits where a value would. */
+export function Switch({
+  label,
+  on,
+  onChange,
+}: {
+  label: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className={cn(
+        "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
+        on ? "bg-accent" : "bg-border-strong",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute top-0.5 size-3.5 rounded-full bg-card transition-all",
+          on ? "left-4" : "left-0.5",
+        )}
+      />
+    </button>
+  );
+}

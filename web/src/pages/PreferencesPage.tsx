@@ -5,7 +5,7 @@ import { listReportedShapes, type ReportedShape } from '../outpost/shapes'
 import { FormSection } from '../components/FormField'
 import { JsonTree } from '../components/JsonTree'
 import { PageHeader } from '../components/PageHeader'
-import { Pick, Row } from '../components/SettingsList'
+import { Pick, Row, Switch } from '../components/SettingsList'
 import { savePreferences, usePreferences, type Preferences } from '../preferences'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { Connections } from './Connections'
@@ -29,15 +29,9 @@ const AGENTS: [NonNullable<Preferences['defaultHarness']>, string][] = [
 
 function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boolean) => void; title: string; hint: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left">
-      <span className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', on ? 'bg-accent' : 'bg-border-strong')}>
-        <span className={cn('absolute top-0.5 size-4 rounded-full bg-card transition-all', on ? 'left-[18px]' : 'left-0.5')} />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-medium">{title}</span>
-        <span className="block text-xs text-muted-foreground">{hint}</span>
-      </span>
-    </button>
+    <Row label={title} hint={hint}>
+      <Switch label={title} on={on} onChange={onChange} />
+    </Row>
   )
 }
 
