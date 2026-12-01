@@ -17,6 +17,7 @@ type cliRig struct {
 	ctx   context.Context
 	store *session.Store
 	svc   *session.Service
+	a     *Adapter
 	log   string
 	n     int
 }
@@ -40,7 +41,7 @@ func newCLIRig(t *testing.T) *cliRig {
 	if err := os.Mkdir(filepath.Join(dir, "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return &cliRig{t: t, ctx: ctx, store: store, svc: session.New(store, a), log: log}
+	return &cliRig{t: t, ctx: ctx, store: store, svc: session.New(store, a), a: a, log: log}
 }
 
 func (r *cliRig) cmd(sessionID, op string, args any) {
@@ -349,5 +350,61 @@ func TestAForkThroughTheCLI(t *testing.T) {
 	args, _ := json.Marshal(map[string]any{"fromItemId": items[1].ID})
 	if _, err := r.svc.Execute(r.ctx, session.Command{ID: "fork-earlier", SessionID: "ses_src", Op: "session.fork", Args: args}); err == nil || !strings.Contains(err.Error(), "latest reply") {
 		t.Fatalf("forking from an earlier reply: %v", err)
+	}
+}
+
+func (r *cliRig) turns(id string) []string {
+	turns, _ := r.store.Turns(r.ctx, id)
+	var out []string
+	for _, t := range turns {
+		out = append(out, t.Status)
+	}
+	return out
+}
+
+// A stopped turn's fallback timer ends that turn and no other: when the stop works and the turn
+// queued behind it has started by the time the timer fires, that turn carries on.
+func TestTheStopTimerEndsOnlyTheStoppedTurn(t *testing.T) {
+	r := newCLIRig(t)
+	r.a.InterruptGrace = 400 * time.Millisecond
+	id := "ses_cli_timer"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": filepath.Join(filepath.Dir(r.log), "work"), "prompt": "stoppable"})
+	r.until(id, "running", func(s *session.Session) bool { return s.Status == session.StatusRunning })
+	r.cmd(id, "turn.send", map[string]any{"text": "next"}) // queued behind it
+	r.cmd(id, "turn.interrupt", nil)
+	r.until(id, "the queued turn to ask", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	time.Sleep(700 * time.Millisecond) // the timer has fired
+	if s, _ := r.store.Session(r.ctx, id); s.Status != session.StatusWaiting {
+		t.Fatalf("the queued turn was ended by the stop timer: %s, turns %v", s.Status, r.turns(id))
+	}
+	if got := strings.Join(r.turns(id), " "); got != "interrupted waiting" {
+		t.Fatalf("turns: %s", got)
+	}
+}
+
+// When the CLI says nothing after a stop, the turn is ended here; the result that comes late
+// belongs to that turn and does not end the one that started after it.
+func TestALateResultEndsNothing(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_late"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": filepath.Join(filepath.Dir(r.log), "work"), "prompt": "slowstop"})
+	r.until(id, "running", func(s *session.Session) bool { return s.Status == session.StatusRunning })
+	r.cmd(id, "turn.interrupt", nil)
+	r.until(id, "the turn to be ended here", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	r.cmd(id, "turn.send", map[string]any{"text": "next"})
+	r.until(id, "the next turn to ask", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	if got := strings.Join(r.turns(id), " "); got != "interrupted waiting" {
+		t.Fatalf("turns: %s", got)
+	}
+}
+
+// The process dying here in the middle of a turn is a transport failure, not the provider's.
+func TestTheCLIDyingMidTurn(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_die"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": filepath.Join(filepath.Dir(r.log), "work"), "prompt": "die"})
+	s := r.until(id, "the failure", func(s *session.Session) bool { return s.Status == session.StatusFailed })
+	if s.LastError == nil || s.LastError.Class != "transport" || !strings.Contains(s.LastError.Message, "lost its footing") {
+		t.Fatalf("the failure: %+v", s.LastError)
 	}
 }

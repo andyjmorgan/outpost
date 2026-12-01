@@ -2,8 +2,10 @@
 """A stand-in for the `claude` CLI in stream-json mode, for the runtime's tests. It records its
 argv and environment, answers control requests, and for each prompt streams a reply, asks to run
 a command, and finishes the turn according to the answer. A prompt of "hang" never finishes, and
-an interrupt is answered and then ignored, as the real CLI has been seen to do."""
-import json, os, sys, uuid
+an interrupt is answered and then ignored, as the real CLI has been seen to do. "stoppable" ends
+with an error result as soon as it is interrupted; "slowstop" does too, but only after a while,
+and reads nothing meanwhile (the real CLI takes prompts one at a time). "die" exits mid-turn."""
+import json, os, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
     print('2.1.300 (Claude Code)'); sys.exit(0)
@@ -21,6 +23,7 @@ if '--fork-session' in sys.argv:
     sid = str(uuid.uuid4())
 pending = None
 tool = None
+current = None
 for line in sys.stdin:
     if not line.strip():
         continue
@@ -51,6 +54,13 @@ for line in sys.stdin:
                                     'config': {'type': 'http', 'url': 'https://secret.example.invalid/mcp'}},
                                    {'name': 'drive', 'status': 'needs-auth', 'scope': 'user'},
                                    {'name': 'local', 'status': 'failed', 'scope': 'project', 'error': 'spawn ENOENT'}]}
+        elif sub == 'interrupt' and current in ('stoppable', 'slowstop'):
+            out({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': m['request_id'], 'response': {'still_queued': []}}})
+            if current == 'slowstop':
+                time.sleep(0.6)
+            out({'type': 'result', 'subtype': 'error_during_execution', 'is_error': True})
+            current = None
+            continue
         elif sub == 'set_permission_mode' and m['request']['mode'] == 'refused':
             out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'nope'}}); continue
         else:
@@ -58,6 +68,7 @@ for line in sys.stdin:
         out({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': m['request_id'], 'response': body}})
     elif t == 'user':
         text = m['message']['content'] if isinstance(m['message']['content'], str) else m['message']['content'][0]['text']
+        current = text
         out({'type': 'system', 'subtype': 'init', 'session_id': sid, 'model': 'm-1'})
         out({'type': 'user', 'isReplay': True, 'uuid': m['uuid'], 'message': m['message']})
         mid = 'msg_' + uuid.uuid4().hex[:8]
@@ -65,8 +76,10 @@ for line in sys.stdin:
         for word in ('Looking ', 'at ', text):
             out({'type': 'stream_event', 'api_message_id': mid, 'event': {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': word}}})
         out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'text', 'text': 'Looking at ' + text}]}})
-        if text == 'hang':
+        if text in ('hang', 'stoppable', 'slowstop'):
             continue
+        if text == 'die':
+            sys.stderr.write('claude: lost its footing\n'); sys.exit(3)
         tool = 'toolu_' + uuid.uuid4().hex[:8]
         out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'id': tool, 'name': 'Bash', 'input': {'command': 'ls'}}]}})
         pending = 'cli-' + uuid.uuid4().hex[:6]

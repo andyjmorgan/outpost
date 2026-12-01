@@ -6,8 +6,11 @@ package claudecode
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -30,12 +33,20 @@ type Translator struct {
 	requests     map[string]*request // by control request id
 	tasks        []session.BackgroundTask
 	seq          int
-	// A sub-agent is a task with a life of its own: it can outlast the tool call that started
-	// it (run in the background), so its card follows the task and not the call.
+	// A tool call that starts a task (a sub-agent, a background command, a monitor) can return
+	// while the task goes on, so its card follows the task and not the call.
 	taskOpen map[string]bool  // tool_use ids whose task has started and not ended
-	detached map[string]*tool // sub-agents whose tool call returned while the task ran on
-	strays   []session.AdapterEvent
-	unknowns map[string]int
+	detached map[string]*tool // calls that returned while their task ran on
+	// The CLI works through prompts one at a time, ending each with a result; it echoes each
+	// prompt (by the uuid it was sent with) before that prompt's result. prompts are the ones
+	// sent and not yet ended, oldest first. A turn ended here, because the CLI said nothing
+	// after a stop, is abandoned: its result may still come, and must not end a later turn.
+	prompts   []string
+	abandoned map[string]bool
+	turnSeq   int        // names the turns the CLI starts by itself, which have no prompt
+	rejected  *time.Time // when a limit the CLI said it hit this turn resets
+	strays    []session.AdapterEvent
+	unknowns  map[string]int
 }
 
 type message struct {
@@ -88,7 +99,7 @@ func (t *Translator) InTurn() bool { return t.inTurn }
 
 // EndTurn ends the turn from our side: the CLI was interrupted and said nothing more.
 func (t *Translator) EndTurn(status string) session.AdapterEvent {
-	t.inTurn, t.interrupting = false, false
+	t.inTurn, t.interrupting, t.rejected = false, false, nil
 	t.messages = map[string]*message{}
 	t.requests = map[string]*request{}
 	t.tools = map[string]*tool{}
@@ -98,6 +109,67 @@ func (t *Translator) EndTurn(status string) session.AdapterEvent {
 // Interrupting marks that the user asked to stop, so the result that follows is an interrupt
 // and not a failure.
 func (t *Translator) Interrupting() { t.interrupting = true }
+
+// Prompted notes a prompt written to the CLI, by the uuid it was sent with.
+func (t *Translator) Prompted(uuid string) { t.prompts = append(t.prompts, uuid) }
+
+// Current names the turn in progress: the oldest prompt not yet ended and not abandoned, or a
+// turn the CLI started by itself. "" when nothing is running.
+func (t *Translator) Current() string {
+	for _, p := range t.prompts {
+		if !t.abandoned[p] {
+			return p
+		}
+	}
+	if t.inTurn {
+		return fmt.Sprintf("self:%d", t.turnSeq)
+	}
+	return ""
+}
+
+// Abandon ends the turn named by Current, if it is still the one in progress: the CLI was asked
+// to stop and has said nothing since. A later turn is never ended in its place.
+func (t *Translator) Abandon(turn string) (session.AdapterEvent, bool) {
+	if turn == "" || t.Current() != turn {
+		return session.AdapterEvent{}, false
+	}
+	if !strings.HasPrefix(turn, "self:") {
+		if t.abandoned == nil {
+			t.abandoned = map[string]bool{}
+		}
+		t.abandoned[turn] = true
+	}
+	return t.EndTurn(session.TurnInterrupted), true
+}
+
+// draining: the CLI is still on a prompt whose turn was abandoned. What it says until that
+// prompt's result belongs to a turn that is over, not to whatever runs now.
+func (t *Translator) draining() bool { return len(t.prompts) > 0 && t.abandoned[t.prompts[0]] }
+
+// echoed: the CLI has taken up the prompt sent as uuid, so every prompt before it is behind it.
+func (t *Translator) echoed(uuid string) {
+	for i, p := range t.prompts {
+		if p == uuid {
+			for _, done := range t.prompts[:i] {
+				delete(t.abandoned, done)
+			}
+			t.prompts = t.prompts[i:]
+			return
+		}
+	}
+}
+
+// Gone settles what the process took with it when it ended: tasks still running in the
+// background, whose cards the service would otherwise leave running.
+func (t *Translator) Gone() []session.AdapterEvent {
+	var out []session.AdapterEvent
+	for id, tl := range t.detached {
+		delete(t.detached, id)
+		tl.finished("stopped", "")
+		out = append(out, tl.event(session.ItemInterrupted))
+	}
+	return out
+}
 
 type line struct {
 	Type            string          `json:"type"`
@@ -116,8 +188,14 @@ type line struct {
 	Response        json.RawMessage `json:"response"`
 	Tasks           json.RawMessage `json:"tasks"`
 	TaskID          string          `json:"task_id"`
+	Summary         string          `json:"summary"`
 	ToolUseID       string          `json:"tool_use_id"`
 	Status          string          `json:"status"`
+
+	RateLimit *struct {
+		Status   string  `json:"status"`
+		ResetsAt float64 `json:"resetsAt"`
+	} `json:"rate_limit_info"`
 
 	// result
 	IsError        bool            `json:"is_error"`
@@ -145,17 +223,42 @@ var quietTypes = map[string]bool{"rate_limit_event": true, "keep_alive": true, "
 
 // Line translates one line of the CLI's stdout.
 func (t *Translator) Line(raw []byte) (res Result) {
-	var l line
-	if json.Unmarshal(raw, &l) != nil || l.Type == "" {
-		return Result{}
-	}
+	// Whatever was not understood goes out with this line's events, so it is never held back
+	// waiting for a line that may not come.
 	defer func() {
 		res.Events = append(res.Events, t.strays...)
 		t.strays = nil
 	}()
+	var l line
+	if err := json.Unmarshal(raw, &l); err != nil {
+		t.unknown("claude not json", raw)
+		return
+	}
+	if l.Type == "" {
+		t.unknown("claude line without a type", raw)
+		return
+	}
 	emit := func(e session.AdapterEvent) { res.Events = append(res.Events, e) }
+	if t.draining() {
+		// The stopped turn's last words. Shown nowhere (its turn is settled, and the one running
+		// now is not theirs), except that a question it asks is refused, so the CLI moves on.
+		switch l.Type {
+		case "stream_event", "assistant":
+			return
+		case "user":
+			if !l.IsReplay {
+				return
+			}
+		case "control_request":
+			res.Replies = append(res.Replies, controlReply(l.RequestID, map[string]any{"behavior": "deny", "message": "The user stopped this turn.", "interrupt": true}, ""))
+			return
+		}
+	}
 	working := func() {
 		if !t.inTurn {
+			if t.Current() == "" {
+				t.turnSeq++ // no prompt of ours is waiting: the CLI started this one by itself
+			}
 			t.inTurn = true
 			emit(session.AdapterEvent{Kind: session.EventTurnStarted})
 		}
@@ -194,27 +297,19 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			}
 			emit(session.AdapterEvent{Kind: session.EventTasks, Tasks: append([]session.BackgroundTask(nil), t.tasks...)})
 		case l.Subtype == "task_started":
-			if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "subagent" {
+			if tl := t.tools[l.ToolUseID]; tl != nil {
 				if t.taskOpen == nil {
 					t.taskOpen = map[string]bool{}
 				}
 				t.taskOpen[l.ToolUseID] = true
 			}
 		case l.Subtype == "task_notification":
-			// A sub-agent's task ended. If its tool call had already returned (it was running in
-			// the background), this is when its card stops saying it is working.
+			// A task ended. If its tool call had already returned (it was running in the
+			// background), this is when its card stops saying it is working.
 			delete(t.taskOpen, l.ToolUseID)
 			if tl := t.detached[l.ToolUseID]; tl != nil {
 				delete(t.detached, l.ToolUseID)
-				tl.body["background"] = false
-				status := session.ItemCompleted
-				switch l.Status {
-				case "failed":
-					status = session.ItemFailed
-				case "stopped", "killed", "cancelled":
-					status = session.ItemInterrupted
-				}
-				emit(tl.event(status))
+				emit(tl.event(tl.finished(l.Status, l.Summary)))
 			}
 			// A task that ended. The list normally follows, but a task can also just vanish.
 			for i, task := range t.tasks {
@@ -309,7 +404,8 @@ func (t *Translator) Line(raw []byte) (res Result) {
 
 	case "user":
 		if l.IsReplay {
-			break // our own prompt, echoed
+			t.echoed(l.UUID) // our own prompt, echoed as the CLI takes it up
+			break
 		}
 		var m struct {
 			Content json.RawMessage `json:"content"`
@@ -343,8 +439,10 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		}
 		_ = json.Unmarshal(l.Request, &req)
 		if req.Subtype != "can_use_tool" {
-			// Hooks and anything else this client did not register for.
+			// Hooks and anything else this client did not register for: refused, so the CLI is
+			// not left waiting, and shown, since it is a shape this code does not know.
 			res.Replies = append(res.Replies, controlReply(l.RequestID, "", "unsupported control request: "+req.Subtype))
+			t.unknown("claude control_request/"+req.Subtype, raw)
 			break
 		}
 		working()
@@ -367,6 +465,16 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		res.Control = &ControlResponse{RequestID: r.RequestID, OK: r.Subtype == "success", Error: r.Error, Body: r.Response}
 
 	case "result":
+		if len(t.prompts) > 0 {
+			head := t.prompts[0]
+			t.prompts = t.prompts[1:]
+			if t.abandoned[head] {
+				// The result of a turn already ended here. It ends nothing now.
+				delete(t.abandoned, head)
+				t.messages = map[string]*message{}
+				break
+			}
+		}
 		e := session.AdapterEvent{Kind: session.EventTurnEnded, Status: session.TurnCompleted}
 		if l.Usage != nil {
 			e.Usage = &session.Usage{Input: l.Usage.Input, Output: l.Usage.Output, CacheRead: l.Usage.CacheRead, CacheWrite: l.Usage.CacheWrite}
@@ -380,9 +488,19 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			default:
 				e.Status = session.TurnFailed
 				e.Failure = &session.Failure{Class: failureClass(l.APIErrorStatus, text), Message: pick(text, "The turn ended with "+pick(l.Subtype, "an error")+".")}
+				if t.rejected != nil && e.Failure.Class == "provider" {
+					e.Failure.Class = "usage_limit" // the CLI said a limit was hit before this
+				}
+				if e.Failure.Class == "usage_limit" {
+					if at, ok := resetFromText(text, time.Now()); ok {
+						e.Failure.ResetAt = &at
+					} else {
+						e.Failure.ResetAt = t.rejected
+					}
+				}
 			}
 		}
-		t.inTurn, t.interrupting = false, false
+		t.inTurn, t.interrupting, t.rejected = false, false, nil
 		t.messages = map[string]*message{}
 		for id := range t.requests {
 			delete(t.requests, id)
@@ -392,6 +510,10 @@ func (t *Translator) Line(raw []byte) (res Result) {
 	default:
 		if l.Type == "rate_limit_event" && t.OnRateLimit != nil {
 			t.OnRateLimit(raw)
+		}
+		if l.Type == "rate_limit_event" && l.RateLimit != nil && l.RateLimit.Status == "rejected" && l.RateLimit.ResetsAt > 0 {
+			at := time.Unix(int64(l.RateLimit.ResetsAt), 0).UTC()
+			t.rejected = &at
 		}
 		if !quietTypes[l.Type] {
 			t.unknown("claude "+l.Type, raw)
@@ -428,16 +550,59 @@ func pick(values ...string) string {
 	return ""
 }
 
+// failureClass sorts a failed turn by what it says. An HTTP 429 alone is not a quota: the
+// provider also answers 429 when it is short of capacity ("All credentials for model … are
+// cooling down"), which waiting a moment fixes, not a reset.
 func failureClass(status *int, text string) string {
 	lower := strings.ToLower(text)
 	switch {
-	case status != nil && *status == 429, strings.Contains(lower, "usage limit"), strings.Contains(lower, "rate limit"), strings.Contains(lower, "limit reached"):
+	case strings.Contains(lower, "usage limit"), strings.Contains(lower, "rate limit"), strings.Contains(lower, "limit reached"),
+		strings.Contains(lower, "hit your") && strings.Contains(lower, "limit"):
 		return "usage_limit"
 	case status != nil && (*status == 401 || *status == 403):
 		return "permission"
 	default:
 		return "provider"
 	}
+}
+
+var (
+	resetEpochRE = regexp.MustCompile(`\|(\d{10})\b`)
+	resetClockRE = regexp.MustCompile(`(?i)resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?`)
+)
+
+// resetFromText reads when a quota frees up from Claude Code's message for it:
+// "Claude AI usage limit reached|1764547200" (epoch seconds), or "… resets 3pm (Europe/Dublin)"
+// (the next such time in that zone, or in this machine's when none is named).
+func resetFromText(text string, now time.Time) (time.Time, bool) {
+	if m := resetEpochRE.FindStringSubmatch(text); m != nil {
+		n, _ := strconv.ParseInt(m[1], 10, 64)
+		return time.Unix(n, 0).UTC(), true
+	}
+	m := resetClockRE.FindStringSubmatch(text)
+	if m == nil {
+		return time.Time{}, false
+	}
+	loc := now.Location()
+	if m[4] != "" {
+		if l, err := time.LoadLocation(strings.TrimSpace(m[4])); err == nil {
+			loc = l
+		}
+	}
+	hour, _ := strconv.Atoi(m[1])
+	minute, _ := strconv.Atoi(pick(m[2], "0"))
+	if hour == 12 {
+		hour = 0
+	}
+	if strings.EqualFold(m[3], "pm") {
+		hour += 12
+	}
+	local := now.In(loc)
+	at := time.Date(local.Year(), local.Month(), local.Day(), hour, minute, 0, 0, loc)
+	if !at.After(now) {
+		at = at.AddDate(0, 0, 1)
+	}
+	return at, true
 }
 
 func (t *Translator) message(id string) *message {
@@ -539,6 +704,30 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent stri
 	return tl.event(session.ItemRunning)
 }
 
+var exitCodeRE = regexp.MustCompile(`\(exit code (\d+)\)`)
+
+// finished is the status a task that ran in the background ended with, from its notification.
+// A command keeps its background flag (it says how it was run); on other cards the flag only
+// meant "still working".
+func (tl *tool) finished(status, summary string) string {
+	switch tl.kind {
+	case "subagent":
+		tl.body["background"] = false
+	case "tool":
+		delete(tl.body, "background")
+	}
+	switch status {
+	case "failed":
+		return session.ItemFailed
+	case "stopped", "killed", "cancelled":
+		return session.ItemInterrupted
+	}
+	if m := exitCodeRE.FindStringSubmatch(summary); m != nil && tl.kind == "command" && m[1] != "0" {
+		return session.ItemFailed // "completed (exit code 1)": it ran to the end, and failed
+	}
+	return session.ItemCompleted
+}
+
 func (tl *tool) event(status string) session.AdapterEvent {
 	body, _ := json.Marshal(tl.body)
 	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "tool:" + tl.id, ParentKey: tl.parent, Type: tl.kind, Status: status, Body: body}}
@@ -577,18 +766,24 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		return session.AdapterEvent{}, false
 	}
 	delete(t.tools, id)
-	if tl.kind == "subagent" && t.taskOpen[id] {
-		// The call came back and the sub-agent is still going: it was sent to the background.
-		// What came back is only "it has started", so the card stays as working until the task
-		// itself says otherwise.
+	text, cut := tail(contentText(content))
+	if t.taskOpen[id] {
+		// The call came back and its task is still going: it was sent to the background (a
+		// sub-agent, a command, a monitor). What came back is only "it has started", so the
+		// card stays as working until the task itself says otherwise.
 		if t.detached == nil {
 			t.detached = map[string]*tool{}
 		}
 		t.detached[id] = tl
 		tl.body["background"] = true
+		switch tl.kind {
+		case "command":
+			tl.body["output"], tl.body["outputTruncated"] = text, cut
+		case "tool":
+			tl.body["output"] = text
+		}
 		return tl.event(session.ItemRunning), true
 	}
-	text, cut := tail(contentText(content))
 	var extra struct {
 		Type            string `json:"type"`
 		Interrupted     bool   `json:"interrupted"`

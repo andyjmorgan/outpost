@@ -21,6 +21,7 @@ import (
 
 	"context"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -223,7 +224,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		return nil, err
 	}
 	rt := &runtime{a: a, cmd: cmd, stdin: stdin, nativeID: nativeID, env: env, tr: NewTranslator(),
-		events: make(chan session.AdapterEvent, 256), waiters: map[string]chan *ControlResponse{}, held: map[string]session.AdapterEvent{}, done: make(chan struct{})}
+		out: feed.New(), waiters: map[string]chan *ControlResponse{}, done: make(chan struct{})}
 	rt.tr.OnUnknown = a.OnUnknown
 	rt.tr.OnRateLimit = a.OnRateLimit
 	cmd.Stderr = &rt.stderr
@@ -234,6 +235,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		cmd.Env = append(cmd.Env, extra...)
 	}
 	if err := cmd.Start(); err != nil {
+		rt.out.Stop()
 		if rt.gone != nil {
 			rt.gone()
 		}
@@ -241,12 +243,12 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	}
 	started(cmd.Process.Pid)
 	if nativeID != "" {
-		rt.send(session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &nativeID})
+		rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &nativeID})
 	}
 	go rt.read(stdout)
-	go rt.flusher()
 	// Until this is answered the CLI is not ready; if it dies first, say why.
 	if _, err := rt.control(map[string]any{"subtype": "initialize", "hooks": nil}, 60*time.Second); err != nil {
+		rt.out.Stop() // nobody will read this runtime's events
 		_ = rt.Close()
 		return nil, fmt.Errorf("Claude Code did not start: %w", err)
 	}
@@ -283,25 +285,24 @@ type runtime struct {
 	gone     func() // told when the process has exited
 	title    string // the conversation's name as last passed on
 	stderr   tailBuffer
-	events   chan session.AdapterEvent
+	out      *feed.Feed // the only way events leave, and the only closer of the channel
 	done     chan struct{}
 
 	wmu   sync.Mutex // one line at a time on stdin
 	stdin io.WriteCloser
 
-	mu      sync.Mutex // the translator, the waiters and the held stream updates
+	mu      sync.Mutex // the translator and the waiters
 	tr      *Translator
 	waiters map[string]chan *ControlResponse
 	nextReq int
-	held    map[string]session.AdapterEvent // the latest streaming update per item, not yet sent
-	order   []string
 	closed  bool
+	exited  bool // the reader has seen the process end; no answer will come to a new request
 }
 
-func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.events }
+func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.out.Events() }
 
 // retitle passes on the name Claude Code has given the conversation, when it has changed. It
-// runs on the reading goroutine, the only one that may still send when the process is ending.
+// runs on the reading goroutine, so the name goes out in order with the turn it belongs to.
 func (rt *runtime) retitle() {
 	id := rt.native()
 	if id == "" {
@@ -315,7 +316,7 @@ func (rt *runtime) retitle() {
 	}
 	rt.mu.Unlock()
 	if changed {
-		rt.send(session.AdapterEvent{Kind: session.EventMeta, Title: &title})
+		rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, Title: &title})
 	}
 }
 
@@ -334,59 +335,6 @@ func (rt *runtime) write(v any) error {
 	defer rt.wmu.Unlock()
 	_, err = rt.stdin.Write(append(line, '\n'))
 	return err
-}
-
-// send delivers an event. Streaming text arrives as a flood of small updates to one item, so
-// those are held and only the latest is sent, every 50 ms.
-func (rt *runtime) send(e session.AdapterEvent) {
-	rt.mu.Lock()
-	if e.Kind == session.EventItem && e.Item.Status == session.ItemRunning && bytes.Contains(e.Item.Body, []byte(`"streaming":true`)) {
-		if _, ok := rt.held[e.Item.Key]; !ok {
-			rt.order = append(rt.order, e.Item.Key)
-		}
-		rt.held[e.Item.Key] = e
-		rt.mu.Unlock()
-		return
-	}
-	if e.Kind == session.EventItem {
-		delete(rt.held, e.Item.Key) // this update replaces whatever was held for the item
-	}
-	out := append(rt.takeHeld(), e)
-	rt.mu.Unlock()
-	for _, ev := range out {
-		rt.events <- ev
-	}
-}
-
-// takeHeld returns the held updates in the order their items first appeared. Caller holds mu.
-func (rt *runtime) takeHeld() []session.AdapterEvent {
-	var out []session.AdapterEvent
-	for _, key := range rt.order {
-		if e, ok := rt.held[key]; ok {
-			out = append(out, e)
-			delete(rt.held, key)
-		}
-	}
-	rt.order = rt.order[:0]
-	return out
-}
-
-func (rt *runtime) flusher() {
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-rt.done:
-			return
-		case <-tick.C:
-			rt.mu.Lock()
-			out := rt.takeHeld()
-			rt.mu.Unlock()
-			for _, e := range out {
-				rt.events <- e
-			}
-		}
-	}
 }
 
 func (rt *runtime) read(stdout io.Reader) {
@@ -422,7 +370,7 @@ func (rt *runtime) read(stdout io.Reader) {
 				}
 			}
 			for _, e := range res.Events {
-				rt.send(e)
+				rt.out.Send(e)
 			}
 		}
 		if err != nil {
@@ -434,28 +382,34 @@ func (rt *runtime) read(stdout io.Reader) {
 		rt.gone()
 	}
 	rt.mu.Lock()
-	out := rt.takeHeld()
 	inTurn, closed := rt.tr.InTurn(), rt.closed
+	rt.exited = true
 	for id, w := range rt.waiters {
 		close(w)
 		delete(rt.waiters, id)
 	}
+	// Tasks still running in the background went with the process.
+	last := rt.tr.Gone()
 	rt.mu.Unlock()
 	exit := session.AdapterEvent{Kind: session.EventExit, Status: session.TurnInterrupted}
 	if inTurn && !closed && waitErr != nil {
+		// The process died here, on this machine, in the middle of a turn: a transport
+		// failure, not something the model's provider said.
 		exit.Status = session.TurnFailed
-		exit.Failure = &session.Failure{Class: "provider", Message: pick(rt.stderr.String(), "Claude Code stopped unexpectedly.")}
+		exit.Failure = &session.Failure{Class: "transport", Message: pick(rt.stderr.String(), "Claude Code stopped unexpectedly.")}
 	}
-	for _, e := range append(out, exit) {
-		rt.events <- e
-	}
+	// Never waits: the feed queues, and delivers the exit after everything before it.
+	rt.out.Finish(append(last, exit)...)
 	close(rt.done)
-	close(rt.events)
 }
 
 // control sends a control request and waits for the CLI's answer.
 func (rt *runtime) control(request map[string]any, timeout time.Duration) (*ControlResponse, error) {
 	rt.mu.Lock()
+	if rt.exited {
+		rt.mu.Unlock()
+		return nil, errors.New(pick(rt.stderr.String(), "the process exited"))
+	}
 	rt.nextReq++
 	id := fmt.Sprintf("req_%d_%s", rt.nextReq, newUUID()[:8])
 	ch := make(chan *ControlResponse, 1)
@@ -496,18 +450,32 @@ func (rt *runtime) prompt(in session.TurnInput, priority string) error {
 	if !uuidRE.MatchString(id) {
 		id = newUUID()
 	}
-	return rt.write(UserLine(rt.native(), id, in.Text, images, priority))
+	rt.mu.Lock()
+	if priority == "" {
+		rt.tr.Prompted(id) // a prompt of its own: the CLI will answer it with a result
+	}
+	native := rt.nativeID
+	rt.mu.Unlock()
+	return rt.write(UserLine(native, id, in.Text, images, priority))
 }
 
 func (rt *runtime) StartTurn(in session.TurnInput) error { return rt.prompt(in, "") }
 func (rt *runtime) Steer(in session.TurnInput) error     { return rt.prompt(in, "next") }
 
 // Interrupt asks the CLI to stop. It usually ends the turn with a result; when it says nothing
-// more, the turn is ended here so the session is never left running.
+// more, the turn is ended here so the session is never left running. That fallback is for the
+// turn that was stopped and no other: if it has ended by then and another is running, the timer
+// does nothing, and if the stopped turn's result comes late it does not end the next one.
 func (rt *runtime) Interrupt() error {
 	rt.mu.Lock()
-	rt.tr.Interrupting()
+	turn := rt.tr.Current()
+	if turn != "" {
+		rt.tr.Interrupting()
+	}
 	rt.mu.Unlock()
+	if turn == "" {
+		return nil // nothing is running
+	}
 	go func() { _, _ = rt.control(map[string]any{"subtype": "interrupt"}, 30*time.Second) }()
 	grace := rt.a.InterruptGrace
 	if grace <= 0 {
@@ -515,18 +483,10 @@ func (rt *runtime) Interrupt() error {
 	}
 	time.AfterFunc(grace, func() {
 		rt.mu.Lock()
-		still := rt.tr.InTurn()
-		var end session.AdapterEvent
-		if still {
-			end = rt.tr.EndTurn(session.TurnInterrupted)
-		}
+		end, ok := rt.tr.Abandon(turn)
 		rt.mu.Unlock()
-		select {
-		case <-rt.done:
-		default:
-			if still {
-				rt.send(end)
-			}
+		if ok {
+			rt.out.Send(end)
 		}
 	})
 	return nil

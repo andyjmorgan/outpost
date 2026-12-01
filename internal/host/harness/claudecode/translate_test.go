@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -277,8 +278,10 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	if !failed("claude_result_is_error", "permission") {
 		t.Fatal("failed sign-in: no turn failed as a permission error")
 	}
-	if !failed("usage_limit", "usage_limit") {
-		t.Fatal("usage limit: no turn failed as a usage limit")
+	// The recording named for a usage limit is the provider's 429 "All credentials for model …
+	// are cooling down": short of capacity for a moment, not a quota with a reset.
+	if !failed("usage_limit", "provider") {
+		t.Fatal("credentials cooling down: no turn failed as the provider's")
 	}
 	// An interrupt. In the recordings the CLI stops without a result line, so the runtime ends
 	// the turn itself; when a result does come, it is an interrupt and not a failure.
@@ -450,5 +453,92 @@ func TestAnUnknownLineIsShown(t *testing.T) {
 	_ = json.Unmarshal(res.Events[0].Item.Body, &b)
 	if b["where"] != "claude system/hologram_ready" || b["count"] != float64(1) {
 		t.Fatalf("the card: %v", b)
+	}
+}
+
+// A command sent to the background keeps saying it runs until its task ends, the way a
+// background sub-agent does, and then says how it ended.
+func TestABackgroundCommandFollowsItsTask(t *testing.T) {
+	tr := NewTranslator()
+	last := func(res Result) *session.ItemUpdate {
+		var it *session.ItemUpdate
+		for _, e := range res.Events {
+			if e.Kind == session.EventItem && e.Item.Type == "command" {
+				it = e.Item
+			}
+		}
+		return it
+	}
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_b","name":"Bash","input":{"command":"make test","run_in_background":true}}]}}`))
+	tr.Line([]byte(`{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"toolu_b","task_type":"local_bash","is_backgrounded":true}`))
+	running := last(tr.Line([]byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"Command running in background with ID: b1."}]}}`)))
+	if running == nil || running.Status != session.ItemRunning || field(running, "background") != true || field(running, "output") != "Command running in background with ID: b1." {
+		t.Fatalf("after the call returned: %+v", running)
+	}
+	tr.Line([]byte(`{"type":"result","subtype":"success","is_error":false}`))
+	done := last(tr.Line([]byte(`{"type":"system","subtype":"task_notification","task_id":"b1","tool_use_id":"toolu_b","status":"completed","summary":"Background command \"make test\" completed (exit code 2)"}`)))
+	if done == nil || done.Key != running.Key || done.Status != session.ItemFailed {
+		t.Fatalf("after its task ended: %+v", done)
+	}
+	// One still running when the process ends is settled with it.
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"toolu_m","name":"Monitor","input":{"command":"tail -f log"}}]}}`))
+	tr.Line([]byte(`{"type":"system","subtype":"task_started","task_id":"b2","tool_use_id":"toolu_m","task_type":"local_bash"}`))
+	tr.Line([]byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_m","content":"Monitor started"}]}}`))
+	if gone := tr.Gone(); len(gone) != 1 || gone[0].Item.Status != session.ItemInterrupted || field(gone[0].Item, "background") != nil {
+		t.Fatalf("at exit: %+v", gone)
+	}
+}
+
+// Lines this code cannot read are shown, not dropped.
+func TestUnreadableLinesAreShown(t *testing.T) {
+	tr := NewTranslator()
+	var seen []string
+	tr.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
+	for _, line := range []string{`{"kind":"mystery"}`, `not json at all`} {
+		if res := tr.Line([]byte(line)); len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "unknown" {
+			t.Fatalf("%s: %+v", line, res.Events)
+		}
+	}
+	res := tr.Line([]byte(`{"type":"control_request","request_id":"h1","request":{"subtype":"hook_callback"}}`))
+	if len(res.Replies) != 1 || len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
+		t.Fatalf("an unknown control request: %+v", res)
+	}
+	if strings.Join(seen, ",") != "claude line without a type,claude not json,claude control_request/hook_callback" {
+		t.Fatalf("reported: %v", seen)
+	}
+}
+
+// A quota failure says when it frees up, and a 429 that is not a quota is the provider's.
+func TestFailureClassesAndResets(t *testing.T) {
+	end := func(lines ...string) *session.Failure {
+		tr := NewTranslator()
+		var f *session.Failure
+		for _, l := range lines {
+			for _, e := range tr.Line([]byte(l)).Events {
+				if e.Kind == session.EventTurnEnded {
+					f = e.Failure
+				}
+			}
+		}
+		return f
+	}
+	working := `{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"x"}]}}`
+	if f := end(working, `{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"API Error: Request rejected (429) · All credentials for model m are cooling down via provider claude"}`); f.Class != "provider" || f.ResetAt != nil {
+		t.Fatalf("cooling down: %+v", f)
+	}
+	if f := end(working, `{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1796079836"}`); f.Class != "usage_limit" || f.ResetAt == nil || f.ResetAt.Unix() != 1796079836 {
+		t.Fatalf("a limit with its reset: %+v", f)
+	}
+	if f := end(working, `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1796000000,"rateLimitType":"five_hour"}}`,
+		`{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"API Error: 429"}`); f.Class != "usage_limit" || f.ResetAt == nil || f.ResetAt.Unix() != 1796000000 {
+		t.Fatalf("a limit the CLI reported before failing: %+v", f)
+	}
+	dublin, _ := time.LoadLocation("Europe/Dublin")
+	now := time.Date(2026, 12, 1, 16, 30, 0, 0, dublin)
+	if at, ok := resetFromText("You've hit your session limit · resets 3pm (Europe/Dublin)", now); !ok || !at.Equal(time.Date(2026, 12, 2, 15, 0, 0, 0, dublin)) {
+		t.Fatalf("resets 3pm: %v", at)
+	}
+	if at, ok := resetFromText("5-hour limit reached ∙ resets 7:30pm", now); !ok || !at.Equal(time.Date(2026, 12, 1, 19, 30, 0, 0, dublin)) {
+		t.Fatalf("resets 7:30pm: %v", at)
 	}
 }
