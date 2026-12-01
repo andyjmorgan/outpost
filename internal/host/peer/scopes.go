@@ -26,10 +26,11 @@ var methodScope = map[string]string{
 	wire.MethodHostMetricsSnapshot:    ScopeView,
 
 	// The session contract (docs/contract.md, section 5).
-	"sessions.watch":       ScopeView,
-	"shapes.list":          ScopeView,
-	"tools.check":          ScopeView,
-	"host.metrics.history": ScopeView,
+	"sessions.watch":           ScopeView,
+	wire.MethodSessionsFolders: ScopeView,
+	"shapes.list":              ScopeView,
+	"tools.check":              ScopeView,
+	"host.metrics.history":     ScopeView,
 	// tools.update installs a new version of a CLI: it changes the machine's software, which
 	// is the owner's call alone.
 	"tools.update":          ScopeAdmin,

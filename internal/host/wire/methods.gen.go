@@ -129,6 +129,8 @@ const (
 	MethodMcpSet = "mcp.set"
 	// MethodSessionsWatch: Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
 	MethodSessionsWatch = "sessions.watch"
+	// MethodSessionsFolders: The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
+	MethodSessionsFolders = "sessions.folders"
 	// MethodSessionSubscribe: One session: a snapshot (newest window) or, when the gap since after is small (under 128 events and 1 MiB, within the retained tail), a replay of the events since. Live events follow as session.events; drop any seq already held.
 	MethodSessionSubscribe = "session.subscribe"
 	// MethodSubscriptionCancel: End a subscription. Only the connection that opened it can; the answer is the same either way. Reachable by the Outpost MCP key.
@@ -262,6 +264,7 @@ var Methods = []MethodInfo{
 	{Name: MethodGrantsList, Direction: "plane", Notification: false},
 	{Name: MethodMcpSet, Direction: "plane", Notification: false},
 	{Name: MethodSessionsWatch, Direction: "plane", Notification: false},
+	{Name: MethodSessionsFolders, Direction: "plane", Notification: false},
 	{Name: MethodSessionSubscribe, Direction: "plane", Notification: false},
 	{Name: MethodSubscriptionCancel, Direction: "plane", Notification: false},
 	{Name: MethodSessionPage, Direction: "plane", Notification: false},

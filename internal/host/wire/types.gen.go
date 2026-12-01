@@ -605,6 +605,22 @@ type ClaudeSpawnResult struct {
 	SessionID string `json:"sessionId"`
 }
 
+type SessionsFoldersParams struct {
+	// Most folders to return; 0 or absent for 10, at most 50.
+	Limit *int64 `json:"limit,omitempty"`
+}
+
+type SessionsFoldersResult struct {
+	Folders []FolderUse `json:"folders"`
+}
+
+// A folder sessions have worked in, and when one last did.
+type FolderUse struct {
+	LastUsed string `json:"lastUsed"`
+	// Absolute path; a repository's main folder for a session in a worktree of its own.
+	Path string `json:"path"`
+}
+
 type ClaudeSessionsResult struct {
 	Sessions []ClaudeSession `json:"sessions"`
 }

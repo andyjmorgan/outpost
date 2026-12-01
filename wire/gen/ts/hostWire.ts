@@ -758,6 +758,28 @@ export interface ClaudeSpawnResult {
     sessionId: string;
 }
 
+export interface SessionsFoldersParams {
+    /**
+     * Most folders to return; 0 or absent for 10, at most 50.
+     */
+    limit?: number;
+}
+
+export interface SessionsFoldersResult {
+    folders: FolderUse[];
+}
+
+/**
+ * A folder sessions have worked in, and when one last did.
+ */
+export interface FolderUse {
+    lastUsed: string;
+    /**
+     * Absolute path; a repository's main folder for a session in a worktree of its own.
+     */
+    path: string;
+}
+
 export interface ClaudeSessionsResult {
     sessions: ClaudeSession[];
 }

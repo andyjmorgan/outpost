@@ -53,6 +53,9 @@ type Service struct {
 	// Folder checks a new session's folder and returns it cleaned (FolderCheck). Nil takes
 	// the folder as given.
 	Folder func(path string) (string, error)
+	// MoreFolders adds folders sessions outside the store worked in (the legacy list) to
+	// sessions.folders. Nil adds none.
+	MoreFolders func() []FolderUse
 
 	// lane serialises commit-then-publish, so subscribers see events in commit order.
 	lane sync.Mutex
