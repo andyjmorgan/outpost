@@ -68,11 +68,10 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
 
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
-    <div className="flex shrink-0 items-center gap-3 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div className="flex shrink-0 items-center justify-end border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <Button variant="outline" size="sm" data-testid="compact" disabled={busy || compacting || !conn} onClick={() => void compact()}>
         {compacting ? 'Compacting…' : 'Compact'}
       </Button>
-      <span className="text-[11.5px] text-faint-foreground">{busy ? 'Once this turn is over.' : 'Summarise the conversation so far to free up room.'}</span>
     </div>
   )
   const c = details?.context
