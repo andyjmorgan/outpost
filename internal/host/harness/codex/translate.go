@@ -141,6 +141,9 @@ func (t *Translator) TurnID() string {
 	return t.announced
 }
 
+// LastEnded is the id of the turn that ended last.
+func (t *Translator) LastEnded() string { return t.lastEnded }
+
 // BeginStart notes that a turn/start is on its way; Started takes its answer.
 func (t *Translator) BeginStart() { t.starting++ }
 

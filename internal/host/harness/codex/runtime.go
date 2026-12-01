@@ -399,7 +399,17 @@ func (rt *runtime) StartTurn(in session.TurnInput) error {
 	if conf.Effort != nil && *conf.Effort != "" {
 		params["effort"] = *conf.Effort
 	}
-	res, err := rt.call("turn/start", params, 60*time.Second)
+	method := "turn/start"
+	compacting := strings.TrimSpace(in.Text) == "/compact" && len(in.Images) == 0
+	if compacting {
+		// The app-server takes no slash commands. It compacts as a turn of its own, with the
+		// same turn/started and turn/completed as any other, but answers with no turn id.
+		method, params = "thread/compact/start", map[string]any{"threadId": thread}
+	}
+	rt.mu.Lock()
+	ended := rt.tr.LastEnded()
+	rt.mu.Unlock()
+	res, err := rt.call(method, params, 60*time.Second)
 	// turn/start answers with the turn's id before turn/started arrives. From here a stop or a
 	// steer can name the turn, and a stop that came while this was unanswered is sent now.
 	var started struct {
@@ -409,6 +419,13 @@ func (rt *runtime) StartTurn(in session.TurnInput) error {
 	}
 	if err == nil {
 		_ = json.Unmarshal(res.Result, &started)
+	}
+	if err == nil && compacting {
+		// No id in the answer: the turn is still being started until turn/started names it, so
+		// a stop in the meantime is held and sent then, as for any other turn.
+		if started.Turn.ID = rt.awaitTurn(ended, 30*time.Second); started.Turn.ID == "" {
+			err = errors.New("Codex did not start compacting")
+		}
 	}
 	rt.mu.Lock()
 	rt.tr.Started(started.Turn.ID)
@@ -427,6 +444,28 @@ func (rt *runtime) StartTurn(in session.TurnInput) error {
 		}
 	}
 	return nil
+}
+
+// awaitTurn waits for turn/started to name the running turn, and gives its id: the one that
+// ended, if it was over before this looked, or "" if none came.
+func (rt *runtime) awaitTurn(endedBefore string, limit time.Duration) string {
+	deadline := time.Now().Add(limit)
+	for {
+		rt.mu.Lock()
+		id, ended := rt.tr.TurnID(), rt.tr.LastEnded()
+		rt.mu.Unlock()
+		if id == "" && ended != endedBefore {
+			id = ended // Started takes an ended turn's id as already over
+		}
+		if id != "" || time.Now().After(deadline) {
+			return id
+		}
+		select {
+		case <-rt.done:
+			return ""
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 // TurnEndedError is what Steer returns when there is no turn to add the message to: it ended
@@ -454,7 +493,10 @@ func (rt *runtime) Steer(in session.TurnInput) error {
 		params["clientUserMessageId"] = in.MessageID
 	}
 	_, err := rt.call("turn/steer", params, 60*time.Second)
-	if err != nil && (strings.Contains(err.Error(), "no active turn") || strings.Contains(strings.ToLower(err.Error()), "expected turn")) {
+	// A compaction cannot be steered either: the message waits for it to end, like one that
+	// missed its turn.
+	if err != nil && (strings.Contains(err.Error(), "no active turn") || strings.Contains(strings.ToLower(err.Error()), "expected turn") ||
+		strings.Contains(err.Error(), "cannot steer a compact turn")) {
 		// Codex refused because the turn it was meant for is over (seen as "no active turn to
 		// steer"), or a newer one has taken its place.
 		return &TurnEndedError{Reason: err.Error()}
