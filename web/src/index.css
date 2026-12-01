@@ -58,6 +58,54 @@
   color-scheme: dark;
 }
 
+/* Boring: a plain black-and-white palette after T3 Code (zinc on white, neutral on true black,
+   Outpost's sage for actions). Chosen in Preferences; set as data-palette on <html>.
+   Light and dark still follow the .dark class. */
+[data-palette='boring'] {
+  --background: #fcfcfc;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --elevated: #f4f4f5;
+  --sidebar: #fafafa;
+  --code: #f4f4f5;
+  --code-foreground: #18181b;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --muted-foreground: #71717a;
+  --faint-foreground: #a1a1aa;
+  --accent: #4f735d;
+  --accent-strong: #42634f;
+  --accent-subtle: #e5ece7;
+  --on-accent: #ffffff;
+  --success: #059669;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --info: #2563eb;
+  --plum: #c026d3;
+}
+[data-palette='boring'].dark {
+  --background: #000000;
+  --foreground: #f5f5f5;
+  --card: #111111;
+  --elevated: #191a1d;
+  --sidebar: #111111;
+  --code: #141414;
+  --code-foreground: #e5e5e5;
+  --border: rgb(255 255 255 / 0.08);
+  --border-strong: rgb(255 255 255 / 0.16);
+  --muted-foreground: #a3a3a3;
+  --faint-foreground: #737373;
+  --accent: #76947d;
+  --accent-strong: #86a18d;
+  --accent-subtle: #1a2a20;
+  --on-accent: #111111;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #60a5fa;
+  --plum: #e879f9;
+}
+
 /* Utilities on the tokens (bg-accent, text-danger/80, border-border, …). "-strong" is the
    hover/emphasis step, mixed toward the text colour so it reads in both themes. */
 @theme inline {
