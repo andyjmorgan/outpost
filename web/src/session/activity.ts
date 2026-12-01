@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { connect, listRelayHosts, type HostInfo } from '../outpost/hosts'
 import { watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
+import { whileVisible } from '../lib'
 
 export interface ActivityRow {
   hostId: string
@@ -45,32 +46,48 @@ function publish(patch: Partial<Omit<Activity, 'rows'>> = {}) {
 // machine then pushes its own sessions as they change.
 function start(): () => void {
   let live = true
-  const watches = new Map<string, () => void>()
+  // Each attempt is its own entry. A slow attempt that answers after it was replaced (the
+  // machine dropped and was watched again) finds a different entry and leaves it alone.
+  type Watch = { off: () => void }
+  const watches = new Map<string, Watch>()
   const failed = new Set<string>()
-  const drop = (hostId: string) => {
-    watches.get(hostId)?.()
+  const drop = (hostId: string, only?: Watch) => {
+    const w = watches.get(hostId)
+    if (!w || (only && w !== only)) return
+    w.off()
     watches.delete(hostId)
   }
   const watch = async (hostId: string, name?: string) => {
-    watches.set(hostId, () => {})
+    const self: Watch = { off: () => {} }
+    watches.set(hostId, self)
     try {
       const conn = await connect(hostId)
       const info = await conn.call<HostInfo>('host.info')
-      if (!live || !watches.has(hostId)) return
+      if (!live || watches.get(hostId) !== self) return
       failed.delete(hostId)
       const machine = info.host.hostname || name || 'Unnamed machine'
       known = { ...known, [hostId]: { hostId, machine, terminal: info.scopes?.includes('terminal') ?? false } }
-      const off = watchSessions(conn, (sessions) => {
-        if (!live) return
-        byHost = { ...byHost, [hostId]: sessions.map((s) => ({ hostId, machine, session: s, title: sessionTitle(s), folder: tilde(s.cwd, info.host.home) })) }
-        publish()
-      })
-      const offClose = conn.onClose(() => drop(hostId))
-      watches.set(hostId, () => {
+      const off = watchSessions(
+        conn,
+        (sessions) => {
+          if (!live || watches.get(hostId) !== self) return
+          byHost = { ...byHost, [hostId]: sessions.map((s) => ({ hostId, machine, session: s, title: sessionTitle(s), folder: tilde(s.cwd, info.host.home) })) }
+          publish()
+        },
+        // The machine would not start the watch: forget it, and the next look starts it again.
+        () => {
+          if (watches.get(hostId) !== self) return
+          failed.add(hostId)
+          drop(hostId, self)
+        },
+      )
+      const offClose = conn.onClose(() => drop(hostId, self))
+      self.off = () => {
         off()
         offClose()
-      })
+      }
     } catch {
+      if (watches.get(hostId) !== self) return
       failed.add(hostId)
       watches.delete(hostId)
     }
@@ -93,12 +110,13 @@ function start(): () => void {
     }
     if (live && !state.loaded) publish({ loaded: true })
   }
-  void load()
-  const timer = setInterval(load, 5000)
+  // The live watches carry on by themselves; only the look for machines coming and going waits
+  // while the page is hidden.
+  const stopPolling = whileVisible(() => void load(), 5000)
   return () => {
     live = false
-    clearInterval(timer)
-    watches.forEach((off) => off())
+    stopPolling()
+    watches.forEach((w) => w.off())
   }
 }
 

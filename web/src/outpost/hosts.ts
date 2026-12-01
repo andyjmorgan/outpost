@@ -190,14 +190,22 @@ if (typeof document !== 'undefined') {
   window.addEventListener('online', wake)
 }
 
-/** The one connection to a machine, opened on first use and reopened after it drops. */
-export async function connect(hostId: string): Promise<HostConnection> {
+/**
+ * The one connection to a machine, opened on first use and reopened after it drops. There is
+ * never more than one dial to a machine at a time: everyone waiting on a dial gets its result,
+ * and a connection found closed is replaced once, by whoever finds it first.
+ */
+export function connect(hostId: string): Promise<HostConnection> {
   const existing = open.get(hostId)
-  if (existing) {
-    const c = await existing.catch(() => null)
-    if (c && c.closedReason === null) return c
-    open.delete(hostId)
-  }
+  if (!existing) return dialOnce(hostId)
+  return existing.then((c) => {
+    if (c.closedReason === null) return c
+    if (open.get(hostId) === existing) open.delete(hostId)
+    return connect(hostId)
+  })
+}
+
+function dialOnce(hostId: string): Promise<HostConnection> {
   const attempt = dial(hostId)
   open.set(hostId, attempt)
   attempt.then(

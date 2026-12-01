@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { connect } from '../outpost/hosts'
 import { useActivity } from '../session/activity'
+import { DESKTOP, useMedia, whileVisible } from '../lib'
 
 export interface TmuxSession {
   hostId: string
@@ -15,8 +16,10 @@ export interface TmuxSession {
 export function useTmux(): TmuxSession[] {
   const { hosts } = useActivity()
   const [found, setFound] = useState<TmuxSession[]>([])
+  // The list is drawn only in the desktop sidebar; a phone never shows it, so never asks.
+  const desktop = useMedia(DESKTOP)
   const key = hosts
-    .filter((h) => h.terminal)
+    .filter((h) => desktop && h.terminal)
     .map((h) => h.hostId + '\n' + h.machine)
     .join('\n\n')
   useEffect(() => {
@@ -35,11 +38,14 @@ export function useTmux(): TmuxSession[] {
       )
       if (live) setFound(all.flat())
     }
-    void load()
-    const t = setInterval(load, 10000)
+    if (!where.length) {
+      setFound((f) => (f.length ? [] : f))
+      return
+    }
+    const stop = whileVisible(() => void load(), 10000)
     return () => {
       live = false
-      clearInterval(t)
+      stop()
     }
   }, [key])
   return found

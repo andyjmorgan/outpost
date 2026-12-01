@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { format, formatDistanceToNowStrict, isValid } from 'date-fns'
+import { useSyncExternalStore } from 'react'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -34,3 +35,39 @@ export function initials(name?: string | null, email?: string | null): string {
   }
   return email?.slice(0, 1).toUpperCase() ?? 'U'
 }
+
+/**
+ * Runs fn now and every ms after, but only while the page is showing: a phone that has put the
+ * browser away should not keep asking machines for anything. Coming back runs it at once.
+ */
+export function whileVisible(fn: () => void, ms: number): () => void {
+  let timer: ReturnType<typeof setInterval> | undefined
+  const sync = () => {
+    clearInterval(timer)
+    timer = undefined
+    if (document.hidden) return
+    fn()
+    timer = setInterval(fn, ms)
+  }
+  sync()
+  document.addEventListener('visibilitychange', sync)
+  return () => {
+    clearInterval(timer)
+    document.removeEventListener('visibilitychange', sync)
+  }
+}
+
+/** Whether a media query matches, kept current. */
+export function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      const m = matchMedia(query)
+      m.addEventListener('change', fn)
+      return () => m.removeEventListener('change', fn)
+    },
+    () => matchMedia(query).matches,
+  )
+}
+
+/** Tailwind's md breakpoint: from here up the layout is the desktop one. */
+export const DESKTOP = '(min-width: 48rem)'
