@@ -495,17 +495,26 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('the pinned request is answered from where it is pinned', (await lastRequest()).includes('Denied'), await lastRequest())
 
-    // A message sent while a turn runs waits in the queue, with a menu to send it now (into the
-    // running turn) or take it back.
+    // By default a message sent while a turn runs steers into it, with no queue menu.
     const box = page.locator('form textarea').last()
+    const bubble = (text) => page.locator('[data-shape="user_message"]', { hasText: text })
     await box.fill('hang')
     await page.keyboard.press('Enter')
+    await page.locator('[data-session-status="running"]').waitFor()
+    await box.fill('straight in')
+    await page.keyboard.press('Enter')
+    await bubble('straight in').getByText('Sent while working').waitFor()
+    ok('by default a message during a turn steers in, with no menu', (await page.locator('[aria-label="Queued message actions"]').count()) === 0)
+
+    // Set to queue, it waits, with a menu to send it now (into the running turn) or take it back.
+    const followUp = (v) => page.evaluate((f) => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ followUp: f }) }).then((r) => r.status), v)
+    ok('queueing can be chosen instead', (await followUp('queue')) === 200)
+    await page.reload()
     await page.locator('[data-session-status="running"]').waitFor()
     for (const text of ['steer me in', 'take me back']) {
       await box.fill(text)
       await page.keyboard.press('Enter')
     }
-    const bubble = (text) => page.locator('[data-shape="user_message"]', { hasText: text })
     const more = (text) => bubble(text).getByRole('button', { name: 'Queued message actions' })
     await more('take me back').waitFor()
     ok('a queued message has a menu, and a sent one does not', (await more('steer me in').count()) === 1 && (await page.getByRole('button', { name: 'Queued message actions' }).count()) === 2)
@@ -548,6 +557,7 @@ for (const engine of engines) {
     ok('remove takes it back', (await page.getByRole('button', { name: 'Queued message actions' }).count()) === 0)
     await page.getByRole('button', { name: 'Stop', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor({ timeout: 15000 })
+    await followUp('steer')
 
     // Another session needs you while you are elsewhere: a toast as it happens, and a strip at
     // the top of every page until it is answered, which opens it.
