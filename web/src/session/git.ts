@@ -17,6 +17,8 @@ export interface ChangedFile {
 export interface GitState {
   isRepo: boolean
   branch?: string
+  /** The repository's top folder: the files' paths are relative to it. */
+  root?: string
   worktree?: boolean
   files: ChangedFile[]
   additions: number
@@ -30,7 +32,7 @@ const kindOf = (index: string, worktree: string) => {
 
 async function read(conn: HostConnection, cwd: string): Promise<GitState> {
   const args = { cwd, allowOutsideHome: true }
-  const status = await conn.call<{ isRepo: boolean; branch?: string; files?: { path: string; index: string; worktree: string }[] }>('git.status', args)
+  const status = await conn.call<{ isRepo: boolean; branch?: string; root?: string; files?: { path: string; index: string; worktree: string }[] }>('git.status', args)
   if (!status.isRepo) return { isRepo: false, files: [], additions: 0, deletions: 0 }
   const [diff, info] = await Promise.all([
     // Against HEAD, so staged and unstaged changes both count.
@@ -42,6 +44,7 @@ async function read(conn: HostConnection, cwd: string): Promise<GitState> {
   return {
     isRepo: true,
     branch: status.branch,
+    root: status.root,
     worktree: !!info.worktree,
     files,
     additions: files.reduce((n, f) => n + f.additions, 0),
@@ -74,6 +77,16 @@ export function useGit(conn: HostConnection | undefined, cwd: string | undefined
 export async function fileDiff(conn: HostConnection, cwd: string, path: string): Promise<string> {
   const res = await conn.call<{ diff?: string; truncated?: boolean }>('git.diff', { cwd, allowOutsideHome: true, base: 'HEAD', path, maxBytes: 400_000 })
   return (res.diff ?? '') + (res.truncated ? '\n… the rest is too long to show' : '')
+}
+
+const MAX_FILE_BYTES = 262_144
+
+/** A changed file as it is now in the working tree: its text, or a note saying why there is none. */
+export async function readWorkingFile(conn: HostConnection, root: string, path: string): Promise<{ text: string; note?: string } | { text?: undefined; note: string }> {
+  const r = await conn.call<{ content: string; exists: boolean; size: number; truncated: boolean }>('files.read', { path: `${root.replace(/\/+$/, '')}/${path}`, allowOutsideHome: true, maxBytes: MAX_FILE_BYTES })
+  if (!r.exists) return { note: 'This file is not there any more.' }
+  if (r.content.includes('\u0000')) return { note: `Not text (${r.size.toLocaleString()} bytes).` }
+  return { text: r.content, note: r.truncated ? `Showing the first 256 KiB of ${r.size.toLocaleString()} bytes.` : undefined }
 }
 
 /** What one commit changed, against its parent: its files, and each file's diff when it fits. */

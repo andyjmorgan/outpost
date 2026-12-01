@@ -5,7 +5,8 @@ import { Button } from '../ui/components/button'
 import type { HostConnection } from '../outpost/connection'
 import { cn } from '../lib'
 import { Diff } from './controls'
-import { commitChanges, commitFileDiff, fileDiff, type ChangedFile, type CommitChanges, type GitState } from './git'
+import { FileView } from './FileView'
+import { commitChanges, commitFileDiff, fileDiff, readWorkingFile, type ChangedFile, type CommitChanges, type GitState } from './git'
 
 const MARK: Record<string, { letter: string; tone: string; word: string }> = {
   added: { letter: 'A', tone: 'text-success', word: 'Added' },
@@ -15,47 +16,95 @@ const MARK: Record<string, { letter: string; tone: string; word: string }> = {
   modified: { letter: 'M', tone: 'text-warning', word: 'Modified' },
 }
 
-function FileRow({ file, load, version, shown = true }: { file: ChangedFile; load: () => Promise<string>; version: unknown; shown?: boolean }) {
-  const [open, setOpen] = useState(false)
-  const [diff, setDiff] = useState<string | null>(null)
+type FileText = { text?: string; note?: string }
+
+/** Reads `load` while the row is open and in sight, again whenever `version` changes; null until it answers. */
+function useRead<T>(load: (() => Promise<T>) | undefined, on: boolean, version: unknown, fail: (e: Error) => T): T | null {
+  const [value, setValue] = useState<T | null>(null)
   const loader = useRef(load)
   loader.current = load
-  // Read on opening, and again whenever the folder is read again (it may have moved); what is
-  // shown stays until the new diff arrives.
+  const failer = useRef(fail)
+  failer.current = fail
   useEffect(() => {
-    // Out of sight (another tab, a folded pane) nothing is read; it is read again on coming back.
-    if (!open || !shown) return
+    if (!on || !loader.current) return
     let live = true
     loader.current().then(
-      (d) => live && setDiff(d),
-      (e: Error) => live && setDiff(e.message),
+      (v) => live && setValue(() => v),
+      (e: Error) => live && setValue(() => failer.current(e)),
     )
     return () => {
       live = false
     }
-  }, [open, file.path, version, shown])
+  }, [on, version])
+  return value
+}
+
+function FileRow({ file, load, readFile, version, shown = true }: { file: ChangedFile; load: () => Promise<string>; readFile?: () => Promise<FileText>; version: unknown; shown?: boolean }) {
+  const [open, setOpen] = useState(false)
+  // A file git does not track yet has no diff to show: it opens on what it holds.
+  const [view, setView] = useState<'changes' | 'file'>(readFile && file.kind === 'untracked' ? 'file' : 'changes')
+  // Out of sight (another tab, a folded pane) nothing is read; it is read again on coming back,
+  // and whenever the folder is read again. What is shown stays until the new read arrives.
+  const diff = useRead(load, open && shown && view === 'changes', version, (e) => e.message)
+  const content = useRead(readFile, open && shown && view === 'file', version, (e): FileText => ({ note: e.message }))
   const mark = MARK[file.kind] ?? MARK.modified
   const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/') + 1) : ''
   return (
     <li>
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer items-center gap-2 px-4 py-1.5 text-left hover:bg-elevated/70">
-        <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
-        <span className={cn('w-3 shrink-0 text-center font-mono text-[11px] font-semibold', mark.tone)} title={mark.word}>
-          {mark.letter}
-        </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs [direction:rtl] [text-align:left]">
-          <bdi>
-            <span className="text-faint-foreground">{dir}</span>
-            {file.path.slice(dir.length)}
-          </bdi>
-        </span>
-        {(file.additions > 0 || file.deletions > 0) && (
-          <span className="shrink-0 font-mono text-[11px]">
-            <span className="text-success">+{file.additions}</span> <span className="text-danger">−{file.deletions}</span>
+      <div className="flex items-center hover:bg-elevated/70">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pl-4 pr-2 text-left">
+          <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
+          <span className={cn('w-3 shrink-0 text-center font-mono text-[11px] font-semibold', mark.tone)} title={mark.word}>
+            {mark.letter}
           </span>
+          <span className="min-w-0 flex-1 truncate font-mono text-xs [direction:rtl] [text-align:left]">
+            <bdi>
+              <span className="text-faint-foreground">{dir}</span>
+              {file.path.slice(dir.length)}
+            </bdi>
+          </span>
+          {(file.additions > 0 || file.deletions > 0) && (
+            <span className="shrink-0 font-mono text-[11px]">
+              <span className="text-success">+{file.additions}</span> <span className="text-danger">−{file.deletions}</span>
+            </span>
+          )}
+        </button>
+        {open && readFile && (
+          <div role="group" aria-label="Show" className="mr-4 flex shrink-0 rounded-md border border-border bg-elevated/40 p-0.5 text-[11px]">
+            {(['changes', 'file'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                onClick={() => setView(v)}
+                className={cn('cursor-pointer rounded px-2 py-0.5 font-medium', view === v ? 'bg-elevated text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+              >
+                {v === 'changes' ? 'Changes' : 'File'}
+              </button>
+            ))}
+          </div>
         )}
-      </button>
-      {open && <div className="px-4 pb-2">{diff === null ? <p className="text-xs text-muted-foreground">Reading…</p> : diff.trim() ? <Diff text={diff.replace(/\n$/, '')} /> : <p className="text-xs text-faint-foreground">Nothing to show as text (a new, empty or binary file).</p>}</div>}
+      </div>
+      {open && (
+        <div className="px-4 pb-2">
+          {view === 'file' ? (
+            content === null ? (
+              <p className="text-xs text-muted-foreground">Reading…</p>
+            ) : (
+              <>
+                {content.text !== undefined && <FileView path={file.path} text={content.text} className="max-h-[60vh] overflow-hidden rounded-md border border-border" />}
+                {content.note && <p className="mt-1 text-xs text-faint-foreground">{content.note}</p>}
+              </>
+            )
+          ) : diff === null ? (
+            <p className="text-xs text-muted-foreground">Reading…</p>
+          ) : diff.trim() ? (
+            <Diff text={diff.replace(/\n$/, '')} className="max-h-[60vh]" />
+          ) : (
+            <p className="text-xs text-faint-foreground">{file.kind === 'untracked' ? 'Git does not track this file yet, so it has no changes to show. Its contents are under File.' : 'Nothing to show as text (a new, empty or binary file).'}</p>
+          )}
+        </div>
+      )}
     </li>
   )
 }
@@ -72,7 +121,15 @@ export function ChangesList({ conn, cwd, git, shown, onShown }: { conn: HostConn
   return (
     <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       {git.files.map((f) => (
-        <FileRow key={f.path} file={f} load={() => fileDiff(conn, cwd, f.path)} version={git} shown={shown} />
+        <FileRow
+          key={f.path}
+          file={f}
+          load={() => fileDiff(conn, cwd, f.path)}
+          // A deleted file is not there to read; the others are read as they are now.
+          readFile={git.root && f.kind !== 'deleted' ? () => readWorkingFile(conn, git.root!, f.path) : undefined}
+          version={git}
+          shown={shown}
+        />
       ))}
     </ul>
   )

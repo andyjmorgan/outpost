@@ -659,8 +659,13 @@ for (const engine of engines) {
     ok('the title bar shows the branch and how much is uncommitted', /2\s*\+1\s*−0/.test((await page.getByTestId('changes-chip').innerText()).replace(/\n/g, ' ')), await page.getByTestId('changes-chip').innerText())
     await page.getByTestId('changes-chip').click()
     await side.getByRole('button', { name: /README\.md/ }).click()
-    await page.getByText('+and a second line').waitFor()
+    await side.getByTestId('diff').getByText('and a second line').waitFor()
     ok('the chip opens the changes in the side pane, each file with its diff', (await side.getAttribute('data-pane')) === 'open' && (await side.innerText()).includes('notes.txt'))
+    ok('the diff numbers its lines and drops git’s headers', /^\s*2\s*and a second line/m.test(await side.getByTestId('diff').innerText()) && !(await side.getByTestId('diff').innerText()).includes('+++'), await side.getByTestId('diff').innerText())
+    // A file git does not track yet opens on what it holds.
+    await side.getByRole('button', { name: /notes\.txt/ }).click()
+    await side.getByTestId('file-preview').getByText('new').waitFor()
+    ok('an untracked file opens on its contents', (await side.getByRole('button', { name: 'File', pressed: true }).count()) === 1)
     await shot('side-pane-changes')
     // Its left edge drags it wider, and the width is kept.
     const before = (await side.boundingBox()).width
@@ -710,7 +715,7 @@ for (const engine of engines) {
     const commitPanel = page.getByRole('dialog')
     await commitPanel.getByText('Commit ' + sha).waitFor()
     await commitPanel.getByRole('button', { name: /README\.md/ }).click()
-    await commitPanel.getByText('+and a second line').waitFor()
+    await commitPanel.getByTestId('diff').getByText('and a second line').waitFor()
     ok('tapping a commit opens what it changed', (await commitPanel.innerText()).includes('notes.txt') && (await commitPanel.innerText()).includes('Explain the second line'))
     await commitPanel.getByRole('button', { name: 'Close' }).click()
     const refused = page.locator('[data-shape="command"][data-status="failed"] [data-git="switch"]').last()
