@@ -231,6 +231,45 @@ function clockOf(at: string) {
   return c
 }
 
+/**
+ * What can be done with a queued message. A finger opens it on a whole tap, not on touching down:
+ * the menu opens over the button (upwards, at the foot of the conversation), and the finger
+ * lifting there would otherwise choose whatever item it lands on.
+ */
+function QueuedMenu({ className, sendNow, remove }: { className: string; sendNow: () => void; remove: () => void }) {
+  const [open, setOpen] = useState(false)
+  const touch = useRef(false)
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="Queued message actions"
+          title="More"
+          className={className}
+          onPointerDown={(e) => {
+            touch.current = e.pointerType !== 'mouse'
+            if (touch.current) e.preventDefault() // the menu's own handler opens it on touch-down
+          }}
+          onClick={() => {
+            if (touch.current) setOpen((o) => !o)
+          }}
+        >
+          <MoreHorizontal className="size-3" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-0 text-xs">
+        <DropdownMenuItem className="py-1 text-xs" onSelect={sendNow}>
+          Send now
+        </DropdownMenuItem>
+        <DropdownMenuItem className="py-1 text-xs text-muted-foreground" onSelect={remove}>
+          Remove
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** Under a message: when it was said, and buttons to copy it and to fork from it. Faint until wanted. */
 function MessageMeta({
   text,
@@ -262,23 +301,7 @@ function MessageMeta({
   return (
     <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
       {note && <span>{note}</span>}
-      {queued && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" aria-label="Queued message actions" title="More" className={cn(button, 'mr-2')}>
-              <MoreHorizontal className="size-3" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-0 text-xs">
-            <DropdownMenuItem className="py-1 text-xs" onSelect={queued.sendNow}>
-              Send now
-            </DropdownMenuItem>
-            <DropdownMenuItem className="py-1 text-xs text-muted-foreground" onSelect={queued.remove}>
-              Remove
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      {queued && <QueuedMenu className={cn(button, 'mr-2')} sendNow={queued.sendNow} remove={queued.remove} />}
       {when && (
         <time dateTime={at!} title={when.full} className="font-mono">
           {when.short}

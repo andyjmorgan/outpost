@@ -17,6 +17,8 @@ export interface Preferences {
   defaultModel?: Partial<Record<Harness, string>>
   /** The look: 'outpost' (the default) or 'boring'. */
   palette?: Palette
+  /** A message sent while the agent works: steered into its turn (the default), or queued for after. */
+  followUp?: 'steer' | 'queue'
   [key: string]: unknown
 }
 

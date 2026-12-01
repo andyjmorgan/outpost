@@ -515,8 +515,14 @@ Preferences {
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
   defaultModel?: { claude?: string, codex?: string }
   palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
+  followUp: 'steer' | 'queue'                                    // default: 'steer'
 }
 ```
+
+`followUp` is how the web composer sends a message while a turn runs: `delivery: 'steer'` or
+`'queue'`. With `queue`, a queued message has a menu to send it now or take it back; with `steer`
+there is no menu (a message that still queues, because the turn cannot take it yet, goes when the
+turn ends).
 
 `defaultMode` is what the New session dialog starts on. The default is full access (YOLO): the user
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.

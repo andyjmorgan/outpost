@@ -24,7 +24,7 @@ const maxPreferences = 16 << 10
 
 // What an account has before it changes anything. Full access is the default mode because that
 // is how this is used; it is shown and changeable for every session.
-var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "shapeTelemetry": false}
+var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "shapeTelemetry": false, "followUp": "steer"}
 
 // valid says whether a known key has a value this server understands. Keys it does not know
 // are kept as they are, so an older server or client never erases a newer one's settings.
@@ -39,6 +39,9 @@ func validPreference(key string, v any) bool {
 	case "palette":
 		s, _ := v.(string)
 		return s == "outpost" || s == "boring"
+	case "followUp":
+		s, _ := v.(string)
+		return s == "steer" || s == "queue"
 	case "quiet", "shapeTelemetry":
 		_, ok := v.(bool)
 		return ok

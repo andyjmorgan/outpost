@@ -199,6 +199,8 @@ export function SessionPage() {
     }
   }
   const prefs = usePreferences()
+  // Messages sent while the agent works wait for the turn to end, rather than steering into it.
+  const queueing = prefs.followUp === 'queue'
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
@@ -343,7 +345,7 @@ export function SessionPage() {
     composer.sending = ids
     setSending(true)
     try {
-      await command(hostId, 'turn.send', sessionId, { messageId: ids.messageId, text, images }, ids.id)
+      await command(hostId, 'turn.send', sessionId, { messageId: ids.messageId, text, images, delivery: queueing ? 'queue' : 'steer' }, ids.id)
       if (composer.sending === ids) composer.sending = undefined
       // Cleared even if this page has gone: the next visit must not offer it again.
       if (composer.draft.trim() === text) composer.draft = ''
@@ -495,7 +497,7 @@ export function SessionPage() {
               </Link>
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={onQueued} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && (
@@ -594,7 +596,7 @@ export function SessionPage() {
               value={draft}
               disabled={!canSteer || !session}
               readOnly={sending}
-              placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? 'Add to the queue…' : `Message ${session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
+              placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
               onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
