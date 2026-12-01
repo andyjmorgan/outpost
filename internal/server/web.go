@@ -12,7 +12,8 @@ import (
 //
 // The client holds the keys that decrypt everything, so the page is locked down: scripts from
 // this origin only (and the one inline theme script, by its hash), connections to this origin
-// only, no framing, no referrer. Sign-in navigates to the identity provider; the page never fetches from it.
+// only, no framing, no referrer. Sign-in navigates to the identity provider; the page never
+// fetches from it.
 func WebApp(dir string) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
