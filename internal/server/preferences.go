@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"time"
 )
 
 // Preferences belong to the account, so they follow a person to every device
@@ -24,7 +25,11 @@ const maxPreferences = 16 << 10
 
 // What an account has before it changes anything. Full access is the default mode because that
 // is how this is used; it is shown and changeable for every session.
-var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true}
+//
+// mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
+// not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
+var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
+	"mcp": false, "mcpSteer": false}
 
 // valid says whether a known key has a value this server understands. Keys it does not know
 // are kept as they are, so an older server or client never erases a newer one's settings.
@@ -42,7 +47,7 @@ func validPreference(key string, v any) bool {
 	case "followUp":
 		s, _ := v.(string)
 		return s == "steer" || s == "queue"
-	case "quiet", "shapeTelemetry", "workPhrases":
+	case "quiet", "shapeTelemetry", "workPhrases", "mcp", "mcpSteer":
 		_, ok := v.(bool)
 		return ok
 	case "defaultModel":
@@ -124,6 +129,8 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "preferences must be a JSON object", http.StatusBadRequest)
 		return
 	}
+	s.prefsMu.Lock()
+	defer s.prefsMu.Unlock()
 	raw, err := store.Preferences(r.Context(), owner)
 	if err != nil {
 		http.Error(w, "storage error", http.StatusInternalServerError)
@@ -136,6 +143,16 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so machines
+	// can refuse a browser applying a setting older than one they already took.
+	if _, ok := patch["mcpRevision"]; ok {
+		http.Error(w, "mcpRevision is set by the server", http.StatusUnprocessableEntity)
+		return
+	}
+	_, mcpChanged := patch["mcp"]
+	if _, ok := patch["mcpSteer"]; ok {
+		mcpChanged = true
+	}
 	for k, v := range patch {
 		if v == nil {
 			delete(saved, k)
@@ -146,6 +163,11 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		saved[k] = v
+	}
+	if mcpChanged {
+		n, _ := saved["mcpRevision"].(json.Number)
+		prev, _ := n.Int64()
+		saved["mcpRevision"] = max(prev+1, time.Now().UnixMilli())
 	}
 	doc, _ := json.Marshal(saved)
 	if len(doc) > maxPreferences {
@@ -190,4 +212,21 @@ func (p *PostgresStore) SetPreferences(ctx context.Context, owner string, doc js
 	_, err := p.pool.Exec(ctx, `INSERT INTO preferences (owner, doc) VALUES ($1, $2)
 		ON CONFLICT (owner) DO UPDATE SET doc = EXCLUDED.doc, updated_at = now()`, owner, []byte(doc))
 	return err
+}
+
+// getMCPAccess tells the MCP service, forwarding the person's own token, whether the account
+// allows Outpost MCP and steering, so its tools can say so plainly. It is read-only: only the
+// web client can change preferences. Machines enforce the setting themselves.
+func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.relayClient(w, r)
+	if !ok {
+		return
+	}
+	prefs, err := s.preferences(r.Context(), owner)
+	if err != nil {
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	enabled := prefs["mcp"] == true
+	writeJSON(w, map[string]bool{"enabled": enabled, "steer": enabled && prefs["mcpSteer"] == true})
 }

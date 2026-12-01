@@ -25,8 +25,8 @@ export function App() {
         <Route path="/terminals/:hostId" element={<TerminalPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
-        {/* Approval links (/grant#key=…&id=…) come from the MCP service; they open on Preferences. */}
-        <Route path="/grant" element={<PreferencesPage />} />
+        {/* The MCP service once sent approval links here; MCP access is now a Preferences setting. */}
+        <Route path="/grant" element={<Navigate to="/preferences" replace />} />
         <Route path="*" element={<Navigate to="/activity" replace />} />
       </Routes>
     </AppLayout>

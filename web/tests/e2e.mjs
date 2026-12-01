@@ -22,15 +22,16 @@ const port = await new Promise((res) => {
 const base = `http://127.0.0.1:${port}`
 const home = mkdtempSync(join(tmpdir(), 'outpost-e2e-'))
 mkdirSync(join(home, 'work'))
-// Two pending connections, as persisted by an earlier host process. The Go E2E suite
-// exercises registration over MCP. This test begins with an owner opening Preferences.
-const pendingRequests = ['Release assistant', 'Report assistant'].map((name) => {
-  const key = randomBytes(32)
-  return { name, clientId: createHash('sha256').update(key).digest('hex').slice(0, 32), publicKey: key.toString('hex'),
-    id: 'grant-' + name, scope: 'steer', requestedAt: new Date().toISOString() }
-})
+// A stand-in for the Outpost MCP service's key endpoint: the machine fetches its owner's MCP
+// public key here when a browser turns Outpost MCP on.
+const mcpKey = randomBytes(32).toString('hex')
+const mcpService = createHttp((req, res) => {
+  if (!req.url.startsWith('/mcp/key?account=')) return res.writeHead(404).end()
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({ publicKey: mcpKey }))
+}).listen(0, '127.0.0.1')
+await new Promise((r) => mcpService.once('listening', r))
 mkdirSync(join(home, 'config'))
-writeFileSync(join(home, 'config', 'peers.json'), JSON.stringify({ peers: [], requests: pendingRequests }), { mode: 0o600 })
 // A real git repository, for the worktree option.
 const repo = join(home, 'repo')
 mkdirSync(repo)
@@ -46,7 +47,7 @@ git('commit', '-q', '-m', 'first')
 // Codex is out, Claude Code is current.
 const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
 // The slow-checkout scenario uses real Git with a delay at the checkout boundary.
 const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
@@ -1198,48 +1199,58 @@ for (const engine of engines) {
     }
     await page.setViewportSize({ width: 1280, height: 800 })
 
-    // The pending requests are seeded once for the one machine every browser shares, so the first browser answers them.
-    if (engine === engines[0]) {
-      await page.goto(base + '/preferences')
-      const requests = page.getByRole('heading', { name: 'Pending access requests' })
-      await requests.waitFor()
-      const releaseRequest = page.getByText('Release assistant', { exact: true }).locator('../..')
-      const reportRequest = page.getByText('Report assistant', { exact: true }).locator('../..')
+    // Outpost MCP is one setting on Preferences. Turning it on, read-only or with steering, is
+    // applied to the machine at once: no approval page, no per-machine choice.
+    {
+      const trusted = () => execFileSync(join(root, 'bin/outpost-host'), ['browsers', 'list'], { env }).toString()
+      const mcpLine = () => trusted().split('\n').find((l) => l.includes('Outpost MCP')) ?? ''
+      const waitFor = async (what, check) => {
+        for (let i = 0; i < 100 && !check(); i++) await page.waitForTimeout(100)
+        return check()
+      }
       await page.setViewportSize({ width: 390, height: 844 })
-      await requests.scrollIntoViewIfNeeded()
-      if (shots) await shot('10-pending-requests')
-      await reportRequest.getByRole('button', { name: 'Dismiss' }).click()
-      await reportRequest.waitFor({ state: 'detached' })
-      await releaseRequest.getByRole('link', { name: 'Review' }).click()
-      await page.getByRole('heading', { name: 'Allow Release assistant?' }).waitFor()
-      ok('reviewing a pending request selects the requested access', await page.getByRole('combobox', { name: 'Access', exact: true }).inputValue() === 'steer')
-      await page.getByRole('button', { name: 'Approve on 1 machine' }).click()
-      await page.getByText('Approved', { exact: true }).waitFor()
-      await requests.waitFor({ state: 'detached' })
       await page.goto(base + '/preferences')
-      await page.getByText(/Release assistant on /).waitFor()
-      ok('a grant approved from Preferences survives a reload', (await page.getByText(/view \+ steer · until/).count()) === 1)
-      await page.getByRole('button', { name: 'Revoke' }).click()
-      await page.getByText(/Release assistant on /).waitFor({ state: 'detached' })
+      const section = page.locator('section', { has: page.getByRole('heading', { name: 'Outpost MCP' }) })
+      const allow = page.getByRole('switch', { name: 'Allow MCP' })
+      const steer = page.getByRole('switch', { name: 'Allow steering' })
+      const machine = page.getByTestId('mcp-machines').locator('[data-machine]').first()
+      await allow.scrollIntoViewIfNeeded()
+      await machine.getByText('Off', { exact: true }).waitFor()
+      ok('Outpost MCP starts off, with steering unavailable', (await allow.getAttribute('aria-checked')) === 'false' && (await steer.isDisabled()) && !mcpLine())
+      await allow.click()
+      await machine.getByText('Read only', { exact: true }).waitFor()
+      ok('allowing MCP trusts the account key on the machine, read-only', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
+      await steer.click()
+      await machine.getByText('Read and steer', { exact: true }).waitFor()
+      ok('allowing steering widens it on the machine', await waitFor('steer', () => /view\+steer/.test(mcpLine())), trusted())
+      ok('the MCP settings fit a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
+      if (shots) {
+        await section.scrollIntoViewIfNeeded()
+        await shot('10-mcp-phone')
+      }
+      await page.reload()
+      await machine.getByText('Read and steer', { exact: true }).waitFor()
+      ok('the MCP setting survives a reload', (await allow.getAttribute('aria-checked')) === 'true' && (await steer.getAttribute('aria-checked')) === 'true')
+      await steer.click()
+      await machine.getByText('Read only', { exact: true }).waitFor()
+      ok('turning steering off makes it read-only again', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
+      await allow.click()
+      await machine.getByText('Off', { exact: true }).waitFor()
+      ok('turning MCP off forgets the key on the machine', await waitFor('off', () => !mcpLine()) && (await steer.isDisabled()), trusted())
+
+      // A browser newly trusted on a machine carries the account's setting there, unasked.
+      await page.evaluate(() => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mcp: true, mcpSteer: false }) }))
+      const fresh = await browser.newContext({ viewport: { width: 390, height: 844 } })
+      const other = await fresh.newPage()
+      await other.goto(base + '/activity')
+      ok('a newly trusted browser applies the MCP setting to the machine', await waitFor('applied', () => / view \(/.test(mcpLine())), trusted())
+      await fresh.close()
+      await page.reload()
+      await machine.getByText('Read only', { exact: true }).waitFor()
+      await allow.click()
+      await machine.getByText('Off', { exact: true }).waitFor()
+      await page.setViewportSize({ width: 1280, height: 800 })
     }
-    await page.setViewportSize({ width: 1280, height: 800 })
-    // A service asks for a time-boxed key; this browser grants it on the machine, then revokes it.
-    const grantKey = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
-    await page.goto(`${base}/grant#key=${grantKey}&id=sid-e2e&name=Claude%20(MCP)`)
-    await page.getByRole('heading', { name: 'Allow Claude (MCP)?' }).waitFor()
-    await page.getByRole('button', { name: /Approve on 1 machine/ }).click()
-    await page.getByText('Approved', { exact: true }).waitFor()
-    // The list of grants refreshes after the approval shows: wait for its row.
-    await page.getByText(/Claude \(MCP\) on /).waitFor()
-    ok('a service key is granted on the machine', (await page.getByText(/Claude \(MCP\) on /).count()) === 1 && (await page.getByText(/view · until/).count()) === 1)
-    if (shots) await shot('10-grant')
-    // Without the link, Preferences lists it too.
-    await page.goto(`${base}/preferences`)
-    await page.getByText(/Claude \(MCP\) on /).waitFor()
-    ok('Preferences lists the services with access', (await page.getByRole('heading', { name: /^Allow/ }).count()) === 0)
-    await page.getByRole('button', { name: 'Revoke' }).click()
-    await page.getByText(/Claude \(MCP\) on /).waitFor({ state: 'detached' })
-    ok('and revoked again', true)
 
     if (shots) {
       await page.evaluate(() => localStorage.setItem('outpost-theme', 'light'))

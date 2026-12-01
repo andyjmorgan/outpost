@@ -24,13 +24,12 @@ type AgentCreateInput struct {
 }
 
 type AgentCreated struct {
-	MachineID  string `json:"machineId,omitempty"`
-	SessionID  string `json:"sessionId,omitempty" jsonschema:"permanent chat and agent ID; pass it as session to session_send or session_read"`
-	Name       string `json:"name,omitempty"`
-	ChatURL    string `json:"chatUrl,omitempty"`
-	Access     string `json:"access,omitempty"`
-	ApproveURL string `json:"approveUrl,omitempty"`
-	Error      string `json:"error,omitempty"`
+	MachineID string `json:"machineId,omitempty"`
+	SessionID string `json:"sessionId,omitempty" jsonschema:"permanent chat and agent ID; pass it as session to session_send or session_read"`
+	Name      string `json:"name,omitempty"`
+	ChatURL   string `json:"chatUrl,omitempty"`
+	Access    string `json:"access,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in AgentCreateInput) (*mcp.CallToolResult, AgentCreated, error) {
@@ -51,9 +50,9 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 	// Creating also fetches the shared Outpost prompt, with its own 15-second deadline.
 	ctx, cancel := context.WithTimeout(ctx, perHost+20*time.Second)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
+	c, h, early, err := s.reach(ctx, u, in.Machine, true)
 	if c == nil {
-		return ask, AgentCreated{MachineID: h.ID, Access: early.Access, ApproveURL: early.ApproveURL, Error: early.Error}, err
+		return nil, AgentCreated{MachineID: h.ID, Access: early.Access, Error: early.Error}, err
 	}
 	defer c.Close()
 	// The MCP service handles the private prompt, then sends it over the encrypted channel.
@@ -65,8 +64,7 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 		if errors.As(err, &rpcErr) {
 			switch {
 			case needsSteer(err):
-				ask, approval, err := s.askSteer(ctx, c, u, req, h)
-				return ask, AgentCreated{MachineID: h.ID, Access: approval.Access, ApproveURL: approval.ApproveURL, Error: "Choose View and steer sessions for this machine to create an agent."}, err
+				return nil, AgentCreated{}, readOnlyOn(h)
 			case rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && strings.Contains(rpcErr.Message, `"admin" scope`)):
 				return nil, AgentCreated{}, fmt.Errorf("update Outpost on %s to a version that supports agent_create", h.Name)
 			}

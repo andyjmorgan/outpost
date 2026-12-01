@@ -21,11 +21,22 @@ export interface Preferences {
   followUp?: 'steer' | 'queue'
   /** The cheeky line under a run while it works ("Hoarding GPUs…"). On unless turned off. */
   workPhrases?: boolean
+  /** Outpost MCP: MCP clients the account signs in with may reach its machines. Off unless turned on. */
+  mcp?: boolean
+  /** With mcp: they may also steer (start, message, answer, stop); otherwise they only read. */
+  mcpSteer?: boolean
+  /** Set by the server on each change to mcp or mcpSteer, to order them on the machines. */
+  mcpRevision?: number
   [key: string]: unknown
 }
 
 let current: Preferences = { defaultMode: 'full-access' }
 let loading: Promise<void> | null = null
+// Whether the account's own preferences have been read, rather than the defaults standing in.
+let loaded = false
+// Counts changes made in this tab. A read that started before a change is older than it, and is
+// dropped rather than let put back what the change replaced.
+let changes = 0
 const listeners = new Set<() => void>()
 
 const set = (p: Preferences) => {
@@ -36,9 +47,13 @@ const set = (p: Preferences) => {
 
 /** Reads the account's preferences. Until it answers, the defaults stand. */
 export function loadPreferences(): Promise<void> {
+  const before = changes
   return (loading ??= api('/api/v1/preferences')
     .then(async (res) => {
-      if (res.ok) set({ ...current, ...(await res.json()) })
+      if (!res.ok) throw new Error(`the server answered ${res.status}`)
+      const read = await res.json()
+      if (before === changes) set({ ...current, ...read })
+      loaded = true
     })
     .catch(() => {
       loading = null // try again next time something asks
@@ -47,8 +62,35 @@ export function loadPreferences(): Promise<void> {
 
 export const getPreferences = () => current
 
+/** The account's preferences once read from the server; null when they could not be. */
+export async function loadedPreferences(): Promise<Preferences | null> {
+  await loadPreferences()
+  return loaded ? current : null
+}
+
+/**
+ * Reads the account's preferences again, now: for acting on a setting another browser may
+ * have changed since this tab read it. Null when they could not be read, or a change in this tab
+ * was made while they were on their way.
+ */
+export async function freshPreferences(): Promise<Preferences | null> {
+  try {
+    const before = changes
+    const res = await api('/api/v1/preferences', { cache: 'no-store' })
+    if (!res.ok) return null
+    const read = await res.json()
+    if (before !== changes) return null // a change in this tab overtook it
+    set({ ...current, ...read })
+    loaded = true
+    return current
+  } catch {
+    return null
+  }
+}
+
 /** Changes preferences here at once and on the server; a refusal puts them back. */
 export async function savePreferences(patch: Partial<Preferences>): Promise<void> {
+  changes++
   const before = current
   set({ ...current, ...patch })
   try {
@@ -58,6 +100,8 @@ export async function savePreferences(patch: Partial<Preferences>): Promise<void
   } catch (e) {
     set(before)
     throw e
+  } finally {
+    changes++ // a read that overlapped the save may hold what it replaced
   }
 }
 

@@ -78,10 +78,12 @@ export function Switch({
   label,
   on,
   onChange,
+  disabled,
 }: {
   label: string;
   on: boolean;
   onChange: (on: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -89,9 +91,10 @@ export function Switch({
       role="switch"
       aria-label={label}
       aria-checked={on}
+      disabled={disabled}
       onClick={() => onChange(!on)}
       className={cn(
-        "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
+        "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         on ? "bg-accent" : "bg-border-strong",
       )}
     >

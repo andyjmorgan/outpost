@@ -1,6 +1,7 @@
 // Package mcpserver is Outpost's MCP service. It reaches machines the way a browser does,
-// through the relay and a Noise channel, with a key a trusted browser granted it for a while.
-// The service is the one place that sees plaintext for these calls; the relay still does not.
+// through the relay and a Noise channel, with one key per account that a trusted browser
+// turned on in Preferences. The service is the one place that sees plaintext for these calls;
+// the relay still does not.
 package mcpserver
 
 import (
@@ -12,7 +13,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -42,8 +42,7 @@ type Config struct {
 	RequiredScope string
 	// PublicURL is this service's external origin; the protected resource is PublicURL + /mcp.
 	PublicURL string
-	// Outpost is the server's base URL for the API and the relay; WebURL is where a person
-	// opens the approval page.
+	// Outpost is the server's base URL for the API and the relay; WebURL is the web app.
 	Outpost string
 	WebURL  string
 	Keys    *Keys
@@ -72,107 +71,14 @@ type Server struct {
 	verifier *oidc.IDTokenVerifier
 	http     *http.Client
 
-	// Which connections said, when they opened, that they can send the user to a link
-	// themselves. The service holds no session, so this is remembered here; lost on a restart,
-	// after which a connection gets the link in the tool's answer until it opens again.
-	mu      sync.Mutex
-	elicits map[string]bool
-
 	// extend adds tools to each server built, for tests.
 	extend func(*mcp.Server)
-}
-
-// maxElicits bounds what is remembered; past it the memory starts over.
-const maxElicits = 10000
-
-func (u user) connection() string { return u.Subject + "\x00" + u.Client + "\x00" + u.grantID() }
-
-// remember records, from a connection's opening message, whether it takes links itself.
-func (s *Server) remember(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		if p, ok := req.GetParams().(*mcp.InitializeParams); ok && method == "initialize" && p != nil {
-			if extra := req.GetExtra(); extra != nil && extra.TokenInfo != nil {
-				if u, ok := extra.TokenInfo.Extra["user"].(user); ok {
-					takes := p.Capabilities != nil && p.Capabilities.Elicitation != nil && p.Capabilities.Elicitation.URL != nil
-					name := ""
-					if p.ClientInfo != nil {
-						name = p.ClientInfo.Name + " " + p.ClientInfo.Version
-					}
-					log.Printf("mcp: %q opened (protocol %s, takes approval links itself: %t)", name, p.ProtocolVersion, takes)
-					s.mu.Lock()
-					if s.elicits == nil || len(s.elicits) >= maxElicits {
-						s.elicits = map[string]bool{}
-					}
-					s.elicits[u.connection()] = takes
-					s.mu.Unlock()
-				}
-			}
-		}
-		return next(ctx, method, req)
-	}
-}
-
-// approvalKey names the question in a call that is asked again with its answer.
-const approvalKey = "approve"
-
-// currentProtocol is the first protocol version on which a server asks by answering with the
-// question (input_required), and the client asks the call again with the answer.
-const currentProtocol = "2026-07-28"
-
-// approval is what a tool does when no machine it asked has approved this connection. A client
-// that can send the person to a link itself is told to (URL-mode elicitation: the link goes to
-// the person, not through the model). On the current protocol that is a question in the answer,
-// and the client calls again once the person is back; on an older one it is the error made for
-// it. For any other client both are nil, and the tool puts the link in its answer. The same
-// when the call is already the one asked again: a person who came back without approving is
-// not sent round a second time.
-func (s *Server) approval(u user, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	key, err := s.key(u)
-	if err != nil {
-		return nil, err
-	}
-	return s.elicitApproval(u, req, s.approveURL(u, key), ClientID(key))
-}
-
-func (s *Server) elicitApproval(u user, req *mcp.CallToolRequest, link, keyID string) (*mcp.CallToolResult, error) {
-	// A newer client states what it can do with each request; an older one said so once, when
-	// it opened.
-	takes, current := false, false
-	if req != nil {
-		if caps := req.ClientCapabilities(); caps != nil && caps.Elicitation != nil && caps.Elicitation.URL != nil {
-			takes = true
-		}
-		current = req.ProtocolVersion() >= currentProtocol
-		if req.Params != nil {
-			if _, again := req.Params.InputResponses[approvalKey]; again {
-				return nil, nil
-			}
-		}
-	}
-	if !takes {
-		s.mu.Lock()
-		takes = s.elicits[u.connection()]
-		s.mu.Unlock()
-	}
-	if !takes {
-		return nil, nil
-	}
-	ask := &mcp.ElicitParams{
-		Mode:          "url",
-		Message:       "Choose which of your machines " + s.cfg.GrantName + " may reach, and for how long.",
-		URL:           link,
-		ElicitationID: "outpost-grant-" + keyID,
-	}
-	if current {
-		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{approvalKey: ask}}, nil
-	}
-	return nil, mcp.URLElicitationRequiredError([]*mcp.ElicitParams{ask})
 }
 
 // New discovers the issuer's keys.
 func New(ctx context.Context, cfg Config) (*Server, error) {
 	if cfg.GrantName == "" {
-		cfg.GrantName = "Claude (MCP)"
+		cfg.GrantName = peer.MCPName
 	}
 	if cfg.Verify != nil {
 		return &Server{cfg: cfg, http: &http.Client{Timeout: 15 * time.Second}}, nil
@@ -194,13 +100,6 @@ type user struct {
 	Name     string
 	Email    string
 	Username string
-}
-
-func (u user) grantID() string {
-	if u.Session != "" {
-		return u.Session
-	}
-	return "account"
 }
 
 func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
@@ -238,7 +137,7 @@ func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*au
 }
 
 func (s *Server) key(u user) (noise.DHKey, error) {
-	return s.cfg.Keys.For(u.Subject, u.Client, u.grantID())
+	return s.cfg.Keys.For(u.Subject)
 }
 
 func userOf(req *mcp.CallToolRequest) (user, error) {
@@ -252,13 +151,6 @@ func userOf(req *mcp.CallToolRequest) (user, error) {
 	return u, nil
 }
 
-// approveURL is the page where a trusted browser grants this sign-in's key. It is a fragment,
-// so the key and session id never reach a server log.
-func (s *Server) approveURL(u user, key noise.DHKey) string {
-	q := url.Values{"key": {hex.EncodeToString(key.Public)}, "id": {u.grantID()}, "name": {s.cfg.GrantName}}
-	return strings.TrimSuffix(s.cfg.WebURL, "/") + "/grant#" + q.Encode()
-}
-
 // Path is where MCP is served, as Bifrost does.
 const Path = "/mcp"
 
@@ -267,7 +159,7 @@ const Path = "/mcp"
 func (s *Server) Handler() http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp() }, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+Path+"/grant-identity", s.grantIdentity)
+	mux.HandleFunc("GET "+Path+"/key", s.publicKey)
 	ok := func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") }
 	mux.HandleFunc("GET /livez", ok)
 	mux.HandleFunc("GET /readyz", ok)
@@ -346,22 +238,20 @@ func acts(destructive bool) *mcp.ToolAnnotations {
 
 func (s *Server) mcp() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL, Icons: brandIcons}, &mcp.ServerOptions{
-		Instructions: "Outpost reaches coding sessions on the user's own machines. A machine answers only once the user " +
-			"approves this connection in the Outpost web app. The user is normally sent there directly; when a tool's answer " +
-			"carries needs_approval and an approveUrl instead, give the user that link. " +
+		Instructions: "Outpost reaches coding sessions on the user's own machines. The user turns this on, and decides whether it may " +
+			"steer or only read, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
 			"Reading is free. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement.",
 	})
-	srv.AddReceivingMiddleware(s.remember)
 	if s.extend != nil {
 		s.extend(srv)
 	}
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
-		Description: "The signed-in Outpost account, this connection's key, and the link that approves it on machines."}), s.whoami)
+		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}), s.whoami)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
-		Description: "The user's machines: whether each is online, and whether it has approved this connection."}), s.machinesList)
+		Description: "The user's machines: whether each is online, and what this service may do there."}), s.machinesList)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
 		Description: "Coding sessions (Claude Code, Codex) on the user's machines: title, folder, status, and whether one is waiting on the user. " +
-			"Pass machine to ask one machine; otherwise every online machine that approved this connection is asked."}), s.sessionsList)
+			"Pass machine to ask one machine; otherwise every online machine is asked."}), s.sessionsList)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_read", Title: "Read a session", Annotations: readOnly(),
 		Description: "The newest end of one coding session, to tell how it is getting on: its status, what it is waiting on the user for, " +
 			"and the last few things said, each followed by one line per step the agent has taken since, including what it asked the user and how that was answered. " +
@@ -374,9 +264,9 @@ func (s *Server) mcp() *mcp.Server {
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_schedule", Title: "Manage a named agent schedule", Annotations: acts(false),
 		Description: "Read, set or cancel a named agent's standing assignment. Schedule it once or every day at a local time in an IANA zone. Outpost runs it in the permanent chat and maintains recurrence even when the previous turn has finished. Temporary agent_wake checks are independent. Needs steer access."}), s.agentSchedule)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_wake", Title: "Schedule a named agent wake", Annotations: acts(false),
-		Description: "Register or cancel the next wake for a named agent on an approved machine, then end the current turn. Outpost resumes its permanent conversation when due, including after downtime. The latest registration replaces the previous one. Needs steer access."}), s.agentWake)
+		Description: "Register or cancel the next wake for a named agent on one of the user's machines, then end the current turn. Outpost resumes its permanent conversation when due, including after downtime. The latest registration replaces the previous one. Needs steer access."}), s.agentWake)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
-		Description: "Create a named agent on an approved home machine with a permanent chat and standing instructions. Needs steer access. The chat starts idle in Ask mode. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}), s.agentCreate)
+		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The chat starts idle in Ask mode. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}), s.agentCreate)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code or Codex) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
@@ -400,16 +290,17 @@ func (s *Server) mcp() *mcp.Server {
 
 // WhoAmI is whoami's answer.
 type WhoAmI struct {
-	Subject    string `json:"subject"`
-	Name       string `json:"name,omitempty"`
-	Email      string `json:"email,omitempty"`
-	Username   string `json:"username,omitempty"`
-	GrantID    string `json:"grantId" jsonschema:"the sign-in session this connection's key belongs to"`
-	KeyID      string `json:"keyId" jsonschema:"the id machines list this connection's key under"`
-	ApproveURL string `json:"approveUrl" jsonschema:"open in the Outpost web app to let machines answer this connection"`
+	Subject  string `json:"subject"`
+	Name     string `json:"name,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Username string `json:"username,omitempty"`
+	KeyID    string `json:"keyId" jsonschema:"the id machines list this service's key under"`
+	// MCP and Steer are the account's Outpost MCP setting (Preferences).
+	MCP   bool `json:"mcp" jsonschema:"the account allows Outpost MCP"`
+	Steer bool `json:"steer" jsonschema:"the account allows steering; otherwise sessions can only be read"`
 }
 
-func (s *Server) whoami(_ context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, WhoAmI, error) {
+func (s *Server) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, WhoAmI, error) {
 	u, err := userOf(req)
 	if err != nil {
 		return nil, WhoAmI{}, err
@@ -418,8 +309,11 @@ func (s *Server) whoami(_ context.Context, req *mcp.CallToolRequest, _ any) (*mc
 	if err != nil {
 		return nil, WhoAmI{}, err
 	}
-	return nil, WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username, GrantID: u.grantID(),
-		KeyID: ClientID(key), ApproveURL: s.approveURL(u, key)}, nil
+	a, err := s.access(ctx, u)
+	if err != nil {
+		return nil, WhoAmI{}, err
+	}
+	return nil, WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username, KeyID: ClientID(key), MCP: a.Enabled, Steer: a.Steer}, nil
 }
 
 // relayHost is a row of the server's GET /api/v1/hosts.
@@ -463,14 +357,16 @@ func (s *Server) hosts(ctx context.Context, u user) ([]relayHost, error) {
 
 // Access is what a machine says about this connection.
 const (
-	AccessGranted       = "granted"
-	AccessNeedsApproval = "needs_approval"
-	AccessOffline       = "offline"
-	AccessError         = "error"
+	AccessGranted = "granted"
+	// AccessNotEnabled is a machine that has not taken the account's MCP setting: it was
+	// offline when the setting changed, or its Outpost is too old.
+	AccessNotEnabled = "not_enabled"
+	AccessOffline    = "offline"
+	AccessError      = "error"
 )
 
-// dial opens a channel to one machine with this sign-in's key.
-func (s *Server) dial(ctx context.Context, u user, h relayHost, scope string) (*client.Conn, string, error) {
+// dial opens a channel to one machine with the account's key.
+func (s *Server) dial(ctx context.Context, u user, h relayHost) (*client.Conn, string, error) {
 	if !h.Online {
 		return nil, AccessOffline, nil
 	}
@@ -488,12 +384,7 @@ func (s *Server) dial(ctx context.Context, u user, h relayHost, scope string) (*
 	c, err := client.Dial(ctx, opts)
 	var ce *client.CloseError
 	if errors.As(err, &ce) && (ce.Reason == sc.ReasonUnknownClient || ce.Reason == sc.ReasonGrantExpired || ce.Reason == sc.ReasonRevoked) {
-		opts.Pattern = "IK"
-		if pending, err := client.Dial(ctx, opts); err == nil {
-			recordGrantRequest(ctx, pending, u, scope)
-			pending.Close()
-		}
-		return nil, AccessNeedsApproval, nil
+		return nil, AccessNotEnabled, fmt.Errorf("%s has not taken the Outpost MCP setting yet: open Preferences in the Outpost web app while it is online", h.Name)
 	}
 	if err != nil {
 		return nil, AccessError, err
@@ -508,15 +399,14 @@ type Machine struct {
 	OS           string   `json:"os,omitempty"`
 	AgentVersion string   `json:"agentVersion,omitempty"`
 	Online       bool     `json:"online"`
-	Access       string   `json:"access" jsonschema:"granted, needs_approval, offline or error"`
+	Access       string   `json:"access" jsonschema:"granted, not_enabled, offline or error"`
 	Scopes       []string `json:"scopes,omitempty" jsonschema:"what this connection may do on the machine"`
 	Error        string   `json:"error,omitempty"`
 }
 
 // Machines is machines_list's answer.
 type Machines struct {
-	Machines   []Machine `json:"machines"`
-	ApproveURL string    `json:"approveUrl,omitempty" jsonschema:"set when a machine has not approved this connection"`
+	Machines []Machine `json:"machines"`
 }
 
 // perHost bounds everything done with one machine in a tool call, so a machine that stalls after
@@ -539,6 +429,9 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 	if err != nil {
 		return nil, Machines{}, err
 	}
+	if _, err := s.gate(ctx, u, false); err != nil {
+		return nil, Machines{}, err
+	}
 	hosts, err := s.hosts(ctx, u)
 	if err != nil {
 		return nil, Machines{}, err
@@ -547,7 +440,7 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		ctx, cancel := context.WithTimeout(ctx, perHost)
 		defer cancel()
 		m := Machine{ID: h.ID, Name: h.Name, OS: h.OS, AgentVersion: h.AgentVersion, Online: h.Online}
-		c, access, err := s.dial(ctx, u, h, peer.ScopeView)
+		c, access, err := s.dial(ctx, u, h)
 		m.Access = access
 		if err != nil {
 			m.Error = err.Error()
@@ -564,16 +457,6 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		}
 		return m
 	})}
-	if slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessNeedsApproval }) {
-		// Nothing has approved it yet: ask, rather than list machines that will not answer.
-		if !slices.ContainsFunc(out.Machines, func(m Machine) bool { return m.Access == AccessGranted }) {
-			if ask, err := s.approval(u, req); ask != nil || err != nil {
-				return ask, Machines{}, err
-			}
-		}
-		key, _ := s.key(u)
-		out.ApproveURL = s.approveURL(u, key)
-	}
 	return nil, out, nil
 }
 
@@ -629,8 +512,7 @@ type Session struct {
 type Sessions struct {
 	Sessions []Session `json:"sessions"`
 	// Skipped lists machines that were not asked, and why.
-	Skipped    []Machine `json:"skipped,omitempty"`
-	ApproveURL string    `json:"approveUrl,omitempty"`
+	Skipped []Machine `json:"skipped,omitempty"`
 }
 
 // hostSession is the part of the host's session row this tool reads (docs/contract.md, section 3).
@@ -684,7 +566,7 @@ func (s *Server) watchAll(ctx context.Context, u user, machine string) ([]watche
 	return each(hosts, func(h relayHost) watched {
 		ctx, cancel := context.WithTimeout(ctx, perHost)
 		defer cancel()
-		c, access, err := s.dial(ctx, u, h, peer.ScopeView)
+		c, access, err := s.dial(ctx, u, h)
 		if c == nil {
 			m := &Machine{ID: h.ID, Name: h.Name, Online: h.Online, Access: access}
 			if err != nil {
@@ -705,31 +587,14 @@ func (s *Server) watchAll(ctx context.Context, u user, machine string) ([]watche
 	}), nil
 }
 
-// unanswered is what a list says about the machines that were not asked. Every machine asked is
-// waiting on approval, or none answered and one is: the client is asked (ask or err set), and
-// the caller returns that. Otherwise it is the skipped machines and, when one awaits approval,
-// the link.
-func (s *Server) unanswered(u user, req *mcp.CallToolRequest, results []watched) (ask *mcp.CallToolResult, skipped []Machine, approveURL string, err error) {
-	answered := slices.ContainsFunc(results, func(r watched) bool { return r.skipped == nil })
-	waiting := slices.ContainsFunc(results, func(r watched) bool { return r.skipped != nil && r.skipped.Access == AccessNeedsApproval })
-	if !answered && waiting {
-		if ask, err := s.approval(u, req); ask != nil || err != nil {
-			return ask, nil, "", err
-		}
-	}
+// skippedOf is the machines a list could not ask.
+func skippedOf(results []watched) (skipped []Machine) {
 	for _, r := range results {
 		if r.skipped != nil {
 			skipped = append(skipped, *r.skipped)
 		}
 	}
-	if waiting {
-		key, err := s.key(u)
-		if err != nil {
-			return nil, nil, "", err
-		}
-		approveURL = s.approveURL(u, key)
-	}
-	return nil, skipped, approveURL, nil
+	return skipped
 }
 
 func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in SessionsInput) (*mcp.CallToolResult, Sessions, error) {
@@ -737,15 +602,14 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, Sessions{}, err
 	}
+	if _, err := s.gate(ctx, u, false); err != nil {
+		return nil, Sessions{}, err
+	}
 	results, err := s.watchAll(ctx, u, in.Machine)
 	if err != nil {
 		return nil, Sessions{}, err
 	}
-	ask, skipped, link, err := s.unanswered(u, req, results)
-	if ask != nil || err != nil {
-		return ask, Sessions{}, err
-	}
-	out := Sessions{Sessions: []Session{}, Skipped: skipped, ApproveURL: link}
+	out := Sessions{Sessions: []Session{}, Skipped: skippedOf(results)}
 	for _, r := range results {
 		for _, hs := range r.sessions {
 			if hs.ArchivedAt == nil || in.Archived {
@@ -797,10 +661,9 @@ type SessionRead struct {
 	Entries   []SessionEntry  `json:"entries" jsonschema:"oldest first"`
 	HasMore   bool            `json:"hasMore" jsonschema:"the session goes back further than entries"`
 	Detail    string          `json:"detailLevel,omitempty" jsonschema:"full with steer access, summary with view access only"`
-	// Access and ApproveURL are set instead of the rest when the machine did not answer.
-	Access     string `json:"access,omitempty"`
-	ApproveURL string `json:"approveUrl,omitempty"`
-	Error      string `json:"error,omitempty"`
+	// Access is set instead of the rest when the machine did not answer.
+	Access string `json:"access,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 func sessionRow(h relayHost, hs hostSession) Session {
@@ -827,37 +690,42 @@ func sessionRow(h relayHost, hs hostSession) Session {
 	return row
 }
 
-// reach opens a channel to the machine a session is on. When the machine does not answer, the
-// channel is nil and what to tell the client comes back instead: a question that sends the
-// person to approve, or an answer saying why.
-func (s *Server) reach(ctx context.Context, req *mcp.CallToolRequest, u user, machine, scope string) (*client.Conn, relayHost, *mcp.CallToolResult, SessionRead, error) {
+// reach checks the account allows what is asked (steer or only read), then opens a channel to
+// the machine a session is on. When the machine does not answer, the channel is nil and what to
+// tell the client comes back instead.
+func (s *Server) reach(ctx context.Context, u user, machine string, steer bool) (*client.Conn, relayHost, SessionRead, error) {
+	if _, err := s.gate(ctx, u, steer); err != nil {
+		return nil, relayHost{}, SessionRead{}, err
+	}
+	return s.reachGated(ctx, u, machine)
+}
+
+// reachGated is reach once the setting has been checked.
+func (s *Server) reachGated(ctx context.Context, u user, machine string) (*client.Conn, relayHost, SessionRead, error) {
 	hosts, err := s.hosts(ctx, u)
 	if err != nil {
-		return nil, relayHost{}, nil, SessionRead{}, err
+		return nil, relayHost{}, SessionRead{}, err
 	}
 	h, err := pick(hosts, machine)
 	if err != nil {
-		return nil, relayHost{}, nil, SessionRead{}, err
+		return nil, relayHost{}, SessionRead{}, err
 	}
-	c, access, err := s.dial(ctx, u, h, scope)
+	c, access, err := s.dial(ctx, u, h)
 	if c != nil {
-		return c, h, nil, SessionRead{}, nil
-	}
-	if access == AccessNeedsApproval {
-		ask, result, err := s.machineApproval(u, req, h, scope)
-		return nil, h, ask, result, err
+		return c, h, SessionRead{}, nil
 	}
 	out := SessionRead{Entries: []SessionEntry{}, Access: access}
 	if err != nil {
 		out.Error = err.Error()
 	}
-	return nil, h, nil, out, nil
+	return nil, h, out, nil
 }
 
-// read asks the machine for the newest end of a session. A key that may steer reads in full.
-// One that may only look, or an agent from before the full read, is refused that and gets the
-// summary.
-func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session string, messages int) (SessionRead, error) {
+// read asks the machine for the newest end of a session. With full, a key that may steer reads
+// in full; one that may only look, or an agent from before the full read, is refused that and
+// gets the summary. Without full (the account is read-only) it is the summary whatever the
+// machine's key may do: a machine that missed the change to read-only still holds steer.
+func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session string, messages int, full bool) (SessionRead, error) {
 	var res struct {
 		Session   hostSession     `json:"session"`
 		WaitingOn *SessionWaiting `json:"waitingOn"`
@@ -866,8 +734,11 @@ func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session 
 	}
 	args := map[string]any{"sessionId": session, "limit": messages}
 	level := "full"
-	err := c.Call(ctx, "session.read", args, &res)
-	if err != nil && (strings.Contains(err.Error(), "scope") || strings.Contains(err.Error(), "session.read")) {
+	var err error
+	if full {
+		err = c.Call(ctx, "session.read", args, &res)
+	}
+	if !full || err != nil && (strings.Contains(err.Error(), "scope") || strings.Contains(err.Error(), "session.read")) {
 		level = "summary"
 		err = c.Call(ctx, "session.recent", args, &res)
 	}
@@ -894,12 +765,16 @@ func (s *Server) sessionRead(ctx context.Context, req *mcp.CallToolRequest, in S
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeView)
+	a, err := s.gate(ctx, u, false)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	c, h, early, err := s.reachGated(ctx, u, in.Machine)
 	if c == nil {
-		return ask, early, err
+		return nil, early, err
 	}
 	defer c.Close()
-	out, err := s.read(ctx, c, h, in.Session, in.Messages)
+	out, err := s.read(ctx, c, h, in.Session, in.Messages, a.Steer)
 	return nil, out, err
 }
 
@@ -917,15 +792,15 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, machine, peer.ScopeSteer)
+	c, h, early, err := s.reach(ctx, u, machine, true)
 	if c == nil {
-		return ask, early, err
+		return nil, early, err
 	}
 	defer c.Close()
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "sessionId": session, "op": op, "args": args}
 	if err := c.Call(ctx, "command", cmd, nil); err != nil {
 		if needsSteer(err) {
-			return s.askSteer(ctx, c, u, req, h)
+			return nil, SessionRead{}, readOnlyOn(h)
 		}
 		return nil, SessionRead{}, err
 	}
@@ -934,7 +809,7 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 	case <-time.After(400 * time.Millisecond):
 	case <-ctx.Done():
 	}
-	out, err := s.read(ctx, c, h, session, 3)
+	out, err := s.read(ctx, c, h, session, 3, true)
 	if err != nil {
 		// It was done; only the look afterwards failed.
 		return nil, SessionRead{Entries: []SessionEntry{}, Error: "done, but the session could not be read back: " + err.Error()}, nil
@@ -1014,9 +889,8 @@ type Folder struct {
 
 // Folders is folders_list's answer.
 type Folders struct {
-	Folders    []Folder  `json:"folders"`
-	Skipped    []Machine `json:"skipped,omitempty"`
-	ApproveURL string    `json:"approveUrl,omitempty"`
+	Folders []Folder  `json:"folders"`
+	Skipped []Machine `json:"skipped,omitempty"`
 }
 
 func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in FoldersInput) (*mcp.CallToolResult, Folders, error) {
@@ -1024,15 +898,14 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 	if err != nil {
 		return nil, Folders{}, err
 	}
+	if _, err := s.gate(ctx, u, false); err != nil {
+		return nil, Folders{}, err
+	}
 	results, err := s.watchAll(ctx, u, in.Machine)
 	if err != nil {
 		return nil, Folders{}, err
 	}
-	ask, skipped, link, err := s.unanswered(u, req, results)
-	if ask != nil || err != nil {
-		return ask, Folders{}, err
-	}
-	out := Folders{Folders: []Folder{}, Skipped: skipped, ApproveURL: link}
+	out := Folders{Folders: []Folder{}, Skipped: skippedOf(results)}
 	for _, r := range results {
 		byPath := map[string]*Folder{}
 		for _, hs := range r.sessions {
@@ -1105,9 +978,9 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // a worktree of a large repository takes a while
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
+	c, h, early, err := s.reach(ctx, u, in.Machine, true)
 	if c == nil {
-		return ask, early, err
+		return nil, early, err
 	}
 	defer c.Close()
 	id := "ses_mcp-" + hex.EncodeToString(randomBytes(12))
@@ -1128,7 +1001,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
 	if err := c.Call(ctx, "command", cmd, nil); err != nil {
 		if needsSteer(err) {
-			return s.askSteer(ctx, c, u, req, h)
+			return nil, SessionRead{}, readOnlyOn(h)
 		}
 		return nil, SessionRead{}, err
 	}
@@ -1136,7 +1009,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	case <-time.After(400 * time.Millisecond):
 	case <-ctx.Done():
 	}
-	out, err := s.read(ctx, c, h, id, 3)
+	out, err := s.read(ctx, c, h, id, 3, true)
 	if err != nil {
 		return nil, SessionRead{Session: Session{Machine: h.Name, MachineID: h.ID, ID: id}, Entries: []SessionEntry{}, Error: "started, but the session could not be read back: " + err.Error()}, nil
 	}

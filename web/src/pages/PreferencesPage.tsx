@@ -8,7 +8,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
 import { savePreferences, usePreferences, type Preferences } from '../preferences'
 import { setTheme, useTheme, type Theme } from '../theme'
-import { Connections } from './Connections'
+import { McpAccess } from './McpAccess'
 
 const MODES: [Preferences['defaultMode'], string][] = [
   ['full-access', 'Full access'],
@@ -37,7 +37,6 @@ function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boo
 
 const CARD = 'divide-y divide-border rounded-xl border border-border bg-card'
 
-/** Approval links also open Preferences, with the matching request in view. */
 export function PreferencesPage() {
   const prefs = usePreferences()
   const mode = useTheme()
@@ -50,7 +49,6 @@ export function PreferencesPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader title="Preferences" />
-      <Connections />
       <FormSection title="Theme">
         <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-2">
           {PALETTES.map(([id, label, hint, swatch]) => {
@@ -102,6 +100,7 @@ export function PreferencesPage() {
           </Row>
         </div>
       </FormSection>
+      <McpAccess />
       <FormSection title="Help improve Outpost">
         <div className={CARD}>
           <Toggle

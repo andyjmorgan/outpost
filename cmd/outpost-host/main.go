@@ -770,8 +770,8 @@ func cmdBrowsers(args []string) error {
 				if !p.Active(time.Now()) {
 					continue
 				}
-				fmt.Printf("%s  %-28s granted %s, %s, until %s\n", p.ClientID, p.Name, p.AddedAt.Local().Format("2006-01-02 15:04"),
-					strings.Join(p.Scopes, "+"), p.Grant.ExpiresAt.Local().Format("2006-01-02 15:04"))
+				fmt.Printf("%s  %-28s granted %s, %s (turn off in Preferences)\n", p.ClientID, p.Name, p.AddedAt.Local().Format("2006-01-02 15:04"),
+					strings.Join(p.Scopes, "+"))
 				continue
 			}
 			fmt.Printf("%s  %-28s since %s\n", p.ClientID, p.Name, p.AddedAt.Local().Format("2006-01-02 15:04"))

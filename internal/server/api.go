@@ -25,6 +25,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
 	mux.HandleFunc("GET /api/v1/preferences", s.getPreferences)
 	mux.HandleFunc("PUT /api/v1/preferences", s.putPreferences)
+	mux.HandleFunc("GET /api/v1/mcp-access", s.getMCPAccess)
 	mux.HandleFunc("GET /api/v1/shapes", s.listShapes)
 	mux.HandleFunc("POST /api/v1/shapes", s.reportShapes)
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)

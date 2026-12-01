@@ -63,6 +63,10 @@ type Server struct {
 	TestHooks bool
 	Stats     Stats
 
+	// prefsMu makes each preference change one read and write, so two at once cannot take the
+	// same Outpost MCP revision. One server process serves an account's preferences.
+	prefsMu sync.Mutex
+
 	mu      sync.Mutex
 	hosts   map[string]*hostConn
 	tickets map[string]ticket

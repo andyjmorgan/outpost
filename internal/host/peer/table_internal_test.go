@@ -57,19 +57,18 @@ func request(t *testing.T, method string) *wire.Message {
 	return msg
 }
 
-func grantRecord(scopes []string, expires time.Time) *Record {
-	return &Record{ClientID: "grant-1", Scopes: scopes, Grant: &Grant{ID: "g", ExpiresAt: expires,
-		IdleSeconds: int64(time.Hour.Seconds()), LastUsed: time.Now()}}
+func grantRecord(scopes []string) *Record {
+	return &Record{ClientID: "grant-1", Scopes: scopes, Grant: &Grant{ID: MCPGrantID, LastUsed: time.Now()}}
 }
 
-// A grant stops at its deadline: a call made after it is refused and the channel closes, even
-// though the channel still holds the record it opened with and no sweep has run.
-func TestGrantRefusedPastItsDeadline(t *testing.T) {
-	p, out := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}, time.Now().Add(time.Hour)), nil)
+// A grant from before the one MCP key (one per sign-in, time-boxed) is refused even on a
+// channel that opened with it, and the channel closes.
+func TestLegacyGrantRefused(t *testing.T) {
+	p, out := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}), nil)
 	if err := p.allow("sessions.watch"); err != nil {
-		t.Fatalf("a live grant was refused: %v", err)
+		t.Fatalf("the MCP grant was refused: %v", err)
 	}
-	p.rec.Load().Grant.ExpiresAt = time.Now().Add(-time.Millisecond)
+	p.rec.Load().Grant.ID = "sid-from-an-old-sign-in"
 	var we *wire.Error
 	if err := p.allow("sessions.watch"); !errors.As(err, &we) || we.Code != CodeForbidden {
 		t.Fatalf("an expired grant was allowed: %v", err)
@@ -87,7 +86,7 @@ func TestGrantRefusedPastItsDeadline(t *testing.T) {
 		t.Fatal("host.info fell through")
 	}
 	if got := out.last(t); got.Error == nil || got.Error.Code != CodeForbidden {
-		t.Fatalf("host.info after the deadline: %+v", got)
+		t.Fatalf("host.info with a legacy grant: %+v", got)
 	}
 	// A browser's key has no deadline.
 	b, _ := testPeer(t, &Record{ClientID: "browser", Scopes: AllScopes}, nil)
@@ -108,7 +107,7 @@ func TestHostInfoNeedsView(t *testing.T) {
 		{[]string{ScopeView}, true},
 		{[]string{ScopeView, ScopeSteer}, true},
 	} {
-		p, out := testPeer(t, grantRecord(c.scopes, time.Now().Add(time.Hour)), info)
+		p, out := testPeer(t, grantRecord(c.scopes), info)
 		if !p.local(request(t, MethodHostInfo)) {
 			t.Fatal("host.info fell through")
 		}
@@ -136,7 +135,7 @@ func TestHostInfoNeedsView(t *testing.T) {
 // A handler is told the channel's key as it is: a grant's scopes and that it is delegated, a
 // browser's scopes, and nothing for a key not trusted yet.
 func TestWhoNamesTheKey(t *testing.T) {
-	g, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}, time.Now().Add(time.Hour)), nil)
+	g, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}), nil)
 	if c := g.who(); !c.Delegated || !c.Has(ScopeSteer) || c.Has(ScopeTerminal) {
 		t.Fatalf("grant: %+v", c)
 	}
