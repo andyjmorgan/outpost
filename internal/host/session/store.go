@@ -19,6 +19,7 @@ const schemaSQL = `
 CREATE TABLE IF NOT EXISTS worktree_drafts (session_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_wakes (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, due_at TEXT NOT NULL, caller TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_schedules (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, caller TEXT NOT NULL, definition TEXT NOT NULL, due_at TEXT NOT NULL, revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_documents (session_id TEXT PRIMARY KEY, document TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS turns_session ON turns (session_id, ordinal);
@@ -95,6 +96,7 @@ type Finished struct {
 // and requests written without an event each: history copied into a session nobody is following
 // yet, which a client reads as a snapshot.
 type Write struct {
+	schedule      *scheduleChange
 	ConsumeWake   string
 	Draft         *worktreeDraft
 	ClearDraft    string
@@ -162,6 +164,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 	}
 	if w.ClearDraft != "" {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM worktree_drafts WHERE session_id=?", w.ClearDraft); err != nil {
+			return nil, err
+		}
+	}
+	if w.schedule != nil {
+		if err := w.schedule.apply(ctx, tx); err != nil {
 			return nil, err
 		}
 	}

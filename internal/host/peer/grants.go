@@ -42,6 +42,8 @@ var GrantableScopes = []string{ScopeView, ScopeSteer}
 // both tell only what they were written to tell, and neither a login link.
 var GrantMethods = map[string]bool{
 	"agents.create":       true, // create an idle permanent chat with Ask permissions
+	"agents.getSchedule":  true,
+	"agents.setSchedule":  true,
 	"agents.setWake":      true, // schedule a future turn for a named chat
 	"sessions.watch":      true,
 	"session.recent":      true,

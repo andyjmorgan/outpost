@@ -50,6 +50,7 @@ type subscription struct {
 // Register adds the client API to a router.
 func (s *Service) Register(r *rpc.Router) {
 	s.registerWake(r)
+	s.registerSchedules(r)
 	subs := &subscriptions{subs: map[string]subscription{}}
 	if s.Prepare != nil {
 		r.Handle("session.worktreeDraft", rpc.Typed(func(c *rpc.Call, p *struct {
