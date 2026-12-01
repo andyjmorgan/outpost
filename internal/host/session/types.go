@@ -139,15 +139,14 @@ type AgentProfile struct {
 
 // Session is one conversation with a harness, in one folder on this machine.
 type Session struct {
-	Preparation *Preparation  `json:"preparation,omitempty"`
-	ID          string        `json:"id"`
-	Agent       *AgentProfile `json:"agent,omitempty"`
-	// Instructions are populated only when opening a named agent runtime.
-	MCPURL       string  `json:"-"` // filled only when opening a named agent
-	Instructions string  `json:"-"`
-	Harness      string  `json:"harness"`
-	NativeID     *string `json:"nativeId"`
-	Title        *string `json:"title"`
+	Preparation  *Preparation  `json:"preparation,omitempty"`
+	ID           string        `json:"id"`
+	Agent        *AgentProfile `json:"agent,omitempty"`
+	MCPURL       string        `json:"-"` // filled only when opening a named agent
+	Instructions string        `json:"-"` // filled only when opening a named agent
+	Harness      string        `json:"harness"`
+	NativeID     *string       `json:"nativeId"`
+	Title        *string       `json:"title"`
 	// TitleBy says where the title came from: "prompt" (the first thing asked), "harness" (the
 	// agent named the conversation) or "user" (renamed by hand, which nothing overrides).
 	TitleBy         string           `json:"titleBy,omitempty"`

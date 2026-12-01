@@ -46,8 +46,9 @@ type Options struct {
 	Env func() []string
 	// DetectTools runs codex/claude/python3 --version for host.hello (off in tests).
 	DetectTools bool
-	// StateDir keeps the Claude session registry (<StateDir>/claude/sessions.json); empty keeps
-	// it in memory.
+	// StateDir holds the agent's state: the Claude session registry
+	// (<StateDir>/claude/sessions.json), the session store and the shape log. Empty keeps the
+	// registry in memory and the session store in a temporary directory.
 	StateDir string
 	// StablePromptURL is the control plane's shared prompt for named agents.
 	StablePromptURL string
@@ -80,7 +81,7 @@ type Agent struct {
 	stop       context.CancelFunc
 	// OpenURL is the login-link service (nil when off).
 	OpenURL *openurl.Service
-	// Sessions owns coding sessions and serves the session contract (nil if its store could
+	// Sessions2 owns coding sessions and serves the session contract (nil if its store could
 	// not be opened).
 	Sessions2 *session.Service
 	// Catalog answers models.list and usage.read; a harness adds itself with Catalog.Add.

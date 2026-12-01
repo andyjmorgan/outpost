@@ -154,8 +154,9 @@ func (r *Registry) viewLocked(rec *Record) wire.ClaudeSession {
 	v.DangerouslySkipPermissions = wire.Ptr(rec.DangerouslySkipPermissions)
 	path := r.transcript(rec.SessionID)
 	v.HasTranscript = wire.Ptr(path != "")
-	// A name given here (spawn, sessions.update) wins; else the transcript's own title, read
-	// fresh (cached by size and mtime) so a /rename or a new ai-title shows on the next list.
+	// A name given here (claude.spawn, claude.sessions.update) wins; else the transcript's own
+	// title, read fresh (cached by size and mtime) so a /rename or a new ai-title shows on the
+	// next list.
 	if wire.Val(v.Name, "") == "" && path != "" {
 		if name := TranscriptTitle(TranscriptInfo(path)); name != "" {
 			v.Name = wire.Ptr(cutRunes(name, 80))
