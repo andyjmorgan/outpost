@@ -43,7 +43,14 @@ const SIGN_IN_POLL = 4000
 // and for this long, the time the machine replays the sign-in's callback.
 const SIGN_IN_WINDOW = 10 * 60 * 1000
 
+// A sign-in that needed no page is given this long to connect before the row is itself again.
+const SETTLE_WINDOW = 60 * 1000
+
 type SignInState = { phase: 'starting' } | { phase: 'reconnecting' } | { phase: 'waiting'; url: string; callback: boolean; since: number } | { phase: 'error'; message: string }
+
+// A sign-in still worth waiting on: its page is open, or it needed none and is connecting.
+const live = (st: SignInState): st is Extract<SignInState, { phase: 'waiting' }> =>
+  st.phase === 'waiting' && Date.now() - st.since < (st.url ? SIGN_IN_WINDOW : SETTLE_WINDOW)
 
 /**
  * onCompact, when given, offers to summarise the conversation so far to free the window. It is
@@ -141,7 +148,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
     })
   }, [details])
   // While a sign-in is open, look again a while after each look ends, to see it connect.
-  const waiting = Object.values(signIns).some((st) => st.phase === 'waiting' && Date.now() - st.since < SIGN_IN_WINDOW)
+  const waiting = Object.values(signIns).some(live)
   useEffect(() => {
     if (!waiting || !shown || asking) return
     const t = setTimeout(() => setWake((n) => n + 1), SIGN_IN_POLL)
@@ -276,7 +283,8 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
                   <ul className="space-y-1 text-[13px]" data-testid="mcp-servers">
                     {details.mcpServers.map((s) => {
                       const sign = signIns[s.name]
-                      const pending = sign?.phase === 'waiting' && s.status !== 'connected'
+                      // One that needed no page has failed once the harness says so.
+                      const pending = !!sign && live(sign) && s.status !== 'connected' && !(sign.phase === 'waiting' && !sign.url && s.status === 'failed')
                       const open = pending && !!sign.url
                       const st = pending ? { label: open ? 'Waiting for sign-in…' : 'Connecting…', tone: 'text-info' } : SERVER[s.status] ?? { label: s.status, tone: 'text-muted-foreground' }
                       const busyRow = sign?.phase === 'starting' || sign?.phase === 'reconnecting'
