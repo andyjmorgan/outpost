@@ -13,7 +13,7 @@ import (
 // shapeLog records the outline of every message shape an adapter did not know, once each, in
 // <state>/shapes.jsonl. An outline is key paths and value types and never a value, so it holds
 // nothing from a session. This is the local half of the shape flywheel (docs/contract.md,
-// section 13); `outpost-host shapes` prints the file.
+// section 13); clients read the file through shapes.list.
 type shapeLog struct {
 	mu   sync.Mutex
 	path string

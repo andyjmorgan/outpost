@@ -1,6 +1,6 @@
 // Package codex answers codex.attach and codex.detach: a channel carrying the Codex app-server's
 // JSON-RPC, one message per line, both ways. The agent never speaks the app-server protocol
-// itself (the control plane sends initialize); it only moves messages.
+// itself (the client sends initialize); it only moves messages.
 //
 // shared: Codex Desktop's per-host daemon. The agent runs Desktop's boot payload (BOOT, byte for
 // byte from agent_runtime/codex_remote.py: start the daemon unless one already registered its
@@ -10,8 +10,8 @@
 //
 // process: a private `codex app-server --listen stdio://` that ends with the channel.
 //
-// The agent does not reconnect: when the exec dies the channel gets stream.error and the control
-// plane attaches again.
+// The agent does not reconnect: when the exec dies the channel gets stream.error and the client
+// attaches again.
 package codex
 
 import (
@@ -409,7 +409,7 @@ func (s *Service) inbound(a *attachment) {
 }
 
 // stop ends an attachment once: with a reason the channel fails with it (stream.error), without
-// one (detach, eof from the plane, socket gone) it closes quietly.
+// one (detach, eof from the client, socket gone) it closes quietly.
 func (s *Service) stop(a *attachment, reason string) {
 	a.once.Do(func() {
 		s.mu.Lock()

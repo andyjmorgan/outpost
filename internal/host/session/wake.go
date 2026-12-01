@@ -131,7 +131,7 @@ func (s *Service) registerWake(r *rpc.Router) {
 		if c.Caller.Delegated {
 			caller = c.Caller.ClientID
 			if caller == "" {
-				return nil, wire.Errorf(403, "a wake needs the scheduling grant's key")
+				return nil, wire.Errorf(403, "a wake needs the Outpost MCP key")
 			}
 		}
 		err := s.SetWake(c.Ctx, p.SessionID, p.At, caller)

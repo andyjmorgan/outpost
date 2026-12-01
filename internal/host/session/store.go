@@ -92,9 +92,8 @@ type Finished struct {
 
 // Write is one transaction. Changes holds *Session, *Turn, *Item, *Request (upserts, in the
 // order their events should appear), Removed (a session deleted) and TurnRemoved (a queued turn
-// taken back). Copies holds turns, items
-// and requests written without an event each: history copied into a session nobody is following
-// yet, which a client reads as a snapshot.
+// taken back or moved). Copies holds turns, items and requests written without an event each:
+// history copied into a session nobody is following yet, which a client reads as a snapshot.
 type Write struct {
 	schedule      *scheduleChange
 	ConsumeWake   string
