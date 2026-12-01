@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Bot, Clock3, Monitor, Pencil, Plus, Repeat2, Square } from 'lucide-react'
+import { ArrowUp, Bot, Monitor, Plus, Square } from 'lucide-react'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
-import { describeWake, WakeScheduleDialog, type WakeSchedule } from '../agents/WakeScheduleDialog'
+import type { AgentSchedule } from '../agents/ScheduleFields'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill } from '../components/StatusPill'
 import { cn } from '../lib'
@@ -13,7 +13,7 @@ type GalleryAgent = AgentProfile & {
   id: string
   working: boolean
   messages: Item[]
-  wake: WakeSchedule | null
+  wake: AgentSchedule | null
 }
 
 const galleryModels = async (_machine: string, harness: AgentProfile['harness']) => ({
@@ -62,13 +62,13 @@ function fixtures(): GalleryAgent[] {
 export function NamedAgentsGallery() {
   const [agents, setAgents] = useState(fixtures)
   const [selected, setSelected] = useState('navi')
-  const [dialog, setDialog] = useState<'create' | 'edit' | 'schedule' | null>(null)
+  const [dialog, setDialog] = useState<string | null>(null)
+  const editing = agents.find((a) => a.id === dialog)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const agent = agents.find((a) => a.id === selected)!
   const update = (patch: Partial<GalleryAgent>) => setAgents((current) => current.map((a) => a.id === selected ? { ...a, ...patch } : a))
   const close = () => setDialog(null)
   const draft = drafts[selected] ?? ''
-  const WakeIcon = agent.wake?.kind === 'daily' ? Repeat2 : Clock3
   const history = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight
@@ -82,18 +82,21 @@ export function NamedAgentsGallery() {
             <h3 className="flex items-center gap-2 text-[13px] font-semibold"><Bot className="size-4 text-muted-foreground" />Agents</h3>
             <Button size="iconSm" variant="ghost" title="Create agent" aria-label="Create agent" onClick={() => setDialog('create')}><Plus /></Button>
           </div>
-          <div className="grid grid-cols-3 gap-1 @2xl:grid-cols-1">
+          <div className="grid gap-1">
             {agents.map((a) => (
-              <button type="button" key={a.id} onClick={() => setSelected(a.id)} aria-current={a.id === selected ? 'true' : undefined}
-                aria-label={`Open ${a.name}`} title={a.name}
-                className={cn('flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg border border-transparent px-1 py-2 text-left @2xl:flex-row @2xl:gap-2.5 @2xl:px-2',
-                  a.id === selected ? 'border-border bg-card' : 'hover:bg-elevated')}>
-                <SessionIcon session={{ harness: a.harness, title: a.name, agent: a }} size="inline" working={a.working} />
-                <span className="min-w-0 max-w-full">
-                  <span className="block truncate text-xs font-semibold @2xl:text-[13px]">{a.name}</span>
-                  <span className="hidden truncate text-[11.5px] text-muted-foreground @2xl:block">{a.job}</span>
-                </span>
-              </button>
+              <div key={a.id} className="flex items-center gap-1">
+                <button type="button" onClick={() => setSelected(a.id)} aria-current={a.id === selected ? 'true' : undefined}
+                  aria-label={`Open ${a.name}`} title={a.name}
+                  className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2 py-2 text-left',
+                    a.id === selected ? 'border-border bg-card' : 'hover:bg-elevated')}>
+                  <SessionIcon session={{ harness: a.harness, title: a.name, agent: a }} size="inline" working={a.working} />
+                  <span className="min-w-0 max-w-full">
+                    <span className="block truncate text-xs font-semibold @2xl:text-[13px]">{a.name}</span>
+                    <span className="block truncate text-[11.5px] text-muted-foreground">{a.job}</span>
+                  </span>
+                </button>
+                <Button variant="outline" size="sm" aria-label={`Edit ${a.name}`} onClick={() => setDialog(a.id)}>Edit</Button>
+              </div>
             ))}
           </div>
         </nav>
@@ -111,16 +114,7 @@ export function NamedAgentsGallery() {
                 <HarnessLabel harness={agent.harness} />
               </div>
             </div>
-            <Button variant="ghost" size="iconSm" title="Edit agent" aria-label="Edit agent" onClick={() => setDialog('edit')}><Pencil /></Button>
           </header>
-          <div className="flex min-w-0 items-center gap-2.5 border-b border-border bg-elevated/40 px-3 py-2 @2xl:px-4">
-            <WakeIcon className="size-4 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium">{agent.wake ? (agent.wake.kind === 'once' ? 'Next check' : 'Recurring wake') : 'No wake scheduled'}</p>
-              {agent.wake && <p className="break-words text-xs text-muted-foreground">{describeWake(agent.wake)}</p>}
-            </div>
-            <Button variant="outline" size="sm" onClick={() => setDialog('schedule')}>{agent.wake ? 'Change' : 'Schedule'}</Button>
-          </div>
           <div ref={history} className="max-h-80 min-h-24 flex-1 space-y-3 overflow-y-auto p-3 @2xl:p-4">
             {agent.messages.length > 0
               ? <Conversation items={agent.messages} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />
@@ -139,16 +133,18 @@ export function NamedAgentsGallery() {
           </form>
         </section>
       </div>
-      {(dialog === 'edit' || dialog === 'create') && <AgentProfileDialog loadModels={galleryModels} profile={dialog === 'edit' ? agent : undefined} machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile) => {
-        if (dialog === 'edit') update(profile)
-        else {
-          const id = crypto.randomUUID()
-          setAgents((current) => [...current, { ...profile, id, wake: null, working: false, messages: [] }])
-          setSelected(id)
-        }
-        close()
-      }} />}
-      {dialog === 'schedule' && <WakeScheduleDialog name={agent.name} wake={agent.wake} onClose={close} onSave={(wake) => update({ wake })} />}
+      {dialog && <AgentProfileDialog loadModels={galleryModels} profile={editing}
+        schedule={editing ? { schedule: editing.wake, revision: '' } : undefined}
+        machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile, wake) => {
+          if (editing) {
+            setAgents((current) => current.map((a) => a.id === editing.id ? { ...a, ...profile, wake: wake === undefined ? a.wake : wake } : a))
+          } else {
+            const id = crypto.randomUUID()
+            setAgents((current) => [...current, { ...profile, id, wake: null, working: false, messages: [] }])
+            setSelected(id)
+          }
+          close()
+        }} />}
     </div>
   )
 }

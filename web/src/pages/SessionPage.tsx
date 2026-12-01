@@ -8,9 +8,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
-import { AgentScheduleRow } from '../agents/AgentScheduleRow'
-import { AgentProfileDialog } from '../agents/AgentProfileDialog'
-import { readProfile, saveProfile } from '../agents/profiles'
 import { HarnessIcon, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, forkName, forkPoints, refusal, SessionView, type Answer, type Item, type Session, type SessionStatus } from '../outpost/sessions'
@@ -118,19 +115,6 @@ export function SessionPage() {
   }
   const [sending, setSending] = useState(false)
   const [settings, setSettings] = useState(false)
-  const [profile, setProfile] = useState<Awaited<ReturnType<typeof readProfile>> | null>(null)
-  const [openingProfile, setOpeningProfile] = useState(false)
-  const editProfile = async () => {
-    if (!session) return
-    setOpeningProfile(true)
-    try {
-      setProfile(await readProfile(hostId, session))
-    } catch (e) {
-      toast.error(refusal(e))
-    } finally {
-      setOpeningProfile(false)
-    }
-  }
   // The changes panel: what is uncommitted (true), or one commit a git step made.
   // A commit is read where its command ran, when the agent said so.
   const [changes, setChanges] = useState<boolean | { sha: string; subject?: string; cwd?: string }>(false)
@@ -483,9 +467,6 @@ export function SessionPage() {
                 <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
                   {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
                 </DropdownMenuItem>
-                {session.agent && host.status === 'ready' && host.info.scopes.includes('admin') && (
-                  <DropdownMenuItem disabled={openingProfile} onSelect={() => void editProfile()}><Pencil /> Edit agent</DropdownMenuItem>
-                )}
                 {canSteer && !session.agent && (
                   <>
                     <DropdownMenuSeparator />
@@ -510,9 +491,6 @@ export function SessionPage() {
             </DropdownMenu>
           )}
         </div>
-        {session?.agent && (!online || (canSteer && host.info.host.capabilities?.includes('agents.getSchedule'))) && (
-          <div className={cn(WIDTH, 'pb-1')}><AgentScheduleRow conn={conn} sessionId={sessionId} name={sessionTitle(session)} /></div>
-        )}
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -668,9 +646,9 @@ export function SessionPage() {
               <Button variant="ghost" size="iconSm" className="order-1" aria-label="Attach an image" title="Attach an image" disabled={!canSteer || !session} onClick={() => picker.current?.click()}>
                 <Plus />
               </Button>
-              <Button variant="ghost" size="iconSm" className="order-1" aria-label="Session settings" title="Model, reasoning and permissions" disabled={!canSteer || !session} onClick={() => setSettings(true)}>
+              {!session?.agent && <Button variant="ghost" size="iconSm" className="order-1" aria-label="Session settings" title="Model, reasoning and permissions" disabled={!canSteer || !session} onClick={() => setSettings(true)}>
                 <Settings />
-              </Button>
+              </Button>}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
                 <Button variant="danger" size="iconSm" className="order-4 mr-1 border-transparent bg-danger/15 hover:bg-danger/25" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
@@ -705,11 +683,6 @@ export function SessionPage() {
       {/* A commit a git step made opens over either layout. */}
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
-      {profile && <AgentProfileDialog profile={profile} machines={[{ id: hostId, name: (host.status === 'ready' && host.info.host.hostname) || hostId }]}
-        onClose={() => setProfile(null)} onSave={async (draft) => {
-          await saveProfile(sessionId, draft, profile.revision)
-          setProfile(null)
-        }} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
       {!desktop && sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} />}
       {renaming !== null && (
