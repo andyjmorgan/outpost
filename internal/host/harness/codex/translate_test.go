@@ -511,6 +511,13 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 	if string(raw) != `{"id":7,"result":{"_meta":null,"action":"accept","content":{"environment":"production","note":"first cut","notify":true,"regions":["us-east"],"replicas":2}}}` {
 		t.Fatalf("the reply: %s", raw)
 	}
+	// A choice of any number answered with none is sent as none, not left out.
+	res = tr.Frame([]byte(`{"id":8,"method":"mcpServer/elicitation/request","params":{"serverName":"Deployer","threadId":"t","mode":"form","message":"Where?",
+		"requestedSchema":{"type":"object","required":["regions"],"properties":{"regions":{"type":"array","items":{"type":"string","enum":["eu-west","us-east"]}}}}}}`))
+	reply, _ = tr.Answer(res.Events[0].Request.Key, session.Answer{Decision: "accept", Answers: map[string][]string{"regions": {}}})
+	if raw, _ = json.Marshal(reply); string(raw) != `{"id":8,"result":{"_meta":null,"action":"accept","content":{"regions":[]}}}` {
+		t.Fatalf("none chosen: %s", raw)
+	}
 }
 
 // The buttons are exactly the decisions the app-server listed, and each sends the one it names.

@@ -942,15 +942,21 @@ export function RequestControl({
   const misfit = (q: Question) => {
     const text = (typed[q.id] ?? '').trim()
     if (!q.input || !text) return false
-    return q.input === 'integer' ? !/^[+-]?\d+$/.test(text) : !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text)
+    if (q.input === 'integer') return !/^[+-]?\d+$/.test(text) || BigInt(text) > 2n ** 63n - 1n || BigInt(text) < -(2n ** 63n)
+    return !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text) || !Number.isFinite(Number(text))
   }
-  const complete = !asks || qs.every((q) => (q.optional || valueOf(q).length > 0) && !misfit(q))
+  // A required choice of any number may be left with none chosen: that is still an answer.
+  const noneIsAnAnswer = (q: Question) => isForm && !q.optional && q.multi && !q.freeText
+  const complete = !asks || qs.every((q) => (q.optional || noneIsAnAnswer(q) || valueOf(q).length > 0) && !misfit(q))
   const canAccept = complete && (!isURLRequest || (!!webLink && opened))
   const click = (decision: string, p = picked, t = typed) => {
     if (isURLRequest && decision === 'accept' && !canAccept) return
     setSent(true)
     // Only what was answered is sent: a form field left empty is left out.
-    const answers = Object.fromEntries(qs.map((q) => [q.id, valueOf(q, p, t)]).filter(([, v]) => v.length > 0))
+    const answers = Object.fromEntries(qs.flatMap((q) => {
+      const v = valueOf(q, p, t)
+      return v.length > 0 || noneIsAnAnswer(q) ? [[q.id, v]] : []
+    }))
     const done = onAnswer(asks && decision === 'accept' ? { decision, answers } : { decision })
     // Refused or never delivered: the choice is offered again. Taken, the request's own update
     // replaces this card.

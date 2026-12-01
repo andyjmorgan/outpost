@@ -217,8 +217,14 @@ func (fm *form) content(answers map[string][]string) map[string]any {
 		return "", false
 	}
 	for name, f := range fm.fields {
-		given := answers[name]
+		given, ok := answers[name]
+		if !ok {
+			continue
+		}
 		if len(given) == 0 {
+			if f.kind == "multi" {
+				out[name] = []string{} // none chosen, said so
+			}
 			continue
 		}
 		first := strings.TrimSpace(given[0])
