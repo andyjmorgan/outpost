@@ -331,6 +331,8 @@ for (const engine of engines) {
     await choose.waitFor({ state: 'hidden', timeout: 15000 })
     gate.down = false
     await fp.waitForFunction(() => document.querySelector('button[aria-label="Folder"]')?.disabled === false, null, { timeout: 30000 })
+    // The reconnecting toast sits over the top of a phone's screen while it shows.
+    await fp.getByText(/^Reconnecting to /).waitFor({ state: 'hidden', timeout: 30000 })
     await folderButton.click()
     await fp.getByLabel('Folder path').fill(home)
     await fp.getByRole('treeitem', { name: 'work', exact: true }).waitFor({ timeout: 30000 })
