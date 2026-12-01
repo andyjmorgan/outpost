@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { Button } from '../ui/components/button'
@@ -60,12 +60,16 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   // running says so, and is started only when asked to (wake). The sheet is asked for, so it may.
   // passive: the machine can be asked without starting anything. An older one cannot, so the pane
   // waits to be asked there.
+  // A click asks once to start the session to look; the refreshes after it stay passive.
   const [wake, setWake] = useState(0)
+  const forced = useRef(false)
   const held = !!inline && !passive && wake === 0
   useEffect(() => {
     if (!conn || !shown || held) return
     let live = true
-    conn.call<SessionDetails>('session.inspect', { sessionId: session.id, ifRunning: !!inline && wake === 0 }, 60000).then(
+    const force = forced.current
+    forced.current = false
+    conn.call<SessionDetails>('session.inspect', { sessionId: session.id, ifRunning: !!inline && !force }, 60000).then(
       (d) => live && setDetails(d),
       () => live && setFailed(true),
     )
@@ -96,7 +100,10 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
               <Section title="Details">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs text-faint-foreground">Looking may start the session on this machine.</p>
-                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => setWake((n) => n + 1)}>
+                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
+                    forced.current = true
+                    setWake((n) => n + 1)
+                  }}>
                     Inspect
                   </Button>
                 </div>
@@ -166,7 +173,10 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
               <Section title="Tool servers">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs text-faint-foreground">The session is not running, so its tool servers are not known yet.</p>
-                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => setWake((n) => n + 1)}>
+                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
+                    forced.current = true
+                    setWake((n) => n + 1)
+                  }}>
                     Start and inspect
                   </Button>
                 </div>

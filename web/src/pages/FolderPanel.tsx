@@ -96,8 +96,9 @@ export function FolderPanel({
     text?: string;
     note?: string;
   } | null>(null);
-  const openFile = (path: string) => {
-    setFile({ path });
+  // Reading the same file again keeps what is shown until the new text arrives.
+  const openFile = (path: string, again = false) => {
+    setFile((f) => (again && f?.path === path ? f : { path }));
     conn
       .call<{
         content: string;
@@ -127,7 +128,7 @@ export function FolderPanel({
       );
   };
   const reread = useRef(() => {});
-  reread.current = () => file && openFile(file.path);
+  reread.current = () => file && openFile(file.path, true);
   useEffect(() => {
     if (shown) reread.current();
   }, [shown]);
