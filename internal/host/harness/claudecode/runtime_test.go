@@ -108,12 +108,16 @@ func TestASessionThroughTheCLI(t *testing.T) {
 	launch := r.launches()[0]
 	argv := strings.Join(toStrings(launch["argv"]), " ")
 	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose", "--include-partial-messages", "--replay-user-messages",
-		"--permission-prompt-tool stdio", "--permission-mode default", "--allow-dangerously-skip-permissions", "--setting-sources project",
+		"--permission-prompt-tool stdio", "--permission-mode default", "--allow-dangerously-skip-permissions",
 		"--append-system-prompt You are running inside Outpost.",
 		"--session-id " + *s.NativeID, "--model m-9"} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("argv lacks %q: %s", want, argv)
 		}
+	}
+	// The user's own settings (a gateway, telemetry) must load: no --setting-sources.
+	if strings.Contains(argv, "--setting-sources") {
+		t.Errorf("argv limits setting sources: %s", argv)
 	}
 	if launch["cwd"] != cwd || len(toStrings(launch["leaked"])) != 0 {
 		t.Fatalf("launched in %v with keys %v", launch["cwd"], launch["leaked"])

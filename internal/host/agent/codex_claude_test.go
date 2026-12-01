@@ -154,7 +154,7 @@ func TestClaudeSpawnRegistry(t *testing.T) {
 	must(t, err)
 	init := lines(t, st)[0]
 	argv := strings.Join(toStrings(init["argv"]), " ")
-	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --setting-sources project",
+	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio",
 		"--session-id " + res.SessionID, "--model claude-haiku-5-5", "--permission-mode default"} {
 		if !strings.Contains(argv, want) {
 			t.Fatalf("argv %q lacks %q", argv, want)

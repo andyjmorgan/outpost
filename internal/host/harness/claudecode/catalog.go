@@ -390,7 +390,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 		return nil, err
 	}
 	cmd := exec.Command(binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--permission-prompt-tool", "stdio", "--permission-mode", "default", "--setting-sources", "project", "--session-id", newUUID())
+		"--permission-prompt-tool", "stdio", "--permission-mode", "default", "--session-id", newUUID())
 	cmd.Dir, cmd.Env = dir, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()

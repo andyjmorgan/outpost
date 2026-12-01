@@ -41,7 +41,7 @@ func TestArgv(t *testing.T) {
 			if c.mode == "" && strings.Contains(joined, "--permission-mode") {
 				t.Errorf("unexpected permission mode: %v", argv)
 			}
-			if !strings.HasPrefix(joined, "claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --setting-sources project --session-id s1") {
+			if !strings.HasPrefix(joined, "claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --session-id s1") {
 				t.Errorf("base argv: %v", argv)
 			}
 		})

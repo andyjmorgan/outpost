@@ -64,7 +64,7 @@ func (s *Service) Remove(_ *rpc.Call, p *wire.ClaudeRemoveParams) (wire.ClaudeRe
 // Argv is the CLI command line for a spawn.
 func Argv(binary string, p *wire.ClaudeSpawnParams, sessionID string) []string {
 	argv := []string{binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--permission-prompt-tool", "stdio", "--setting-sources", "project"}
+		"--permission-prompt-tool", "stdio"}
 	if wire.Val(p.Resume, false) {
 		argv = append(argv, "--resume", sessionID)
 	} else {

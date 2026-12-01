@@ -170,8 +170,7 @@ func (a *Adapter) transcriptTitle(env []string, id string) string {
 func Argv(binary string, s session.Session, nativeID string, resume, fork bool) []string {
 	argv := []string{binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
-		"--permission-prompt-tool", "stdio", "--permission-mode", CLIMode(s.Mode, s.Plan), "--allow-dangerously-skip-permissions",
-		"--setting-sources", "project"}
+		"--permission-prompt-tool", "stdio", "--permission-mode", CLIMode(s.Mode, s.Plan), "--allow-dangerously-skip-permissions"}
 	if s.MCPURL != "" {
 		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"outpost": map[string]string{"type": "http", "url": s.MCPURL}}})
 		argv = append(argv, "--mcp-config", string(cfg))
