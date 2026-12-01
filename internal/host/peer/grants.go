@@ -35,6 +35,7 @@ var GrantableScopes = []string{ScopeView, ScopeSteer}
 // opened. A grant reads a session through session.recent, or session.read when it may steer;
 // both tell only what they were written to tell, and neither a login link.
 var GrantMethods = map[string]bool{
+	"agents.create":       true, // create an idle permanent chat with Ask permissions
 	"sessions.watch":      true,
 	"session.recent":      true,
 	"session.read":        true, // steer only, by its scope

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -100,6 +102,16 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 		t.Fatalf("machines before the grant: %+v", ms)
 	}
 
+	input := mcpserver.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Release coordinator", Harness: "codex", Prompt: "  " + canary + "\n"}
+	needsGrant := func() {
+		t.Helper()
+		out := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
+		if out.Access != mcpserver.AccessNeedsApproval || out.ApproveURL != who.ApproveURL || out.SessionID != "" {
+			t.Fatalf("creating an agent without steer: %+v", out)
+		}
+	}
+	needsGrant()
+
 	// The browser approves what the link names.
 	key, err := keys.For("alice", "claude-dcr", "sid-claude")
 	must(t, err)
@@ -123,6 +135,41 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	if res, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "sessions_list", Arguments: map[string]any{"machine": "nope"}}); err == nil && !res.IsError {
 		t.Fatal("an unknown machine was not an error")
 	}
+
+	needsGrant() // the view-only grant cannot create one
+	must(t, b.Call(r.ctx, peer.MethodGrantsAdd, peer.GrantParams{PublicKey: hex.EncodeToString(key.Public), ID: who.GrantID, Name: "Claude (MCP)",
+		Scopes: []string{peer.ScopeView, peer.ScopeSteer}, LifetimeSeconds: 3600, IdleSeconds: 3600}, nil))
+	created := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
+	if created.SessionID == "" || created.MachineID != r.hostID || created.Name != input.Name || created.ChatURL != "https://outpost.test/agents/"+r.hostID+"/"+created.SessionID {
+		t.Fatalf("created agent: %+v", created)
+	}
+	if again := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input); again != created {
+		t.Fatalf("retry created another agent: %+v", again)
+	}
+	input.Prompt = "Replace the owner's instructions"
+	if res, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "agent_create", Arguments: input}); err == nil && !res.IsError {
+		t.Fatal("create overwrote a profile")
+	}
+	state := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
+	if state.Session.Title != "Navi" || state.Session.Status != "idle" || len(state.Entries) != 0 {
+		t.Fatalf("permanent chat: %+v", state)
+	}
+	doc, err := os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", created.SessionID, "AGENT.md"))
+	must(t, err)
+	if !strings.HasPrefix(string(doc), "You are a named agent in Outpost.") || !strings.HasSuffix(string(doc), "## Standing prompt\n\n  "+canary+"\n") || r.srv.Stats.CanaryHits.Load() != 0 {
+		t.Fatal("private standing prompt failed the encrypted round trip")
+	}
+	delegated, err := r.dial(key, "KK")
+	must(t, err)
+	for _, method := range []string{"agents.saveProfile", "agents.readDefinition", "agents.saveDefinition"} {
+		if err := delegated.Call(r.ctx, method, map[string]string{"id": created.SessionID}, nil); code(err) != peer.CodeForbidden {
+			t.Fatalf("delegated key reached %s: %v", method, err)
+		}
+	}
+	if err := delegated.Call(r.ctx, "agents.create", map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
+		t.Fatal("create accepted a target ID and revision")
+	}
+	delegated.Close()
 
 	// Another OAuth client in the same sign-in session is a different key, not yet approved.
 	other, err := mcp.NewClient(&mcp.Implementation{Name: "other"}, nil).Connect(r.ctx,

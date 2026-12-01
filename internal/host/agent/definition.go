@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,6 +70,8 @@ func fetchStablePrompt(ctx context.Context, endpoint string) (string, error) {
 type profileRequest struct {
 	definitionRequest
 	session.AgentSettings
+	// RequestKey scopes a create retry to the authenticated caller on this machine.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // Prepare the complete file next to its destination. Publishing is one rename.
@@ -139,6 +142,25 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 		mu.Lock()
 		defer mu.Unlock()
 		doc := base + promptDivider + p.Prompt
+		if c.Method == "agents.create" {
+			existing, saved, err := svc.ReadAgent(c.Ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if existing != nil {
+				_, prompt, _ := strings.Cut(saved, promptDivider)
+				if *existing.Title != p.Name || existing.Harness != p.Harness || existing.Agent.Job != p.Job || existing.Agent.IconURL != p.IconURL || prompt != p.Prompt {
+					return nil, wire.Errorf(wire.CodeConflict, "this creation key already has an agent; open its chat or choose a new requestKey")
+				}
+				return existing, restoreDocument(root, p.ID, saved)
+			}
+			// A standalone definition can predate the profile with this ID.
+			if _, err := os.Lstat(path); err == nil {
+				return nil, wire.Errorf(wire.CodeConflict, "this creation key is in use; choose another requestKey")
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		}
 		tmp, err := stageDocument(path, doc)
 		if err != nil {
 			return nil, err
@@ -164,6 +186,17 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 	}
 	router.Handle("agents.saveDefinition", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, false) }), false)
 	if svc != nil {
+		router.Handle("agents.create", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) {
+			if p.ID != "" || p.Revision != "" {
+				return nil, wire.Errorf(wire.CodeBadParams, "agents.create cannot target an existing profile")
+			}
+			if c.Caller.ClientID == "" || strings.TrimSpace(p.RequestKey) == "" {
+				return nil, wire.Errorf(wire.CodeBadParams, "an authenticated caller and a creation key are required")
+			}
+			// A delegated key cannot choose the ID of an owner's profile or a different grant's agent.
+			p.ID = fmt.Sprintf("agent_%x", sha256.Sum256([]byte(c.Caller.ClientID+"\x00"+p.RequestKey)))
+			return save(c, p, true)
+		}), false)
 		router.Handle("agents.saveProfile", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, true) }), false)
 	}
 	router.Handle("agents.readDefinition", rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {

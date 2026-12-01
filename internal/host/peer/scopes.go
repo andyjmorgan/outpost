@@ -33,6 +33,7 @@ var methodScope = map[string]string{
 	// tools.update installs a new version of a CLI: it changes the machine's software, which
 	// is the owner's call alone.
 	"tools.update":          ScopeAdmin,
+	"agents.create":         ScopeSteer,
 	"agents.saveProfile":    ScopeAdmin,
 	"agents.saveDefinition": ScopeAdmin,
 	"agents.readDefinition": ScopeAdmin,
