@@ -127,4 +127,7 @@ export const PHRASES: readonly string[] = [
   "Writing superior bash commands",
   "Manufacturing sharp edges",
   "Widening the blast radius",
+  "Inflating GPU prices",
+  "Performing circular finance options",
+  "Stealing RAM from gamers",
 ]

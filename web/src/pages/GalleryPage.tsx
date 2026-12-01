@@ -9,6 +9,7 @@ import { StatusPill } from '../components/StatusPill'
 import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
 import { Agents } from '../session/Agents'
 import { Conversation } from '../session/Conversation'
+import { toolIcon } from '../session/toolIcons'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
 import { LimitMeters } from '../session/Limits'
 import recordedClaude from '../session/recorded.json'
@@ -274,6 +275,22 @@ const TURNS = [
 // A stand-in for a tool server's own icon, as the host hands it over.
 const GEM = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2 4 8l3 12h10l3-12z" fill="#7c5cff"/></svg>')
 
+const sample = (type: string, body: Record<string, unknown>) => ({ id: 'icon-' + JSON.stringify(body), type, status: 'completed', body, parentItemId: null }) as unknown as Item
+const ICON_SAMPLES: [string, Item][] = [
+  ['python3 · pip · uv', sample('command', { command: 'python3 x.py' })],
+  ['git', sample('command', { command: 'git status' })],
+  ['gh', sample('command', { command: 'gh pr view' })],
+  ['go', sample('command', { command: 'go test ./...' })],
+  ['rg · grep · sed · awk', sample('command', { command: 'rg foo' })],
+  ['npm · node · pnpm', sample('command', { command: 'npm test' })],
+  ['docker · kubectl', sample('command', { command: 'kubectl get pods' })],
+  ['curl · wget · web search', sample('command', { command: 'curl -s x' })],
+  ['other commands', sample('command', { command: 'ls -la' })],
+  ['file change', sample('file_change', { changes: [] })],
+  ['MCP server icon', sample('tool', { name: 'mcp__obsidian__list', server: 'obsidian', icon: GEM })],
+  ['other tools', sample('tool', { name: 'Read', server: null })],
+]
+
 // A run that plays itself, so the tool icons can be watched arriving, shuffling, hopping and failing.
 const SCRIPT: [string, string, boolean?][] = [
   ['command', 'python3 scripts/check.py'],
@@ -424,6 +441,20 @@ export function GalleryPage() {
             canSteer
             onAnswer={() => {}}
           />
+        </Section>
+
+        <Section title="Tool icons" note="How a step is drawn: a command by its program, an MCP tool by its server's own icon when the host passed one on.">
+          <div data-testid="tool-icons" className="flex flex-wrap gap-x-5 gap-y-3 text-xs text-muted-foreground">
+            {ICON_SAMPLES.map(([label, sample]) => {
+              const Icon = toolIcon(sample)?.Icon
+              return (
+                <span key={label} className="flex items-center gap-1.5">
+                  {Icon && <Icon className="size-4 text-faint-foreground" />}
+                  {label}
+                </span>
+              )
+            })}
+          </div>
         </Section>
 
         <Section title="Quiet mode, live" note="A run that plays itself on a loop: tools fly in, shuffle by use, hop when used again and turn red on a failure.">

@@ -26,9 +26,11 @@ const turnRunning = (turn?: Turn) => turn?.status === 'running' || turn?.status 
  * needs no "Working…" line of its own under it.
  */
 export function endsInLiveRun(items: Item[], turns: Map<string, Turn>, requests: Map<string, Request>): boolean {
+  // A turn's latest step, as Conversation draws it: a queued message after it does not count.
   const ids = new Set(items.map((i) => i.id))
-  const last = items.findLast((i) => !(i.parentItemId && ids.has(i.parentItemId)))
-  return !!last?.turnId && isWork(last, requests) && turnRunning(turns.get(last.turnId))
+  const latest = new Map<string, Item>()
+  for (const i of items) if (i.turnId && !(i.parentItemId && ids.has(i.parentItemId))) latest.set(i.turnId, i)
+  return [...latest].some(([turn, last]) => isWork(last, requests) && turnRunning(turns.get(turn)))
 }
 
 function clock(ms: number): string {

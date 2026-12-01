@@ -991,6 +991,8 @@ for (const engine of engines) {
     ok('a working run types a cheeky line beneath itself', true)
     await page.locator('[data-shape-part="work-phrase"]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await shot('5g-tool-stack')
+    await page.getByTestId('tool-icons').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await shot('5h-tool-icons')
     await page.locator('[data-shape-part="diagram"] svg').first().waitFor({ timeout: 20000 })
     ok('a mermaid block in a reply is drawn as a diagram', (await page.locator('[data-shape-part="diagram"] svg').first().innerHTML()).includes('IK handshake'))
     ok('a diagram still being written waits instead of drawing half of itself', (await page.locator('[data-shape-part="drawing-pending"]').count()) === 1 && (await page.locator('[data-shape-part="diagram"]').count()) === 1)
