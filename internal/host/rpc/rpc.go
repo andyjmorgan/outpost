@@ -30,7 +30,8 @@ type Call struct {
 // Caller is the key a call came from. The endpoint's Allow hook has already let it reach the
 // method; a handler looks here when what it may do depends on the arguments as well.
 type Caller struct {
-	Scopes []string
+	ClientID string // authenticated key, used to scope idempotent creations
+	Scopes   []string
 	// Delegated says the key is a grant held by a service acting for the owner, not one of the
 	// owner's own browsers.
 	Delegated bool

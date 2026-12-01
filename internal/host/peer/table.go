@@ -565,7 +565,7 @@ func (p *Peer) who() rpc.Caller {
 	if rec == nil {
 		return rpc.Caller{}
 	}
-	return rpc.Caller{Scopes: slices.Clone(rec.Scopes), Delegated: rec.Grant != nil}
+	return rpc.Caller{ClientID: rec.ClientID, Scopes: slices.Clone(rec.Scopes), Delegated: rec.Grant != nil}
 }
 
 func (p *Peer) allow(method string) error {

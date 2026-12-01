@@ -65,7 +65,11 @@ that document and the session together. It publishes the document at
 startup after an interrupted save. The default state directory on Linux and macOS is
 `~/.config/outpost-host`. A failed fetch leaves the previous definition intact.
 The prompt-only `agents.saveDefinition { id, prompt }` remains available for standalone definitions.
-All three definition methods require the admin scope.
+All three definition methods require the admin scope. The separate `agents.create` host RPC accepts
+a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` from a
+key with steer access. The host derives the permanent ID from the authenticated caller and the
+creation key. A repeat with identical profile fields returns that session. The method refuses
+existing IDs and revisions. The agent starts idle and has no delegated credentials of its own.
 
 The harness receives the usual Outpost client notes, agent name and job, and the complete
 document when opening or resuming the conversation. Edits take effect when the next turn can

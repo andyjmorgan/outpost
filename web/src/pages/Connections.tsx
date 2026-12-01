@@ -183,7 +183,7 @@ export function Connections() {
           <Callout tone="warning">
             <strong>{ask.name}</strong> will be able to {steer ? 'read and steer' : 'read'} sessions on the machines you pick, until it is idle for{' '}
             {idleOptions.find(([v]) => v === idle)?.[1]} or {limitOptions.find(([v]) => v === limit)?.[1]} pass. Its key is held by the service, so the
-            service sees what it reads. Only approve a link you just asked for.
+            service sees what it reads. {steer && 'Steer access also lets the service create named agents with permanent chats. '}Only approve a link you just asked for.
           </Callout>
           <div className="divide-y divide-border rounded-xl border border-border bg-card">
             <Row label="Key" hint="Machines list it under this id.">

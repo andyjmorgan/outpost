@@ -2,7 +2,7 @@
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
 `whoami`, `machines_list`, `sessions_list`, `folders_list` and `session_read` read; `session_start`,
-`session_answer`, `session_send` and `session_stop` act, and need a grant with `steer`.
+`agent_create`, `session_answer`, `session_send` and `session_stop` act, and need a grant with `steer`.
 
 `folders_list` is where sessions have worked on each machine, newest first. A grant cannot browse
 a machine's files, so this is how a client finds a folder; any full path can still be given.
@@ -21,14 +21,19 @@ the agent waits (`answerBy`). The tools under Steering answer one or send a mess
 
 ## Steering
 
-With `steer`, four tools act, each answering with the session as it then stands:
+A machine grant with `steer` enables these tools.
 
 | Tool | Does |
 |---|---|
 | `session_answer { machine, session, request, decision, answers, note }` | Answers what the session is waiting on (`request.answer`). `request` is `waitingOn.id`, so an answer never lands on a later request; the machine refuses a decision the request does not offer, and the first answer wins. |
 | `session_send { machine, session, text }` | Sends a message (`turn.send`). |
 | `session_stop { machine, session }` | Stops the turn under way (`turn.interrupt`). |
+| `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
 | `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. With `branch` the machine makes the session a worktree of its own on a new branch. |
+
+For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in Ask mode. Use `session_send` to give the agent its first assignment.
+
+Each creation key belongs to one connection on one home machine and defaults to the agent's name. Repeating the same request returns the same chat. A different profile under that key returns a conflict. Supply a distinct `requestKey` to create a second agent with the same display name. Owners can edit profiles in the Agents menu.
 
 An answer given this way is recorded as given through the service (`resolution.by` is `delegate`,
 `via` its name), and reads that way in the session and in `session_read`. The tools are marked as
@@ -57,7 +62,7 @@ bounded the same way on every machine:
   limit (at most 90 days). Past either, the machine forgets the key and closes its channels with
   `grant_expired`. Only a browser can grant again.
 - **Narrow.** A grant may carry `view` and `steer`, never `files`, `terminal` or `admin`, and on
-  top of its scopes it reaches only the session list, `session.recent` and, with `steer`, `session.read` (`GrantMethods`): no
+  top of its scopes the host checks each method against `GrantMethods`, including `agents.create` for steer access: no
   files, git, processes or metrics, and not a session's full history, which holds the login links
   a CLI opened and what its commands printed. A granted key cannot call `grants.*`, so it cannot extend itself.
 - **Idle means used.** The idle timer restarts on the first record sealed with a new channel's
