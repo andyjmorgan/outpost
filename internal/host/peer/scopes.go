@@ -38,6 +38,7 @@ var methodScope = map[string]string{
 	"agents.setWake":        ScopeSteer,
 	"agents.create":         ScopeSteer,
 	"agents.saveProfile":    ScopeAdmin,
+	"agents.delete":         ScopeAdmin,
 	"agents.saveDefinition": ScopeAdmin,
 	"agents.readDefinition": ScopeAdmin,
 	"session.subscribe":     ScopeView,

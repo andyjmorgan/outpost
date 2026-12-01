@@ -28,12 +28,14 @@ export type AgentProfile = {
   prompt: string
 }
 
-export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onClose }: {
+export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose }: {
   profile?: AgentProfile
   schedule?: ScheduleState
   machines: { id: string; name: string }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
   onSave: (profile: AgentProfile, schedule?: AgentSchedule | null) => void | Promise<void>
+  /** Offered on an existing agent whose machine allows it. */
+  onDelete?: () => void
   onClose: () => void
 }) {
   const scheduleOnly = !!schedule && !profile
@@ -185,6 +187,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           </DialogBody>
           {error && <p role="alert" className="px-5 pb-2 text-sm text-danger">{error}</p>}
           <DialogFooter>
+            {onDelete && <Button variant="danger" className="mr-auto" disabled={saving} onClick={onDelete}>Delete agent</Button>}
             <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create agent'}</Button>
           </DialogFooter>

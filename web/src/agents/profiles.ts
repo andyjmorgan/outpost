@@ -36,3 +36,8 @@ export async function readSchedule(machine: string, sessionId: string) {
 export async function saveSchedule(machine: string, sessionId: string, schedule: AgentSchedule | null, revision: string) {
   return (await connect(machine)).call<ScheduleState>('agents.setSchedule', { sessionId, schedule, cancel: !schedule, revision }, 30_000)
 }
+
+export async function deleteAgent(machine: string, id: string) {
+  const conn = await connect(machine)
+  await conn.call('agents.delete', { id }, 30000)
+}
