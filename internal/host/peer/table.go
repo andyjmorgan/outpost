@@ -164,6 +164,14 @@ func (t *Table) sweep(ctx context.Context) {
 			peers = append(peers, p)
 		}
 		t.mu.Unlock()
+		// A browser that stays connected is in use: its idle timer must not run out under it.
+		for _, p := range peers {
+			if rec := p.rec.Load(); rec != nil && rec.Grant == nil && time.Since(rec.LastUsed) > time.Hour {
+				if fresh := t.Store.Use(p.clientID, time.Now()); fresh != nil {
+					p.rec.Store(fresh)
+				}
+			}
+		}
 		expired := t.Store.Expire(time.Now())
 		for _, p := range peers {
 			switch {
@@ -326,7 +334,11 @@ func (p *Peer) run(open []byte) string {
 	known := t.Store.Lookup(o.ClientID)
 	if known != nil && !known.Active(time.Now()) {
 		t.Store.Expire(time.Now())
-		return sc.ReasonGrantExpired
+		if known.Grant != nil {
+			return sc.ReasonGrantExpired
+		}
+		// A browser away too long is a stranger again: it is trusted anew when it signs in.
+		known = nil
 	}
 	switch o.Pattern {
 	case "IK":
@@ -408,11 +420,11 @@ func (p *Peer) run(open []byte) string {
 			return sc.ReasonDecryptFailed
 		}
 		if !used {
-			// A grant's idle timer restarts on the first record sealed with this channel's
-			// keys: a replayed first handshake message cannot produce one, so a relay cannot keep
-			// a grant alive on its own.
+			// A key's idle timer restarts on the first record sealed with this channel's keys: a
+			// replayed first handshake message cannot produce one, so a relay cannot keep a key
+			// alive on its own.
 			used = true
-			if rec := p.rec.Load(); rec != nil && rec.Grant != nil {
+			if rec := p.rec.Load(); rec != nil {
 				fresh := t.Store.Use(p.clientID, time.Now())
 				if fresh == nil {
 					return sc.ReasonGrantExpired
@@ -538,7 +550,8 @@ var errGrantExpired = wire.Errorf(CodeForbidden, "this delegated key's grant has
 // deadline rather than up to a sweep later.
 func (p *Peer) expired() bool {
 	rec := p.rec.Load()
-	if rec == nil || rec.Active(time.Now()) {
+	// A browser's idle limit counts time without a channel, so an open one never runs out.
+	if rec == nil || rec.Grant == nil || rec.Active(time.Now()) {
 		return false
 	}
 	p.close(sc.ReasonGrantExpired)

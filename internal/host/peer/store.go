@@ -42,6 +42,8 @@ type Record struct {
 	Name      string    `json:"name,omitempty"`
 	Scopes    []string  `json:"scopes"`
 	AddedAt   time.Time `json:"addedAt"`
+	// LastUsed is when a browser's key last opened a channel (a delegated key keeps its own in Grant).
+	LastUsed time.Time `json:"lastUsed,omitempty"`
 	// Grant is set on a key a trusted browser handed to a service (the MCP service), rather
 	// than a browser of the owner's own. It ends by itself.
 	Grant *Grant `json:"grant,omitempty"`
@@ -73,10 +75,18 @@ func (r *Record) clone() *Record {
 	return &cp
 }
 
-// Active reports whether the key may still be used at now. A browser's key always may.
+// BrowserIdle is how long a browser's key is kept without a channel. It matches the sign-in's own
+// idle limit: a browser away that long signs in again anyway, and is trusted again when it does.
+var BrowserIdle = 30 * 24 * time.Hour
+
+// Active reports whether the key may still be used at now.
 func (r *Record) Active(now time.Time) bool {
 	if r.Grant == nil {
-		return true
+		seen := r.LastUsed
+		if seen.IsZero() {
+			seen = r.AddedAt
+		}
+		return now.Before(seen.Add(BrowserIdle))
 	}
 	return now.Before(r.Grant.ExpiresAt) && now.Before(r.Grant.LastUsed.Add(time.Duration(r.Grant.IdleSeconds)*time.Second))
 }
@@ -266,8 +276,8 @@ func (s *Store) AddGrant(clientID string, pub []byte, name string, scopes []stri
 	return &rec, err
 }
 
-// Use records that a delegated key connected, which restarts its idle timer. It returns the
-// record, or nil when the key is unknown or its grant has run out (the record is then dropped).
+// Use records that a key connected, which restarts its idle timer. It returns the record, or nil
+// when the key is unknown or has run out (the record is then dropped).
 func (s *Store) Use(clientID string, now time.Time) *Record {
 	var out *Record
 	_ = s.update(func(st *state) error {
@@ -281,6 +291,8 @@ func (s *Store) Use(clientID string, now time.Time) *Record {
 			}
 			if r.Grant != nil {
 				r.Grant.LastUsed = now.UTC()
+			} else {
+				r.LastUsed = now.UTC()
 			}
 			out = r.clone()
 		}
@@ -289,7 +301,8 @@ func (s *Store) Use(clientID string, now time.Time) *Record {
 	return out
 }
 
-// Expire drops every grant that has run out and returns their client ids.
+// Expire drops every grant that has run out, and every browser key unused for BrowserIdle, and
+// returns their client ids.
 func (s *Store) Expire(now time.Time) (gone []string) {
 	_ = s.update(func(st *state) error {
 		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool {
