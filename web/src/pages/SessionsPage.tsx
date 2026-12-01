@@ -41,7 +41,7 @@ const COLS = "minmax(0,1.5fr) minmax(0,1.2fr) 120px 140px";
 type Row = ActivityRow;
 
 export function SessionsPage() {
-  const { rows: all, machines, loaded } = useActivity();
+  const { rows, machines, loaded } = useActivity();
   const [creating, setCreating] = useState(false);
   // Which groups are folded. Complete starts folded; the rest start open.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -51,6 +51,8 @@ export function SessionsPage() {
   // is finished with (complete; stored as archived). Each row says what its agent is doing.
   const groups = useMemo(() => {
     if (!loaded) return null;
+    // Named agents have their own page; Activity is for plain sessions only.
+    const all = rows.filter((r) => !r.session.agent);
     const live = (r: Row) => !r.session.archivedAt;
     const active = (r: Row) =>
       r.session.status === "running" ||
@@ -61,7 +63,7 @@ export function SessionsPage() {
       { id: "idle", label: "Idle", rows: all.filter((r) => live(r) && !active(r)) },
       { id: "complete", label: "Complete", rows: all.filter((r) => !live(r)) },
     ];
-  }, [all, loaded]);
+  }, [rows, loaded]);
   const total = groups?.reduce((n, g) => n + g.rows.length, 0) ?? 0;
   const noMachines = machines?.total === 0;
   return (
