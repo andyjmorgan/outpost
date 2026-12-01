@@ -94,8 +94,8 @@ function SentImage({ path, load, label, wide }: { path: string; load?: (path: st
         <img src={url} alt={label || 'Attached image'} className={cn('max-w-full rounded-md border border-border object-contain', wide ? 'max-h-80' : 'max-h-40')} />
       </button>
       {big && (
-        <button type="button" onClick={() => setBig(false)} aria-label="Close the image" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center bg-black/85 p-4">
-          <img src={url} alt={label || 'Attached image'} className="max-h-full max-w-full rounded-md object-contain" />
+        <button type="button" onClick={() => setBig(false)} aria-label="Close the image" className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/85 p-4">
+          <img src={url} alt={label || 'Attached image'} className="max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] rounded-md object-contain" />
         </button>
       )}
     </>
@@ -368,7 +368,7 @@ function Step({
   // A step is a row, not a card: the turn it belongs to draws the rule down its left, and the
   // detail hangs off that rule when the row is opened.
   return (
-    <div data-shape={shape} data-status={status} className="max-w-3xl">
+    <div data-shape={shape} data-status={status}>
       <button
         type="button"
         disabled={!has}
@@ -484,7 +484,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       )
     case 'assistant_message':
       return (
-        <div data-shape="assistant_message" data-status={item.status} className="max-w-3xl">
+        <div data-shape="assistant_message" data-status={item.status}>
           <Prose text={str(b.text)} streaming={item.status === 'running'} />
           {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle" aria-label="Writing" />}
           {item.status === 'interrupted' && <p className="mt-1 text-xs text-faint-foreground">Stopped before it finished.</p>}
@@ -597,7 +597,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'notice': {
       const Icon = b.level === 'warning' ? TriangleAlert : b.level === 'info' ? Info : null
       return (
-        <p data-shape="notice" data-status={item.status} className={cn('flex max-w-3xl items-start gap-2 text-xs leading-5', b.tone === 'danger' ? 'text-danger' : b.level === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
+        <p data-shape="notice" data-status={item.status} className={cn('flex items-start gap-2 text-xs leading-5', b.tone === 'danger' ? 'text-danger' : b.level === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
           {Icon && <Icon aria-label={b.level === 'warning' ? 'Warning' : 'Information'} className="mt-0.5 size-4 shrink-0" />}
           {str(b.text)}
         </p>
@@ -616,7 +616,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const before = typeof b.before === 'number' ? b.before : 0
       const after = typeof b.after === 'number' ? b.after : 0
       return (
-        <div data-shape="compaction" data-status={item.status} className="flex max-w-3xl items-center gap-3 text-xs text-faint-foreground">
+        <div data-shape="compaction" data-status={item.status} className="flex items-center gap-3 text-xs text-faint-foreground">
           <span className="h-px flex-1 bg-border" />
           <Scissors className="size-3.5" />
           {running ? (
@@ -674,7 +674,7 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
     }
   }
   return (
-    <div data-shape="link" data-status={state === 'done' ? 'completed' : 'waiting'} className="max-w-3xl rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
+    <div data-shape="link" data-status={state === 'done' ? 'completed' : 'waiting'} className="rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 font-semibold">
         <KeyRound className="size-3.5 shrink-0 text-info" />
         Sign in{host && ` at ${host}`}
@@ -726,7 +726,7 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
   const state = { running: 'Working', waiting: 'Waiting', completed: 'Completed', failed: 'Failed', interrupted: 'Stopped', declined: 'Denied' }[item.status]
   const line = item.status === 'running' ? (now ? describe(now) : 'Working') : ''
   return (
-    <div data-shape="subagent" data-status={item.status} className="max-w-3xl rounded-lg border border-border bg-card text-[13px]">
+    <div data-shape="subagent" data-status={item.status} className="rounded-lg border border-border bg-card text-[13px]">
       <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('flex w-full items-center gap-2.5 px-2.5 py-2 text-left', has && 'cursor-pointer')}>
         <span className="grid size-6 shrink-0 place-items-center rounded-md bg-plum/10 text-plum">
           <Bot className="size-3.5" />
@@ -796,7 +796,7 @@ const requestIcon = (r: Request) => (r.kind === 'question' ? MessageCircleQuesti
 function WaitingMarker({ request: r }: { request: Request }) {
   const Icon = requestIcon(r)
   return (
-    <div data-shape="request" data-kind={(REQUEST_KINDS as readonly string[]).includes(r.kind) ? r.kind : 'unknown'} data-status="pending" data-pinned="" className="flex max-w-3xl items-center gap-2 py-1 text-xs">
+    <div data-shape="request" data-kind={(REQUEST_KINDS as readonly string[]).includes(r.kind) ? r.kind : 'unknown'} data-status="pending" data-pinned="" className="flex items-center gap-2 py-1 text-xs">
       <Icon className="size-3.5 shrink-0 text-warning" />
       <span className="min-w-0 truncate font-semibold">{r.title}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 text-warning">
@@ -880,7 +880,7 @@ export function RequestControl({
     // An answered question stays on the page as what was asked and what was said.
     if (isQuestion && r.resolution?.answers && r.questions.length > 0)
       return (
-        <div data-shape="request" data-kind="question" data-status={r.status} className="max-w-3xl border-l border-border py-0.5 pl-3 text-xs [overflow-wrap:anywhere]">
+        <div data-shape="request" data-kind="question" data-status={r.status} className="border-l border-border py-0.5 pl-3 text-xs [overflow-wrap:anywhere]">
           <div className="flex items-center gap-2">
             <Icon className="size-3.5 shrink-0 text-faint-foreground" />
             <span className="font-semibold">{what}</span>
@@ -896,7 +896,7 @@ export function RequestControl({
         </div>
       )
     return (
-      <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex max-w-3xl items-center gap-2 py-1 text-xs">
+      <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex items-center gap-2 py-1 text-xs">
         <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || d.command || d.paths?.[0] || r.title}</span>
@@ -954,7 +954,7 @@ export function RequestControl({
     }
 
   return (
-    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-lg border border-border border-l-2 border-l-warning bg-card p-3 [overflow-wrap:anywhere]">
+    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="rounded-lg border border-border border-l-2 border-l-warning bg-card p-3 [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         <Icon className="size-4 shrink-0 text-warning" />
         <span className="min-w-0 flex-1">{r.title}</span>
@@ -1178,7 +1178,7 @@ export function FailureNote({ failure }: { failure: Failure }) {
   const reset = failure.resetAt ? new Date(failure.resetAt) : null
   const title = { usage_limit: 'You have reached your usage limit', provider: 'The provider returned an error', transport: 'The connection to the provider failed', permission: 'Not permitted' }[failure.class] ?? 'The turn failed'
   return (
-    <div data-shape="failure" data-kind={failure.class} className="flex max-w-3xl gap-2.5 rounded-lg border border-border border-l-2 border-l-danger bg-card px-3 py-2.5 text-[13px]">
+    <div data-shape="failure" data-kind={failure.class} className="flex gap-2.5 rounded-lg border border-border border-l-2 border-l-danger bg-card px-3 py-2.5 text-[13px]">
       <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" />
       <div className="min-w-0">
         <p className="font-semibold">{title}</p>
@@ -1224,7 +1224,7 @@ function pretty(sample: unknown): unknown {
 /** The fallback for a shape with no control yet: it shows what arrived instead of hiding it. */
 export function Unknown({ what, value, demo = false }: { what: string; value: unknown; demo?: boolean }) {
   return (
-    <details data-shape={demo ? 'unknown-demo' : 'unknown'} className="max-w-3xl rounded-xl border border-dashed border-border-strong text-xs">
+    <details data-shape={demo ? 'unknown-demo' : 'unknown'} className="rounded-xl border border-dashed border-border-strong text-xs">
       <summary className="cursor-pointer px-3 py-2.5 text-muted-foreground">Outpost does not know how to show this yet ({what}).</summary>
       <Code className="m-3 mt-0">{str(value)}</Code>
     </details>

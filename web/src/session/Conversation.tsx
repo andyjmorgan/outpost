@@ -120,7 +120,7 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
   // Shown as red tool icons; said aloud for screen readers, who do not see the icons.
   const failed = items.reduce((count, item) => count + Number(item.status === 'failed'), 0)
   return (
-    <div data-shape="work" data-status={live ? 'running' : 'completed'} className="max-w-3xl">
+    <div data-shape="work" data-status={live ? 'running' : 'completed'}>
       <button
         type="button"
         aria-expanded={open}

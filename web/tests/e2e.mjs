@@ -638,22 +638,49 @@ for (const engine of engines) {
 
     // Git in the title bar: the branch, and what is uncommitted with a panel to read it in.
     await page.getByTestId('branch-chip').getByText('claude/e2e-' + engine).waitFor()
-    // A clean repository has no chip; the session menu still opens the changes panel.
-    await page.getByRole('button', { name: 'Session menu' }).click()
-    await page.getByRole('menuitem', { name: 'Changes' }).click()
+    // On a desktop the details, changes and files are tabs of a pane beside the conversation,
+    // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
+    const side = page.getByTestId('side-pane')
+    await side.getByRole('tab', { name: /Changes/ }).click()
     await page.getByText('Nothing has changed since the last commit.').waitFor()
-    ok('the session menu opens the changes panel on a clean repository', true)
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    ok('the side pane opens the changes on a clean repository', true)
+    await page.getByRole('button', { name: 'Session menu' }).click()
+    ok('the session menu keeps to actions on a desktop', (await page.getByRole('menuitem', { name: 'Details' }).count()) === 0 && (await page.getByRole('menuitem', { name: 'Rename' }).count()) === 1)
+    await page.keyboard.press('Escape')
+    await side.getByRole('button', { name: 'Fold the side pane' }).click()
+    ok('the side pane folds to a rail', (await side.getAttribute('data-pane')) === 'folded')
+    await shot('side-pane-folded')
     writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'README.md'), 'hello\nand a second line\n')
     writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'notes.txt'), 'new\n')
     await page.reload()
     await page.getByTestId('changes-chip').waitFor()
     ok('the title bar shows the branch and how much is uncommitted', /2\s*\+1\s*−0/.test((await page.getByTestId('changes-chip').innerText()).replace(/\n/g, ' ')), await page.getByTestId('changes-chip').innerText())
     await page.getByTestId('changes-chip').click()
-    await page.getByRole('button', { name: /README\.md/ }).click()
+    await side.getByRole('button', { name: /README\.md/ }).click()
     await page.getByText('+and a second line').waitFor()
-    ok('the changes panel shows each file and its diff', (await page.getByRole('dialog').innerText()).includes('notes.txt'))
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    ok('the chip opens the changes in the side pane, each file with its diff', (await side.getAttribute('data-pane')) === 'open' && (await side.innerText()).includes('notes.txt'))
+    await shot('side-pane-changes')
+    // Its left edge drags it wider, and the width is kept.
+    const before = (await side.boundingBox()).width
+    const edge = await side.getByRole('separator').boundingBox()
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(edge.x + edge.width / 2 - 100, edge.y + 200, { steps: 5 })
+    await page.mouse.up()
+    ok('the side pane drags wider', (await side.boundingBox()).width - before > 50, `${before} → ${(await side.boundingBox()).width}`)
+    ok('and remembers its width', JSON.parse(await page.evaluate(() => localStorage.getItem('outpost.sidePane'))).width > before)
+    // A terminal in the pane opens in the session's folder.
+    await side.getByRole('tab', { name: 'Terminal' }).click()
+    const paneTerm = page.getByTestId('pane-terminal')
+    await paneTerm.locator('.xterm').waitFor({ timeout: 20000 })
+    await paneTerm.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.type('pwd\n', { delay: 15 })
+    await paneTerm.getByText('/worktrees/e2e-' + engine).first().waitFor({ timeout: 15000 })
+    ok('the pane terminal starts in the session folder', true)
+    await side.getByRole('button', { name: 'Fold the side pane' }).click()
+    await side.getByRole('button', { name: 'Open the side pane' }).click()
+    ok('folding the pane keeps its shell and what it showed', (await paneTerm.getByText('/worktrees/e2e-' + engine).count()) > 0)
+    await shot('side-pane-terminal')
 
     // Reload: the key survives, and the session is rejoined.
     await page.reload()
@@ -706,10 +733,9 @@ for (const engine of engines) {
     // machine when the sheet opens. The context wheel opens it.
     await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
     await page.getByTestId('mcp-servers').waitFor()
-    const sheet = await page.getByTestId('session-sheet').innerText()
+    const sheet = await page.getByTestId('session-details').innerText()
     ok('the session sheet lists the tool servers and their state', /github[\s\S]*3 tools/.test(sheet) && /drive[\s\S]*Needs sign-in/.test(sheet), sheet.slice(0, 300))
     ok('the session sheet offers to compact an idle session', await page.getByTestId('compact').isEnabled())
-    await page.getByTestId('session-sheet').getByRole('button', { name: 'Close' }).click()
 
     // The composer: what the session runs with is read above it and changed behind the cog, and
     // an image goes to the machine as it is attached.
@@ -802,12 +828,20 @@ for (const engine of engines) {
     await page.locator('[data-group]').first().waitFor()
     await page.locator('main').getByText('Listing the files', { exact: true }).locator('visible=true').first().click()
     await page.getByPlaceholder('Message Claude…').waitFor()
+    await page.getByTestId('side-pane').getByRole('tab', { name: /Details/ }).click()
+    await page.getByTestId('context-parts').waitFor()
+    const claudeSheet = await page.getByTestId('session-details').innerText()
+    ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
+    await shot('side-pane-details')
+    // A phone is as it was: no pane, and the menu still opens the details as a sheet.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByTestId('side-pane').waitFor({ state: 'hidden' })
     await page.getByRole('button', { name: 'Session menu' }).click()
     await page.getByRole('menuitem', { name: 'Details' }).click()
-    await page.getByTestId('context-parts').waitFor()
-    const claudeSheet = await page.getByTestId('session-sheet').innerText()
-    ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
+    await page.getByTestId('session-sheet').waitFor()
+    ok('a phone keeps the details in the session menu, as a sheet', true)
     await page.getByTestId('session-sheet').getByRole('button', { name: 'Close' }).click()
+    await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(base + '/activity')
     await page.locator('[data-group]').first().waitFor()
 
@@ -845,6 +879,14 @@ for (const engine of engines) {
     const listed = await page.locator('[data-current-sessions] a').count()
     const inPlay = await page.locator('[data-group="active"] [aria-label="Mark complete"]:visible, [data-group="idle"] [aria-label="Mark complete"]:visible').count()
     ok('the sidebar lists the sessions still in play, ten at most', listed === Math.min(10, inPlay), `${listed} of ${inPlay}`)
+    // Resting the mouse on a sidebar row shows a card with what the session is, in full.
+    await page.locator('[data-current-sessions] a').first().hover()
+    const peek = page.getByRole('tooltip')
+    await peek.waitFor()
+    ok('hovering a sidebar session shows its card', (await peek.innerText()).includes('Active '), await peek.innerText())
+    await shot('sidebar-peek')
+    await page.mouse.move(600, 400)
+    await peek.waitFor({ state: 'detached' })
     ok('every row says what its agent is doing', (await page.locator('[data-group="idle"] [data-state]').count()) > 0 || (await page.getByText('Idle', { exact: true }).count()) > 0)
     const idleBefore = await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()
     await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').first().click()

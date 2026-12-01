@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { CornerLeftUp, Eye, EyeOff, Home, RefreshCw, X } from "lucide-react";
 import { Button } from "../ui/components/button";
@@ -74,6 +74,8 @@ export function FolderPanel({
   onClose,
   onChoose,
   title = "Choose a folder",
+  inline,
+  shown,
 }: {
   conn: HostConnection;
   home: string;
@@ -83,6 +85,10 @@ export function FolderPanel({
   /** Left out, the panel is a browser: files open to be read and nothing is chosen. */
   onChoose?: (path: string) => void;
   title?: string;
+  /** Drawn in place, in a desktop session's side pane, rather than as a panel of its own. */
+  inline?: boolean;
+  /** In the side pane: whether its tab is in view. The open file is read again each time it is. */
+  shown?: boolean;
 }) {
   const browsing = !onChoose;
   const [file, setFile] = useState<{
@@ -120,6 +126,11 @@ export function FolderPanel({
           setFile((f) => (f?.path === path ? { path, note: e.message } : f)),
       );
   };
+  const reread = useRef(() => {});
+  reread.current = () => file && openFile(file.path);
+  useEffect(() => {
+    if (shown) reread.current();
+  }, [shown]);
   const { dirs, load } = useHostFs(conn);
   const [path, setPath] = useState(initial);
   // Browsing starts in the supplied folder; the picker keeps its wider view.
@@ -141,28 +152,8 @@ export function FolderPanel({
   };
   const tool =
     "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:cursor-default disabled:opacity-40";
-  return (
-    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          className="fixed inset-0 z-[60] flex flex-col bg-card shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
-        >
-          <div className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
-            <DialogPrimitive.Title className="text-sm font-semibold">
-              {title}
-            </DialogPrimitive.Title>
-            <Button
-              variant="ghost"
-              size="iconSm"
-              aria-label="Close"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </div>
+  const body = (
+    <>
           <div className="space-y-2 border-b border-border bg-elevated/60 px-2 py-1.5 sm:px-4">
             <div className="flex items-center gap-1">
               <button
@@ -212,7 +203,10 @@ export function FolderPanel({
                 type="button"
                 aria-label="Refresh"
                 title="Read the folder again"
-                onClick={() => load(chosen || base, true)}
+                onClick={() => {
+                  load(chosen || base, true);
+                  reread.current();
+                }}
                 className={tool}
               >
                 <RefreshCw className="size-4" />
@@ -280,6 +274,37 @@ export function FolderPanel({
               file && "hidden",
             )}
           />
+    </>
+  );
+  if (inline)
+    return (
+      <div data-testid="files-pane" className="flex min-h-0 flex-1 flex-col">
+        {body}
+      </div>
+    );
+  return (
+    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          className="fixed inset-0 z-[60] flex flex-col bg-card shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
+            <DialogPrimitive.Title className="text-sm font-semibold">
+              {title}
+            </DialogPrimitive.Title>
+            <Button
+              variant="ghost"
+              size="iconSm"
+              aria-label="Close"
+              onClick={onClose}
+            >
+              <X />
+            </Button>
+          </div>
+          {body}
           <div className="flex items-center justify-end gap-3 border-t border-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
             {browsing ? (
               <Button variant="outline" onClick={onClose}>

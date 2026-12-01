@@ -14,7 +14,8 @@ const enc = new TextEncoder()
 const WAITS = [1000, 2000, 5000, 10000]
 const ATTEMPTS = WAITS.length + 1
 
-export function TerminalView({ hostId, shell, visible, onExit }: { hostId: string; shell: Shell; visible: boolean; onExit: () => void }) {
+/** onGone, when given, hears that the machine no longer has the shell at all (its agent restarted). */
+export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostId: string; shell: Shell; visible: boolean; onExit: () => void; onGone?: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const [note, setNote] = useState('Opening…')
   const [retry, setRetry] = useState<(() => void) | null>(null)
@@ -145,6 +146,7 @@ export function TerminalView({ hostId, shell, visible, onExit }: { hostId: strin
             exited = true
             term.write('\r\n\x1b[2m[the shell ended]\x1b[0m\r\n')
             setRetry(null)
+            onGone?.()
             return setNote('')
           }
           tries++

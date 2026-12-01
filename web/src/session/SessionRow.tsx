@@ -7,7 +7,7 @@ import type { Session } from '../outpost/sessions'
 import { setupLabels } from './WorktreePreparation'
 import { SESSION_STATUS } from '../pages/SessionPage'
 
-const TEXT_TONE: Record<Tone, string> = {
+export const TEXT_TONE: Record<Tone, string> = {
   success: 'text-success',
   warning: 'text-warning',
   danger: 'text-danger',

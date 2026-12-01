@@ -168,8 +168,10 @@ func (s *Service) Register(r *rpc.Router) {
 
 	r.Handle(MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
+		// Start nothing to answer: a harness not running is reported from the store (Dormant).
+		IfRunning bool `json:"ifRunning"`
 	}) (any, error) {
-		d, err := s.Inspect(c.Ctx, p.SessionID)
+		d, err := s.InspectIf(c.Ctx, p.SessionID, p.IfRunning)
 		return d, WireError(err)
 	}), false)
 

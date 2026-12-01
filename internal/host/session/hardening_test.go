@@ -825,3 +825,28 @@ func TestABackgroundSubAgentsLateStepsStayWithIt(t *testing.T) {
 	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "orphan", ParentKey: "nobody", Type: "command", Status: ItemRunning, Body: body(map[string]any{"command": "ls"})}}
 	r.until(id, "a turn", func(s *Session) bool { return s.ActiveTurnID != nil && *s.ActiveTurnID != parent.TurnID })
 }
+
+// Details shown unasked start nothing: after a restart, a session whose harness is not running
+// is answered from the store and said to be dormant. Asked for plainly, it is started to look.
+func TestDetailsShownUnaskedStartNoHarness(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	r.restart()
+
+	d, err := r.svc.InspectIf(r.ctx, id, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.Dormant || r.fake.last() != nil {
+		t.Fatalf("inspecting if running: dormant=%v, started=%v", d.Dormant, r.fake.last() != nil)
+	}
+	if d, err = r.svc.Inspect(r.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if d.Dormant || r.fake.last() == nil {
+		t.Fatalf("inspecting plainly: dormant=%v, started=%v", d.Dormant, r.fake.last() != nil)
+	}
+}

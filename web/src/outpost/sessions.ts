@@ -151,6 +151,8 @@ export interface SessionDetails {
   mcpServers: { name: string; status: string; tools: number; scope?: string; error?: string }[]
   total: Usage | null
   lastTurn: Usage | null
+  /** The agent was not running and, as asked (ifRunning), was not started: only what is stored. */
+  dormant?: boolean
 }
 
 export interface Usage {
