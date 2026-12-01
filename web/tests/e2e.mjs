@@ -503,7 +503,7 @@ for (const engine of engines) {
     await page.locator('[data-session-status="running"]').waitFor()
     await box.fill('straight in')
     await page.keyboard.press('Enter')
-    await bubble('straight in').getByText('Sent while working').waitFor()
+    await page.locator('[data-shape="user_message"][data-intent="steer"]', { hasText: 'straight in' }).waitFor()
     ok('by default a message during a turn steers in, with no menu', (await page.locator('[aria-label="Queued message actions"]').count()) === 0)
 
     // Set to queue, it waits, with a menu to send it now (into the running turn) or take it back.
@@ -549,7 +549,7 @@ for (const engine of engines) {
     await page.keyboard.press('Escape')
     await more('steer me in').click()
     await page.getByRole('menuitem', { name: 'Send now' }).click()
-    await bubble('steer me in').getByText('Sent while working').waitFor()
+    await page.locator('[data-shape="user_message"][data-intent="steer"]', { hasText: 'steer me in' }).waitFor()
     ok('send now puts it into the running turn', (await more('steer me in').count()) === 0)
     await more('take me back').click()
     await page.getByRole('menuitem', { name: 'Remove' }).click()
@@ -883,7 +883,7 @@ for (const engine of engines) {
     await account()
     await page.getByText(/\d+ reported/).click()
     const reported = await page.locator('main').innerText()
-    ok('the unknown shape was reported as an outline only', reported.includes('notification something/new') && reported.includes('"secret":"string"') && !reported.includes('do-not-leak'), reported.slice(0, 300))
+    ok('the unknown shape was reported as an outline only', reported.includes('notification something/new') && /secret:\s*"string"/.test(reported) && !reported.includes('do-not-leak'), reported.slice(0, 300))
     await Promise.all([saved(), page.getByRole('switch', { name: /Report messages/ }).click()])
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
