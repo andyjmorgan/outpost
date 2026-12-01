@@ -207,7 +207,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	h := s.hosts[id]
 	s.mu.Unlock()
 	if h != nil && h.owner == owner {
-		h.ws.Close(closeRevoked, "device removed")
+		s.revoke(h)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
