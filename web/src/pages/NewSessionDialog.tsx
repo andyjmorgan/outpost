@@ -145,12 +145,16 @@ export function NewSessionDialog({
     error?: string;
   }>();
   const [pickedHarness, setPickedHarness] = useState<Harness["id"]>();
-  const [suggestion, setSuggestion] = useState<{
-    info: HostInfo;
-    id?: Harness["id"];
-    hint?: string;
+  const [usage, setUsage] = useState<{
+    candidates: Harness["id"][];
+    id: Harness["id"];
+    usedPercent?: number;
   }>();
   const { defaultMode, defaultHarness } = usePreferences();
+  const [preferencesReady, setPreferencesReady] = useState(false);
+  useEffect(() => {
+    void loadPreferences().then(() => setPreferencesReady(true));
+  }, []);
   const [pickedMode, setModeId] = useState<string>();
   const modeId = pickedMode ?? defaultMode;
   const [path, setPath] = useState("");
@@ -292,35 +296,31 @@ export function NewSessionDialog({
   const info = here?.info ?? null;
   const home = info?.host.home ?? "";
   const harnesses = useMemo(() => harnessesOf(info), [info]);
+  const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
+  const candidates = useMemo(() => harnesses
+    .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
+    .map((h) => h.id), [harnesses, preferred]);
   useEffect(() => {
-    if (!hostId || !info || pickedHarness) return;
+    if (!hostId || !candidates.length) return;
     let live = true;
-    void (async () => {
-      await loadPreferences();
-      if (!live) return;
-      const preferred = getPreferences().defaultHarness ?? "claude";
-      if (preferred !== "lowest-usage") {
-        setSuggestion({ info, id: preferred });
-        return;
-      }
-      const installed = harnesses.filter((h) => h.installed && h.supported).map((h) => h.id);
-      const choice = await lowestUsageHarness(hostId, installed);
-      if (!live) return;
-      let hint: string | undefined;
-      if (installed.length > 1) {
-        hint = choice?.usedPercent === undefined
-          ? "Subscription usage is unavailable."
-          : `${Math.round(100 - choice.usedPercent)}% remaining`;
-      }
-      setSuggestion({ info, id: choice?.id, hint });
-    })();
+    void lowestUsageHarness(hostId, candidates).then((choice) => {
+      if (live && choice) setUsage({ candidates, ...choice });
+    });
     return () => {
       live = false;
     };
-  }, [hostId, info, harnesses, pickedHarness]);
+  }, [hostId, candidates]);
 
-  const suggested = suggestion?.info === info ? suggestion : undefined;
-  const harnessId = pickedHarness ?? suggested?.id;
+  const measured = usage?.candidates === candidates ? usage : undefined;
+  const harnessId = preferred === "lowest-usage"
+    ? (candidates.length === 1 ? candidates[0] : measured?.id)
+    : preferred;
+  let quotaHint = "Usage unavailable";
+  if (measured?.usedPercent !== undefined) {
+    quotaHint = `${Math.round(100 - measured.usedPercent)}% remaining`;
+  } else if (!measured && (candidates.length || !preferencesReady || (hostId && !here?.error && !info))) {
+    quotaHint = "Checking usage…";
+  }
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
   const usable = !!harnessId && harness.installed && harness.supported;
   // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
@@ -589,7 +589,7 @@ export function NewSessionDialog({
                     </span>
                   )}
                 </Row>
-                <Row label="Agent" hint={!pickedHarness && info && (suggested ? suggested.hint : "Choosing an agent…")}>
+                <Row label="Agent">
                   <div
                     className="flex min-w-0 rounded-lg border border-border p-0.5"
                     role="radiogroup"
@@ -731,10 +731,11 @@ export function NewSessionDialog({
                     </Row>
                   </>
                 )}
-                <Row label="Model">
+                <Row label="Model" hint={<span id="new-session-model-usage">{quotaHint}</span>}>
                   {modelList === "failed" ? (
                     <input
                       aria-label="Model"
+                      aria-describedby="new-session-model-usage"
                       placeholder="Default"
                       className={plain + " font-mono text-xs"}
                       autoCapitalize="off"
@@ -744,6 +745,7 @@ export function NewSessionDialog({
                   ) : (
                     <Pick
                       label="Model"
+                      describedBy="new-session-model-usage"
                       value={model}
                       onChange={setModel}
                       disabled={!modelList}

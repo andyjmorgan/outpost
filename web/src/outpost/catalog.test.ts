@@ -27,8 +27,13 @@ it('breaks ties in installed order, including when neither agent reports a limit
   expect(await lowestUsageHarness('machine', installed)).toEqual({ id: 'claude' })
 })
 
-it('skips probes when there is no choice to make', async () => {
-  expect(await lowestUsageHarness('machine', ['codex'])).toEqual({ id: 'codex' })
+it('reads the quota for a single agent', async () => {
+  call.mockResolvedValueOnce({ limits: [limit('primary', 100)] })
+  expect(await lowestUsageHarness('machine', ['codex'])).toEqual({ id: 'codex', usedPercent: 100 })
+  expect(call).toHaveBeenCalledTimes(1)
+})
+
+it('skips probes when there are no installed agents', async () => {
   expect(await lowestUsageHarness('machine', [])).toBeUndefined()
   expect(call).not.toHaveBeenCalled()
 })

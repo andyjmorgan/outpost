@@ -63,7 +63,6 @@ export async function readUsage(hostId: string, harness: Harness): Promise<Usage
 /** Compare the fullest account-wide window for each installed agent. The caller's order breaks ties. */
 export async function lowestUsageHarness(hostId: string, installed: Harness[]): Promise<{ id: Harness; usedPercent?: number } | undefined> {
   if (!installed.length) return undefined
-  if (installed.length === 1) return { id: installed[0] }
   const choices = await Promise.all(installed.map(async (id) => {
     const usage = await readUsage(hostId, id).catch(() => undefined)
     // Claude also reports model-specific limits and an optional extra-spend budget.
