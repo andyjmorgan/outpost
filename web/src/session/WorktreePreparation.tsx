@@ -19,9 +19,27 @@ const elapsed = (ms: number) => {
   return secs < 60 ? secs + 's' : Math.floor(secs / 60) + 'm ' + String(secs % 60).padStart(2, '0') + 's'
 }
 
+/** The setup this page watched, kept after the host drops it so the canvas can fold it to one line. */
+export function useLingeringSetup(p: Preparation | undefined): { setup?: Preparation; ready: boolean } {
+  const [seen, setSeen] = useState<Preparation>()
+  if (p && p !== seen) setSeen(p)
+  if (p) return { setup: p, ready: false }
+  return seen && !halted(seen) ? { setup: seen, ready: true } : { ready: false }
+}
+const halted = (p: Preparation) => p.phase === 'failed' || p.phase === 'cancelled'
+
 type Draft = { text: string; images: string[] | null }
 
-export function WorktreePreparation({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
+export function WorktreePreparation({ setup: p, ready = false, sessionId, hostId, conn, canSteer, machine }: {
+  setup: Preparation; ready?: boolean; sessionId: string; hostId: string; conn?: HostConnection; canSteer: boolean; machine?: string
+}) {
+  if (ready) return <p data-testid="worktree-ready" className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-faint-foreground">
+    <Check className="size-3 shrink-0 text-success" /><span className="shrink-0">Worktree ready</span><code className="min-w-0 truncate text-muted-foreground">{p.branch}</code>
+  </p>
+  return <Setup setup={p} sessionId={sessionId} hostId={hostId} conn={conn} canSteer={canSteer} machine={machine} />
+}
+
+function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
   setup: Preparation; sessionId: string; hostId: string; conn?: HostConnection; canSteer: boolean; machine?: string
 }) {
   const navigate = useNavigate()
@@ -66,7 +84,7 @@ export function WorktreePreparation({ setup: p, sessionId, hostId, conn, canStee
   const active = p.phase === 'finalizing' ? steps.length - 1 : p.phase === 'checkout' ? steps.length - 2 : 0
   const percent = p.total ? Math.floor((p.done ?? 0) * 100 / p.total) : undefined
   const title = p.fetchFailed && !review ? 'Couldn’t fetch ' + upstream : p.phase === 'failed' && !review ? 'Worktree setup failed' : stopped ? 'Worktree draft' : 'Preparing worktree'
-  return <section className="mx-auto w-full max-w-md overflow-y-auto p-4 sm:py-10" aria-label="Worktree setup" data-setup-phase={p.phase}>
+  return <section className="mx-auto w-full max-w-md py-2 sm:py-6" aria-label="Worktree setup" data-setup-phase={p.phase}>
     <div className="space-y-5 rounded-xl border border-border bg-card p-5">
       <header className="flex items-center gap-3"><span className="rounded-lg bg-elevated p-2"><GitBranch className="size-5" /></span><div><h1 className="text-xl font-semibold">{title}</h1><p className="text-sm text-muted-foreground">{machine}</p></div></header>
       {!stopped && <p className="flex justify-between gap-2 border-y border-border py-3 text-sm"><span className="shrink-0 text-muted-foreground">New branch</span><code className="break-all">{p.branch}</code></p>}

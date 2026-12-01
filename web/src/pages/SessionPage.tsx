@@ -14,7 +14,7 @@ import { command, forkName, forkPoints, refusal, SessionView, type Answer, type 
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
-import { WorktreePreparation } from '../session/WorktreePreparation'
+import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
 import { ChangesList, ChangesPanel } from '../session/ChangesPanel'
@@ -205,7 +205,7 @@ export function SessionPage() {
   const home = host.status === 'ready' ? (host.info.host.home ?? '') : ''
   // An image is sent to the machine as soon as it is attached, so sending the message is instant.
   const attach = (files: File[]) => {
-    if (!conn || !home) return
+    if (!conn || !home || session?.preparation) return
     for (const file of files) {
       const a: Attachment = { id: crypto.randomUUID(), name: file.name || 'image', url: URL.createObjectURL(file) }
       setAttachments((list) => [...list, a])
@@ -333,7 +333,8 @@ export function SessionPage() {
     return () => io.disconnect()
   }, [view, snap.hasMore, items.length])
 
-  const working = session?.status === 'running' || session?.status === 'starting'
+  // A session still setting up its worktree reports 'starting', but has no turn to stop or steer yet.
+  const working = !session?.preparation && (session?.status === 'running' || session?.status === 'starting')
   // Whether the message still fits on the one line between the controls. It is measured
   // against that narrow space whichever layout is showing, so the box does not flip back and
   // forth as the text reflows.
@@ -349,7 +350,7 @@ export function SessionPage() {
   }, [draft, stopShown])
   const uploading = attachments.some((a) => !a.path && !a.error)
   const sendable = attachments.filter((a) => a.path)
-  const canSend = canSteer && !!session && !uploading && !sending && (draft.trim() !== '' || sendable.length > 0)
+  const canSend = canSteer && !!session && !session.preparation && !uploading && !sending && (draft.trim() !== '' || sendable.length > 0)
   // The message and its images stay in the box until the machine has taken them. If it does not,
   // they are still there to send again, and sending the same again reuses the same ids.
   const submit = async () => {
@@ -391,8 +392,10 @@ export function SessionPage() {
   const usage = useMemo(() => lastContext(sessionId, ctxUsed !== undefined && ctxWindow !== undefined ? { used: ctxUsed, window: ctxWindow } : null), [sessionId, ctxUsed, ctxWindow])
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
   const tasks = session?.backgroundTasks ?? []
+  const setup = useLingeringSetup(session?.preparation)
 
-  if (session?.preparation) return <WorktreePreparation key={session.preparation.attempt} setup={session.preparation} sessionId={sessionId} hostId={hostId} conn={conn} canSteer={canSteer} machine={host.status === 'ready' ? host.info.host.hostname : undefined} />
+  // Until the worktree exists there is nothing to message, browse or diff: the setup card holds the canvas.
+  const preparing = !!session?.preparation
 
   const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:max-w-none md:px-8'
   const sideAgents = items.filter((i) => i.type === 'subagent')
@@ -440,7 +443,7 @@ export function SessionPage() {
             )}
           </div>
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
-          {session && (
+          {session && !preparing && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="iconSm" className="-mr-1.5 shrink-0" aria-label="Session menu">
@@ -515,8 +518,9 @@ export function SessionPage() {
               </Button>
             </div>
           )}
-          {snap.phase === 'loading' && online && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
-          {snap.phase === 'live' && items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
+          {setup.setup && <WorktreePreparation key={setup.setup.attempt} setup={setup.setup} ready={setup.ready} sessionId={sessionId} hostId={hostId} conn={conn} canSteer={canSteer} machine={host.status === 'ready' ? host.info.host.hostname : undefined} />}
+          {snap.phase === 'loading' && online && !preparing && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
+          {snap.phase === 'live' && items.length === 0 && !setup.setup && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
           {session?.forkedFrom && snap.phase === 'live' && !snap.hasMore && (
             <p data-testid="forked-from" className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-faint-foreground">
               <GitFork className="size-3 shrink-0" />
@@ -623,9 +627,9 @@ export function SessionPage() {
             <textarea
               rows={1}
               value={draft}
-              disabled={!canSteer || !session}
+              disabled={!canSteer || !session || preparing}
               readOnly={sending}
-              placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
+              placeholder={!online ? 'Waiting for the machine…' : preparing ? 'Setting up the worktree…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
               onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
@@ -643,10 +647,10 @@ export function SessionPage() {
             />
             <div className="contents">
               <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => (attach(imagesIn(e.target.files)), (e.target.value = ''))} />
-              <Button variant="ghost" size="iconSm" className="order-1" aria-label="Attach an image" title="Attach an image" disabled={!canSteer || !session} onClick={() => picker.current?.click()}>
+              <Button variant="ghost" size="iconSm" className="order-1" aria-label="Attach an image" title="Attach an image" disabled={!canSteer || !session || preparing} onClick={() => picker.current?.click()}>
                 <Plus />
               </Button>
-              {!session?.agent && <Button variant="ghost" size="iconSm" className="order-1" aria-label="Session settings" title="Model, reasoning and permissions" disabled={!canSteer || !session} onClick={() => setSettings(true)}>
+              {!session?.agent && <Button variant="ghost" size="iconSm" className="order-1" aria-label="Session settings" title="Model, reasoning and permissions" disabled={!canSteer || !session || preparing} onClick={() => setSettings(true)}>
                 <Settings />
               </Button>}
               {open && <span className="order-3 flex-1" />}
@@ -663,7 +667,7 @@ export function SessionPage() {
         </div>
       </form>
     </div>
-      {session && (
+      {session && !preparing && (
         <SidePane
           pane={side}
           active={wide}
