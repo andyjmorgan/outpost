@@ -19,8 +19,11 @@ type Adapter interface {
 
 // Capabilities are what a harness can do that the service has to decide around.
 type Capabilities struct {
-	Steer    bool // a message can be delivered into a running turn
-	External bool // other clients can drive the same native session
+	Steer bool // a message can be delivered into a running turn
+	// QueueFirst: a message sent with delivery 'auto' during a turn waits for it to end, and is
+	// steered in only when asked (delivery 'steer', or sending a queued message now).
+	QueueFirst bool
+	External   bool // other clients can drive the same native session
 	// EffortAtStart: the reasoning effort is fixed when the process starts, so a change to it
 	// means starting the process again (and resuming the conversation) before the next turn.
 	EffortAtStart bool
@@ -51,6 +54,10 @@ type TurnInput struct {
 	MessageID string
 	Text      string
 	Images    []string // paths on this machine
+	// TurnsEnded (for Steer) is how many turns the service had seen this runtime end when it
+	// chose the turn to steer into. A harness that has ended more since refuses the steer as
+	// one that missed its turn, rather than put it into a turn the service does not yet know.
+	TurnsEnded int
 }
 
 type Answer struct {
@@ -108,6 +115,9 @@ type AdapterEvent struct {
 	Status  string // completed | interrupted | failed
 	Failure *Failure
 	Usage   *Usage
+	// Steered (EventTurnEnded) names messages steered into the turn that it ended without
+	// taking in. The harness answers them next, in a turn of their own that it starts itself.
+	Steered []string
 }
 
 // ItemUpdate is an item as the harness now has it. Key is the harness's own id for it: the same

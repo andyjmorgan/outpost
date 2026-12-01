@@ -65,6 +65,7 @@ type live struct {
 	keys    map[string]string // harness item key -> item id
 	effort  string            // the reasoning effort the open runtime was started with
 	effects *queue            // carried out one at a time, in order
+	ended   int               // turn ends seen from rt (TurnInput.TurnsEnded)
 }
 
 // queue carries out one session's effects one at a time, in order. Adding to it never blocks:
@@ -274,6 +275,19 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			return 0, errf("invalid", "a message needs text or an image")
 		}
 		after, err = s.planSend(ctx, l, sess, &w, TurnInput{MessageID: a.MessageID, Text: a.Text, Images: a.Images}, a.Delivery)
+	case "message.send_now", "message.remove":
+		var a struct {
+			MessageID string `json:"messageId"`
+		}
+		_ = json.Unmarshal(cmd.Args, &a)
+		if cmd.Op == "message.send_now" {
+			after, err = s.planSendNow(ctx, l, sess, &w, a.MessageID)
+			break
+		}
+		var turn *Turn
+		if _, turn, err = s.queuedMessage(ctx, sess, a.MessageID); err == nil {
+			w.Changes = append(w.Changes, TurnRemoved{SessionID: sess.ID, TurnID: turn.ID}, touch(sess))
+		}
 	case "turn.interrupt":
 		if sess.ActiveTurnID == nil || l.rt == nil {
 			return 0, errf("conflict", "nothing is running in this session")
@@ -558,16 +572,10 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	}
 	if isActive(sess.Status) && sess.ActiveTurnID != nil {
 		caps := s.adapters[sess.Harness].Capabilities()
-		if caps.Steer && delivery != "queue" && sess.Status == StatusRunning && l.rt != nil {
-			rt := l.rt
+		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
+		if steer && s.canSteer(l, sess) {
 			w.Changes = append(w.Changes, message(*sess.ActiveTurnID, "steer"), touch(sess))
-			return []func(){s.effect(w, sess.ID, "turn.steer", func() error {
-				err := rt.Steer(in)
-				if err != nil {
-					err = s.steerFailed(sess.ID, in, err)
-				}
-				return err
-			})}, nil
+			return []func(){s.steerEffect(w, l, sess, in)}, nil
 		}
 		// Behind the running turn: started when that one ends.
 		l.turnOrd++
@@ -595,6 +603,113 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnStarting, Trigger: "user", StartedAt: now}
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 	w.Changes = append(w.Changes, turn, message(turn.ID, "start"), touch(sess))
+	return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
+}
+
+// canSteer: a message can go into the turn running now.
+func (s *Service) canSteer(l *live, sess *Session) bool {
+	return s.adapters[sess.Harness].Capabilities().Steer && sess.Status == StatusRunning && sess.ActiveTurnID != nil && l.rt != nil
+}
+
+// steerEffect hands a message to the running turn once the write is committed.
+func (s *Service) steerEffect(w *Write, l *live, sess *Session, in TurnInput) func() {
+	rt := l.rt
+	in.TurnsEnded = l.ended
+	return s.effect(w, sess.ID, "turn.steer", func() error {
+		err := rt.Steer(in)
+		if err != nil {
+			err = s.steerFailed(sess.ID, in, err)
+		}
+		return err
+	})
+}
+
+// missedSteers makes the turn the harness is about to run for messages steered into one that
+// ended without them, and moves those messages into it.
+func (s *Service) missedSteers(ctx context.Context, l *live, sess *Session, w *Write, ids []string, now time.Time) error {
+	// It runs before anything queued, so it takes the place of the first queued turn and they
+	// each move one along: turns stay in the order they run.
+	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
+	if err != nil {
+		return err
+	}
+	l.turnOrd++
+	ord := l.turnOrd
+	if len(queued) > 0 {
+		ord = queued[0].Ordinal
+		for _, q := range queued {
+			q.Ordinal++
+			w.Changes = append(w.Changes, q)
+		}
+	}
+	turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: ord, Status: TurnStarting, Trigger: "steer", StartedAt: now}
+	w.Changes = append(w.Changes, turn)
+	for _, id := range ids {
+		item, err := s.store.Item(ctx, id)
+		if err != nil || item == nil || item.SessionID != sess.ID {
+			continue
+		}
+		l.itemOrd++
+		item.TurnID, item.Ordinal = turn.ID, l.itemOrd
+		w.Changes = append(w.Changes, item)
+	}
+	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
+	w.Changes = append(w.Changes, touch(sess))
+	return nil
+}
+
+// queuedMessage is a message still waiting in its own queued turn, and that turn.
+func (s *Service) queuedMessage(ctx context.Context, sess *Session, id string) (*Item, *Turn, error) {
+	item, err := s.store.Item(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if item == nil || item.SessionID != sess.ID || item.Type != "user_message" {
+		return nil, nil, errf("not_found", "no such message in this session")
+	}
+	turn, err := s.store.Turn(ctx, item.TurnID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if turn == nil || turn.Status != TurnQueued {
+		return nil, nil, errf("conflict", "this message is no longer waiting: it has already been sent")
+	}
+	return item, turn, nil
+}
+
+// planSendNow sends a queued message at once: into the running turn, or, with nothing running,
+// as the next turn, ahead of anything else still waiting.
+func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Write, id string) ([]func(), error) {
+	item, turn, err := s.queuedMessage(ctx, sess, id)
+	if err != nil {
+		return nil, err
+	}
+	in, err := s.turnInput(ctx, turn)
+	if err != nil {
+		return nil, err
+	}
+	if empty(in) {
+		return nil, errf("conflict", "this message has nothing left to send")
+	}
+	now := time.Now().UTC()
+	if s.canSteer(l, sess) {
+		var b map[string]any
+		if json.Unmarshal(item.Body, &b) != nil || b == nil {
+			b = map[string]any{}
+		}
+		b["intent"] = "steer"
+		// It joins the running turn where it lands now, after what that turn has said so far.
+		l.itemOrd++
+		item.TurnID, item.Ordinal, item.StartedAt, item.EndedAt, item.Body = *sess.ActiveTurnID, l.itemOrd, now, &now, body(b)
+		w.Changes = append(w.Changes, TurnRemoved{SessionID: sess.ID, TurnID: turn.ID}, item, touch(sess))
+		return []func(){s.steerEffect(w, l, sess, in)}, nil
+	}
+	if isActive(sess.Status) || sess.ActiveTurnID != nil {
+		return nil, errf("conflict", "the running turn cannot take a message right now; this one goes when it ends")
+	}
+	turn.Status, turn.StartedAt = TurnStarting, now
+	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
+	w.Changes = append(w.Changes, turn, touch(sess))
 	return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
 }
 
@@ -766,7 +881,7 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	if err != nil {
 		return nil, err
 	}
-	l.rt, l.effort = rt, effort
+	l.rt, l.effort, l.ended = rt, effort, 0
 	if err := s.noteDrift(ctx, l, sess); err != nil {
 		s.Logf("session %s: %v", sessionID, err)
 	}
@@ -1105,6 +1220,9 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 
 	case EventTurnEnded, EventExit:
 		exited := ev.Kind == EventExit
+		if !exited {
+			l.ended++
+		}
 		if exited {
 			l.rt = nil
 			sess.BackgroundTasks = []BackgroundTask{}
@@ -1123,6 +1241,14 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		status := pick(ev.Status, TurnInterrupted)
 		if err := s.settle(ctx, sess, &w, status, ev.Failure, ev.Usage, exited); err != nil {
 			return err
+		}
+		if !exited && len(ev.Steered) > 0 {
+			// Messages steered in too late: the harness answers them next, by itself, so they
+			// get the turn that is coming, and the queue waits behind it.
+			if err := s.missedSteers(ctx, l, sess, &w, ev.Steered, now); err != nil {
+				return err
+			}
+			break
 		}
 		// A message that was waiting behind this turn goes next, however the turn ended: left
 		// queued with nothing running, it would never be sent, and the next message would go

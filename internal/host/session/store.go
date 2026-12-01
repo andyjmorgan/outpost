@@ -87,7 +87,8 @@ type Finished struct {
 }
 
 // Write is one transaction. Changes holds *Session, *Turn, *Item, *Request (upserts, in the
-// order their events should appear) and Removed (a session deleted). Copies holds turns, items
+// order their events should appear), Removed (a session deleted) and TurnRemoved (a queued turn
+// taken back). Copies holds turns, items
 // and requests written without an event each: history copied into a session nobody is following
 // yet, which a client reads as a snapshot.
 type Write struct {
@@ -105,6 +106,10 @@ type Write struct {
 
 // Removed deletes a session and everything in it.
 type Removed struct{ SessionID string }
+
+// TurnRemoved deletes a turn and its items: a queued message taken back, or moved into the
+// running turn (its item is written again after this, under that turn).
+type TurnRemoved struct{ SessionID, TurnID string }
 
 // ErrDuplicateCommand: the command id already has a receipt.
 var ErrDuplicateCommand = errors.New("command already recorded")
@@ -197,7 +202,7 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 		typ, sessionID = EventTurnUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
 		_, err = tx.ExecContext(ctx, `INSERT INTO turns (id, session_id, ordinal, status, payload) VALUES (?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.Ordinal, v.Status, payload)
+			ON CONFLICT(id) DO UPDATE SET ordinal=excluded.ordinal, status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.Ordinal, v.Status, payload)
 	case *Item:
 		typ, sessionID = EventItemUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
@@ -220,6 +225,13 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 			}
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, v.SessionID)
+	case TurnRemoved:
+		typ, sessionID = EventTurnRemoved, v.SessionID
+		payload, _ = json.Marshal(map[string]string{"id": v.TurnID, "sessionId": v.SessionID})
+		if _, err = tx.ExecContext(ctx, `DELETE FROM items WHERE session_id = ? AND turn_id = ?`, v.SessionID, v.TurnID); err != nil {
+			return
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM turns WHERE session_id = ? AND id = ?`, v.SessionID, v.TurnID)
 	default:
 		err = fmt.Errorf("session store: cannot write %T", c)
 	}

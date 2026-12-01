@@ -43,14 +43,23 @@ type Translator struct {
 	// after a stop, is abandoned: its result may still come, and must not end a later turn.
 	prompts   []string
 	abandoned map[string]bool
-	turnSeq   int        // names the turns the CLI starts by itself, which have no prompt
-	rejected  *time.Time // when a limit the CLI said it hit this turn resets
-	strays    []session.AdapterEvent
-	unknowns  map[string]int
+	// steers are messages sent into the running turn (priority "next") that the CLI has not
+	// echoed yet. The CLI echoes one as it takes it into the turn. Any still waiting when the
+	// turn's result comes are answered together in one more turn, with a result of its own: it
+	// is the next prompt, ahead of anything sent since.
+	steers   []steer
+	stopNext bool       // the stopped turn's left-over steers are answered next: stop that turn too
+	ended    int        // turn ends reported (EventTurnEnded), for TurnInput.TurnsEnded
+	turnSeq  int        // names the turns the CLI starts by itself, which have no prompt
+	rejected *time.Time // when a limit the CLI said it hit this turn resets
+	strays   []session.AdapterEvent
+	unknowns map[string]int
 	// The compaction under way: its item's key, from the status that started it until the
 	// boundary that ends it.
 	compacting string
 }
+
+type steer struct{ uuid, messageID string }
 
 type message struct {
 	blocks []*block
@@ -83,6 +92,8 @@ type Result struct {
 	Replies []any
 	// Control is set when the line answered one of our control requests.
 	Control *ControlResponse
+	// Interrupt asks for the CLI's turn to be stopped.
+	Interrupt bool
 }
 
 // ControlResponse is the CLI's answer to a control request we sent.
@@ -102,6 +113,7 @@ func (t *Translator) InTurn() bool { return t.inTurn }
 
 // EndTurn ends the turn from our side: the CLI was interrupted and said nothing more.
 func (t *Translator) EndTurn(status string) session.AdapterEvent {
+	t.ended++
 	t.inTurn, t.interrupting, t.rejected, t.compacting = false, false, nil, ""
 	t.messages = map[string]*message{}
 	t.requests = map[string]*request{}
@@ -115,6 +127,41 @@ func (t *Translator) Interrupting() { t.interrupting = true }
 
 // Prompted notes a prompt written to the CLI, by the uuid it was sent with.
 func (t *Translator) Prompted(uuid string) { t.prompts = append(t.prompts, uuid) }
+
+// Ended is how many turn ends this translator has reported.
+func (t *Translator) Ended() int { return t.ended }
+
+// Steered notes a message written into the running turn: the uuid it was sent with, and the
+// message's own id.
+func (t *Translator) Steered(uuid, messageID string) {
+	t.steers = append(t.steers, steer{uuid: uuid, messageID: messageID})
+}
+
+// missedSteers: a turn has ended with steers the CLI has not taken in. It answers them in one
+// more turn, next, which becomes the oldest prompt. They stay noted until echoed (or the
+// process ends): any still unechoed when that turn ends were left for yet another. It returns
+// their message ids, for the service.
+func (t *Translator) missedSteers(abandoned bool) []string {
+	if len(t.steers) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(t.steers))
+	for _, st := range t.steers {
+		ids = append(ids, st.messageID)
+	}
+	next := "steers:" + t.steers[0].uuid
+	t.prompts = append([]string{next}, t.prompts...)
+	if abandoned {
+		// The user stopped the turn these were sent into. Their turn is stopped too once it
+		// starts; until then it is not this session's to show.
+		if t.abandoned == nil {
+			t.abandoned = map[string]bool{}
+		}
+		t.abandoned[next] = true
+		t.stopNext = true
+	}
+	return ids
+}
 
 // Current names the turn in progress: the oldest prompt not yet ended and not abandoned, or a
 // turn the CLI started by itself. "" when nothing is running.
@@ -428,6 +475,17 @@ func (t *Translator) Line(raw []byte) (res Result) {
 
 	case "user":
 		if l.IsReplay {
+			for i, st := range t.steers {
+				if st.uuid == l.UUID {
+					t.steers = append(t.steers[:i:i], t.steers[i+1:]...) // taken into the turn
+					if t.stopNext && t.draining() {
+						// The stopped turn's steers have started a turn of their own: stop it.
+						t.stopNext = false
+						res.Interrupt = true
+					}
+					break
+				}
+			}
 			t.echoed(l.UUID) // our own prompt, echoed as the CLI takes it up
 			break
 		}
@@ -496,6 +554,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				// The result of a turn already ended here. It ends nothing now.
 				delete(t.abandoned, head)
 				t.messages = map[string]*message{}
+				t.missedSteers(true)
 				break
 			}
 		}
@@ -524,11 +583,18 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				}
 			}
 		}
+		stopped := t.interrupting
 		t.inTurn, t.interrupting, t.rejected = false, false, nil
 		t.messages = map[string]*message{}
 		for id := range t.requests {
 			delete(t.requests, id)
 		}
+		if stopped {
+			t.missedSteers(true) // the user stopped the turn they were for: they are stopped too
+		} else {
+			e.Steered = t.missedSteers(false)
+		}
+		t.ended++
 		emit(e)
 
 	default:

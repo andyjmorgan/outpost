@@ -401,6 +401,36 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('the pinned request is answered from where it is pinned', (await lastRequest()).includes('Denied'), await lastRequest())
 
+    // A message sent while a turn runs waits in the queue, with a menu to send it now (into the
+    // running turn) or take it back.
+    const box = page.locator('form textarea').last()
+    await box.fill('hang')
+    await page.keyboard.press('Enter')
+    await page.locator('[data-session-status="running"]').waitFor()
+    for (const text of ['steer me in', 'take me back']) {
+      await box.fill(text)
+      await page.keyboard.press('Enter')
+    }
+    const bubble = (text) => page.locator('[data-shape="user_message"]', { hasText: text })
+    const more = (text) => bubble(text).getByRole('button', { name: 'Queued message actions' })
+    await more('take me back').waitFor()
+    ok('a queued message has a menu, and a sent one does not', (await more('steer me in').count()) === 1 && (await page.getByRole('button', { name: 'Queued message actions' }).count()) === 2)
+    await more('take me back').click()
+    await page.waitForTimeout(200)
+    if (shots) await shot('5i-queued-menu')
+    ok('the menu offers send now and remove, nothing else', (await page.getByRole('menuitem').allInnerTexts()).join('|') === 'Send now|Remove', (await page.getByRole('menuitem').allInnerTexts()).join('|'))
+    await page.keyboard.press('Escape')
+    await more('steer me in').click()
+    await page.getByRole('menuitem', { name: 'Send now' }).click()
+    await bubble('steer me in').getByText('Sent while working').waitFor()
+    ok('send now puts it into the running turn', (await more('steer me in').count()) === 0)
+    await more('take me back').click()
+    await page.getByRole('menuitem', { name: 'Remove' }).click()
+    await bubble('take me back').waitFor({ state: 'detached' })
+    ok('remove takes it back', (await page.getByRole('button', { name: 'Queued message actions' }).count()) === 0)
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await page.locator('[data-session-status="idle"]').waitFor({ timeout: 15000 })
+
     // Another session needs you while you are elsewhere: a toast as it happens, and a strip at
     // the top of every page until it is answered, which opens it.
     const waitingUrl = page.url()

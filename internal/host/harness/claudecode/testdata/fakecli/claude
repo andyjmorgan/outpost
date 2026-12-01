@@ -4,7 +4,8 @@ argv and environment, answers control requests, and for each prompt streams a re
 a command, and finishes the turn according to the answer. A prompt of "hang" never finishes, and
 an interrupt is answered and then ignored, as the real CLI has been seen to do. "stoppable" ends
 with an error result as soon as it is interrupted; "slowstop" does too, but only after a while,
-and reads nothing meanwhile (the real CLI takes prompts one at a time). "die" exits mid-turn."""
+and reads nothing meanwhile (the real CLI takes prompts one at a time). "die" exits mid-turn. A prompt
+with priority "next" during a turn is a steer: echoed, and taken into that turn."""
 import json, os, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
@@ -68,6 +69,10 @@ for line in sys.stdin:
         out({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': m['request_id'], 'response': body}})
     elif t == 'user':
         text = m['message']['content'] if isinstance(m['message']['content'], str) else m['message']['content'][0]['text']
+        if m.get('priority') == 'next' and current is not None:
+            # A steer: taken into the turn under way, echoed, and no turn of its own.
+            out({'type': 'user', 'isReplay': True, 'uuid': m['uuid'], 'message': m['message']})
+            continue
         current = text
         out({'type': 'system', 'subtype': 'init', 'session_id': sid, 'model': 'm-1'})
         out({'type': 'user', 'isReplay': True, 'uuid': m['uuid'], 'message': m['message']})

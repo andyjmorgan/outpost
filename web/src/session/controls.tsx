@@ -22,6 +22,7 @@ import {
   ListChecks,
   LoaderCircle,
   MessageCircleQuestion,
+  MoreHorizontal,
   Scissors,
   ShieldQuestion,
   SquareTerminal,
@@ -30,6 +31,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { cn } from '../lib'
 import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
@@ -52,6 +54,10 @@ export interface Ctx {
   fork?: (item: Item) => (() => void) | undefined
   /** The request held above the composer; where it was asked, it is only marked. */
   pinned?: string
+  /** Whether a message is still waiting in a queued turn of its own. */
+  queued?: (item: Item) => boolean
+  /** Sends a queued message now (into the running turn), or takes it back. */
+  onQueued?: (messageId: string, op: 'message.send_now' | 'message.remove') => void
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2))
@@ -226,7 +232,22 @@ function clockOf(at: string) {
 }
 
 /** Under a message: when it was said, and buttons to copy it and to fork from it. Faint until wanted. */
-function MessageMeta({ text, at, note, end = false, onFork }: { text: string; at?: string | null; note?: string; end?: boolean; onFork?: () => void }) {
+function MessageMeta({
+  text,
+  at,
+  note,
+  end = false,
+  onFork,
+  queued,
+}: {
+  text: string
+  at?: string | null
+  note?: string
+  end?: boolean
+  onFork?: () => void
+  /** A message still waiting: what can be done with it before it goes. */
+  queued?: { sendNow: () => void; remove: () => void }
+}) {
   const [copied, setCopied] = useState(false)
   const when = at ? clockOf(at) : null
   const copy = () =>
@@ -237,21 +258,39 @@ function MessageMeta({ text, at, note, end = false, onFork }: { text: string; at
       },
       () => {},
     )
+  const button = '-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground'
   return (
     <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
       {note && <span>{note}</span>}
-      <button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className="-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground">
-        {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-      </button>
-      {onFork && (
-        <button type="button" onClick={onFork} aria-label="Fork from here" title="Fork" className="-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground">
-          <GitFork className="size-3" />
-        </button>
+      {queued && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="Queued message actions" title="More" className={cn(button, 'mr-2')}>
+              <MoreHorizontal className="size-3" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-0 text-xs">
+            <DropdownMenuItem className="py-1 text-xs" onSelect={queued.sendNow}>
+              Send now
+            </DropdownMenuItem>
+            <DropdownMenuItem className="py-1 text-xs text-muted-foreground" onSelect={queued.remove}>
+              Remove
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {when && (
         <time dateTime={at!} title={when.full} className="font-mono">
           {when.short}
         </time>
+      )}
+      <button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className={button}>
+        {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+      </button>
+      {onFork && (
+        <button type="button" onClick={onFork} aria-label="Fork from here" title="Fork" className={button}>
+          <GitFork className="size-3" />
+        </button>
       )}
     </div>
   )
@@ -373,6 +412,8 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
     }
     case 'assistant_message':
       return !a.ctx.fork?.(a.item) === !b.ctx.fork?.(b.item)
+    case 'user_message':
+      return a.ctx.onQueued === b.ctx.onQueued && !a.ctx.queued?.(a.item) === !b.ctx.queued?.(b.item)
     case 'subagent':
       // Its own steps are drawn inside it, from ctx.
       return false
@@ -395,7 +436,17 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
               ))}
             </div>
           )}
-          <MessageMeta text={str(b.text)} at={item.startedAt} note={b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : undefined} end />
+          <MessageMeta
+            text={str(b.text)}
+            at={item.startedAt}
+            note={b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : undefined}
+            queued={
+              ctx.canSteer && ctx.onQueued && ctx.queued?.(item)
+                ? { sendNow: () => ctx.onQueued?.(item.id, 'message.send_now'), remove: () => ctx.onQueued?.(item.id, 'message.remove') }
+                : undefined
+            }
+            end
+          />
         </div>
       )
     case 'assistant_message':

@@ -145,7 +145,7 @@ One durable log on the host, one global sequence. Events are **whole-entity upse
 
 ```ts
 Event { seq: number, at: string, commandId: string | null,
-        type: 'session.updated' | 'session.removed' | 'turn.updated'
+        type: 'session.updated' | 'session.removed' | 'turn.updated' | 'turn.removed'
             | 'item.updated' | 'request.updated',
         sessionId: string, entity: Session | Turn | Item | Request }
 ```
@@ -207,6 +207,8 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, git?
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
   | 'turn.send'       { messageId, text, images?, delivery: 'auto' | 'steer' | 'queue' }
   | 'turn.interrupt'
+  | 'message.send_now' { messageId }   // a queued message: into the running turn, or next if none runs
+  | 'message.remove'   { messageId }   // a queued message, taken back with its turn
   | 'request.answer'  { requestId, decision?, answers?, feedback?, via? }  // via: the service answering for the person; recorded as resolution.by 'delegate'
   | 'task.stop'       { taskId }
 ```
@@ -218,6 +220,17 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, git?
 - A reconnect never replays a mutation by itself. Retrying is the caller's job, and idempotency makes
   it safe (T3).
 - `delivery: 'auto'` is resolved by the host from what the harness can do: steer if it can, else queue.
+  Claude Code can steer but queues first (`QueueFirst`): a message during a turn waits, and is
+  steered in only when asked for (`delivery: 'steer'`, or `message.send_now`). Claude has no
+  atomic "only if still running": steers it has not taken in when the turn ends are answered
+  together in one more turn it starts itself. The adapter reports them on the turn's end, and the
+  service gives them that turn (`trigger: 'steer'`); queued messages wait behind it.
+- `message.send_now` and `message.remove` act only on a message still waiting in a queued turn of
+  its own (`conflict` once it has gone). Send now steers it into the running turn (the queued turn is
+  removed, `turn.removed`, and the message moves into the running one with `intent: 'steer'`), or,
+  with nothing running, starts it ahead of anything else waiting. A turn that is starting or waiting
+  on an answer cannot take it (`conflict`); it goes when that turn ends. Remove deletes the turn and
+  its message (`turn.removed { id, sessionId }`).
 - A steer that reaches the harness after its turn ended is not lost: the message moves to a turn of
   its own (`intent: 'queued'`), which starts once nothing else is running. Any other steer failure
   marks the message `failed` and adds a notice saying why.
@@ -353,7 +366,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 - Frames Desktop's capture shows that Fabric did not use: `system/session_state_changed`
   (`running` / `idle`), `system/session_title_changed`, `system/post_turn_summary` (`needs_action`),
   `command_lifecycle {command_uuid, state}` per prompt, a `user` message with `priority: "next"`
-  (queue-jump, the candidate for steering), and the control requests `rename_session`,
+  (queue-jump, used for steering: the CLI reads it at its next step, inside the same turn, and ends
+  the turn with one result), and the control requests `rename_session`,
   `apply_flag_settings`, `mcp_status` and `list_permission_rules`.
 - A Claude process has one attached client. Outpost runs its own processes and never joins a session
   that is live in a terminal or in Claude Desktop (a second writer silently corrupts the first).

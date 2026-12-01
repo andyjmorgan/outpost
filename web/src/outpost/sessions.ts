@@ -128,7 +128,7 @@ export interface Usage {
 
 export interface SessionEvent {
   seq: number
-  type: 'session.updated' | 'session.removed' | 'turn.updated' | 'item.updated' | 'request.updated'
+  type: 'session.updated' | 'session.removed' | 'turn.updated' | 'turn.removed' | 'item.updated' | 'request.updated'
   sessionId: string
   entity: any
 }
@@ -289,6 +289,9 @@ export class SessionView {
   // Held in order between updates. Undefined means it has to be sorted again; owned means it
   // has not been handed out yet, so it can be changed in place.
   private orderedItems?: Item[]
+  // Turns removed since the last snapshot: a page of history read before a removal must not
+  // bring them back.
+  private removedTurns = new Set<string>()
   private owned = false
   // The oldest ordinal of the unbroken run of items read from the newest end. A live update to
   // something older (a request answered long ago) lands below it and is held, not shown, so it
@@ -372,6 +375,7 @@ export class SessionView {
         this.orderedItems = undefined
         this.windowStart = lowest(s.items)
         this.turns = new Map(s.turns.map((t) => [t.id, t]))
+        this.removedTurns = new Set()
         this.requests = new Map(s.requests.map((r) => [r.id, r]))
         this.seq = s.seq
         this.hasMore = s.hasMore
@@ -405,6 +409,18 @@ export class SessionView {
       case 'turn.updated':
         this.turns = new Map(this.turns).set(e.entity.id, e.entity)
         break
+      case 'turn.removed': {
+        // A queued message taken back, or moved into the running turn (its item follows).
+        const id: string = e.entity.id
+        this.removedTurns.add(id)
+        const turns = new Map(this.turns)
+        turns.delete(id)
+        this.turns = turns
+        let gone = false
+        for (const [key, item] of this.items) if (item.turnId === id) gone = this.items.delete(key) || gone
+        if (gone) this.orderedItems = undefined
+        break
+      }
       case 'item.updated':
         this.place(e.entity)
         break
@@ -452,12 +468,12 @@ export class SessionView {
       // A snapshot arrived while this was on its way: the page belongs to the history it replaced.
       if (generation !== this.generation) return
       for (const i of page.items) {
-        if (this.items.has(i.id)) continue
+        if (this.items.has(i.id) || this.removedTurns.has(i.turnId ?? '')) continue
         this.items.set(i.id, i)
         this.orderedItems = undefined
       }
       const turns = new Map(this.turns)
-      for (const t of page.turns) if (!turns.has(t.id)) turns.set(t.id, t)
+      for (const t of page.turns) if (!turns.has(t.id) && !this.removedTurns.has(t.id)) turns.set(t.id, t)
       const requests = new Map(this.requests)
       for (const r of page.requests) if (!requests.has(r.id)) requests.set(r.id, r)
       this.turns = turns
