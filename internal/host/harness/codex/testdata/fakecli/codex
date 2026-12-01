@@ -3,7 +3,7 @@
 asked, and for each prompt streams a reply, asks to run a command, and finishes the turn
 according to the answer. The command is `ls`, unless the prompt starts with "$ ": the rest is run
 for real, in the thread's folder. A prompt of "hang" never finishes until it is interrupted; "die" ends
-the process in the middle of the turn.
+the process in the middle of the turn. A prompt starting "form" asks for an MCP form instead.
 
 FAKE_CODEX_FLOOD=n says n things before answering thread/start. FAKE_CODEX_EXIT_AFTER_OPEN exits
 right after answering it. FAKE_CODEX_SLOW_START waits before answering turn/start and again
@@ -25,7 +25,7 @@ def note(method, params=None, **more):
     out({'method': method, 'params': params or more})
 
 id_prefix = ''
-thread, turn, n, pending, shell = 'thr-1', None, 0, None, 'ls'
+thread, turn, n, pending, shell, form = 'thr-1', None, 0, None, 'ls', None
 for line in sys.stdin:
     if not line.strip():
         continue
@@ -111,7 +111,18 @@ for line in sys.stdin:
             continue
         if text == 'die':
             sys.stderr.write('codex: lost its footing\n'); sys.exit(3)
-        shell = text[2:] if text.startswith('$ ') else 'ls'
+        if text.startswith('form'):
+            # A tool server asks for a form; the turn ends once it is answered.
+            form = 500 + n
+            out({'id': form, 'method': 'mcpServer/elicitation/request', 'params': {'threadId': thread, 'turnId': turn, 'serverName': 'Deployer', 'mode': 'form',
+                'message': 'Deployer needs a few details before it rolls out.', 'requestedSchema': {'type': 'object', 'required': ['environment', 'replicas'], 'properties': {
+                    'environment': {'type': 'string', 'title': 'Environment', 'description': 'Which environment should this deploy to?', 'enum': ['staging', 'production'], 'enumNames': ['Staging', 'Production']},
+                    'replicas': {'type': 'integer', 'description': 'How many replicas?', 'default': 2},
+                    'notify': {'type': 'boolean', 'title': 'Notify the channel', 'default': True},
+                    'regions': {'type': 'array', 'description': 'Which regions?', 'items': {'type': 'string', 'enum': ['eu-west', 'us-east']}},
+                    'note': {'type': 'string', 'title': 'Release note'}}}}})
+            continue
+        shell =text[2:] if text.startswith('$ ') else 'ls'
         wrapped = '/bin/bash -lc ' + shlex.quote(shell)
         note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c' + key, 'command': wrapped, 'commandActions': [{'type': 'unknown', 'command': shell}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
         pending = 100 + n
@@ -129,6 +140,11 @@ for line in sys.stdin:
         out({'id': m['id'], 'result': {}})
         note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'interrupted', 'error': None})
         turn = None
+    elif method is None and form is not None and m.get('id') == form:
+        # The reply is in the log; the turn just ends.
+        note('serverRequest/resolved', threadId=thread, requestId=form)
+        note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed', 'error': None})
+        form, turn = None, None
     elif method is None and m.get('id') == pending:
         decision = m['result']['decision']
         ok = decision in ('accept', 'acceptForSession')

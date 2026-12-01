@@ -462,6 +462,57 @@ func TestAnMCPForm(t *testing.T) {
 	}
 }
 
+// A form's questions say which fields may be left out, what each starts as and which must be a
+// number, so a client can fill it in as the tool server asked; the defaults it shows are sent
+// back as the values they stand for.
+func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
+	tr := NewTranslator()
+	res := tr.Frame([]byte(`{"id":7,"method":"mcpServer/elicitation/request","params":{"serverName":"Deployer","threadId":"t","mode":"form","message":"Roll out",
+		"requestedSchema":{"type":"object","required":["environment","replicas"],"properties":{
+			"environment":{"type":"string","enum":["staging","production"],"enumNames":["Staging","Production"],"default":"production"},
+			"replicas":{"type":"integer","description":"How many replicas?","default":2},
+			"notify":{"type":"boolean","default":true},
+			"regions":{"type":"array","items":{"type":"string","enum":["eu-west","us-east"]},"default":["us-east","nowhere"]},
+			"weight":{"type":"number"},
+			"tier":{"type":"string","oneOf":[{"const":"c1","title":"Small"},{"const":"c2","title":"Large"}],"default":"c9"},
+			"note":{"type":"string","default":"first cut"}}}}}`))
+	q := res.Events[0].Request
+	got := map[string]session.Question{}
+	var order []string
+	for _, x := range q.Questions {
+		got[x.ID] = x
+		order = append(order, x.ID)
+	}
+	if strings.Join(order, ",") != "environment,replicas,note,notify,regions,tier,weight" {
+		t.Fatalf("the order: %v", order)
+	}
+	for id, want := range map[string]struct {
+		optional bool
+		def      string
+		input    string
+	}{
+		"environment": {false, "Production", ""},
+		"replicas":    {false, "2", "integer"},
+		"notify":      {true, "Yes", ""},
+		"regions":     {true, "us-east", ""},
+		"weight":      {true, "", "number"},
+		"tier":        {true, "", ""}, // a default that is none of its choices is dropped
+		"note":        {true, "first cut", ""},
+	} {
+		x := got[id]
+		if x.Optional != want.optional || strings.Join(x.Default, ",") != want.def || x.Input != want.input {
+			t.Errorf("%s: optional %v default %q input %q", id, x.Optional, x.Default, x.Input)
+		}
+	}
+	// What a client sends for the form as it was first shown.
+	reply, _ := tr.Answer(q.Key, session.Answer{Decision: "accept", Answers: map[string][]string{
+		"environment": {"Production"}, "replicas": {"2"}, "notify": {"Yes"}, "regions": {"us-east"}, "note": {"first cut"}}})
+	raw, _ := json.Marshal(reply)
+	if string(raw) != `{"id":7,"result":{"_meta":null,"action":"accept","content":{"environment":"production","note":"first cut","notify":true,"regions":["us-east"],"replicas":2}}}` {
+		t.Fatalf("the reply: %s", raw)
+	}
+}
+
 // The buttons are exactly the decisions the app-server listed, and each sends the one it names.
 func TestApprovalButtonsAreTheListedDecisions(t *testing.T) {
 	ask := func(available string) (*Translator, *session.RequestOpen) {

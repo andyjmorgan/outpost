@@ -117,6 +117,12 @@ export interface Question {
   options: { label: string; description?: string }[] | null
   multi: boolean
   freeText: boolean
+  /** May be left unanswered (a form field the tool server does not require). */
+  optional?: boolean
+  /** Filled in to start with: option labels, or the text of a typed answer. */
+  default?: string[]
+  /** What a typed answer must be. */
+  input?: 'number' | 'integer'
 }
 
 export interface Request {

@@ -194,7 +194,8 @@ Request { id, sessionId, turnId, itemId,
           title, detail: { command?, cwd?, paths?, tool?, input?, plan?, message?, server?, url?,
                            schema?, blockedPath? },
           options: { decision: Decision, label, warning? }[],     // which buttons exist
-          questions: { id, text, header?, options: { label, description? }[], multi, freeText }[],
+          questions: { id, text, header?, options: { label, description? }[], multi, freeText,
+                       optional?, default?: string[], input?: 'number' | 'integer' }[],
           answer: 'live' | 'message' | 'none',                    // how a reply can be delivered
           resolution: { decision?, answers?, feedback?, by: 'user' | 'delegate' | 'host' | 'harness',
                         via?, at } | null,
@@ -207,8 +208,12 @@ Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
   answer is checked against `options`, so a client can send only a decision that is listed. Most
   requests list `decline`, but not all: Codex can offer accept, accept for the session and cancel
   only.
-- A request with `questions` (a question, or a Codex MCP form elicitation) is answered with
-  `answers`, keyed by question id.
+- `questions` carry what a `question` asks and the fields of a Codex MCP form `elicitation`. An
+  answer is `answers: { [question.id]: string[] }`: option labels, or the typed text. Every question
+  needs an answer unless `optional` (a form field the server does not require; leave it out of
+  `answers`). `default` is what the field starts as, in the same terms; `input` says a typed
+  answer must be a number or a whole number. The adapter turns labels back into the values the
+  form asked for.
 - A `detail` bigger than 256 KiB is stored as `{ omitted: true, bytes }`.
 - `answer` (T3's `responseCapability`) makes restart behaviour explicit. `live`: an in-memory callback
   in the running process. `message`: reply by sending a normal message. `none`: cannot be answered.

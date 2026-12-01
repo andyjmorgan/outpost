@@ -40,13 +40,14 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 		return nil, false
 	}
 	type prop struct {
-		Type        string   `json:"type"`
-		Title       string   `json:"title"`
-		Description string   `json:"description"`
-		Enum        []string `json:"enum"`
-		EnumNames   []string `json:"enumNames"`
-		OneOf       []option `json:"oneOf"`
-		AnyOf       []option `json:"anyOf"`
+		Type        string          `json:"type"`
+		Title       string          `json:"title"`
+		Description string          `json:"description"`
+		Default     json.RawMessage `json:"default"`
+		Enum        []string        `json:"enum"`
+		EnumNames   []string        `json:"enumNames"`
+		OneOf       []option        `json:"oneOf"`
+		AnyOf       []option        `json:"anyOf"`
 		Items       *struct {
 			Type  string   `json:"type"`
 			Enum  []string `json:"enum"`
@@ -90,7 +91,7 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 		if json.Unmarshal(schema.Properties[name], &pr) != nil {
 			return nil, false
 		}
-		q := session.Question{ID: name, Text: pick(pr.Description, pr.Title, name)}
+		q := session.Question{ID: name, Text: pick(pr.Description, pr.Title, name), Optional: !required[name]}
 		if pr.Description != "" && pr.Title != "" {
 			q.Header = pr.Title
 		}
@@ -109,9 +110,13 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 			order = []string{"Yes", "No"}
 		case pr.Type == "string", pr.Type == "number", pr.Type == "integer":
 			q.FreeText = true
+			if pr.Type != "string" {
+				q.Input = pr.Type
+			}
 		default:
 			return nil, false
 		}
+		q.Default = f.defaults(pr.Default)
 		for _, label := range order {
 			q.Options = append(q.Options, session.QuestionOption{Label: label})
 		}
@@ -119,6 +124,59 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 		fm.questions = append(fm.questions, q)
 	}
 	return fm, true
+}
+
+// defaults is a field's schema default put as the answer that would send it: option labels for
+// a choice, Yes or No for a boolean, the text for anything typed. One that does not fit the
+// field is left out.
+func (f field) defaults(raw json.RawMessage) []string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	label := func(value string) (string, bool) {
+		for l, v := range f.values {
+			if v == value {
+				return l, true
+			}
+		}
+		return "", false
+	}
+	switch f.kind {
+	case "string":
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			return []string{s}
+		}
+	case "number", "integer":
+		var n json.Number
+		if json.Unmarshal(raw, &n) == nil {
+			return []string{n.String()}
+		}
+	case "boolean":
+		var b bool
+		if json.Unmarshal(raw, &b) == nil {
+			return []string{map[bool]string{true: "Yes", false: "No"}[b]}
+		}
+	case "choice":
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			if l, ok := label(s); ok {
+				return []string{l}
+			}
+		}
+	case "multi":
+		var list []string
+		if json.Unmarshal(raw, &list) == nil {
+			var out []string
+			for _, s := range list {
+				if l, ok := label(s); ok {
+					out = append(out, l)
+				}
+			}
+			return out
+		}
+	}
+	return nil
 }
 
 // labels lists a choice's labels in the order the schema gives them.

@@ -231,6 +231,14 @@ type Question struct {
 	Options  []QuestionOption `json:"options"`
 	Multi    bool             `json:"multi"`
 	FreeText bool             `json:"freeText"`
+	// Optional says the question may be left unanswered (a form field the tool server does
+	// not require). Without it every question needs an answer.
+	Optional bool `json:"optional,omitempty"`
+	// Default is the answer filled in before the person changes it: option labels, or the
+	// text of a free-text answer.
+	Default []string `json:"default,omitempty"`
+	// Input says what a free-text answer must be: "number" or "integer". Empty is any text.
+	Input string `json:"input,omitempty"`
 }
 
 type QuestionOption struct {

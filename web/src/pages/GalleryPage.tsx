@@ -252,15 +252,25 @@ const QUESTIONS = [
   { id: 'q1', header: 'Agents', text: 'Which agents should the first release support?', multi: true, freeText: false, options: [{ label: 'Claude Code' }, { label: 'Codex' }, { label: 'Gemini CLI' }] },
 ]
 
+// A tool server's form as the Codex adapter puts it: required fields first, then by name.
+const FORM: Request['questions'] = [
+  { id: 'environment', header: 'Environment', text: 'Which environment should this deploy to?', multi: false, freeText: false, options: [{ label: 'Staging' }, { label: 'Production' }] },
+  { id: 'replicas', header: 'Replicas', text: 'How many replicas?', multi: false, freeText: true, options: null, default: ['2'], input: 'integer' },
+  { id: 'note', text: 'Release note', multi: false, freeText: true, options: null, optional: true },
+  { id: 'notify', text: 'Notify the channel', multi: false, freeText: false, options: [{ label: 'Yes' }, { label: 'No' }], optional: true, default: ['Yes'] },
+  { id: 'regions', header: 'Regions', text: 'Which regions?', multi: true, freeText: false, options: [{ label: 'eu-west' }, { label: 'us-east' }, { label: 'ap-south' }], optional: true },
+]
+
 const REQUESTS: { title: string; note: string; requests: Request[] }[] = (() => {
   const cmd = req('command', 'Run a command', { tool: 'Bash', command: 'git push origin main', input: { command: 'git push origin main' } })
   const file = req('file_change', 'Change a file', { tool: 'Edit', paths: ['/home/a/outpost/internal/server/auth.go'], input: {}, blockedPath: '/home/a/outpost/internal/server/auth.go' }, { options: options.ask.filter((o) => o.decision !== 'accept_session') })
   const tool = req('tool', 'Use mcp__github__create_issue', { tool: 'mcp__github__create_issue', input: { title: 'Codex adapter', body: 'Track the app-server protocol.' } })
   const question = req('question', 'Claude has a question', { tool: 'AskUserQuestion', input: {} }, { questions: QUESTIONS, options: [{ decision: 'accept', label: 'Answer' }, { decision: 'decline', label: 'Skip' }] })
   const elicit = req('elicitation', 'GitHub needs your input', { message: 'Sign in to connect your account.', url: 'https://github.com/login' }, { options: [{ decision: 'accept', label: 'I’m done, continue' }, { decision: 'decline', label: 'Decline' }, { decision: 'cancel', label: 'Cancel' }] })
+  const form = req('elicitation', 'Deployer needs something', { message: 'Deployer needs a few details before it rolls out.', server: 'Deployer' }, { questions: FORM, options: [{ decision: 'accept', label: 'Submit' }, { decision: 'decline', label: 'Decline' }, { decision: 'cancel', label: 'Cancel' }] })
   const plan = req('plan', 'Approve the plan', { tool: 'ExitPlanMode', plan: '## Plan\n\n1. Move the token exchange behind the server.\n2. Pin the machine key on first contact.\n3. Add the WebKit run to the browser tests.' }, { options: [{ decision: 'accept', label: 'Approve' }, { decision: 'decline', label: 'Keep planning' }] })
   return [
-    { title: 'Waiting on you', note: 'Each request kind while it is pending: command, file_change, tool, question, elicitation, plan.', requests: [cmd, file, tool, question, elicit, plan] },
+    { title: 'Waiting on you', note: 'Each request kind while it is pending: command, file_change, tool, question, elicitation (a link and a form), plan.', requests: [cmd, file, tool, question, elicit, form, plan] },
     {
       title: 'Answered',
       note: 'The same kinds once resolved, by you, by the machine and by the agent; plus expired and cancelled.',
@@ -272,6 +282,8 @@ const REQUESTS: { title: string; note: string; requests: Request[] }[] = (() => 
         resolved(question, 'accept', 'user', { q0: ['SQLite on the machine'], q1: ['Claude Code', 'Codex'] }),
         resolved(question, 'decline'),
         resolved(elicit, 'accept'),
+        resolved(form, 'accept', 'user', { environment: ['Production'], replicas: ['3'], notify: ['Yes'], regions: ['eu-west', 'us-east'] }),
+        resolved(form, 'decline'),
         resolved(plan, 'accept'),
         resolved(plan, 'decline'),
         resolved(cmd, 'accept', 'host'),
