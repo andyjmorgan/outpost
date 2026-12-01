@@ -380,7 +380,6 @@ export function SessionPage() {
           <Link to="/activity" aria-label="Activity" className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
             <ChevronLeft className="size-4" />
           </Link>
-          {session && <HarnessIcon harness={session.harness} size="xs" />}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
             {session && (
@@ -565,7 +564,8 @@ export function SessionPage() {
           {/* What this session is running with, to read at a glance: small, faint, and not a
               control. The cog in the box changes it. */}
           {session && (
-            <p data-testid="session-status-line" className="mb-1 flex items-center gap-2 px-0.5 text-[11px] leading-4 text-faint-foreground">
+            <p data-testid="session-status-line" className="mb-1 flex items-center gap-1.5 px-0.5 text-[11px] leading-4 text-faint-foreground">
+              <HarnessIcon harness={session.harness} size="sm" dim className="size-3 bg-transparent" />
               <span className="min-w-0 truncate">
                 {[modelName, effortLabel(session.effort)].filter(Boolean).join(' · ')}
                 {(modelName || session.effort) && ' · '}
