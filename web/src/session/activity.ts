@@ -18,7 +18,8 @@ export interface ActivityRow {
 
 export interface Activity {
   loaded: boolean
-  /** Sessions that needs you first, then working, then the rest by when each last moved. */
+  /** Active sessions first, each held where it landed when it became active; then the rest
+   *  by when each last moved. */
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
@@ -27,7 +28,31 @@ export interface Activity {
 
 const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 
-const RANK: Record<string, number> = { waiting: 0, running: 1, starting: 1, failed: 2, idle: 3 }
+const RANK: Record<string, number> = { failed: 0, idle: 1 }
+const ACTIVE = new Set(['waiting', 'running', 'starting'])
+const keyOf = (r: ActivityRow) => r.hostId + '/' + r.session.id
+
+/**
+ * Orders the rows without letting active ones shuffle. A session that becomes active lands at
+ * the top of the active group once and then stays put, however often it moves or flips between
+ * working and waiting. `pins` remembers each active session's landing and is updated in place.
+ */
+export function orderRows(rows: ActivityRow[], pins: Map<string, number>): ActivityRow[] {
+  const active = rows.filter((r) => ACTIVE.has(r.session.status))
+  const activeKeys = new Set(active.map(keyOf))
+  for (const k of [...pins.keys()]) if (!activeKeys.has(k)) pins.delete(k)
+  let top = Math.max(0, ...pins.values())
+  active
+    .filter((r) => !pins.has(keyOf(r)))
+    .sort((a, b) => a.session.updatedAt.localeCompare(b.session.updatedAt))
+    .forEach((r) => pins.set(keyOf(r), ++top))
+  const rest = rows
+    .filter((r) => !activeKeys.has(keyOf(r)))
+    .sort((a, b) => (RANK[a.session.status] ?? 9) - (RANK[b.session.status] ?? 9) || b.session.updatedAt.localeCompare(a.session.updatedAt))
+  return [...active.sort((a, b) => pins.get(keyOf(b))! - pins.get(keyOf(a))!), ...rest]
+}
+
+const pins = new Map<string, number>()
 
 let state: Activity = { loaded: false, rows: [], machines: null, hosts: [] }
 let known: Record<string, Activity['hosts'][number]> = {}
@@ -36,9 +61,7 @@ const listeners = new Set<() => void>()
 let stop: (() => void) | undefined
 
 function publish(patch: Partial<Omit<Activity, 'rows'>> = {}) {
-  const rows = Object.values(byHost)
-    .flat()
-    .sort((a, b) => (RANK[a.session.status] ?? 9) - (RANK[b.session.status] ?? 9) || b.session.updatedAt.localeCompare(a.session.updatedAt))
+  const rows = orderRows(Object.values(byHost).flat(), pins)
   state = { ...state, ...patch, rows }
   listeners.forEach((l) => l())
 }
