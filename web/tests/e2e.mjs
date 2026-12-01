@@ -454,8 +454,9 @@ for (const engine of engines) {
     await folderButton.click()
     const choose = fp.getByRole('heading', { name: 'Choose a folder' })
     await choose.waitFor()
+    // The next message out drops the connection: Refresh sends one, unless a keepalive beats it.
     gate.cut = { min: 0, forward: false }
-    await fp.getByRole('button', { name: 'Refresh' }).click()
+    await fp.getByRole('button', { name: 'Refresh' }).click({ timeout: 3000 }).catch(() => {})
     // The panel goes with the channel it was reading through.
     await choose.waitFor({ state: 'hidden', timeout: 15000 })
     gate.down = false
@@ -1106,27 +1107,30 @@ for (const engine of engines) {
     }
     await page.setViewportSize({ width: 1280, height: 800 })
 
-    await page.goto(base + '/preferences')
-    const requests = page.getByRole('heading', { name: 'Pending access requests' })
-    await requests.waitFor()
-    const releaseRequest = page.getByText('Release assistant', { exact: true }).locator('../..')
-    const reportRequest = page.getByText('Report assistant', { exact: true }).locator('../..')
-    await page.setViewportSize({ width: 390, height: 844 })
-    await requests.scrollIntoViewIfNeeded()
-    if (shots) await shot('10-pending-requests')
-    await reportRequest.getByRole('button', { name: 'Dismiss' }).click()
-    await reportRequest.waitFor({ state: 'detached' })
-    await releaseRequest.getByRole('link', { name: 'Review' }).click()
-    await page.getByRole('heading', { name: 'Allow Release assistant?' }).waitFor()
-    ok('reviewing a pending request selects the requested access', await page.getByRole('combobox', { name: 'Access', exact: true }).inputValue() === 'steer')
-    await page.getByRole('button', { name: 'Approve on 1 machine' }).click()
-    await page.getByText('Approved', { exact: true }).waitFor()
-    await requests.waitFor({ state: 'detached' })
-    await page.goto(base + '/preferences')
-    await page.getByText(/Release assistant on /).waitFor()
-    ok('a grant approved from Preferences survives a reload', (await page.getByText(/view \+ steer · until/).count()) === 1)
-    await page.getByRole('button', { name: 'Revoke' }).click()
-    await page.getByText(/Release assistant on /).waitFor({ state: 'detached' })
+    // The pending requests are seeded once for the one machine every browser shares, so the first browser answers them.
+    if (engine === engines[0]) {
+      await page.goto(base + '/preferences')
+      const requests = page.getByRole('heading', { name: 'Pending access requests' })
+      await requests.waitFor()
+      const releaseRequest = page.getByText('Release assistant', { exact: true }).locator('../..')
+      const reportRequest = page.getByText('Report assistant', { exact: true }).locator('../..')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await requests.scrollIntoViewIfNeeded()
+      if (shots) await shot('10-pending-requests')
+      await reportRequest.getByRole('button', { name: 'Dismiss' }).click()
+      await reportRequest.waitFor({ state: 'detached' })
+      await releaseRequest.getByRole('link', { name: 'Review' }).click()
+      await page.getByRole('heading', { name: 'Allow Release assistant?' }).waitFor()
+      ok('reviewing a pending request selects the requested access', await page.getByRole('combobox', { name: 'Access', exact: true }).inputValue() === 'steer')
+      await page.getByRole('button', { name: 'Approve on 1 machine' }).click()
+      await page.getByText('Approved', { exact: true }).waitFor()
+      await requests.waitFor({ state: 'detached' })
+      await page.goto(base + '/preferences')
+      await page.getByText(/Release assistant on /).waitFor()
+      ok('a grant approved from Preferences survives a reload', (await page.getByText(/view \+ steer · until/).count()) === 1)
+      await page.getByRole('button', { name: 'Revoke' }).click()
+      await page.getByText(/Release assistant on /).waitFor({ state: 'detached' })
+    }
     await page.setViewportSize({ width: 1280, height: 800 })
     // A service asks for a time-boxed key; this browser grants it on the machine, then revokes it.
     const grantKey = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -1264,8 +1268,10 @@ for (const engine of engines) {
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).
-    // WebKit also reports a request the page itself abandoned by navigating away as a failure.
-    const real = errors.filter((e) => !(engine === 'webkit' && (e.startsWith('DataCloneError') || e.includes('due to access control checks'))))
+    // WebKit also reports a request the page itself abandoned by navigating away as a failure,
+    // the stand-in MCP servers' icons on a host that does not resolve, and the sockets the
+    // flaky-connection checks cut on purpose.
+    const real = errors.filter((e) => !(engine === 'webkit' && (e.startsWith('DataCloneError') || e.includes('due to access control checks') || e.includes('icons.example.test') || e.includes('Connection reset by peer'))))
     ok('no page errors', real.length === 0, real.join(' | '))
   } catch (e) {
     ok('suite completed', false, e.message.split('\n')[0] + (errors.length ? ' | page: ' + errors.join(' | ') : ''))
