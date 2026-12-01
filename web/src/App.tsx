@@ -6,7 +6,7 @@ import { MachinesPage } from './pages/MachinesPage'
 import { MachinePage } from './pages/MachinePage'
 import { SessionRoute } from './pages/SessionPage'
 import { GalleryPage } from './pages/GalleryPage'
-import { GrantPage } from './pages/GrantPage'
+import { PreferencesPage } from './pages/PreferencesPage'
 
 export function App() {
   return (
@@ -21,7 +21,9 @@ export function App() {
         <Route path="/usage" element={<Navigate to="/activity" replace />} />
         <Route path="/terminals/:hostId" element={<TerminalPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
-        <Route path="/grant" element={<GrantPage />} />
+        <Route path="/preferences" element={<PreferencesPage />} />
+        {/* Approval links (/grant#key=…&id=…) come from the MCP service; they open on Preferences. */}
+        <Route path="/grant" element={<PreferencesPage />} />
         <Route path="*" element={<Navigate to="/activity" replace />} />
       </Routes>
     </AppLayout>
