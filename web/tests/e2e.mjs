@@ -468,7 +468,7 @@ for (const engine of engines) {
     await page.reload()
     await page.getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
-    ok('the next session picks the agent with the lower usage again', true)
+    ok('the next session picks the agent with the lower usage and shows its remaining quota', await page.getByText('61% remaining', { exact: true }).isVisible())
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
     await page.getByLabel('Folder path').fill(home)

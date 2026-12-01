@@ -310,7 +310,7 @@ export function NewSessionDialog({
       if (installed.length > 1) {
         hint = choice?.usedPercent === undefined
           ? "Subscription usage is unavailable."
-          : `Most-used subscription window is ${Math.round(choice.usedPercent)}% full.`;
+          : `${Math.round(100 - choice.usedPercent)}% remaining`;
       }
       setSuggestion({ info, id: choice?.id, hint });
     })();
