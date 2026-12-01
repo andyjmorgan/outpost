@@ -557,3 +557,15 @@ func TestAUsageLimitSaysWhenItResets(t *testing.T) {
 		t.Fatalf("the failure: %+v", f)
 	}
 }
+
+// A compaction's row is working while Codex summarises, and done when it has.
+func TestACompactionShowsWhileItRuns(t *testing.T) {
+	tr := NewTranslator()
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"t","turn":{"id":"u","status":"inProgress"}}}`))
+	for _, c := range []struct{ method, completed, want string }{{"item/started", "null", session.ItemRunning}, {"item/completed", "2", session.ItemCompleted}} {
+		res := tr.Frame([]byte(`{"method":"` + c.method + `","params":{"threadId":"t","turnId":"u","item":{"type":"contextCompaction","id":"c1","startedAtMs":1,"completedAtMs":` + c.completed + `}}}`))
+		if len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Key != "c1" || res.Events[0].Item.Type != "compaction" || res.Events[0].Item.Status != c.want {
+			t.Fatalf("%s: %+v", c.method, res.Events)
+		}
+	}
+}

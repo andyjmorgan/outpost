@@ -156,10 +156,12 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'Notices and compaction',
-    note: 'notice (plain and an error), compaction, and link: a sign-in opened on the machine, with and without a callback to it.',
+    note: 'notice (plain and an error), compaction (working, then done with and without its sizes), and link: a sign-in opened on the machine, with and without a callback to it.',
     items: [
       item('notice', 'completed', { text: 'The model was changed to Opus.', tone: 'muted' }),
       item('notice', 'completed', { text: 'The agent process exited unexpectedly and was restarted.', tone: 'danger' }),
+      item('compaction', 'running', {}),
+      item('compaction', 'completed', { before: 27445, after: 1192 }),
       item('compaction', 'completed', {}),
       item('link', 'completed', { id: 'l1', url: 'https://github.com/login/oauth/authorize?client_id=abc&redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback', source: 'BROWSER', redirectPort: 41999, redirectHost: 'localhost', redirectPath: '/callback' }),
       item('link', 'completed', { id: 'l2', url: 'https://claude.ai/oauth/device?code=ABCD-1234', source: 'xdg-open' }),

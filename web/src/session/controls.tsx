@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
+import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
 export const ITEM_TYPES = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'link'] as const
@@ -520,15 +521,33 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'unknown':
       // Something the agent said that Outpost has no control for yet: shown as it arrived.
       return <Unknown what={`${str(b.where)}${b.count > 1 ? `, ${b.count} times` : ''}`} value={pretty(b.sample)} />
-    case 'compaction':
+    case 'compaction': {
+      const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
+      // Running while the agent summarises; completed once the earlier conversation was replaced;
+      // failed or interrupted when it was not.
+      const running = item.status === 'running'
+      const before = typeof b.before === 'number' ? b.before : 0
+      const after = typeof b.after === 'number' ? b.after : 0
       return (
         <div data-shape="compaction" data-status={item.status} className="flex max-w-3xl items-center gap-3 text-xs text-faint-foreground">
           <span className="h-px flex-1 bg-border" />
           <Scissors className="size-3.5" />
-          Earlier conversation was summarised to save space
+          {running ? (
+            <span className="flex items-center gap-2">
+              Compacting the conversation <PulseDots className="bg-faint-foreground" />
+            </span>
+          ) : item.status !== 'completed' ? (
+            <span>The conversation was not compacted</span>
+          ) : (
+            <span>
+              Earlier conversation was summarised to save space
+              {before > 0 && after > 0 && <span className="font-mono"> · {tokens(before)} → {tokens(after)}</span>}
+            </span>
+          )}
           <span className="h-px flex-1 bg-border" />
         </div>
       )
+    }
     default:
       return <Unknown what={`item type "${item.type}"`} value={item} />
   }
