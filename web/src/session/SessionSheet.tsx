@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { Button } from '../ui/components/button'
@@ -39,7 +39,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
  * onCompact, when given, offers to summarise the conversation so far to free the window. It is
  * left out when this browser may not steer the session.
  */
-export function SessionSheet({ conn, session, onClose, onCompact }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void> }) {
+export function SessionSheet({ conn, session, onClose, onCompact, inline, shown = true, passive = false }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void>; inline?: boolean; shown?: boolean; passive?: boolean }) {
   const [compacting, setCompacting] = useState(false)
   const busy = session.status === 'running' || session.status === 'starting' || session.status === 'waiting'
   const compact = async () => {
@@ -47,7 +47,7 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
     setCompacting(true)
     try {
       await onCompact()
-      onClose()
+      if (!inline) onClose()
     } catch {
       // Already reported by the caller; the sheet stays open to try again.
     } finally {
@@ -56,17 +56,36 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
   }
   const [details, setDetails] = useState<SessionDetails | null>(null)
   const [failed, setFailed] = useState(false)
+  // Shown unasked in the side pane, the details start nothing: a session whose agent is not
+  // running says so, and is started only when asked to (wake). The sheet is asked for, so it may.
+  // passive: the machine can be asked without starting anything. An older one cannot, so the pane
+  // waits to be asked there.
+  // A click asks once to start the session to look; the refreshes after it stay passive.
+  const [wake, setWake] = useState(0)
+  const forced = useRef(false)
+  const [asking, setAsking] = useState(false)
+  // An older machine starts the session to answer whatever it is asked: there, only a click asks,
+  // and the button is back whenever nothing is shown and nothing is on its way.
+  const legacy = !!inline && !passive
+  const held = legacy && details === null && !asking
   useEffect(() => {
-    if (!conn) return
+    if (!conn || !shown || (legacy && !forced.current)) return
     let live = true
-    conn.call<SessionDetails>('session.inspect', { sessionId: session.id }, 60000).then(
+    const force = forced.current
+    forced.current = false
+    setAsking(true)
+    setFailed(false)
+    conn.call<SessionDetails>('session.inspect', { sessionId: session.id, ifRunning: !!inline && !force }, 60000).then(
       (d) => live && setDetails(d),
       () => live && setFailed(true),
-    )
+    ).finally(() => live && setAsking(false))
     return () => {
       live = false
+      setAsking(false)
     }
-  }, [conn, session.id])
+    // In the side pane it stays mounted: asked again whenever its tab comes into view, and when a
+    // turn starts or ends.
+  }, [conn, session.id, inline ? session.activeTurnId : null, shown, wake, legacy])
 
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
@@ -81,24 +100,40 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
   const reserved = c?.parts.filter((p) => p.kind === 'reserved') ?? []
   const deferred = c?.parts.filter((p) => p.kind === 'deferred') ?? []
   const percent = c && c.window > 0 ? Math.min(100, Math.round((100 * c.used) / c.window)) : null
-  return (
-    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          data-testid="session-sheet"
-          className="fixed inset-0 z-[60] flex flex-col bg-card text-foreground shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border motion-safe:data-[state=open]:animate-[panel-in_200ms_ease-out]"
-        >
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
-            <DialogPrimitive.Title className="text-sm font-semibold">Session details</DialogPrimitive.Title>
-            <Button variant="ghost" size="iconSm" aria-label="Close" onClick={onClose}>
-              <X />
-            </Button>
-          </div>
+  const body = (
+    <>
           <div className={cn('min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain', !compactButton && 'pb-[env(safe-area-inset-bottom)]')}>
-            {!details && (
+            {legacy && details && (
+              // An older machine is asked only on a click; this is that click, again.
+              <div className="flex justify-end px-4 pt-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="inspect-refresh"
+                  disabled={asking}
+                  onClick={() => {
+                    forced.current = true
+                    setWake((n) => n + 1)
+                  }}
+                >
+                  {asking ? 'Asking…' : 'Refresh'}
+                </Button>
+              </div>
+            )}
+            {held && (
+              <Section title="Details">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-faint-foreground">Looking may start the session on this machine.</p>
+                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
+                    forced.current = true
+                    setWake((n) => n + 1)
+                  }}>
+                    Inspect
+                  </Button>
+                </div>
+              </Section>
+            )}
+            {!details && !held && (
               <p className="px-4 py-3 text-xs text-muted-foreground" role="status">
                 {failed ? 'The machine could not be asked for this session’s details.' : !conn ? 'Waiting for the machine…' : 'Asking the machine…'}
               </p>
@@ -158,7 +193,21 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
               </Section>
             )}
 
-            {details && (
+            {details?.dormant && (
+              <Section title="Tool servers">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-faint-foreground">The session is not running, so its tool servers are not known yet.</p>
+                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
+                    forced.current = true
+                    setWake((n) => n + 1)
+                  }}>
+                    Start and inspect
+                  </Button>
+                </div>
+              </Section>
+            )}
+
+            {details && !details.dormant && (
               <Section title="Tool servers" aside={details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
                 {details.mcpServers.length === 0 ? (
                   <p className="text-xs text-faint-foreground">None.</p>
@@ -207,6 +256,26 @@ export function SessionSheet({ conn, session, onClose, onCompact }: { conn: Host
 
           </div>
           {compactButton}
+    </>
+  )
+  if (inline) return <div data-testid="session-details" className="flex min-h-0 flex-1 flex-col">{body}</div>
+  return (
+    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          data-testid="session-sheet"
+          className="fixed inset-0 z-[60] flex flex-col bg-card text-foreground shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border motion-safe:data-[state=open]:animate-[panel-in_200ms_ease-out]"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
+            <DialogPrimitive.Title className="text-sm font-semibold">Session details</DialogPrimitive.Title>
+            <Button variant="ghost" size="iconSm" aria-label="Close" onClick={onClose}>
+              <X />
+            </Button>
+          </div>
+          {body}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

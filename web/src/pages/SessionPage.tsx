@@ -19,14 +19,16 @@ import { imagesIn, upload, type Attachment } from '../session/attachments'
 import { WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
-import { ChangesPanel } from '../session/ChangesPanel'
+import { ChangesList, ChangesPanel } from '../session/ChangesPanel'
+import { SidePane, useSidePane, type PaneTab } from '../session/SidePane'
+import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
 import { PinnedRequest } from '../session/PinnedRequest'
-import { cn } from '../lib'
+import { cn, DESKTOP, useMedia } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
 
@@ -130,9 +132,21 @@ export function SessionPage() {
   }
   const [changes, setChanges] = useState(false)
   const [files, setFiles] = useState(false)
+  // Showing the Changes tab reads the folder again: the terminal may have changed it.
+  const [gitNonce, setGitNonce] = useState(0)
   // Read again whenever the session moves: a turn ending, a step finishing.
-  const git = useGit(session?.preparation ? undefined : conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}`)
+  const git = useGit(session?.preparation ? undefined : conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}:${gitNonce}`)
   const [sheet, setSheet] = useState(false)
+  // On a desktop the details, changes, files and agents sit in a pane of their own, as long as
+  // it fits beside the conversation; otherwise they open as sheets, as on a phone.
+  const wide = useMedia(DESKTOP)
+  const [paneFits, setPaneFits] = useState(true)
+  const desktop = wide && paneFits
+  const side = useSidePane()
+  // Once this browser may open a terminal here, the tab stays through a dropped connection: its
+  // shell lives on the machine, and the view rejoins it.
+  const [canTerminal, setCanTerminal] = useState(false)
+  if (!canTerminal && host.status === 'ready' && host.info.scopes.includes('terminal')) setCanTerminal(true)
   // Images sent with messages are on the machine; each is read once and kept for the page.
   const loopback = useCallback(
     async (port: number, pathAndQuery: string) => (await (await connect(hostId)).call<{ status: number }>('http.loopbackGet', { port, pathAndQuery }, 30000)).status,
@@ -392,9 +406,12 @@ export function SessionPage() {
 
   if (session?.preparation) return <WorktreePreparation key={session.preparation.attempt} setup={session.preparation} sessionId={sessionId} hostId={hostId} conn={conn} canSteer={canSteer} machine={host.status === 'ready' ? host.info.host.hostname : undefined} />
 
-  const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:px-6'
+  const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:max-w-none md:px-8'
+  const sideAgents = items.filter((i) => i.type === 'subagent')
+  const sideLive = sideAgents.filter((a) => a.status === 'running' || a.status === 'waiting').length + tasks.length
   return (
-    <>
+    <div className="flex min-h-0 flex-1">
+    <div className="flex min-w-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-border" data-session-status={session?.status}>
         <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
           <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
@@ -417,7 +434,7 @@ export function SessionPage() {
                   <button
                     type="button"
                     data-testid="changes-chip"
-                    onClick={() => setChanges(true)}
+                    onClick={() => (desktop ? side.show('changes') : setChanges(true))}
                     className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px] hover:bg-elevated"
                     aria-label={`${git.files.length} changed ${git.files.length === 1 ? 'file' : 'files'}`}
                   >
@@ -443,16 +460,21 @@ export function SessionPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => setSheet(true)}>
-                  <Info /> Details
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setFiles(true)}>
-                  <FolderOpen /> Files
-                </DropdownMenuItem>
-                {git?.isRepo && (
-                  <DropdownMenuItem onSelect={() => setChanges(true)}>
-                    <FilePen /> Changes
-                  </DropdownMenuItem>
+                {/* On a desktop these live in the side pane; the menu is left with what acts. */}
+                {!desktop && (
+                  <>
+                    <DropdownMenuItem onSelect={() => setSheet(true)}>
+                      <Info /> Details
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setFiles(true)}>
+                      <FolderOpen /> Files
+                    </DropdownMenuItem>
+                    {git?.isRepo && (
+                      <DropdownMenuItem onSelect={() => setChanges(true)}>
+                        <FilePen /> Changes
+                      </DropdownMenuItem>
+                    )}
+                  </>
                 )}
                 <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
                   {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
@@ -530,13 +552,13 @@ export function SessionPage() {
           )}
         </div>
       </div>
-        <Agents
+        {!desktop && <Agents
           items={items}
           tasks={tasks}
           canSteer={canSteer}
           onStop={(taskId) => run('task.stop', { taskId })}
           ctx={agentCtx}
-        />
+        />}
         {away && (
           <button
             type="button"
@@ -596,7 +618,7 @@ export function SessionPage() {
                 <span className={cn(modeOf(session).yolo && 'text-danger/80')}>{modeOf(session).label}</span>
               </span>
               {context !== null && (
-                <button type="button" onClick={() => setSheet(true)} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
+                <button type="button" onClick={() => (desktop ? side.show('details') : setSheet(true))} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
                   <svg viewBox="0 0 16 16" className={cn('size-3 -rotate-90', context >= 85 ? 'text-danger' : context >= 65 ? 'text-warning' : 'text-muted-foreground')} aria-hidden>
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${(context / 100) * 37.7} 37.7`} />
@@ -655,15 +677,32 @@ export function SessionPage() {
           </div>
         </div>
       </form>
-      {changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
-      {files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
+    </div>
+      {session && (
+        <SidePane
+          pane={side}
+          active={wide}
+          onFits={setPaneFits}
+          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', ...(canTerminal ? (['terminal'] as PaneTab[]) : [])]}
+          badges={{ changes: git?.files.length || undefined, agents: sideLive || (sideAgents.length + tasks.length) || undefined }}
+          render={(tab, shown) =>
+            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} />
+            : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
+            : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
+            : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
+            : <Agents inline items={items} tasks={tasks} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
+          }
+        />
+      )}
+      {!desktop && changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
+      {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
       {profile && <AgentProfileDialog profile={profile} machines={[{ id: hostId, name: (host.status === 'ready' && host.info.host.hostname) || hostId }]}
         onClose={() => setProfile(null)} onSave={async (draft) => {
           await saveProfile(sessionId, draft, profile.revision)
           setProfile(null)
         }} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
-      {sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} />}
+      {!desktop && sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>
@@ -734,6 +773,6 @@ export function SessionPage() {
           navigate('/activity')
         }}
       />
-    </>
+    </div>
   )
 }

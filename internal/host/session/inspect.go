@@ -15,6 +15,9 @@ type Details struct {
 	// Tokens across the session's turns, and in the latest one.
 	Total    *Usage `json:"total"`
 	LastTurn *Usage `json:"lastTurn"`
+	// Dormant says the harness was not running and, as asked, was not started to be inspected:
+	// what is here is only what the store knows.
+	Dormant bool `json:"dormant,omitempty"`
 }
 
 // ContextDetail is the context window and what is in it.
@@ -64,6 +67,13 @@ type Inspector interface {
 // replaces a running process, even one started with an effort that has since changed: looking
 // at a session must not end a turn in it.
 func (s *Service) Inspect(ctx context.Context, sessionID string) (*Details, error) {
+	return s.InspectIf(ctx, sessionID, false)
+}
+
+// InspectIf is Inspect, but with ifRunning it starts nothing: a session whose harness is not
+// running is answered from the store and marked Dormant. A page that shows details by itself,
+// unasked, uses it, so that looking through old sessions does not leave their harnesses running.
+func (s *Service) InspectIf(ctx context.Context, sessionID string, ifRunning bool) (*Details, error) {
 	sess, err := s.store.Session(ctx, sessionID)
 	if err != nil {
 		return nil, err
@@ -73,10 +83,16 @@ func (s *Service) Inspect(ctx context.Context, sessionID string) (*Details, erro
 	}
 	l := s.session(sessionID)
 	l.mu.Lock()
-	rt, err := s.runtime(ctx, l, sessionID, "")
+	var rt Runtime
+	dormant := ifRunning && l.rt == nil
+	if !dormant {
+		rt, err = s.runtime(ctx, l, sessionID, "")
+	}
 	l.mu.Unlock()
 	d := &Details{}
-	if err == nil {
+	if dormant {
+		d.Dormant = true
+	} else if err == nil {
 		if insp, ok := rt.(Inspector); ok {
 			if got, ierr := insp.Inspect(ctx); ierr == nil && got != nil {
 				d = got

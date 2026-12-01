@@ -16,7 +16,8 @@ import { isDev, logout, me } from '../auth'
 import { toggleTheme, useTheme } from '../theme'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
-import { useActivity } from '../session/activity'
+import { useActivity, type ActivityRow } from '../session/activity'
+import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals } from '../terminal/store'
 import { useTmux } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
@@ -49,24 +50,35 @@ function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: bool
   if (current.length === 0) return null
   return (
     <div data-current-sessions={named ? undefined : true} className="space-y-px">
-      {current.map((r) => {
-        const st = sessionState(r.session, r.stale)
-        return (
-          <NavLink
-            key={r.hostId + r.session.id}
-            to={chatPath(r.hostId, r.session)}
-            title={`${r.title} · ${st.label} · ${r.machine}`}
-            aria-label={r.title}
-            onClick={onOpen}
-            data-state={r.session.status}
-            className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
-          >
-            <SessionIcon session={r.session} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('bg-transparent', RING[st.tone])} />
-            <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
-          </NavLink>
-        )
-      })}
+      {current.map((r) => (
+        <SessionLink key={r.hostId + r.session.id} row={r} collapsed={collapsed} onOpen={onOpen} />
+      ))}
     </div>
+  )
+}
+
+/** One session in the sidebar; resting the mouse on it shows what it is in full. */
+function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapsed: boolean; onOpen: () => void }) {
+  const st = sessionState(r.session, r.stale)
+  const { handlers, peek } = useSessionPeek(r)
+  return (
+    <>
+      <NavLink
+        to={chatPath(r.hostId, r.session)}
+        aria-label={r.title}
+        {...handlers}
+        onClick={() => {
+          handlers.onClick()
+          onOpen()
+        }}
+        data-state={r.session.status}
+        className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
+      >
+        <SessionIcon session={r.session} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('bg-transparent', RING[st.tone])} />
+        <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
+      </NavLink>
+      {peek}
+    </>
   )
 }
 
@@ -237,6 +249,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
           </NavLink>
           <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
+          {collapsed && <div aria-hidden className="mx-2 !my-3 hidden border-t border-border md:block" />}
           <NavLink to="/agents" onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
             className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}>
             <Bot className="size-4 shrink-0 text-accent" />

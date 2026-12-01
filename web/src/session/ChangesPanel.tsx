@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { ChevronRight, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
@@ -15,11 +15,14 @@ const MARK: Record<string, { letter: string; tone: string; word: string }> = {
   modified: { letter: 'M', tone: 'text-warning', word: 'Modified' },
 }
 
-function FileRow({ conn, cwd, file }: { conn: HostConnection; cwd: string; file: GitState['files'][number] }) {
+function FileRow({ conn, cwd, file, version, shown = true }: { conn: HostConnection; cwd: string; file: GitState['files'][number]; version: GitState; shown?: boolean }) {
   const [open, setOpen] = useState(false)
   const [diff, setDiff] = useState<string | null>(null)
+  // Read on opening, and again whenever the folder is read again (it may have moved); what is
+  // shown stays until the new diff arrives.
   useEffect(() => {
-    if (!open || diff !== null) return
+    // Out of sight (another tab, a folded pane) nothing is read; it is read again on coming back.
+    if (!open || !shown) return
     let live = true
     fileDiff(conn, cwd, file.path).then(
       (d) => live && setDiff(d),
@@ -28,7 +31,7 @@ function FileRow({ conn, cwd, file }: { conn: HostConnection; cwd: string; file:
     return () => {
       live = false
     }
-  }, [open, diff, conn, cwd, file.path])
+  }, [open, conn, cwd, file.path, version, shown])
   const mark = MARK[file.kind] ?? MARK.modified
   const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/') + 1) : ''
   return (
@@ -52,6 +55,24 @@ function FileRow({ conn, cwd, file }: { conn: HostConnection; cwd: string; file:
       </button>
       {open && <div className="px-4 pb-2">{diff === null ? <p className="text-xs text-muted-foreground">Reading…</p> : diff.trim() ? <Diff text={diff.replace(/\n$/, '')} /> : <p className="text-xs text-faint-foreground">Nothing to show as text (a new, empty or binary file).</p>}</div>}
     </li>
+  )
+}
+
+/** The changed files, each opening to its diff: in the panel on a phone, in the side pane on a desktop. */
+export function ChangesList({ conn, cwd, git, shown, onShown }: { conn: HostConnection; cwd: string; git: GitState; shown?: boolean; onShown?: () => void }) {
+  // Kept mounted in the side pane: each time it comes into view, the folder is read again.
+  const seen = useRef(onShown)
+  seen.current = onShown
+  useEffect(() => {
+    if (shown) seen.current?.()
+  }, [shown])
+  if (git.files.length === 0) return <p className="px-4 py-8 text-center text-sm text-muted-foreground">Nothing has changed since the last commit.</p>
+  return (
+    <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      {git.files.map((f) => (
+        <FileRow key={f.path} conn={conn} cwd={cwd} file={f} version={git} shown={shown} />
+      ))}
+    </ul>
   )
 }
 
@@ -83,15 +104,7 @@ export function ChangesPanel({ conn, cwd, git, onClose }: { conn: HostConnection
               <X />
             </Button>
           </div>
-          {git.files.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">Nothing has changed since the last commit.</p>
-          ) : (
-            <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pb-[env(safe-area-inset-bottom)]">
-              {git.files.map((f) => (
-                <FileRow key={f.path} conn={conn} cwd={cwd} file={f} />
-              ))}
-            </ul>
-          )}
+          <ChangesList conn={conn} cwd={cwd} git={git} />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

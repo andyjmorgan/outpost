@@ -186,7 +186,7 @@ export const Diagram = memo(function Diagram({ source, streaming = false }: { so
         </button>
       )}
       {big && state.status === 'ready' && (
-        <button type="button" onClick={() => setBig(false)} aria-label="Close the diagram" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center overflow-auto bg-background/95 p-4 [&_svg]:h-auto [&_svg]:max-h-full [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: state.svg }} />
+        <button type="button" onClick={() => setBig(false)} aria-label="Close the diagram" className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center overflow-auto bg-background/95 p-4 [&_svg]:h-auto [&_svg]:max-h-[calc(100dvh-2rem)] [&_svg]:max-w-[calc(100vw-2rem)]" dangerouslySetInnerHTML={{ __html: state.svg }} />
       )}
     </div>
   )
