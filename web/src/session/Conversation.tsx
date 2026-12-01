@@ -160,6 +160,7 @@ export function Conversation({
   fork,
   pinned,
   onQueued,
+  onCommit,
 }: {
   items: Item[]
   turns: Map<string, Turn>
@@ -173,6 +174,7 @@ export function Conversation({
   fork?: Ctx['fork']
   pinned?: string
   onQueued?: Ctx['onQueued']
+  onCommit?: Ctx['onCommit']
 }) {
   const { blocks, kids } = useMemo(() => {
     const ids = new Set(items.map((i) => i.id))
@@ -212,8 +214,9 @@ export function Conversation({
       queued: (item) => !!item.turnId && turns.get(item.turnId)?.status === 'queued',
       onQueued,
       serverIcons,
+      onCommit,
     }),
-    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons],
+    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons, onCommit],
   )
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)

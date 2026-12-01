@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """A stand-in for `codex app-server` on stdio, for the runtime's tests. It records what it is
 asked, and for each prompt streams a reply, asks to run a command, and finishes the turn
-according to the answer. A prompt of "hang" never finishes until it is interrupted; "die" ends
+according to the answer. The command is `ls`, unless the prompt starts with "$ ": the rest is run
+for real, in the thread's folder. A prompt of "hang" never finishes until it is interrupted; "die" ends
 the process in the middle of the turn.
 
 FAKE_CODEX_FLOOD=n says n things before answering thread/start. FAKE_CODEX_EXIT_AFTER_OPEN exits
 right after answering it. FAKE_CODEX_SLOW_START waits before answering turn/start and again
 before turn/started, as the real one leaves a gap between them. A thread id starting "unborn-"
 was never prompted, so resuming it fails as the real one does."""
-import json, os, sys, time, uuid
+import json, os, shlex, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
     print('codex-cli 0.172.0'); sys.exit(0)
@@ -24,7 +25,7 @@ def note(method, params=None, **more):
     out({'method': method, 'params': params or more})
 
 id_prefix = ''
-thread, turn, n, pending = 'thr-1', None, 0, None
+thread, turn, n, pending, shell = 'thr-1', None, 0, None, 'ls'
 for line in sys.stdin:
     if not line.strip():
         continue
@@ -110,9 +111,11 @@ for line in sys.stdin:
             continue
         if text == 'die':
             sys.stderr.write('codex: lost its footing\n'); sys.exit(3)
-        note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c' + key, 'command': "/bin/bash -lc ls", 'commandActions': [{'type': 'unknown', 'command': 'ls'}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
+        shell = text[2:] if text.startswith('$ ') else 'ls'
+        wrapped = '/bin/bash -lc ' + shlex.quote(shell)
+        note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c' + key, 'command': wrapped, 'commandActions': [{'type': 'unknown', 'command': shell}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
         pending = 100 + n
-        out({'id': pending, 'method': 'item/commandExecution/requestApproval', 'params': {'threadId': thread, 'turnId': turn, 'itemId': 'c' + key, 'command': '/bin/bash -lc ls', 'cwd': os.getcwd(), 'commandActions': [{'type': 'unknown', 'command': 'ls'}]}})
+        out({'id': pending, 'method': 'item/commandExecution/requestApproval', 'params': {'threadId': thread, 'turnId': turn, 'itemId': 'c' + key, 'command': wrapped, 'cwd': os.getcwd(), 'commandActions': [{'type': 'unknown', 'command': shell}]}})
     elif method == 'turn/steer':
         if turn is None or m['params'].get('expectedTurnId') != turn:
             out({'id': m['id'], 'error': {'code': -32600, 'message': 'no active turn to steer'}})
@@ -130,9 +133,14 @@ for line in sys.stdin:
         decision = m['result']['decision']
         ok = decision in ('accept', 'acceptForSession')
         note('serverRequest/resolved', threadId=thread, requestId=pending)
-        note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId='c' + key, delta='a.txt\nb.txt\n' if ok else '')
-        note('item/completed', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c' + key, 'command': '/bin/bash -lc ls', 'commandActions': [{'type': 'unknown', 'command': 'ls'}],
-                                                                   'status': 'completed' if ok else 'declined', 'aggregatedOutput': None, 'exitCode': 0 if ok else None})
+        printed, code = ('a.txt\nb.txt\n' if ok else ''), (0 if ok else None)
+        if ok and shell != 'ls':
+            import subprocess
+            run = subprocess.run(shell, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+            printed, code = run.stdout, run.returncode
+        note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId='c' + key, delta=printed)
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c' + key, 'command': '/bin/bash -lc ' + shlex.quote(shell), 'commandActions': [{'type': 'unknown', 'command': shell}],
+                                                                   'status': ('completed' if code == 0 else 'failed') if ok else 'declined', 'aggregatedOutput': None, 'exitCode': code})
         note('thread/tokenUsage/updated', threadId=thread, turnId=turn, tokenUsage={'total': {'totalTokens': 10, 'inputTokens': 7, 'cachedInputTokens': 0, 'cacheWriteInputTokens': 0, 'outputTokens': 3, 'reasoningOutputTokens': 0},
                                                                                      'last': {'totalTokens': 10, 'inputTokens': 7, 'cachedInputTokens': 0, 'cacheWriteInputTokens': 0, 'outputTokens': 3, 'reasoningOutputTokens': 0}, 'modelContextWindow': 1000})
         note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed', 'error': None})

@@ -686,6 +686,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		Actions []struct {
 			Command string `json:"command"`
 		} `json:"commandActions"`
+		Cwd      string  `json:"cwd"`
 		Output   *string `json:"aggregatedOutput"`
 		ExitCode *int    `json:"exitCode"`
 		// fileChange
@@ -799,8 +800,12 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		if completed && it.ExitCode != nil && *it.ExitCode != 0 {
 			status = session.ItemFailed
 		}
-		return emit("command", status, map[string]any{"command": shown(it.Command, it.Actions), "description": "", "background": false,
-			"output": out, "outputTruncated": cut, "exitCode": it.ExitCode})
+		body := map[string]any{"command": shown(it.Command, it.Actions), "description": "", "background": false,
+			"output": out, "outputTruncated": cut, "exitCode": it.ExitCode}
+		if it.Cwd != "" {
+			body["cwd"] = it.Cwd // where it ran, which can be other than the session's folder
+		}
+		return emit("command", status, body)
 	case "fileChange":
 		changes := make([]map[string]any, 0, len(it.Changes))
 		var paths []string

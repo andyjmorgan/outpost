@@ -10,6 +10,8 @@ export interface ChangedFile {
   kind: string
   additions: number
   deletions: number
+  /** A renamed file's previous path, where it is known. */
+  oldPath?: string
 }
 
 export interface GitState {
@@ -72,4 +74,98 @@ export function useGit(conn: HostConnection | undefined, cwd: string | undefined
 export async function fileDiff(conn: HostConnection, cwd: string, path: string): Promise<string> {
   const res = await conn.call<{ diff?: string; truncated?: boolean }>('git.diff', { cwd, allowOutsideHome: true, base: 'HEAD', path, maxBytes: 400_000 })
   return (res.diff ?? '') + (res.truncated ? '\n… the rest is too long to show' : '')
+}
+
+/** What one commit changed, against its parent: its files, and each file's diff when it fits. */
+export interface CommitChanges {
+  files: ChangedFile[]
+  additions: number
+  deletions: number
+  /** Each file's diff, by path, unless the commit's diff was too long to read whole. */
+  diffs: Map<string, string> | null
+}
+
+const MAX_COMMIT_BYTES = 400_000
+
+/** A path as git writes it in a diff header: C-quoted when it holds odd characters. */
+function unquote(raw: string): string {
+  const p = raw.replace(/\t$/, '')
+  if (!p.startsWith('"')) return p
+  const bytes: number[] = []
+  const ESC: Record<string, number> = { n: 10, t: 9, r: 13, '"': 34, '\\': 92, a: 7, b: 8, f: 12, v: 11 }
+  for (let i = 1; i < p.length - 1; i++) {
+    if (p[i] !== '\\') {
+      bytes.push(...new TextEncoder().encode(p[i]))
+      continue
+    }
+    const oct = /^[0-7]{3}/.exec(p.slice(i + 1))
+    if (oct) {
+      bytes.push(parseInt(oct[0], 8))
+      i += 3
+    } else {
+      bytes.push(ESC[p[i + 1]] ?? p.charCodeAt(i + 1))
+      i++
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes))
+}
+
+/** A file's part of a diff for the panel: its hunks, or, with none, what its header says changed. */
+function body(chunk: string): string {
+  // What the header says beyond the paths (a mode change, a rename, a binary file), then the hunks.
+  const at = chunk.search(/^@@/m)
+  const head = (at < 0 ? chunk : chunk.slice(0, at))
+    .split('\n')
+    .filter((l) => l && !/^(diff --git|index |--- |\+\+\+ )/.test(l))
+  const hunks = at < 0 ? [] : [chunk.slice(at).replace(/\n$/, '')]
+  return [...head, ...hunks].join('\n')
+}
+
+/** A whole diff cut into its files, each found by the path it has after the change. */
+export function splitDiff(diff: string): Map<string, { text: string; kind: string }> {
+  const out = new Map<string, { text: string; kind: string }>()
+  for (const chunk of diff.split(/^(?=diff --git )/m)) {
+    if (!chunk.startsWith('diff --git ')) continue
+    const stop = chunk.search(/^(@@|Binary files|GIT binary patch)/m)
+    const header = stop < 0 ? chunk : chunk.slice(0, stop)
+    const plus = /^\+\+\+ (.*)$/m.exec(header)?.[1]
+    const to = plus && plus !== '/dev/null' ? unquote(plus).replace(/^b\//, '') : (() => {
+      const renamed = /^rename to (.*)$/m.exec(header)?.[1]
+      if (renamed) return unquote(renamed)
+      const line = /^diff --git (.*)$/m.exec(header)?.[1] ?? ''
+      const quoted = /"b\/(?:[^"\\]|\\.)*"$/.exec(line)?.[0]
+      return quoted ? unquote(quoted).replace(/^b\//, '') : / b\/(.*)$/.exec(line)?.[1]
+    })()
+    if (!to) continue
+    const kind = /^new file mode/m.test(header) ? 'added' : /^deleted file mode/m.test(header) ? 'deleted' : /^rename from/m.test(header) ? 'renamed' : 'modified'
+    out.set(to, { text: body(chunk), kind })
+  }
+  return out
+}
+
+export async function commitChanges(conn: HostConnection, cwd: string, sha: string): Promise<CommitChanges> {
+  const res = await conn.call<{ isRepo: boolean; diff?: string; truncated?: boolean; files?: { path: string; oldPath?: string; additions: number; deletions: number }[] }>('git.diff', {
+    cwd,
+    allowOutsideHome: true,
+    head: sha,
+    stat: true,
+    maxBytes: MAX_COMMIT_BYTES,
+  })
+  if (!res.isRepo) throw new Error('not a repository')
+  const parts = splitDiff(res.diff ?? '')
+  const files = (res.files ?? []).map((f) => ({ path: f.path, oldPath: f.oldPath, kind: f.oldPath ? 'renamed' : parts.get(f.path)?.kind ?? 'modified', additions: f.additions, deletions: f.deletions }))
+  return {
+    files,
+    additions: files.reduce((n, f) => n + f.additions, 0),
+    deletions: files.reduce((n, f) => n + f.deletions, 0),
+    diffs: res.truncated ? null : new Map([...parts].map(([path, p]) => [path, p.text])),
+  }
+}
+
+/** One file's changes in one commit, against its parent. */
+export async function commitFileDiff(conn: HostConnection, cwd: string, sha: string, path: string): Promise<string> {
+  const res = await conn.call<{ diff?: string; truncated?: boolean }>('git.diff', { cwd, allowOutsideHome: true, head: sha, path, maxBytes: MAX_COMMIT_BYTES })
+  // One file, so all of it is that file's, whatever its path looks like.
+  const text = body(res.diff ?? '')
+  return text + (res.truncated ? '\n… the rest is too long to show' : '')
 }
