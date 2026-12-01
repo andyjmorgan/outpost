@@ -2,7 +2,7 @@ package codex
 
 import (
 	"encoding/json"
-	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -155,13 +155,11 @@ func (f field) defaults(raw json.RawMessage) []string {
 		}
 	case "integer":
 		// Written as it is read back: 2.0 or 2e0 is 2.
+		// One that is not exactly a 64-bit whole number is left out.
 		var n json.Number
 		if json.Unmarshal(raw, &n) == nil {
-			if i, err := n.Int64(); err == nil {
-				return []string{strconv.FormatInt(i, 10)}
-			}
-			if f, err := n.Float64(); err == nil && f == math.Trunc(f) && f >= -(1<<63) && f < 1<<63 {
-				return []string{strconv.FormatInt(int64(f), 10)}
+			if r, ok := new(big.Rat).SetString(n.String()); ok && r.IsInt() && r.Num().IsInt64() {
+				return []string{r.Num().String()}
 			}
 		}
 	case "boolean":

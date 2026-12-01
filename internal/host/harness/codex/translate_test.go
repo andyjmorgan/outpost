@@ -475,6 +475,8 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 			"regions":{"type":"array","items":{"type":"string","enum":["eu-west","us-east"]},"default":["us-east","nowhere"]},
 			"weight":{"type":"number"},
 			"big":{"type":"integer","default":9007199254740993},
+			"exact":{"type":"integer","default":9007199254740993.0},
+			"half":{"type":"integer","default":2.5},
 			"tier":{"type":"string","oneOf":[{"const":"c1","title":"Small"},{"const":"c2","title":"Large"}],"default":"c9"},
 			"note":{"type":"string","default":"first cut"},
 			"zones":{"type":"array","items":{"type":"string","enum":["a","b"]},"default":[]}}}}}`))
@@ -485,7 +487,7 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 		got[x.ID] = x
 		order = append(order, x.ID)
 	}
-	if strings.Join(order, ",") != "environment,replicas,big,note,notify,regions,tier,weight,zones" {
+	if strings.Join(order, ",") != "environment,replicas,big,exact,half,note,notify,regions,tier,weight,zones" {
 		t.Fatalf("the order: %v", order)
 	}
 	for id, want := range map[string]struct {
@@ -502,6 +504,8 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 		"note":        {true, "first cut", ""},
 		"zones":       {true, "", ""},
 		"big":         {true, "9007199254740993", "integer"},
+		"exact":       {true, "9007199254740993", "integer"},
+		"half":        {true, "", "integer"},
 	} {
 		x := got[id]
 		if x.Optional != want.optional || strings.Join(x.Default, ",") != want.def || x.Input != want.input {
