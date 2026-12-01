@@ -15,7 +15,6 @@ import { cn, DESKTOP, initials, useMedia } from '../lib'
 import { isDev, logout, me } from '../auth'
 import { toggleTheme, useTheme } from '../theme'
 import { loadPreferences } from '../preferences'
-import { PreferencesDialog } from './PreferencesDialog'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { useActivity } from '../session/activity'
 import { openShell, patchWindow, terminalPath, useTerminals } from '../terminal/store'
@@ -172,8 +171,8 @@ function useKeyboardAwareHeight() {
 }
 
 export function AppLayout({ children }: { children: ReactNode }) {
-  const fill = /\/sessions\/[^/]+$|^\/terminals\//.test(useLocation().pathname)
-  const [prefsOpen, setPrefsOpen] = useState(false)
+  const { pathname } = useLocation()
+  const fill = /\/sessions\/[^/]+$|^\/terminals\//.test(pathname)
   useEffect(() => {
     void loadPreferences()
   }, [])
@@ -252,19 +251,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false)
-                setPrefsOpen(true)
-              }}
+            <NavLink
+              to="/preferences"
+              onClick={() => setOpen(false)}
               title={collapsed ? 'Preferences' : undefined}
               aria-label="Preferences"
-              className={cn(ROW, ROW_REST, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2')}
+              className={({ isActive }) =>
+                cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2', isActive || pathname === '/grant' ? 'bg-elevated text-foreground' : ROW_REST)
+              }
             >
               <SlidersHorizontal className="size-4 shrink-0" />
               <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>
-            </button>
+            </NavLink>
             <Button
               variant="ghost"
               size="iconSm"
@@ -324,7 +322,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <FloatingTerminals />
         </div>
       </div>
-      {prefsOpen && <PreferencesDialog onClose={() => setPrefsOpen(false)} />}
     </div>
   )
 }

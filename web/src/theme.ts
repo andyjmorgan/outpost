@@ -17,8 +17,14 @@ const remember = (key: string, value: string) => {
   }
 }
 
+export type Theme = 'dark' | 'light'
+
 export function toggleTheme() {
-  const next = current() === 'dark' ? 'light' : 'dark'
+  setTheme(current() === 'dark' ? 'light' : 'dark')
+}
+
+/** Light or dark, kept in this browser, not the account: a phone and a desk can differ. */
+export function setTheme(next: Theme) {
   document.documentElement.classList.toggle('dark', next === 'dark')
   remember(KEY, next)
   listeners.forEach((l) => l())

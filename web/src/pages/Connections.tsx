@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { KeyRound, Server } from 'lucide-react'
-import { PageHeader } from '../components/PageHeader'
+import { FormSection } from '../components/FormField'
 import { Callout } from '../components/Callout'
 import { Pick, Row } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
@@ -10,6 +10,9 @@ import { connect, listRelayHosts, type RelayHost } from '../outpost/hosts'
 import { refusal } from '../outpost/sessions'
 import { absoluteTime, cn } from '../lib'
 
+// Connections, on the Preferences page: services you have let reach your machines, and an
+// approval link's request (/grant#key=…&id=…) when one was opened.
+//
 // A service (the MCP service, for claude.ai) asks to reach your machines. It never gets a key
 // from the server: this browser, already trusted by each machine, tells the machine to trust the
 // service's key, for a while and for a little. The machine enforces both limits itself.
@@ -53,11 +56,20 @@ function readAsk(hash: string): Ask | null {
 
 const label = (h: RelayHost) => h.name || h.hostId
 
-export function GrantPage() {
+/** The approval link's request in the page's fragment, if it carries one. */
+export function useAsk(): { ask: Ask | null; hash: string } {
   // Read through the router, so opening another approval link in this tab (a fragment-only
   // navigation) replaces the request rather than approving the old one.
   const { hash } = useLocation()
-  const ask = useMemo(() => readAsk(hash), [hash])
+  return { ask: useMemo(() => readAsk(hash), [hash]), hash }
+}
+
+export function Connections() {
+  const { ask, hash } = useAsk()
+  const askRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (ask) askRef.current?.scrollIntoView({ block: 'start' })
+  }, [ask])
   const [keyId, setKeyId] = useState('')
   const [hosts, setHosts] = useState<RelayHost[] | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -69,21 +81,29 @@ export function GrantPage() {
   const [grants, setGrants] = useState<Record<string, Grant[]>>({})
   const [loadError, setLoadError] = useState('')
 
+  // Machines whose grants could not be listed (offline, an older agent, a refusal): the list
+  // cannot speak for them, so it says so rather than claim nothing reaches them.
+  const [unchecked, setUnchecked] = useState<Record<string, string> | null>(null)
+
   const loadGrants = async (list: RelayHost[]) => {
     const out: Record<string, Grant[]> = {}
+    const missed: Record<string, string> = {}
     await Promise.all(
-      list
-        .filter((h) => h.online)
-        .map(async (h) => {
-          try {
-            const conn = await connect(h.hostId)
-            out[h.hostId] = (await conn.call<{ grants: Grant[] }>('grants.list')).grants
-          } catch {
-            // An older agent, or a browser without the admin scope: nothing to show.
-          }
-        }),
+      list.map(async (h) => {
+        if (!h.online) {
+          missed[h.hostId] = 'offline'
+          return
+        }
+        try {
+          const conn = await connect(h.hostId)
+          out[h.hostId] = (await conn.call<{ grants: Grant[] }>('grants.list')).grants
+        } catch (e) {
+          missed[h.hostId] = refusal(e)
+        }
+      }),
     )
     setGrants(out)
+    setUnchecked(missed)
   }
 
   // An approval is for the request and settings it was made with: any change asks again, and an
@@ -155,10 +175,11 @@ export function GrantPage() {
   const existing = hosts?.flatMap((h) => (grants[h.hostId] ?? []).map((g) => ({ host: h, g }))) ?? []
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
-      <PageHeader title={ask ? `Allow ${ask.name}?` : 'Connections'} description={ask ? undefined : 'Services you have let reach your machines.'} />
+    <>
       {ask && (
-        <>
+        // Approvals sit below the preferences; a link that carries a request scrolls to it.
+        <section ref={askRef} className="space-y-3">
+          <h2 className="text-base font-semibold">Allow {ask.name}?</h2>
           <Callout tone="warning">
             <strong>{ask.name}</strong> will be able to {steer ? 'read and steer' : 'read'} sessions on the machines you pick, until it is idle for{' '}
             {idleOptions.find(([v]) => v === idle)?.[1]} or {limitOptions.find(([v]) => v === limit)?.[1]} pass. Its key is held by the service, so the
@@ -215,31 +236,51 @@ export function GrantPage() {
               </Button>
             </div>
           )}
-        </>
+        </section>
       )}
       {!ask && hash && <Callout tone="danger">This approval link is incomplete. Ask for a new one.</Callout>}
-      {existing.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-sm font-semibold">With access now</h2>
-          <div className="divide-y divide-border rounded-xl border border-border bg-card">
-            {existing.map(({ host, g }) => (
-              <div key={host.hostId + g.clientId} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">
-                    {g.name} on {label(host)}
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {g.scopes.join(' + ')} · until {absoluteTime(g.grant.expiresAt)} · used {absoluteTime(g.grant.lastUsed)}
-                  </span>
+      <FormSection title="Connections">
+        <div className="divide-y divide-border rounded-xl border border-border bg-card">
+          {/* With a request open, the machine list above already says so. */}
+          {!ask && loadError && <p className="px-4 py-3 text-sm text-danger">Your machines could not be loaded: {loadError}</p>}
+          {!ask && !loadError && !unchecked && <p className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}
+          {hosts && unchecked && existing.length === 0 && (
+            <p className="px-4 py-3 text-sm text-muted-foreground">
+              {hosts.length === 0
+                ? 'No machines yet.'
+                : Object.keys(unchecked).length === hosts.length
+                  ? 'None of your machines could be checked.'
+                  : Object.keys(unchecked).length > 0
+                    ? 'No service can reach the machines checked.'
+                    : 'No service can reach your machines.'} A service such as claude.ai asks with an approval link.
+            </p>
+          )}
+          {existing.map(({ host, g }) => (
+            <div key={host.hostId + g.clientId} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">
+                  {g.name} on {label(host)}
                 </span>
-                <Button variant="outline" size="sm" onClick={() => void revoke(host.hostId, g.clientId)}>
-                  Revoke
-                </Button>
-              </div>
-            ))}
-          </div>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {g.scopes.join(' + ')} · until {absoluteTime(g.grant.expiresAt)} · used {absoluteTime(g.grant.lastUsed)}
+                </span>
+              </span>
+              <Button variant="outline" size="sm" onClick={() => void revoke(host.hostId, g.clientId)}>
+                Revoke
+              </Button>
+            </div>
+          ))}
         </div>
-      )}
-    </div>
+        {hosts && unchecked && Object.keys(unchecked).length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Not checked:{' '}
+            {hosts
+              .filter((h) => unchecked[h.hostId])
+              .map((h) => `${label(h)} (${unchecked[h.hostId]})`)
+              .join(', ')}
+          </p>
+        )}
+      </FormSection>
+    </>
   )
 }

@@ -631,12 +631,17 @@ for (const engine of engines) {
     await page.waitForFunction(() => !document.querySelector('[data-group="complete"]'))
     ok('and reopened from the Complete group', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore)
 
-    // Preferences belong to the account: what new sessions start with.
+    // Preferences belong to the account: what new sessions start with. They are a page of their own.
+    const saved = () => page.waitForResponse((r) => r.url().endsWith('/api/v1/preferences') && r.request().method() === 'PUT')
+    const account = async () => {
+      await page.getByRole('link', { name: 'Preferences' }).click()
+      await page.getByRole('heading', { name: 'Preferences' }).waitFor()
+    }
     const prefs = async (mode, agent) => {
-      await page.getByRole('button', { name: 'Preferences' }).click()
-      await page.getByLabel('Default permissions').selectOption(mode)
-      await page.getByLabel('Default agent').selectOption(agent)
-      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+      await account()
+      await Promise.all([saved(), page.getByLabel('Default permissions').selectOption(mode)])
+      await Promise.all([saved(), page.getByLabel('Default agent').selectOption(agent)])
+      await page.getByRole('link', { name: 'Activity' }).click()
     }
     await prefs('ask', 'codex')
     await page.reload()
@@ -651,13 +656,12 @@ for (const engine of engines) {
 
     // Shape reporting is a choice. On, the outline of what the machine could not map is shared:
     // field names and types, and nothing that was said.
-    const account = async () => {
-      await page.getByRole('button', { name: 'Preferences' }).click()
-    }
     await account()
+    await page.getByLabel('Light or dark').selectOption('light')
+    ok('light or dark is picked on Preferences', await page.evaluate(() => !document.documentElement.classList.contains('dark') && localStorage.getItem('outpost-theme') === 'light'))
+    await page.getByLabel('Light or dark').selectOption('dark')
     ok('shape reporting is off until asked for', (await page.getByRole('switch', { name: /Report messages/ }).getAttribute('aria-checked')) === 'false')
-    await page.getByRole('switch', { name: /Report messages/ }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await Promise.all([saved(), page.getByRole('switch', { name: /Report messages/ }).click()])
     await page.reload()
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/^Agent /).last().click()
@@ -665,10 +669,9 @@ for (const engine of engines) {
     await page.waitForTimeout(1500)
     await account()
     await page.getByText(/\d+ reported/).click()
-    const reported = await page.getByRole('dialog').innerText()
+    const reported = await page.locator('main').innerText()
     ok('the unknown shape was reported as an outline only', reported.includes('notification something/new') && reported.includes('"secret":"string"') && !reported.includes('do-not-leak'), reported.slice(0, 300))
-    await page.getByRole('switch', { name: /Report messages/ }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await Promise.all([saved(), page.getByRole('switch', { name: /Report messages/ }).click()])
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
@@ -809,6 +812,10 @@ for (const engine of engines) {
     await page.getByText(/Claude \(MCP\) on /).waitFor()
     ok('a service key is granted on the machine', (await page.getByText(/Claude \(MCP\) on /).count()) === 1 && (await page.getByText(/view · until/).count()) === 1)
     if (shots) await shot('10-grant')
+    // Without the link, Preferences lists it too.
+    await page.goto(`${base}/preferences`)
+    await page.getByText(/Claude \(MCP\) on /).waitFor()
+    ok('Preferences lists the services with access', (await page.getByRole('heading', { name: /^Allow/ }).count()) === 0)
     await page.getByRole('button', { name: 'Revoke' }).click()
     await page.getByText(/Claude \(MCP\) on /).waitFor({ state: 'detached' })
     ok('and revoked again', true)
