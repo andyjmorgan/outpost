@@ -661,7 +661,7 @@ for (const engine of engines) {
     await side.getByRole('button', { name: /README\.md/ }).click()
     await side.getByTestId('diff').getByText('and a second line').waitFor()
     ok('the chip opens the changes in the side pane, each file with its diff', (await side.getAttribute('data-pane')) === 'open' && (await side.innerText()).includes('notes.txt'))
-    ok('the diff numbers its lines and drops git’s headers', /^\s*2\s*and a second line/m.test(await side.getByTestId('diff').innerText()) && !(await side.getByTestId('diff').innerText()).includes('+++'), await side.getByTestId('diff').innerText())
+    ok('the diff numbers its lines and drops git’s headers', /^\s*2\s*(Added: )?and a second line/m.test(await side.getByTestId('diff').innerText()) && !(await side.getByTestId('diff').innerText()).includes('+++'), await side.getByTestId('diff').innerText())
     // A file git does not track yet opens on what it holds.
     await side.getByRole('button', { name: /notes\.txt/ }).click()
     await side.getByTestId('file-preview').getByText('new').waitFor()

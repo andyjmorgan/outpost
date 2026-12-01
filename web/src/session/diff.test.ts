@@ -31,7 +31,11 @@ describe('parseDiff', () => {
   it('keeps text that is not a patch as written', () => {
     const text = 'index = 1\n\n  -x\n+y'
     expect(parseDiff(text).map((r) => ('text' in r ? r.text : ''))).toEqual(['index = 1', '', '  -x', '+y'])
-    expect(parseDiff(text, true).every((r) => r.kind === 'added')).toBe(true)
+    expect(parseDiff(text, 'added').every((r) => r.kind === 'added')).toBe(true)
+    // A new file that holds a diff of its own is still the file's contents.
+    const doc = '# Example\n\n```diff\n@@ -1 +1 @@\n-a\n+b\n```'
+    expect(parseDiff(doc, 'added').map((r) => ('text' in r ? r.text : ''))).toEqual(doc.split('\n'))
+    expect(parseDiff('@@ -0,0 +1 @@\n+x', 'added')).toEqual([{ kind: 'hunk', line: 1, context: '' }, { kind: 'added', new: 1, text: 'x' }])
   })
 
   it('marks the words an edited line changed', () => {
