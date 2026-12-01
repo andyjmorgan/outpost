@@ -28,7 +28,7 @@ const maxPreferences = 16 << 10
 //
 // mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
 // not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
-var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
+var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
 	"mcp": false, "mcpSteer": false}
 
 // valid says whether a known key has a value this server understands. Keys it does not know
@@ -47,7 +47,7 @@ func validPreference(key string, v any) bool {
 	case "followUp":
 		s, _ := v.(string)
 		return s == "steer" || s == "queue"
-	case "quiet", "shapeTelemetry", "workPhrases", "mcp", "mcpSteer":
+	case "quiet", "wireDebug", "shapeTelemetry", "workPhrases", "mcp", "mcpSteer":
 		_, ok := v.(bool)
 		return ok
 	case "defaultModel":

@@ -45,7 +45,9 @@ var methodScope = map[string]string{
 	"session.page":          ScopeView,
 	"session.recent":        ScopeView,
 	"session.read":          ScopeSteer,
-	"session.inspect":       ScopeView,
+	// Raw CLI traffic can include private agent instructions and tool credentials.
+	"session.debug":   ScopeAdmin,
+	"session.inspect": ScopeView,
 	// Signing a session's tool server in acts on the machine: its CLI keeps the credential.
 	"session.mcpSignIn":     ScopeSteer,
 	"session.mcpReconnect":  ScopeSteer,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Settings, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Settings, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -19,6 +19,7 @@ import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
 import { ChangesList, ChangesPanel } from '../session/ChangesPanel'
 import { SidePane, useSidePane, type PaneTab } from '../session/SidePane'
+import { useWireCapture, WireDebug } from '../session/WireDebug'
 import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
@@ -216,6 +217,10 @@ export function SessionPage() {
     }
   }
   const prefs = usePreferences()
+  const debugEnabled = prefs.wireDebug === true
+  const [debugSheet, setDebugSheet] = useState(false)
+  const debugUnavailable = useWireCapture(host, sessionId, debugEnabled)
+  const debugPanel = (shown: boolean) => <WireDebug sessionId={sessionId} conn={conn} shown={shown} unavailable={debugUnavailable} />
   // Messages sent while the agent works wait for the turn to end, rather than steering into it.
   const queueing = prefs.followUp === 'queue'
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -468,6 +473,7 @@ export function SessionPage() {
                     <DropdownMenuItem onSelect={() => setFiles(true)}>
                       <FolderOpen /> Files
                     </DropdownMenuItem>
+                    {debugEnabled && <DropdownMenuItem onSelect={() => setDebugSheet(true)}><Bug /> Debug</DropdownMenuItem>}
                     {git?.isRepo && (
                       <DropdownMenuItem onSelect={() => setChanges(true)}>
                         <FilePen /> Changes
@@ -680,17 +686,24 @@ export function SessionPage() {
           pane={side}
           active={wide}
           onFits={setPaneFits}
-          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', ...(canTerminal ? (['terminal'] as PaneTab[]) : [])]}
+          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: sideLive || (sideAgents.length + tasks.length) || undefined }}
           render={(tab, shown) =>
             tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
+            : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
             : <Agents inline items={items} tasks={tasks} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
           }
         />
       )}
+      {debugEnabled && !desktop && debugSheet && <Dialog open onOpenChange={setDebugSheet}>
+        <DialogContent className="h-[80dvh] max-w-lg" aria-describedby={undefined}>
+          <DialogHeader><DialogTitle>Debug</DialogTitle></DialogHeader>
+          {debugPanel(true)}
+        </DialogContent>
+      </Dialog>}
       {!desktop && changes === true && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
       {/* A commit a git step made opens over either layout. */}
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}

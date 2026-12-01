@@ -421,7 +421,7 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	}
 	// Nothing saved: the defaults, with full access as the mode.
 	code, body := h.do("GET", "/api/v1/preferences", "web:alice", "")
-	if code != 200 || !strings.Contains(body, `"defaultMode":"full-access"`) || !strings.Contains(body, `"shapeTelemetry":false`) || !strings.Contains(body, `"workPhrases":true`) {
+	if code != 200 || !strings.Contains(body, `"defaultMode":"full-access"`) || !strings.Contains(body, `"shapeTelemetry":false`) || !strings.Contains(body, `"wireDebug":false`) || !strings.Contains(body, `"workPhrases":true`) {
 		t.Fatalf("defaults: %d %s", code, body)
 	}
 	// A change merges; a key this server does not know is kept for the client that does.
@@ -469,6 +469,9 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 		t.Fatalf("bob's mcp access: %s", body)
 	}
 	// A value a known key cannot have is refused, and null puts a key back to its default.
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"wireDebug":"yes"}`); code != 422 {
+		t.Fatalf("invalid wire debug preference: %d", code)
+	}
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":"everything"}`); code != 422 {
 		t.Fatalf("a bad mode: %d", code)
 	}

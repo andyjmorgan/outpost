@@ -13,6 +13,8 @@ export interface Preferences {
   quiet?: boolean
   /** Share the outlines (field names and types, never content) of messages Outpost cannot show. */
   shapeTelemetry?: boolean
+  /** Inspect raw CLI messages while a session is open. Off by default. */
+  wireDebug?: boolean
   /** The model last chosen for each agent; '' or absent is the agent's own default. */
   defaultModel?: Partial<Record<Harness, string>>
   /** The look: 'outpost' (the default) or 'boring'. */

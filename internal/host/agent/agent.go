@@ -189,8 +189,10 @@ func (a *Agent) startSessions(opts Options) {
 	}
 	shapes := &shapeLog{path: filepath.Join(dir, "shapes.jsonl"), seen: map[string]bool{}}
 	shapes.register(a.Router)
-	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record}
-	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record}
+	debug := &wireDebug{captures: make(map[debugKey]*capture)}
+	debug.register(a.Router)
+	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record, OnWire: debug.record}
+	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record, OnWire: debug.record}
 	if links := a.OpenURL; links != nil {
 		// Each session process carries a token, so a URL it (or anything it starts) opens is
 		// known to be that session's.

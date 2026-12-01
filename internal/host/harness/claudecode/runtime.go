@@ -40,6 +40,7 @@ type Adapter struct {
 	// It is how a sign-in link the CLI opens is tied to its session.
 	Spawn     func(sessionID string) (env []string, started func(pid int), done func())
 	OnUnknown func(where string, raw json.RawMessage)
+	OnWire    func(sessionID, direction string, line []byte)
 	// OnRateLimit is given each rate_limit_event line a session's CLI writes (Catalog.RateLimitEvent).
 	OnRateLimit func(raw json.RawMessage)
 	// InterruptGrace is how long to wait for the CLI to end a turn after an interrupt before
@@ -249,7 +250,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	if err != nil {
 		return nil, err
 	}
-	rt := &runtime{a: a, cmd: cmd, stdin: stdin, nativeID: nativeID, env: env, tr: NewTranslator(),
+	rt := &runtime{a: a, cmd: cmd, stdin: stdin, sessionID: s.ID, nativeID: nativeID, env: env, tr: NewTranslator(),
 		out: feed.New(), waiters: map[string]chan *ControlResponse{}, done: make(chan struct{})}
 	rt.tr.OnUnknown = a.OnUnknown
 	rt.tr.OnRateLimit = a.OnRateLimit
@@ -306,15 +307,16 @@ func (t *tailBuffer) String() string {
 }
 
 type runtime struct {
-	a        *Adapter
-	cmd      *exec.Cmd
-	nativeID string // guarded by mu: a fork learns its own from the CLI
-	env      []string
-	gone     func() // told when the process has exited
-	title    string // the conversation's name as last passed on
-	stderr   tailBuffer
-	out      *feed.Feed // the only way events leave, and the only closer of the channel
-	done     chan struct{}
+	sessionID string // Outpost session, independent of the native conversation ID.
+	a         *Adapter
+	cmd       *exec.Cmd
+	nativeID  string // guarded by mu: a fork learns its own from the CLI
+	env       []string
+	gone      func() // told when the process has exited
+	title     string // the conversation's name as last passed on
+	stderr    tailBuffer
+	out       *feed.Feed // the only way events leave, and the only closer of the channel
+	done      chan struct{}
 
 	wmu   sync.Mutex // one line at a time on stdin
 	stdin io.WriteCloser
@@ -361,6 +363,9 @@ func (rt *runtime) write(v any) error {
 	}
 	rt.wmu.Lock()
 	defer rt.wmu.Unlock()
+	if rt.a.OnWire != nil {
+		rt.a.OnWire(rt.sessionID, "out", line)
+	}
 	_, err = rt.stdin.Write(append(line, '\n'))
 	return err
 }
@@ -369,6 +374,9 @@ func (rt *runtime) read(stdout io.Reader) {
 	reader := bufio.NewReaderSize(stdout, 1<<20)
 	for {
 		line, err := reader.ReadBytes('\n')
+		if len(line) > 0 && rt.a.OnWire != nil {
+			rt.a.OnWire(rt.sessionID, "in", bytes.TrimSuffix(line, []byte{'\n'}))
+		}
 		if line = bytes.TrimSpace(line); len(line) > 0 {
 			rt.mu.Lock()
 			res := rt.tr.Line(line)

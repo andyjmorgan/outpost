@@ -95,6 +95,7 @@ export function PreferencesPage() {
         <div className={CARD}>
           <Toggle on={prefs.quiet !== false} onChange={(on) => save({ quiet: on })} title="Quiet mode" hint="One line for each stretch of work. Open it for the steps." />
           <Toggle on={prefs.workPhrases !== false} onChange={(on) => save({ workPhrases: on })} title="Spicy status messages" />
+          <Toggle on={prefs.wireDebug === true} onChange={(on) => save({ wireDebug: on })} title="Show wire debug view" hint="Inspect messages to and from the CLI in the session’s Debug tab. Capture lasts while the session is open." />
           <Row label="While the agent works" hint={prefs.followUp === 'queue' ? 'A message waits for the turn to end. Its menu can send it now or take it back.' : 'A message goes into the turn under way, read at the agent\'s next step.'}>
             <Pick label="Messages sent while the agent works" value={prefs.followUp === 'queue' ? 'queue' : 'steer'} onChange={(v) => save({ followUp: v as Preferences['followUp'] })} options={[['steer', 'Steer it in'], ['queue', 'Queue for after']]} />
           </Row>

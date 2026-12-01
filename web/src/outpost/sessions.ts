@@ -4,6 +4,7 @@
 
 import { ChannelClosed, RpcError, type HostConnection } from './connection'
 import { connect } from './hosts'
+import { getPreferences } from '../preferences'
 
 export type Harness = 'claude' | 'codex'
 export type Mode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
@@ -202,7 +203,13 @@ export async function command(hostId: string, op: string, sessionId: string | un
   const cmd = { id, sessionId, op, args }
   for (let attempt = 0; ; attempt++) {
     try {
-      await (await connect(hostId)).call('command', cmd)
+      const conn = await connect(hostId)
+      // A new process can finish its handshake and first turn before its page opens.
+      if ((op === 'session.start' || op === 'session.fork') && getPreferences().wireDebug === true) {
+        const target = (args as { sessionId?: string })?.sessionId
+        if (target) await conn.call('session.debug', { sessionId: target, action: 'prime' }, 3000).catch(() => {})
+      }
+      await conn.call('command', cmd)
       return
     } catch (e) {
       if (!(e instanceof ChannelClosed) || attempt >= 2) throw e
