@@ -62,7 +62,7 @@ function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: bool
             data-state={r.session.status}
             className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
           >
-            {r.session.agent ? <AgentIcon name={r.title} iconUrl={r.session.agent.iconUrl} small /> : <HarnessIcon harness={r.session.harness} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={RING[st.tone]} />}
+            {r.session.agent ? <AgentIcon name={r.title} iconUrl={r.session.agent.iconUrl} small /> : <HarnessIcon harness={r.session.harness} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('bg-transparent', RING[st.tone])} />}
             <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
           </NavLink>
         )

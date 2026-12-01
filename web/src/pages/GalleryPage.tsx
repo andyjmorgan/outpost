@@ -4,6 +4,7 @@
 // tests open this page and fail if any shape falls through to the "unknown" control.
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { JsonTree } from '../components/JsonTree'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
@@ -380,6 +381,10 @@ export function GalleryPage() {
 
         <Section title="A shape with no control" note="The fallback. A real session showing this is a bug, and is reported by the shape flywheel.">
           <Unknown demo what={'item type "hologram"'} value={{ type: 'hologram', body: { depth: 3 } }} />
+        </Section>
+
+        <Section title="A reported shape" note="Preferences lists what the shape flywheel reported, field names and types only.">
+          <JsonTree value={{ type: 'string', request: { url: 'string', mode: 'string', schema: { properties: {}, required: ['string'] } }, uuid: 'string', retry: 'number', partial: 'boolean', parent: null }} />
         </Section>
 
         <Section title="Usage limits" note="usage.read: one meter per limit, with what is used and when it resets.">

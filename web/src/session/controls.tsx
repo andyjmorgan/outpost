@@ -454,7 +454,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
   switch (item.type) {
     case 'user_message':
       return (
-        <div data-shape="user_message" data-status={item.status} className="flex flex-col items-end gap-1">
+        <div data-shape="user_message" data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
           <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{str(b.text)}</div>
           {Array.isArray(b.images) && b.images.length > 0 && (
             <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
@@ -466,7 +466,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
           <MessageMeta
             text={str(b.text)}
             at={item.startedAt}
-            note={b.intent === 'queued' ? 'Queued' : b.intent === 'steer' ? 'Sent while working' : undefined}
+            note={b.intent === 'queued' ? 'Queued' : undefined}
             queued={
               ctx.canSteer && ctx.onQueued && ctx.queued?.(item)
                 ? { sendNow: () => ctx.onQueued?.(item.id, 'message.send_now'), remove: () => ctx.onQueued?.(item.id, 'message.remove') }

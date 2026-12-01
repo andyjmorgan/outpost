@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { cn } from '../lib'
 import { listReportedShapes, type ReportedShape } from '../outpost/shapes'
 import { FormSection } from '../components/FormField'
+import { JsonTree } from '../components/JsonTree'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row } from '../components/SettingsList'
 import { savePreferences, usePreferences, type Preferences } from '../preferences'
@@ -117,11 +118,11 @@ export function PreferencesPage() {
           {shapes !== null && shapes.length > 0 && (
             <details className="px-4 py-2.5 text-xs text-muted-foreground">
               <summary className="cursor-pointer">{shapes.length} reported</summary>
-              <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+              <ul className="mt-2 max-h-96 space-y-3 overflow-y-auto">
                 {shapes.map((s) => (
                   <li key={s.id}>
                     <p className="font-mono text-foreground">{s.where}</p>
-                    <pre className="mt-1 max-h-24 overflow-auto rounded-md bg-code p-2 font-mono text-[11px] text-code-foreground">{JSON.stringify(s.shape)}</pre>
+                    <JsonTree value={s.shape} className="mt-1" />
                   </li>
                 ))}
               </ul>
