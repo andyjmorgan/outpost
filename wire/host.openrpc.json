@@ -2486,7 +2486,7 @@
         "type": "object",
         "properties": {
           "sessionId": { "type": "string" },
-          "at": { "type": "string", "format": "date-time" },
+          "at": { "type": ["string", "null"], "format": "date-time", "description": "null or absent with cancel." },
           "cancel": { "type": "boolean", "description": "Instead of at." }
         },
         "required": ["sessionId"]
@@ -2511,7 +2511,7 @@
         "type": "object",
         "properties": {
           "sessionId": { "type": "string" },
-          "schedule": { "$ref": "#/components/schemas/AgentScheduleSpec" },
+          "schedule": { "oneOf": [{ "$ref": "#/components/schemas/AgentScheduleSpec" }, { "type": "null" }], "description": "null or absent with cancel." },
           "cancel": { "type": "boolean", "description": "Instead of schedule." },
           "revision": { "type": ["string", "null"] }
         },
