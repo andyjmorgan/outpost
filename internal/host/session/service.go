@@ -550,6 +550,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	} else if dup != nil {
 		return nil, errf("conflict", "that message id is already in use")
 	}
+	sess.ArchivedAt = nil
 	message := func(turnID, intent string) *Item {
 		l.itemOrd++
 		return &Item{ID: in.MessageID, SessionID: sess.ID, TurnID: turnID, Ordinal: l.itemOrd, Type: "user_message", Status: ItemCompleted,

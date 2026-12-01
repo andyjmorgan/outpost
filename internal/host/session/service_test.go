@@ -307,6 +307,29 @@ func TestARetriedCommandDoesNothingTwice(t *testing.T) {
 	}
 }
 
+func TestSendingAMessageReopensACompletedSession(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("first")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	r.must(r.cmd(id, "session.archive", nil))
+
+	if _, err := r.cmd(id, "turn.send", map[string]any{"text": "first", "messageId": "msg-" + id}); code(err) != "conflict" {
+		t.Fatalf("duplicate message: %v", err)
+	}
+	s, err := r.store.Session(r.ctx, id)
+	if err != nil || s.ArchivedAt == nil {
+		t.Fatalf("session after rejected send: %+v, %v", s, err)
+	}
+
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "one more thing"}))
+	s, err = r.store.Session(r.ctx, id)
+	if err != nil || s.ArchivedAt != nil || s.Status != StatusStarting {
+		t.Fatalf("session after follow-up: %+v, %v", s, err)
+	}
+}
+
 func TestAMessageDuringATurnQueuesOrSteers(t *testing.T) {
 	// A harness that cannot take a message mid-turn: it waits its turn.
 	r := newRig(t, false)
