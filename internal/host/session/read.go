@@ -104,8 +104,13 @@ func (s *Service) window(ctx context.Context, sess *Session, before, limit int) 
 		}
 	}
 	sort.Slice(turns, func(i, j int) bool { return turns[i].Ordinal < turns[j].Ordinal })
+	// A session with nothing in it yet (no prompt, or a worktree still being prepared) still
+	// sends empty lists: clients read these as arrays, never null.
 	if items == nil {
 		items = []*Item{}
+	}
+	if turns == nil {
+		turns = []*Turn{}
 	}
 	if requests == nil {
 		requests = []*Request{}
