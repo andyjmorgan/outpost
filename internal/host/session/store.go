@@ -187,8 +187,20 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 			return nil, err
 		}
 	}
+	// A write often names the same session more than once (each step of an event touches it).
+	// Every copy is the same pointer marshalled in this one transaction, so they are identical:
+	// only the last is written and announced.
+	last := map[*Session]int{}
+	for i, c := range w.Changes {
+		if sess, ok := c.(*Session); ok {
+			last[sess] = i
+		}
+	}
 	events := make([]Event, 0, len(w.Changes))
-	for _, c := range w.Changes {
+	for i, c := range w.Changes {
+		if sess, ok := c.(*Session); ok && last[sess] != i {
+			continue
+		}
 		typ, sessionID, payload, err := upsert(ctx, tx, c)
 		if err != nil {
 			return nil, err

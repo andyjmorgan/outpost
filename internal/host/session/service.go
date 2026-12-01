@@ -341,6 +341,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			TaskID string `json:"taskId"`
 		}
 		_ = json.Unmarshal(cmd.Args, &a)
+		if strings.TrimSpace(a.TaskID) == "" {
+			return 0, errf("invalid", "task.stop needs a taskId")
+		}
 		if l.rt == nil {
 			return 0, errf("conflict", "this session has no running process")
 		}
