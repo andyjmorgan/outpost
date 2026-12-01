@@ -516,6 +516,7 @@ Preferences {
   defaultModel?: { claude?: string, codex?: string }
   palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
   followUp: 'steer' | 'queue'                                    // default: 'steer'
+  workPhrases: boolean                                           // default: true; the cheeky line under a working run
 }
 ```
 

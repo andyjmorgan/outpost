@@ -100,6 +100,7 @@ export function PreferencesPage() {
       <FormSection title="Conversations">
         <div className={CARD}>
           <Toggle on={prefs.quiet !== false} onChange={(on) => save({ quiet: on })} title="Quiet mode" hint="One line for each stretch of work. Open it for the steps." />
+          <Toggle on={prefs.workPhrases !== false} onChange={(on) => save({ workPhrases: on })} title="Cheeky status lines" hint="A tongue-in-cheek line under the work while the agent runs, like “Hoarding GPUs…”." />
           <Row label="While the agent works" hint={prefs.followUp === 'queue' ? 'A message waits for the turn to end. Its menu can send it now or take it back.' : 'A message goes into the turn under way, read at the agent\'s next step.'}>
             <Pick label="Messages sent while the agent works" value={prefs.followUp === 'queue' ? 'queue' : 'steer'} onChange={(v) => save({ followUp: v as Preferences['followUp'] })} options={[['steer', 'Steer it in'], ['queue', 'Queue for after']]} />
           </Row>
