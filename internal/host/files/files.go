@@ -132,6 +132,10 @@ func (s *Service) Read(_ *rpc.Call, p *wire.FilesReadParams) (wire.FilesReadResu
 	if encoding != "utf8" && encoding != "base64" {
 		return wire.FilesReadResult{}, wire.Errorf(wire.CodeBadParams, "encoding must be utf8 or base64")
 	}
+	// Only an ordinary file is read. Opening a pipe or a device can block for ever, or never end.
+	if st, err := os.Stat(path); err == nil && !st.IsDir() && !st.Mode().IsRegular() {
+		return wire.FilesReadResult{}, wire.Errorf(wire.CodeBadParams, "not an ordinary file: %s", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

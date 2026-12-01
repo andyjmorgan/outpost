@@ -98,6 +98,16 @@ export const MachineImages = createContext<((path: string) => Promise<string>) |
  * to the session's folder) is fetched from the machine and shown. An address on the web is not
  * loaded: the page takes images from nowhere but the machine, so it is left as a link.
  */
+/** A path as written in Markdown. A stray percent sign is not an escape, and must not throw. */
+function plainPath(src: string): string {
+  const path = src.replace(/^file:\/\//, '')
+  try {
+    return decodeURI(path)
+  } catch {
+    return path
+  }
+}
+
 function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
   const load = useContext(MachineImages)
   if (!src) return null
@@ -107,7 +117,7 @@ function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
         {alt || src}
       </a>
     )
-  return <SentImage path={decodeURI(src.replace(/^file:\/\//, ''))} load={load} label={alt} wide />
+  return <SentImage path={plainPath(src)} load={load} label={alt} wide />
 }
 
 /**
@@ -561,7 +571,7 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
         Sign in{host && ` at ${host}`}
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <a href={url} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong">
+        <a href={/^https?:\/\//i.test(url) ? url : undefined} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong">
           Open
         </a>
         <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(url)}>

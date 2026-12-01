@@ -114,6 +114,9 @@ async function render(source: string, theme: string, id: string) {
     })
     initialised = theme
   }
+  // Mermaid loads an image node's address while it lays the diagram out, before anything is
+  // sanitised, so a diagram could make the browser fetch a URL just by being shown.
+  if (/\bimg\s*:|<img\b/i.test(source)) throw new Error('Diagrams with images are not drawn.')
   const { svg } = await mermaid.render(id, source)
   return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true, html: true }, FORBID_TAGS: ['script', 'iframe', 'object', 'embed'] })
 }
