@@ -353,6 +353,16 @@ export function SessionPage() {
       setSending(false)
     }
   }
+  // Both agents take /compact as a turn of its own: the conversation so far, summarised.
+  const compact = async () => {
+    pinned.current = true
+    try {
+      await command(hostId, 'turn.send', sessionId, { messageId: 'msg_' + crypto.randomUUID(), text: '/compact', images: [], delivery: 'queue' })
+    } catch (e) {
+      toast.error(refusal(e))
+      throw e
+    }
+  }
   const status = session ? SESSION_STATUS[session.status] : undefined
   const usage = lastContext(sessionId, session?.contextUsage)
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
@@ -558,13 +568,13 @@ export function SessionPage() {
                 <span className={cn(modeOf(session).yolo && 'text-danger/80')}>{modeOf(session).label}</span>
               </span>
               {context !== null && (
-                <span className="ml-auto flex shrink-0 items-center gap-1 font-mono" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
+                <button type="button" onClick={() => setSheet(true)} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
                   <svg viewBox="0 0 16 16" className={cn('size-3 -rotate-90', context >= 85 ? 'text-danger' : context >= 65 ? 'text-warning' : 'text-muted-foreground')} aria-hidden>
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${(context / 100) * 37.7} 37.7`} />
                   </svg>
                   <span aria-label="Context used">{context}%</span>
-                </span>
+                </button>
               )}
             </p>
           )}
@@ -620,7 +630,7 @@ export function SessionPage() {
       {changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
       {files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
-      {sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} />}
+      {sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>

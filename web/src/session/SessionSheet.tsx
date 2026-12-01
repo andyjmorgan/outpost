@@ -35,7 +35,23 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   )
 }
 
-export function SessionSheet({ conn, session, onClose }: { conn: HostConnection | undefined; session: Session; onClose: () => void }) {
+/**
+ * onCompact, when given, offers to summarise the conversation so far to free the window. It is
+ * left out when this browser may not steer the session.
+ */
+export function SessionSheet({ conn, session, onClose, onCompact }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void> }) {
+  const [compacting, setCompacting] = useState(false)
+  const busy = session.status === 'running' || session.status === 'starting' || session.status === 'waiting'
+  const compact = async () => {
+    if (!onCompact) return
+    setCompacting(true)
+    try {
+      await onCompact()
+      onClose()
+    } finally {
+      setCompacting(false)
+    }
+  }
   const [details, setDetails] = useState<SessionDetails | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -50,6 +66,14 @@ export function SessionSheet({ conn, session, onClose }: { conn: HostConnection 
     }
   }, [conn, session.id])
 
+  const compactButton = onCompact && (
+    <div className="mt-2.5 flex items-center gap-3">
+      <Button variant="outline" size="sm" data-testid="compact" disabled={busy || compacting || !conn} onClick={() => void compact()}>
+        {compacting ? 'Compacting…' : 'Compact'}
+      </Button>
+      <span className="text-[11.5px] text-faint-foreground">{busy ? 'Once this turn is over.' : 'Summarise the conversation so far to free up room.'}</span>
+    </div>
+  )
   const c = details?.context
   const used = c?.parts.filter((p) => p.kind === 'used') ?? []
   const reserved = c?.parts.filter((p) => p.kind === 'reserved') ?? []
@@ -112,6 +136,7 @@ export function SessionSheet({ conn, session, onClose }: { conn: HostConnection 
                   ))}
                 </ul>
                 {(c.autoCompactAt ?? 0) > 0 && <p className="mt-2 text-[11.5px] text-faint-foreground">Summarises itself at {k(c.autoCompactAt!)}.</p>}
+                {compactButton}
                 {c.memoryFiles.length > 0 && (
                   <ul className="mt-2 space-y-0.5">
                     {c.memoryFiles.map((f) => (
@@ -131,6 +156,8 @@ export function SessionSheet({ conn, session, onClose }: { conn: HostConnection 
                 )}
               </Section>
             )}
+
+            {details && !c && compactButton && <Section title="Context">{compactButton}</Section>}
 
             {details && (
               <Section title="Tool servers" aside={details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>

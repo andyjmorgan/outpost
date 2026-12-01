@@ -19,6 +19,21 @@ export interface Account {
 /** Two machines signed in to the same account report the same windows resetting at the same time. */
 const fingerprint = (h: Harness, u: Usage) => [h, u.plan ?? '', ...u.limits.map((l) => `${l.id}@${l.resetsAt ?? ''}`)].join('|')
 
+// The provider works a reset out afresh on each ask, so two machines can be a second or so
+// apart on the same window. Closer than this is the same window.
+const SAME_RESET_MS = 5 * 60 * 1000
+const resetAt = (s: string | undefined) => (s ? Date.parse(s) : NaN)
+function sameAccount(h: Harness, u: Usage, a: Account): boolean {
+  if (a.harness !== h || (a.usage.plan && u.plan && a.usage.plan !== u.plan) || a.usage.limits.length !== u.limits.length) return false
+  return u.limits.every((l, i) => {
+    const o = a.usage.limits[i]
+    if (o.id !== l.id) return false
+    const x = resetAt(l.resetsAt)
+    const y = resetAt(o.resetsAt)
+    return Number.isNaN(x) && Number.isNaN(y) ? true : Math.abs(x - y) < SAME_RESET_MS
+  })
+}
+
 /** Each signed-in account's limits, or null until the machines have answered once. */
 export function useAccounts(): Account[] | null {
   const [accounts, setAccounts] = useState<Account[] | null>(null)
@@ -40,7 +55,7 @@ export function useAccounts(): Account[] | null {
                     const usage = await readUsage(h.hostId, harness).catch(() => null)
                     if (!usage || usage.limits.length === 0) return
                     const key = fingerprint(harness, usage)
-                    const have = seen.get(key)
+                    const have = [...seen.values()].find((a) => sameAccount(harness, usage, a))
                     if (have) have.machines.push(machine)
                     else seen.set(key, { key, harness, usage, machines: [machine] })
                   }),

@@ -478,12 +478,12 @@ for (const engine of engines) {
     ok('something the agent said that has no control is shown, not dropped', (await page.locator('[data-shape="unknown"]').innerText()).includes('notification something/new'))
 
     // The session's sheet: what fills its context and which tool servers it has, asked of the
-    // machine when the sheet opens.
-    await page.getByRole('button', { name: 'Session menu' }).click()
-    await page.getByRole('menuitem', { name: 'Details' }).click()
+    // machine when the sheet opens. The context wheel opens it.
+    await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
     await page.getByTestId('mcp-servers').waitFor()
     const sheet = await page.getByTestId('session-sheet').innerText()
     ok('the session sheet lists the tool servers and their state', /github[\s\S]*3 tools/.test(sheet) && /drive[\s\S]*Needs sign-in/.test(sheet), sheet.slice(0, 300))
+    ok('the session sheet offers to compact an idle session', await page.getByTestId('compact').isEnabled())
     await page.getByTestId('session-sheet').getByRole('button', { name: 'Close' }).click()
 
     // The composer: what the session runs with is read above it and changed behind the cog, and
