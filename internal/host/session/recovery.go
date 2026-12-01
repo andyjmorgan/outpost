@@ -41,7 +41,29 @@ func (s *Service) Recover(ctx context.Context) error {
 			return err
 		}
 	}
+	// Only now, with the outbox read, is anything dropped from it.
+	s.maintaining.Do(func() { go s.maintain() })
 	return nil
+}
+
+// retention is what the store keeps. A subscriber is caught up by replay only while it has
+// missed at most replayMaxEvents of its session's events (more and it gets a snapshot), so
+// older ones are never read again; a retry comes within minutes, not days.
+var retention = Retention{Events: 7 * 24 * time.Hour, PerSession: replayMaxEvents + 1, Receipts: 3 * 24 * time.Hour, Outbox: 24 * time.Hour}
+
+const pruneEvery = time.Hour
+
+// maintain prunes the store now and then every pruneEvery, until the service is closed.
+func (s *Service) maintain() {
+	for !s.closing.Load() {
+		s.lane.Lock() // between commits, so a subscriber never sees the log move under it
+		err := s.store.Prune(context.Background(), retention, time.Now())
+		s.lane.Unlock()
+		if err != nil && !s.closing.Load() {
+			s.Logf("sessions: pruning the store: %v", err)
+		}
+		time.Sleep(pruneEvery)
+	}
 }
 
 // What recovery tells the user when it cannot know what became of something they sent.

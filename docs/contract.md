@@ -158,9 +158,11 @@ Event { seq: number, at: string, commandId: string | null,
 - RPC answers and session lists are never events. Fabric journalled them and one room reached 33 MB.
 - Unknown event or item types must decode to "unknown" and still advance the cursor, so an old client
   survives a newer host.
-- Retention: the log keeps a short tail (default 7 days) for resume and command retries. Older state
-  lives in the entity tables, which are the source of truth. History beyond the entity tables falls
-  back to the harness's own transcript.
+- Retention: the log keeps a short tail for resume: 7 days, and of each session only its newest 129
+  events, since a client that missed more gets a snapshot anyway. The host prunes it hourly. Receipts
+  are kept 3 days (a retry comes within minutes) and finished outbox rows a day. Older state lives in
+  the entity tables, which are the source of truth. History beyond the entity tables falls back to
+  the harness's own transcript.
 
 ## 5. Client API
 

@@ -30,6 +30,9 @@ CREATE INDEX IF NOT EXISTS events_session ON events (session_id, seq);
 CREATE TABLE IF NOT EXISTS receipts (command_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, op TEXT NOT NULL, result_seq INTEGER NOT NULL, accepted_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL, process_bound INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS outbox_status ON outbox (status);
+CREATE INDEX IF NOT EXISTS items_open ON items (session_id, ordinal) WHERE status IN ('running','waiting');
+CREATE INDEX IF NOT EXISTS outbox_session_kind ON outbox (session_id, kind, created_at);
+CREATE INDEX IF NOT EXISTS receipts_accepted ON receipts (accepted_at);
 `
 
 // Open opens (and creates) the database at path.
@@ -427,10 +430,38 @@ func (s *Store) SessionEventThrough(ctx context.Context, sessionID string, seq i
 	return n > 0, err
 }
 
-// PruneEvents drops events older than keep, always leaving the newest one so Head stays known.
-func (s *Store) PruneEvents(ctx context.Context, keep time.Duration) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE at < ? AND seq < (SELECT MAX(seq) FROM events)`, ts(time.Now().Add(-keep)))
-	return err
+// Retention is how long the store keeps what is only needed for a while.
+type Retention struct {
+	// Events older than this are dropped, and beyond PerSession a session's older events are
+	// dropped whatever their age.
+	Events     time.Duration
+	PerSession int
+	// Receipts: how long a command can be retried and get its first result.
+	Receipts time.Duration
+	// Outbox rows that are finished (done, failed, cancelled) are kept this long; a restart
+	// looks back at them to see whether a turn was stopped.
+	Outbox time.Duration
+}
+
+// Prune drops what retention no longer covers. The newest event is always kept; Head would be
+// known without it, but a log that is never empty keeps Tail meaningful.
+func (s *Store) Prune(ctx context.Context, r Retention, now time.Time) error {
+	steps := []struct {
+		query string
+		args  []any
+	}{
+		{`DELETE FROM events WHERE at < ? AND seq < (SELECT MAX(seq) FROM events)`, []any{ts(now.Add(-r.Events))}},
+		{`DELETE FROM events WHERE seq IN (SELECT seq FROM (SELECT seq, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY seq DESC) AS n FROM events) WHERE n > ?)
+			AND seq < (SELECT MAX(seq) FROM events)`, []any{r.PerSession}},
+		{`DELETE FROM receipts WHERE accepted_at < ?`, []any{ts(now.Add(-r.Receipts))}},
+		{`DELETE FROM outbox WHERE status IN ('done','failed','cancelled') AND created_at < ?`, []any{ts(now.Add(-r.Outbox))}},
+	}
+	for _, st := range steps {
+		if _, err := s.db.ExecContext(ctx, st.query, st.args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PendingEffects returns the outbox rows not yet carried out, or being handed over.

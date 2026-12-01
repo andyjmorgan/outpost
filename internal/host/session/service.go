@@ -44,6 +44,8 @@ type Service struct {
 	// first attempt is still running waits for it and then gets its result.
 	commands keyed
 
+	maintaining sync.Once
+
 	// closing is set when the agent is shutting down. What its processes report as they are
 	// killed is not recorded, so the turns they were in are still marked running for Recover.
 	closing atomic.Bool

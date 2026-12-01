@@ -564,3 +564,102 @@ func TestASubscriberIsCutOffByBytes(t *testing.T) {
 		t.Fatal("a subscriber that read every event was cut off")
 	}
 }
+
+// plan returns SQLite's plan for a query, one step a line.
+func plan(t *testing.T, st *Store, query string, args ...any) string {
+	t.Helper()
+	rows, err := st.db.Query("EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, detail)
+	}
+	return strings.Join(out, "\n")
+}
+
+// The queries run at every turn end and at every restart read only what they need.
+func TestRoutineQueriesUseAnIndex(t *testing.T) {
+	r := newRig(t, false)
+	for query, want := range map[string]string{
+		`SELECT payload FROM items WHERE session_id = ? AND status IN ('running','waiting') ORDER BY ordinal`:                       "USING INDEX items_open",
+		`SELECT COUNT(*) FROM outbox WHERE session_id = ? AND kind = ? AND created_at >= ?`:                                         "USING COVERING INDEX outbox_session_kind",
+		`SELECT payload FROM items WHERE turn_id = ? AND json_extract(payload, '$.type') = 'user_message' ORDER BY ordinal LIMIT 1`: "USING INDEX items_turn",
+	} {
+		args := make([]any, strings.Count(query, "?"))
+		for i := range args {
+			args[i] = "x"
+		}
+		if got := plan(t, r.store, query, args...); !strings.Contains(got, want) || strings.Contains(got, "SCAN") {
+			t.Errorf("%s\nis planned as\n%s", query, got)
+		}
+	}
+}
+
+// The store keeps only what can still be used: the events a subscriber could be caught up
+// with, recent receipts, and unfinished or recent outbox rows. A restart starts the pruning.
+func TestTheStoreIsPruned(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("go")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	for i := range 300 {
+		rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a", Type: "assistant_message", Status: ItemRunning, Body: body(map[string]int{"n": i})}}
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	old := ts(time.Now().Add(-30 * 24 * time.Hour))
+	for _, q := range []string{
+		`INSERT INTO receipts (command_id, session_id, op, result_seq, accepted_at) VALUES ('old-cmd', 's', 'turn.send', 1, '` + old + `')`,
+		`INSERT INTO outbox (id, session_id, kind, process_bound, status, payload, created_at) VALUES ('old-done', 's', 'turn.steer', 1, 'done', '{}', '` + old + `')`,
+		`INSERT INTO outbox (id, session_id, kind, process_bound, status, payload, created_at) VALUES ('old-pending', '` + id + `', 'git.capture', 0, 'pending', '{}', '` + old + `')`,
+	} {
+		if _, err := r.store.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.restart()
+	deadline := time.After(10 * time.Second)
+	for {
+		if receipt, _ := r.store.GetReceipt(r.ctx, "old-cmd"); receipt == nil {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("an old receipt was never pruned")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	r.svc.lane.Lock() // the pruning pass is over once it lets go of the lane
+	r.svc.lane.Unlock()
+	var events, outbox int
+	var head int64
+	r.store.db.QueryRow(`SELECT COUNT(*) FROM events WHERE session_id = ?`, id).Scan(&events)
+	r.store.db.QueryRow(`SELECT COUNT(*) FROM outbox WHERE id IN ('old-done','old-pending')`).Scan(&outbox)
+	if events != replayMaxEvents+1 || outbox != 1 {
+		t.Fatalf("after pruning: %d events of the session, %d of the two old outbox rows", events, outbox)
+	}
+	var newest int64
+	r.store.db.QueryRow(`SELECT MAX(seq) FROM events`).Scan(&newest)
+	if head, _ = r.store.Head(r.ctx); head != newest {
+		t.Fatalf("after pruning the head is %d and the newest event %d", head, newest)
+	}
+	// A cursor from before what was dropped gets a snapshot; a recent one is caught up.
+	if sub, snap, _, err := r.svc.Subscribe(r.ctx, id, 2); err != nil || snap == nil {
+		t.Fatalf("an old cursor: %v %v", snap, err)
+	} else {
+		sub.Close()
+	}
+	if sub, snap, replay, err := r.svc.Subscribe(r.ctx, id, head-5); err != nil || snap != nil || len(replay) != 5 {
+		t.Fatalf("a recent cursor: %v %d %v", snap, len(replay), err)
+	} else {
+		sub.Close()
+	}
+}
