@@ -123,7 +123,7 @@ export function SessionRow({
       <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>
           <div className="flex min-w-0 items-center gap-3">
-            <SessionIcon session={s} dim={quiet} working={st.live} count={tasks} />
+            <SessionIcon session={s} dim={quiet} working={st.live} count={tasks} className="bg-transparent" />
             <Primary title={title} subtitle={s.preparation ? detail : machine ?? (s.git?.branch || undefined)} />
           </div>
           <Cell label="Where">
