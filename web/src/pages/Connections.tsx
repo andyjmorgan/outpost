@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { KeyRound, Server } from 'lucide-react'
 import { FormSection } from '../components/FormField'
 import { Callout } from '../components/Callout'
@@ -18,9 +18,26 @@ import { absoluteTime, cn } from '../lib'
 // service's key, for a while and for a little. The machine enforces both limits itself.
 
 interface Ask {
+  machine: string | null
+  scope: string | null
+  requestedAt: string | null
   key: string
   id: string
   name: string
+}
+
+interface PendingRequest {
+  clientId: string
+  publicKey: string
+  id: string
+  name: string
+  scope: 'view' | 'steer'
+  requestedAt: string
+}
+
+interface ConnectionsOnMachine {
+  grants: Grant[]
+  requests?: PendingRequest[] | null
 }
 
 interface Grant {
@@ -51,7 +68,7 @@ function readAsk(hash: string): Ask | null {
   const key = q.get('key') ?? ''
   const id = q.get('id') ?? ''
   if (!/^[0-9a-f]{64}$/.test(key) || !id) return null
-  return { key, id, name: (q.get('name') || 'A service').slice(0, 80) }
+  return { key, id, name: (q.get('name') || 'A service').slice(0, 80), machine: q.get('machine'), scope: q.get('scope'), requestedAt: q.get('requestedAt') }
 }
 
 const label = (h: RelayHost) => h.name || h.hostId
@@ -66,6 +83,10 @@ export function useAsk(): { ask: Ask | null; hash: string } {
 
 export function Connections() {
   const { ask, hash } = useAsk()
+  return <ConnectionSettings key={hash} ask={ask} hash={hash} />
+}
+
+function ConnectionSettings({ ask, hash }: { ask: Ask | null; hash: string }) {
   const askRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (ask) askRef.current?.scrollIntoView({ block: 'start' })
@@ -73,39 +94,57 @@ export function Connections() {
   const [keyId, setKeyId] = useState('')
   const [hosts, setHosts] = useState<RelayHost[] | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [steer, setSteer] = useState(false)
+  const [steer, setSteer] = useState(ask?.scope === 'steer')
   const [idle, setIdle] = useState(String(8 * HOUR))
   const [limit, setLimit] = useState(String(30 * DAY))
   const [busy, setBusy] = useState(false)
   const [results, setResults] = useState<Record<string, string>>({})
-  const [grants, setGrants] = useState<Record<string, Grant[]>>({})
+  const [connections, setConnections] = useState<Record<string, ConnectionsOnMachine>>({})
+  const [actionError, setActionError] = useState('')
   const [loadError, setLoadError] = useState('')
 
   // Machines whose grants could not be listed (offline, an older agent, a refusal): the list
   // cannot speak for them, so it says so rather than claim nothing reaches them.
   const [unchecked, setUnchecked] = useState<Record<string, string> | null>(null)
 
-  const loadGrants = async (list: RelayHost[]) => {
-    const out: Record<string, Grant[]> = {}
-    const missed: Record<string, string> = {}
-    await Promise.all(
-      list.map(async (h) => {
+  const loadVersion = useRef(0)
+  const initialized = useRef(false)
+  const refreshing = useRef(false)
+  const refresh = useCallback(async () => {
+    refreshing.current = true
+    const version = ++loadVersion.current
+    try {
+      const list = await listRelayHosts()
+      if (version !== loadVersion.current) return
+      setHosts(list)
+      setLoadError('')
+      if (!initialized.current) {
+        initialized.current = true
+        setPicked(new Set(list.filter((h) => h.online && (!ask?.machine || ask.machine === h.hostId)).map((h) => h.hostId)))
+      }
+      const out: Record<string, ConnectionsOnMachine> = {}
+      const missed: Record<string, string> = {}
+      await Promise.all(list.map(async (h) => {
         if (!h.online) {
           missed[h.hostId] = 'offline'
           return
         }
         try {
           const conn = await connect(h.hostId)
-          out[h.hostId] = (await conn.call<{ grants: Grant[] }>('grants.list')).grants
+          out[h.hostId] = await conn.call<ConnectionsOnMachine>('grants.list')
         } catch (e) {
           missed[h.hostId] = refusal(e)
         }
-      }),
-    )
-    setGrants(out)
-    setUnchecked(missed)
-  }
-
+      }))
+      if (version !== loadVersion.current) return
+      setConnections(out)
+      setUnchecked(missed)
+    } catch (e) {
+      if (version === loadVersion.current) setLoadError((e as Error).message)
+    } finally {
+      if (version === loadVersion.current) refreshing.current = false
+    }
+  }, [ask])
   // An approval is for the request and settings it was made with: any change asks again, and an
   // approval still in flight for the old ones is not reported against the new.
   const generation = useRef(0)
@@ -115,16 +154,17 @@ export function Connections() {
   }, [ask, steer, idle, limit, picked])
 
   useEffect(() => {
-    setKeyId('')
     if (ask) void clientIdOf(unhex(ask.key)).then(setKeyId)
-    listRelayHosts()
-      .then((list) => {
-        setHosts(list)
-        setPicked(new Set(list.filter((h) => h.online).map((h) => h.hostId)))
-        void loadGrants(list)
-      })
-      .catch((e) => setLoadError((e as Error).message))
-  }, [ask])
+    void refresh()
+    const refreshVisible = () => { if (!document.hidden && !refreshing.current) void refresh() }
+    const timer = window.setInterval(refreshVisible, 15000)
+    window.addEventListener('focus', refreshVisible)
+    return () => {
+      loadVersion.current++
+      clearInterval(timer)
+      window.removeEventListener('focus', refreshVisible)
+    }
+  }, [ask, refresh])
 
   const approve = async () => {
     if (!ask || !hosts) return
@@ -139,6 +179,7 @@ export function Connections() {
             publicKey: ask.key,
             id: ask.id,
             name: ask.name,
+            requestedAt: ask.requestedAt ?? undefined,
             scopes: steer ? ['view', 'steer'] : ['view'],
             lifetimeSeconds: Number(limit),
             idleSeconds: Number(idle),
@@ -151,7 +192,7 @@ export function Connections() {
     )
     if (gen === generation.current) setResults(next)
     setBusy(false)
-    void loadGrants(hosts)
+    void refresh()
   }
 
   const revoke = async (hostId: string, clientId: string) => {
@@ -168,22 +209,33 @@ export function Connections() {
     } catch (e) {
       setResults((r) => ({ ...r, [hostId]: refusal(e) }))
     }
-    if (hosts) void loadGrants(hosts)
+    void refresh()
   }
 
+  const dismiss = async (hostId: string, request: PendingRequest) => {
+    setActionError('')
+    try {
+      const conn = await connect(hostId)
+      await conn.call('grants.dismiss', { clientId: request.clientId, requestedAt: request.requestedAt })
+    } catch (e) {
+      setActionError(refusal(e))
+    }
+    void refresh()
+  }
+
+  const pending = hosts?.flatMap((host) => (connections[host.hostId]?.requests ?? []).map((request) => ({ host, request }))) ?? []
   const approvedAll = ask && Object.keys(results).length > 0 && Object.values(results).every((r) => r === 'ok')
-  const existing = hosts?.flatMap((h) => (grants[h.hostId] ?? []).map((g) => ({ host: h, g }))) ?? []
+  const existing = hosts?.flatMap((h) => (connections[h.hostId]?.grants ?? []).map((g) => ({ host: h, g }))) ?? []
 
   return (
     <>
       {ask && (
-        // Approvals sit below the preferences; a link that carries a request scrolls to it.
         <section ref={askRef} className="space-y-3">
           <h2 className="text-base font-semibold">Allow {ask.name}?</h2>
           <Callout tone="warning">
             <strong>{ask.name}</strong> will be able to {steer ? 'read and steer' : 'read'} sessions on the machines you pick, until it is idle for{' '}
             {idleOptions.find(([v]) => v === idle)?.[1]} or {limitOptions.find(([v]) => v === limit)?.[1]} pass. Its key is held by the service, so the
-            service sees what it reads. {steer && 'Steer access also lets the service create named agents with permanent chats. '}Only approve a link you just asked for.
+            service sees what it reads. {steer && 'Steer access also lets the service create named agents with permanent chats. '}Approve requests you recognize.
           </Callout>
           <div className="divide-y divide-border rounded-xl border border-border bg-card">
             <Row label="Key" hint="Machines list it under this id.">
@@ -205,8 +257,9 @@ export function Connections() {
           <div className="divide-y divide-border rounded-xl border border-border bg-card">
             {loadError && <p className="px-4 py-3 text-sm text-danger">Your machines could not be loaded: {loadError}</p>}
             {!hosts && !loadError && <p className="px-4 py-3 text-sm text-muted-foreground">Loading machines…</p>}
-            {hosts?.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No machines yet.</p>}
-            {hosts?.map((h) => (
+            {ask.machine && hosts && !hosts.some((h) => h.hostId === ask.machine) && <p className="px-4 py-3 text-sm text-danger">The requested machine is unavailable.</p>}
+            {!ask.machine && hosts?.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No machines yet.</p>}
+            {hosts?.filter((h) => !ask.machine || h.hostId === ask.machine).map((h) => (
               <label key={h.hostId} className={cn('flex items-center gap-3 px-4 py-2.5 text-sm', h.online ? 'cursor-pointer' : 'opacity-50')}>
                 <input
                   type="checkbox"
@@ -239,6 +292,26 @@ export function Connections() {
         </section>
       )}
       {!ask && hash && <Callout tone="danger">This approval link is incomplete. Ask for a new one.</Callout>}
+      {pending.length > 0 && (
+        <FormSection title="Pending access requests">
+          <div className="divide-y divide-border rounded-xl border border-border bg-card">
+            {pending.map(({ host, request }) => {
+              const params = new URLSearchParams({ machine: host.hostId, key: request.publicKey, id: request.id, name: request.name, scope: request.scope, requestedAt: request.requestedAt })
+              return (
+                <div key={host.hostId + request.clientId} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
+                  <div className="min-w-32 flex-1">
+                    <div className="break-words font-medium">{request.name}</div>
+                    <div className="break-words text-xs text-muted-foreground">{request.scope === 'steer' ? 'View and steer sessions' : 'View sessions'} on {label(host)}</div>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => void dismiss(host.hostId, request)}>Dismiss</Button>
+                  <Button asChild size="sm" variant="outline"><Link to={'/grant#' + params}>Review</Link></Button>
+                </div>
+              )
+            })}
+          </div>
+        </FormSection>
+      )}
+      {actionError && <Callout tone="danger">{actionError}</Callout>}
       <FormSection title="Connections">
         <div className="divide-y divide-border rounded-xl border border-border bg-card">
           {/* With a request open, the machine list above already says so. */}
@@ -252,7 +325,7 @@ export function Connections() {
                   ? 'None of your machines could be checked.'
                   : Object.keys(unchecked).length > 0
                     ? 'No service can reach the machines checked.'
-                    : 'No service can reach your machines.'} A service such as claude.ai asks with an approval link.
+                    : 'No service can reach your machines.'}
             </p>
           )}
           {existing.map(({ host, g }) => (

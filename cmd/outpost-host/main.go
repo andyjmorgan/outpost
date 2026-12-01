@@ -357,7 +357,7 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	peers := &peer.Table{HostID: dev.DeviceID, Static: static, Store: store, Router: a.Router,
+	peers := &peer.Table{MCPURL: mcpURL, HostID: dev.DeviceID, Static: static, Store: store, Router: a.Router,
 		Info: func() any { return a.Hello() }, Logf: log.Printf}
 	if tokens != nil {
 		// A browser is trusted when its owner proves, with a token from the identity provider,

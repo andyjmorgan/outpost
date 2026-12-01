@@ -76,6 +76,10 @@ bounded the same way on every machine:
 
 ## Asking for approval
 
+Open **Preferences → Pending access requests** to review or dismiss a request from any online machine your browser can administer. Each row names the connection, machine and requested access. Review opens the same form as the chat link. The trusted browser sets the scope and time limits and grants access on that machine. A steering tool called through a view-only connection also raises a request.
+
+Each machine keeps pending requests in its local peer store for 24 hours. An MCP retry reuses the same row. A new request arrives over an encrypted channel that proves possession of the requesting key. For first-time connections, the host confirms that key belongs to its enrolled account with the Outpost MCP endpoint configured on the machine. Older hosts and self-hosted machines without a configured MCP endpoint can still approve via a link.
+
 When no machine a tool asked has approved the connection, the service asks the client to send the
 person to the approval page itself (elicitation in `url` mode), so the link reaches the person
 without passing through the model. Only clients that declare `elicitation.url` are asked:

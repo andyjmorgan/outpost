@@ -47,7 +47,7 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost+15*time.Second)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine)
+	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
 	if c == nil {
 		if early != nil {
 			result.Access, result.ApproveURL, result.Error = early.Access, early.ApproveURL, early.Error
@@ -58,17 +58,10 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 	err = c.Call(ctx, "agents.setWake", map[string]any{"sessionId": in.Session, "at": at, "cancel": in.Cancel}, &result)
 	if err != nil {
 		var rpcErr *wire.Error
-		if errors.As(err, &rpcErr) && rpcErr.Code == peer.CodeForbidden && strings.Contains(rpcErr.Message, `"steer" scope`) {
-			if ask, err := s.approval(u, req); ask != nil || err != nil {
-				return ask, result, err
-			}
-			key, err := s.key(u)
-			if err != nil {
-				return nil, result, err
-			}
-			result.Access, result.ApproveURL = AccessNeedsApproval, s.approveURL(u, key)
-			result.Error = "Choose View and steer sessions for this machine to schedule a wake."
-			return nil, result, nil
+		if needsSteer(err) {
+			recordGrantRequest(ctx, c, u, peer.ScopeSteer)
+			ask, approval, err := s.machineApproval(u, req, h, peer.ScopeSteer)
+			return ask, AgentWakeResult{Access: approval.Access, ApproveURL: approval.ApproveURL, Error: "Choose View and steer sessions for this machine to schedule a wake."}, err
 		}
 		if errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
 			return nil, result, fmt.Errorf("update Outpost on %s to schedule named-agent wakes", h.Name)

@@ -1,6 +1,7 @@
 // Drives the built web client in real browsers against the real server and host agent, with a
 // stand-in `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
+import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -21,6 +22,15 @@ const port = await new Promise((res) => {
 const base = `http://127.0.0.1:${port}`
 const home = mkdtempSync(join(tmpdir(), 'outpost-e2e-'))
 mkdirSync(join(home, 'work'))
+// Two pending connections, as persisted by an earlier host process. The Go E2E suite
+// exercises registration over MCP. This test begins with an owner opening Preferences.
+const pendingRequests = ['Release assistant', 'Report assistant'].map((name) => {
+  const key = randomBytes(32)
+  return { name, clientId: createHash('sha256').update(key).digest('hex').slice(0, 32), publicKey: key.toString('hex'),
+    id: 'grant-' + name, scope: 'steer', requestedAt: new Date().toISOString() }
+})
+mkdirSync(join(home, 'config'))
+writeFileSync(join(home, 'config', 'peers.json'), JSON.stringify({ peers: [], requests: pendingRequests }), { mode: 0o600 })
 // A real git repository, for the worktree option.
 const repo = join(home, 'repo')
 mkdirSync(repo)
@@ -1078,6 +1088,28 @@ for (const engine of engines) {
     }
     await page.setViewportSize({ width: 1280, height: 800 })
 
+    await page.goto(base + '/preferences')
+    const requests = page.getByRole('heading', { name: 'Pending access requests' })
+    await requests.waitFor()
+    const releaseRequest = page.getByText('Release assistant', { exact: true }).locator('../..')
+    const reportRequest = page.getByText('Report assistant', { exact: true }).locator('../..')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await requests.scrollIntoViewIfNeeded()
+    if (shots) await shot('10-pending-requests')
+    await reportRequest.getByRole('button', { name: 'Dismiss' }).click()
+    await reportRequest.waitFor({ state: 'detached' })
+    await releaseRequest.getByRole('link', { name: 'Review' }).click()
+    await page.getByRole('heading', { name: 'Allow Release assistant?' }).waitFor()
+    ok('reviewing a pending request selects the requested access', await page.getByRole('combobox', { name: 'Access', exact: true }).inputValue() === 'steer')
+    await page.getByRole('button', { name: 'Approve on 1 machine' }).click()
+    await page.getByText('Approved', { exact: true }).waitFor()
+    await requests.waitFor({ state: 'detached' })
+    await page.goto(base + '/preferences')
+    await page.getByText(/Release assistant on /).waitFor()
+    ok('a grant approved from Preferences survives a reload', (await page.getByText(/view \+ steer · until/).count()) === 1)
+    await page.getByRole('button', { name: 'Revoke' }).click()
+    await page.getByText(/Release assistant on /).waitFor({ state: 'detached' })
+    await page.setViewportSize({ width: 1280, height: 800 })
     // A service asks for a time-boxed key; this browser grants it on the machine, then revokes it.
     const grantKey = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
     await page.goto(`${base}/grant#key=${grantKey}&id=sid-e2e&name=Claude%20(MCP)`)

@@ -51,7 +51,7 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 	// Creating also fetches the shared Outpost prompt, with its own 15-second deadline.
 	ctx, cancel := context.WithTimeout(ctx, perHost+20*time.Second)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine)
+	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
 	if c == nil {
 		var out AgentCreated
 		if early != nil {
@@ -68,15 +68,10 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 		var rpcErr *wire.Error
 		if errors.As(err, &rpcErr) {
 			switch {
-			case rpcErr.Code == peer.CodeForbidden && strings.Contains(rpcErr.Message, `"steer" scope`):
-				if ask, err := s.approval(u, req); ask != nil || err != nil {
-					return ask, AgentCreated{}, err
-				}
-				key, err := s.key(u)
-				if err != nil {
-					return nil, AgentCreated{}, err
-				}
-				return nil, AgentCreated{MachineID: h.ID, Access: AccessNeedsApproval, ApproveURL: s.approveURL(u, key), Error: "Choose View and steer sessions for this machine to create an agent."}, nil
+			case needsSteer(err):
+				recordGrantRequest(ctx, c, u, peer.ScopeSteer)
+				ask, approval, err := s.machineApproval(u, req, h, peer.ScopeSteer)
+				return ask, AgentCreated{MachineID: h.ID, Access: approval.Access, ApproveURL: approval.ApproveURL, Error: "Choose View and steer sessions for this machine to create an agent."}, err
 			case rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && strings.Contains(rpcErr.Message, `"admin" scope`)):
 				return nil, AgentCreated{}, fmt.Errorf("update Outpost on %s to a version that supports agent_create", h.Name)
 			}

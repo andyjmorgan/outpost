@@ -127,6 +127,14 @@ const currentProtocol = "2026-07-28"
 // when the call is already the one asked again: a person who came back without approving is
 // not sent round a second time.
 func (s *Server) approval(u user, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	key, err := s.key(u)
+	if err != nil {
+		return nil, err
+	}
+	return s.elicitApproval(u, req, s.approveURL(u, key), ClientID(key))
+}
+
+func (s *Server) elicitApproval(u user, req *mcp.CallToolRequest, link, keyID string) (*mcp.CallToolResult, error) {
 	// A newer client states what it can do with each request; an older one said so once, when
 	// it opened.
 	takes, current := false, false
@@ -149,15 +157,11 @@ func (s *Server) approval(u user, req *mcp.CallToolRequest) (*mcp.CallToolResult
 	if !takes {
 		return nil, nil
 	}
-	key, err := s.key(u)
-	if err != nil {
-		return nil, nil
-	}
 	ask := &mcp.ElicitParams{
 		Mode:          "url",
 		Message:       "Choose which of your machines " + s.cfg.GrantName + " may reach, and for how long.",
-		URL:           s.approveURL(u, key),
-		ElicitationID: "outpost-grant-" + ClientID(key),
+		URL:           link,
+		ElicitationID: "outpost-grant-" + keyID,
 	}
 	if current {
 		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{approvalKey: ask}}, nil
@@ -263,6 +267,7 @@ const Path = "/mcp"
 func (s *Server) Handler() http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp() }, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+Path+"/grant-identity", s.grantIdentity)
 	ok := func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") }
 	mux.HandleFunc("GET /livez", ok)
 	mux.HandleFunc("GET /readyz", ok)
@@ -459,7 +464,7 @@ const (
 )
 
 // dial opens a channel to one machine with this sign-in's key.
-func (s *Server) dial(ctx context.Context, u user, h relayHost) (*client.Conn, string, error) {
+func (s *Server) dial(ctx context.Context, u user, h relayHost, scope string) (*client.Conn, string, error) {
 	if !h.Online {
 		return nil, AccessOffline, nil
 	}
@@ -473,9 +478,15 @@ func (s *Server) dial(ctx context.Context, u user, h relayHost) (*client.Conn, s
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := client.Dial(ctx, client.Options{Server: s.cfg.Outpost, Token: u.Token, HostID: h.ID, HostKey: hostKey, Static: key, Pattern: "KK"})
+	opts := client.Options{Server: s.cfg.Outpost, Token: u.Token, HostID: h.ID, HostKey: hostKey, Static: key, Pattern: "KK"}
+	c, err := client.Dial(ctx, opts)
 	var ce *client.CloseError
 	if errors.As(err, &ce) && (ce.Reason == sc.ReasonUnknownClient || ce.Reason == sc.ReasonGrantExpired || ce.Reason == sc.ReasonRevoked) {
+		opts.Pattern = "IK"
+		if pending, err := client.Dial(ctx, opts); err == nil {
+			recordGrantRequest(ctx, pending, u, scope)
+			pending.Close()
+		}
 		return nil, AccessNeedsApproval, nil
 	}
 	if err != nil {
@@ -530,7 +541,7 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		ctx, cancel := context.WithTimeout(ctx, perHost)
 		defer cancel()
 		m := Machine{ID: h.ID, Name: h.Name, OS: h.OS, AgentVersion: h.AgentVersion, Online: h.Online}
-		c, access, err := s.dial(ctx, u, h)
+		c, access, err := s.dial(ctx, u, h, peer.ScopeView)
 		m.Access = access
 		if err != nil {
 			m.Error = err.Error()
@@ -667,7 +678,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 	results := each(hosts, func(h relayHost) result {
 		ctx, cancel := context.WithTimeout(ctx, perHost)
 		defer cancel()
-		c, access, err := s.dial(ctx, u, h)
+		c, access, err := s.dial(ctx, u, h, peer.ScopeView)
 		if c == nil {
 			m := &Machine{ID: h.ID, Name: h.Name, Online: h.Online, Access: access}
 			if err != nil {
@@ -789,7 +800,7 @@ func sessionRow(h relayHost, hs hostSession) Session {
 // reach opens a channel to the machine a session is on. When the machine does not answer, the
 // channel is nil and what to tell the client comes back instead: a question that sends the
 // person to approve, or an answer saying why.
-func (s *Server) reach(ctx context.Context, req *mcp.CallToolRequest, u user, machine string) (*client.Conn, relayHost, *mcp.CallToolResult, *SessionRead, error) {
+func (s *Server) reach(ctx context.Context, req *mcp.CallToolRequest, u user, machine, scope string) (*client.Conn, relayHost, *mcp.CallToolResult, *SessionRead, error) {
 	hosts, err := s.hosts(ctx, u)
 	if err != nil {
 		return nil, relayHost{}, nil, nil, err
@@ -798,17 +809,14 @@ func (s *Server) reach(ctx context.Context, req *mcp.CallToolRequest, u user, ma
 	if err != nil {
 		return nil, relayHost{}, nil, nil, err
 	}
-	c, access, err := s.dial(ctx, u, h)
+	c, access, err := s.dial(ctx, u, h, scope)
 	if c != nil {
 		return c, h, nil, nil, nil
 	}
 	out := &SessionRead{Entries: []SessionEntry{}, Access: access}
 	if access == AccessNeedsApproval {
-		if ask, err := s.approval(u, req); ask != nil || err != nil {
-			return nil, h, ask, nil, err
-		}
-		key, _ := s.key(u)
-		out.ApproveURL = s.approveURL(u, key)
+		ask, result, err := s.machineApproval(u, req, h, scope)
+		return nil, h, ask, &result, err
 	} else if err != nil {
 		out.Error = err.Error()
 	}
@@ -855,7 +863,7 @@ func (s *Server) sessionRead(ctx context.Context, req *mcp.CallToolRequest, in S
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine)
+	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeView)
 	if c == nil {
 		if early == nil {
 			early = &SessionRead{}
@@ -881,7 +889,7 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost)
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, machine)
+	c, h, ask, early, err := s.reach(ctx, req, u, machine, peer.ScopeSteer)
 	if c == nil {
 		if early == nil {
 			early = &SessionRead{}
@@ -891,8 +899,9 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 	defer c.Close()
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "sessionId": session, "op": op, "args": args}
 	if err := c.Call(ctx, "command", cmd, nil); err != nil {
-		if strings.Contains(err.Error(), "scope") {
-			return nil, SessionRead{}, fmt.Errorf("this connection may only look at %s; steering it needs the steer access the user did not grant", h.Name)
+		if needsSteer(err) {
+			recordGrantRequest(ctx, c, u, peer.ScopeSteer)
+			return s.machineApproval(u, req, h, peer.ScopeSteer)
 		}
 		return nil, SessionRead{}, err
 	}
@@ -1009,7 +1018,7 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 	results := each(hosts, func(h relayHost) result {
 		ctx, cancel := context.WithTimeout(ctx, perHost)
 		defer cancel()
-		c, access, err := s.dial(ctx, u, h)
+		c, access, err := s.dial(ctx, u, h, peer.ScopeView)
 		if c == nil {
 			m := &Machine{ID: h.ID, Name: h.Name, Online: h.Online, Access: access}
 			if err != nil {
@@ -1116,7 +1125,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // a worktree of a large repository takes a while
 	defer cancel()
-	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine)
+	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
 	if c == nil {
 		if early == nil {
 			early = &SessionRead{}
@@ -1141,8 +1150,9 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
 	if err := c.Call(ctx, "command", cmd, nil); err != nil {
-		if strings.Contains(err.Error(), "scope") {
-			return nil, SessionRead{}, fmt.Errorf("this connection may only look at %s; starting a session needs the steer access the user did not grant", h.Name)
+		if needsSteer(err) {
+			recordGrantRequest(ctx, c, u, peer.ScopeSteer)
+			return s.machineApproval(u, req, h, peer.ScopeSteer)
 		}
 		return nil, SessionRead{}, err
 	}

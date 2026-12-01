@@ -92,7 +92,8 @@ func (r *Record) Active(now time.Time) bool {
 }
 
 type state struct {
-	Peers []*Record `json:"peers"`
+	Peers    []*Record      `json:"peers"`
+	Requests []GrantRequest `json:"requests,omitempty"`
 }
 
 // Store keeps the host key and the approved keys under Dir (peers.json and noise.json, both
@@ -263,10 +264,26 @@ func (s *Store) Add(clientID string, pub []byte, name string, scopes []string) (
 
 // AddGrant trusts a delegated key until its grant runs out (again replaces the earlier record).
 func (s *Store) AddGrant(clientID string, pub []byte, name string, scopes []string, g Grant) (*Record, error) {
+	return s.addGrant(clientID, pub, name, scopes, g, nil)
+}
+
+func (s *Store) addGrant(clientID string, pub []byte, name string, scopes []string, g Grant, requestedAt *time.Time) (*Record, error) {
 	var rec Record
 	err := s.update(func(st *state) error {
-		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
 		now := time.Now().UTC()
+		st.pruneRequests(now)
+		if requestedAt != nil && !slices.ContainsFunc(st.Requests, func(r GrantRequest) bool {
+			return r.ClientID == clientID && r.ID == g.ID && r.RequestedAt.Equal(*requestedAt)
+		}) {
+			return errRequestGone
+		}
+		if slices.ContainsFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID && r.Grant == nil }) {
+			return errBrowserGrant
+		}
+		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
+		st.Requests = slices.DeleteFunc(st.Requests, func(r GrantRequest) bool {
+			return r.ClientID == clientID && (requestedAt != nil || slices.Contains(scopes, r.Scope))
+		})
 		g.LastUsed = now
 		r := &Record{ClientID: clientID, PublicKey: hex.EncodeToString(pub), Name: name, Scopes: scopes, AddedAt: now, Grant: &g}
 		st.Peers = append(st.Peers, r)
@@ -305,6 +322,7 @@ func (s *Store) Use(clientID string, now time.Time) *Record {
 // returns their client ids.
 func (s *Store) Expire(now time.Time) (gone []string) {
 	_ = s.update(func(st *state) error {
+		st.pruneRequests(now)
 		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool {
 			if r.Active(now) {
 				return false
@@ -324,6 +342,7 @@ func (s *Store) Revoke(clientID string) (bool, error) {
 	err := s.update(func(st *state) error {
 		n := len(st.Peers)
 		st.Peers = slices.DeleteFunc(st.Peers, func(r *Record) bool { return r.ClientID == clientID })
+		st.Requests = slices.DeleteFunc(st.Requests, func(r GrantRequest) bool { return r.ClientID == clientID })
 		found = len(st.Peers) != n
 		return nil
 	})
