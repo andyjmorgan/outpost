@@ -230,7 +230,7 @@ for (const engine of engines) {
     await page.getByText('Looking at again').waitFor()
 
     // A second device opens the same session and sees the same conversation.
-    const other = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage()
+    const other = await (await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: pw.devices['iPhone 13'].userAgent })).newPage()
     await other.goto(page.url())
     await other.getByText('Looking at what is in this folder?').waitFor()
     await other.getByText('Looking at again').waitFor()
@@ -238,6 +238,27 @@ for (const engine of engines) {
     ok('the composer is locked to the bottom of the screen', await other.evaluate(() => Math.abs(document.querySelector('form').getBoundingClientRect().bottom - innerHeight) < 2 && document.querySelector('main').scrollHeight <= document.querySelector('main').clientHeight))
     ok('the session fits a phone', await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     if (shots) await other.screenshot({ path: join(shots, `${engine}-5c-session-phone.png`) })
+    // Headless browsers have no software keyboard. Replay Safari shrinking the visible area,
+    // then panning it to the focused field without another resize.
+    const field = other.getByPlaceholder('Message Claude…')
+    await field.focus()
+    const keyboardFits = (height, offsetTop, event) => field.evaluate(async (el, bounds) => {
+      const vv = window.visualViewport
+      Object.defineProperties(vv, {
+        height: { configurable: true, value: bounds.height },
+        offsetTop: { configurable: true, value: bounds.offsetTop },
+      })
+      vv.dispatchEvent(new Event(bounds.event))
+      await new Promise(requestAnimationFrame)
+      const header = document.querySelector('header').getBoundingClientRect()
+      const composer = el.form.getBoundingClientRect()
+      return Math.abs(header.top - bounds.offsetTop) < 2 && Math.abs(composer.bottom - (bounds.offsetTop + bounds.height)) < 2
+    }, { height, offsetTop, event })
+    ok('the composer fits above the iPhone keyboard', await keyboardFits(470, 0, 'resize'))
+    ok('the composer stays above the keyboard when Safari pans to the input', await keyboardFits(470, 260, 'scroll'))
+    await field.fill('phone draft')
+    await field.blur()
+    ok('closing the keyboard restores the full session and keeps the draft', await keyboardFits(844, 0, 'resize') && await field.inputValue() === 'phone draft')
     await other.context().close()
 
     // A phone whose connection can be cut on cue: the socket is passed through until a frame at

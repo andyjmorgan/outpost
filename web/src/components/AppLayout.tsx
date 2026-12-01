@@ -146,25 +146,28 @@ function useCollapsed() {
   return [collapsed, toggle] as const
 }
 
-// On an iPhone the on-screen keyboard shrinks only the visual viewport: a 100dvh shell stays
-// full height and the composer at its foot ends up under the keyboard. There the shell takes
-// its height from the visual viewport instead, through --app-height. Only while not zoomed:
-// pinching in also shrinks the visual viewport, and the layout must not follow that.
+// The iOS keyboard shrinks the visual viewport and Safari can then pan it to the focused
+// field. Position the shell within the layout viewport using both visible bounds.
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
-function useKeyboardAwareHeight() {
+function useKeyboardViewport() {
   useEffect(() => {
     const vv = window.visualViewport
     if (!IOS || !vv) return
     const root = document.documentElement
     const sync = () => {
+      // Pinching also changes these bounds. Keep the layout steady while zoomed.
       if (Math.abs(vv.scale - 1) > 0.01) return
+      root.style.setProperty('--app-top', `${vv.offsetTop}px`)
       root.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
     }
     sync()
     vv.addEventListener('resize', sync)
+    vv.addEventListener('scroll', sync)
     return () => {
       vv.removeEventListener('resize', sync)
+      vv.removeEventListener('scroll', sync)
+      root.style.removeProperty('--app-top')
       root.style.removeProperty('--app-height')
     }
   }, [])
@@ -180,7 +183,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
   const [collapsed, toggleCollapsed] = useCollapsed()
   const theme = useTheme()
-  useKeyboardAwareHeight()
+  useKeyboardViewport()
   // Below md the sidebar is a drawer moved off screen when closed: it must then be out of the tab
   // order and hidden from assistive technology, and opening it puts focus inside it.
   const desktop = useMedia(DESKTOP)
@@ -200,7 +203,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, [open, desktop])
 
   return (
-    <div className="flex h-[var(--app-height,100dvh)] overflow-hidden bg-background text-foreground">
+    <div className={cn('flex h-[var(--app-height,100dvh)] overflow-hidden bg-background text-foreground', IOS && 'fixed inset-x-0 top-[var(--app-top,0px)]')}>
       {open && (
         <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setOpen(false)} />
       )}
