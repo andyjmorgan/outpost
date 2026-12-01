@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { SheetOverlay } from '../ui/components/dialog'
 import { ChevronRight, Square, SquareTerminal, Users, X } from 'lucide-react'
 import type { BackgroundTask, Item } from '../outpost/sessions'
 import { cn } from '../lib'
-import { describe, ItemControl, type Ctx } from './controls'
+import { describe, ItemControl, UserBubble, type Ctx } from './controls'
 import { revealItem } from './Conversation'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the
@@ -285,7 +286,7 @@ export function Agents({
         return (
           <DialogPrimitive.Root open onOpenChange={(o) => !o && setViewing(null)}>
             <DialogPrimitive.Portal>
-              <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
+              <SheetOverlay />
               <DialogPrimitive.Content
                 aria-describedby={undefined}
                 onOpenAutoFocus={(e) => e.preventDefault()}
@@ -309,7 +310,7 @@ export function Agents({
                 <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                   {a.body?.prompt && !steps.some((k) => k.type === 'user_message') && (
                     <div className="flex justify-end">
-                      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{String(a.body.prompt)}</div>
+                      <UserBubble>{String(a.body.prompt)}</UserBubble>
                     </div>
                   )}
                   {steps.map((k) => (

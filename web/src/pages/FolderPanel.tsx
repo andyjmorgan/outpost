@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { SheetOverlay } from "../ui/components/dialog";
 import { CornerLeftUp, Eye, EyeOff, Home, RefreshCw, X } from "lucide-react";
 import { Button } from "../ui/components/button";
 import { Input } from "../ui/components/input";
 import { DirectoryTree } from "../fabric/DirectoryTree";
 import { parentPath, type DirEntry, type DirNode } from "../fabric/host";
 import type { HostConnection } from "../outpost/connection";
-import { cn } from "../lib";
+import { cn, tilde } from "../lib";
 import { FileView } from "../session/FileView";
 
 // Choosing a folder on a machine, or, with nothing to choose, browsing its files. It takes the
@@ -62,10 +63,6 @@ function useHostFs(conn: HostConnection | undefined) {
   return { dirs, load };
 }
 
-const tilde = (path: string, home: string) =>
-  home && (path === home || path.startsWith(home + "/"))
-    ? "~" + path.slice(home.length)
-    : path;
 
 export function FolderPanel({
   conn,
@@ -288,7 +285,7 @@ export function FolderPanel({
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
+        <SheetOverlay />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}

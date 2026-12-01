@@ -27,7 +27,7 @@ import { FolderPanel } from './FolderPanel'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
 import { PinnedRequest } from '../session/PinnedRequest'
-import { cn, DESKTOP, useMedia } from '../lib'
+import { cn, DESKTOP, tilde, useMedia } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
 
@@ -39,7 +39,6 @@ export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }
   failed: { tone: 'danger', label: 'Failed' },
 }
 
-const tildeOf = (path: string, home: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 const leaf = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path
 export const sessionTitle = (s: Pick<Session, 'title' | 'cwd' | 'preparation'>) => s.title || s.preparation?.branch || leaf(s.cwd) || 'Untitled session'
 
@@ -98,6 +97,8 @@ function SessionPage() {
   // The view outlives a connection: when the machine comes back it asks only for what it missed.
   const view = useMemo(() => new SessionView(sessionId), [sessionId])
   const conn = host.status === 'ready' ? host.conn : undefined
+  const machine = host.status === 'ready' ? host.info.host : undefined
+  const home = machine?.home ?? ''
   useEffect(() => {
     if (conn) view.attach(conn)
     return () => view.dispose()
@@ -141,7 +142,7 @@ function SessionPage() {
   )
   const images = useRef(new Map<string, Promise<string>>())
   const where = useRef({ home: '', cwd: '' })
-  where.current = { home: host.status === 'ready' ? (host.info.host.home ?? '') : '', cwd: snap.session?.cwd ?? '' }
+  where.current = { home, cwd: snap.session?.cwd ?? '' }
   const loadImage = useCallback(
     (given: string) => {
       // An agent may name a file by its place in the session's folder or in the home folder.
@@ -201,7 +202,6 @@ function SessionPage() {
   }
   useEffect(() => () => held.current.forEach((a) => URL.revokeObjectURL(a.url)), [])
   const picker = useRef<HTMLInputElement>(null)
-  const home = host.status === 'ready' ? (host.info.host.home ?? '') : ''
   // An image is sent to the machine as soon as it is attached, so sending the message is instant.
   const attach = (files: File[]) => {
     if (!conn || !home || session?.preparation) return
@@ -423,7 +423,7 @@ function SessionPage() {
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
             {session && (
               <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
-                <span className="min-w-0 truncate">{session.agent ? [session.agent.job, host.status === 'ready' ? host.info.host.hostname : ''].filter(Boolean).join(' · ') : [host.status === 'ready' ? host.info.host.hostname : '', tildeOf(session.cwd, home)].filter(Boolean).join(' · ')}</span>
+                <span className="min-w-0 truncate">{(session.agent ? [session.agent.job, machine?.hostname] : [machine?.hostname, tilde(session.cwd, home)]).filter(Boolean).join(' · ')}</span>
                 {/* Where the work is, and how much of it is uncommitted. */}
                 {(git?.branch || session.git?.branch) && (
                   <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
@@ -529,7 +529,7 @@ function SessionPage() {
               </Button>
             </div>
           )}
-          {setup.setup && <WorktreePreparation key={setup.setup.attempt} setup={setup.setup} ready={setup.ready} sessionId={sessionId} hostId={hostId} conn={conn} canSteer={canSteer} machine={host.status === 'ready' ? host.info.host.hostname : undefined} />}
+          {setup.setup && <WorktreePreparation key={setup.setup.attempt} setup={setup.setup} ready={setup.ready} sessionId={sessionId} hostId={hostId} conn={conn} canSteer={canSteer} machine={machine?.hostname} />}
           {snap.phase === 'loading' && online && !preparing && <p className="py-12 text-center text-sm text-muted-foreground">Opening the session…</p>}
           {snap.phase === 'live' && items.length === 0 && !setup.setup && <p className="py-12 text-center text-sm text-muted-foreground">Nothing here yet. Say what you want done.</p>}
           {session?.forkedFrom && snap.phase === 'live' && !snap.hasMore && (

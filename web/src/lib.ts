@@ -15,6 +15,9 @@ export function relativeTime(value?: string | null): string {
   return formatDistanceToNowStrict(d, { addSuffix: true })
 }
 
+/** A path under the machine's home folder written from ~, as a shell would; others as they are. */
+export const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
+
 /** A compact absolute timestamp for monospace cells and tooltips. */
 export function absoluteTime(value?: string | null): string {
   if (!value) return '—'

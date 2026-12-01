@@ -7,7 +7,6 @@ import type { ActivityRow } from '../session/activity'
 import { sessionState, TEXT_TONE } from '../session/SessionRow'
 
 const CARD_W = 288
-const tilde = (path: string) => path.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, '~')
 
 function Line({ icon, children, mono }: { icon: ReactNode; children: ReactNode; mono?: boolean }) {
   return (
@@ -38,7 +37,7 @@ function Card({ row }: { row: ActivityRow }) {
       <div className="mt-2.5 space-y-1.5 border-t border-border pt-2.5 text-xs">
         <Line icon={<Server />}>{row.machine}</Line>
         {branch && <Line icon={s.git?.worktree ? <FolderGit2 /> : <GitBranch />} mono>{branch}</Line>}
-        <Line icon={<FolderOpen />} mono>{tilde(s.cwd)}</Line>
+        <Line icon={<FolderOpen />} mono>{row.folder}</Line>
         {model && <Line icon={<Cpu />}>{model}</Line>}
         {tasks > 0 && <Line icon={<Layers />}>{tasks === 1 ? '1 background task' : `${tasks} background tasks`}</Line>}
         <Line icon={<Clock />}>Active {relativeTime(s.updatedAt)}</Line>

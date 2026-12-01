@@ -223,6 +223,11 @@ export const Prose = memo(function Prose({ text, className, streaming = false }:
   )
 })
 
+/** What the user (or the agent that started a sub-agent) said, on the right. */
+export function UserBubble({ children }: { children: ReactNode }) {
+  return <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{children}</div>
+}
+
 function Code({ children, className }: { children: ReactNode; className?: string }) {
   return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{children}</pre>
 }
@@ -500,7 +505,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'user_message':
       return (
         <div data-shape="user_message" data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
-          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{str(b.text)}</div>
+          <UserBubble>{str(b.text)}</UserBubble>
           {Array.isArray(b.images) && b.images.length > 0 && (
             <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
               {b.images.map((path: string) => (
@@ -790,7 +795,7 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
           {/* What it was asked, as the first message of its conversation (Codex sends that message itself). */}
           {b.prompt && !kids.some((k) => k.type === 'user_message') && (
             <div className="flex justify-end">
-              <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{str(b.prompt)}</div>
+              <UserBubble>{str(b.prompt)}</UserBubble>
             </div>
           )}
           {kids.length > 0 && (
