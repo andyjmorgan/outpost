@@ -1,0 +1,5 @@
+{"type":"system","subtype":"informational","uuid":"i1","session_id":"s1","level":"info","content":"A task finished."}
+{"type":"system","subtype":"model_refusal_no_fallback","uuid":"n1","session_id":"s1","request_id":"r1","content":"","original_model":"example","api_refusal_category":"example","api_refusal_explanation":"The model declined this request.","refused_user_message_uuid":"u1"}
+{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"calendar","mode":"url","url":"https://example.invalid/connect","message":"Connect your calendar."}}
+{"type":"system","subtype":"informational","uuid":"i2","session_id":"s1","level":"warning","content":"A task needs attention.","written_at":"2026-01-01T12:00:00Z"}
+{"type":"system","subtype":"model_refusal_no_fallback","uuid":"n2","session_id":"s1","request_id":"r2","content":"Claude declined the calendar request.","original_model":"example","api_refusal_category":"example","api_refusal_explanation":"","refused_user_message_uuid":"u2","written_at":"2026-01-01T12:00:00Z"}
