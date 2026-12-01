@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/andyjmorgan/outpost/internal/host/channel"
@@ -19,9 +20,24 @@ type Call struct {
 	Method string
 	Params json.RawMessage
 	// Mux is the connection's channel table (channels a handler opens belong to it).
-	Mux   *channel.Mux
-	after []func()
+	Mux *channel.Mux
+	// Caller is who sent the call. The zero Caller may do nothing beyond reaching the method,
+	// so a handler that checks it refuses a caller nobody vouched for.
+	Caller Caller
+	after  []func()
 }
+
+// Caller is the key a call came from. The endpoint's Allow hook has already let it reach the
+// method; a handler looks here when what it may do depends on the arguments as well.
+type Caller struct {
+	Scopes []string
+	// Delegated says the key is a grant held by a service acting for the owner, not one of the
+	// owner's own browsers.
+	Delegated bool
+}
+
+// Has reports whether the caller holds scope.
+func (c Caller) Has(scope string) bool { return slices.Contains(c.Scopes, scope) }
 
 // After runs f once the answer has been written, so stream data a handler starts never
 // precedes the result that names its channel.

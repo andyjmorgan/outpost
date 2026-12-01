@@ -24,6 +24,9 @@ type Endpoint struct {
 	Local func(msg *wire.Message) bool
 	// Allow, when set, decides whether the caller may run a routed method.
 	Allow func(method string) error
+	// Who, when set, names the caller of each routed call (Call.Caller). It is asked per call,
+	// since a channel's key can be trusted or replaced while the channel is open.
+	Who func() Caller
 
 	write   func(*wire.Message) error
 	pmu     sync.Mutex
@@ -141,6 +144,9 @@ func (e *Endpoint) Dispatch(msg *wire.Message) {
 		}
 	}
 	call := &Call{Ctx: e.Ctx, Method: msg.Method, Params: msg.Params, Mux: e.Mux}
+	if e.Who != nil {
+		call.Caller = e.Who()
+	}
 	run := func() {
 		defer func() {
 			if r := recover(); r != nil {

@@ -382,6 +382,7 @@ func (p *Peer) run(open []byte) string {
 	p.ep.Logf = t.logf
 	p.ep.Local = p.local
 	p.ep.Allow = p.allow
+	p.ep.Who = p.who
 	go p.ep.Run()
 
 	started := time.Now()
@@ -542,6 +543,16 @@ func (p *Peer) expired() bool {
 	}
 	p.close(sc.ReasonGrantExpired)
 	return true
+}
+
+// who names this channel's key to a handler, which needs it when what a call may do depends on
+// its arguments (a session started in full-access mode needs the terminal scope).
+func (p *Peer) who() rpc.Caller {
+	rec := p.rec.Load()
+	if rec == nil {
+		return rpc.Caller{}
+	}
+	return rpc.Caller{Scopes: slices.Clone(rec.Scopes), Delegated: rec.Grant != nil}
 }
 
 func (p *Peer) allow(method string) error {

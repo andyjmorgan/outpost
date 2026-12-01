@@ -132,3 +132,20 @@ func TestHostInfoNeedsView(t *testing.T) {
 		}
 	}
 }
+
+// A handler is told the channel's key as it is: a grant's scopes and that it is delegated, a
+// browser's scopes, and nothing for a key not trusted yet.
+func TestWhoNamesTheKey(t *testing.T) {
+	g, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}, time.Now().Add(time.Hour)), nil)
+	if c := g.who(); !c.Delegated || !c.Has(ScopeSteer) || c.Has(ScopeTerminal) {
+		t.Fatalf("grant: %+v", c)
+	}
+	b, _ := testPeer(t, &Record{ClientID: "browser", Scopes: AllScopes}, nil)
+	if c := b.who(); c.Delegated || !c.Has(ScopeTerminal) || !c.Has(ScopeFiles) {
+		t.Fatalf("browser: %+v", c)
+	}
+	b.rec.Store(nil)
+	if c := b.who(); c.Delegated || len(c.Scopes) != 0 {
+		t.Fatalf("untrusted: %+v", c)
+	}
+}
