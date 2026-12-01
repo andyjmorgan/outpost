@@ -2,10 +2,14 @@ package mcpicon
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestPickPrefersAVectorThenTheBitmapNearest32(t *testing.T) {
@@ -40,7 +44,12 @@ func TestFetchKeepsSmallImagesOnly(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	iconClient = srv.Client()
+	iconClient.Transport.(*http.Transport).TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
+	if got := Fetch(srv.URL + "/ok.svg"); got != "" {
+		t.Fatalf("a loopback address was fetched: %q", got)
+	}
+	iconCache = sync.Map{}
+	public = func(net.IP) bool { return true }
 	if got := Fetch(srv.URL + "/ok.svg"); got != "data:image/svg+xml;base64,PHN2Zy8+" {
 		t.Fatalf("svg: %q", got)
 	}
@@ -55,18 +64,24 @@ func TestFetchKeepsSmallImagesOnly(t *testing.T) {
 }
 
 func TestServersFetchOncePerServer(t *testing.T) {
-	calls := 0
-	s := Servers{Fetch: func(src string) string { calls++; return "data:image/png;base64,AA==" }}
+	var calls atomic.Int32
+	s := Servers{Fetch: func(src string) string { calls.Add(1); return "data:image/png;base64,AA==" }}
 	meta := json.RawMessage(`{"io.modelcontextprotocol/serverInfo":{"icons":[{"src":"https://x/a.svg","mimeType":"image/svg+xml"}]}}`)
 	if s.Known("obsidian") != "" {
 		t.Fatal("known before any result")
+	}
+	if got := s.Learn("obsidian", meta); got != "" {
+		t.Fatalf("the first sight waited for the fetch: %q", got)
+	}
+	for s.Known("obsidian") == "" {
+		time.Sleep(time.Millisecond)
 	}
 	for range 3 {
 		if got := s.Learn("obsidian", meta); got != "data:image/png;base64,AA==" {
 			t.Fatalf("learn: %q", got)
 		}
 	}
-	if calls != 1 || s.Known("obsidian") == "" {
-		t.Fatalf("fetched %d times", calls)
+	if calls.Load() != 1 {
+		t.Fatalf("fetched %d times", calls.Load())
 	}
 }

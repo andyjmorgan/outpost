@@ -801,8 +801,9 @@ func TestMCPServerIconRidesOnItsSteps(t *testing.T) {
 	if b := tool(tr.Line(fmt.Appendf(nil, start, 1, 1))); b["icon"] != nil {
 		t.Fatalf("icon before the server showed one: %v", b["icon"])
 	}
-	if b := tool(tr.Line(fmt.Appendf(nil, result, 1))); b["icon"] != "data:image/svg+xml;base64,PHN2Zy8+" {
-		t.Fatalf("result: %v", b)
+	tool(tr.Line(fmt.Appendf(nil, result, 1)))
+	for tr.Icons.Known("obsidian") == "" {
+		time.Sleep(time.Millisecond)
 	}
 	if b := tool(tr.Line(fmt.Appendf(nil, start, 2, 2))); b["icon"] != "data:image/svg+xml;base64,PHN2Zy8+" {
 		t.Fatalf("a later step of the same server: %v", b)

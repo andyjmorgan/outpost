@@ -71,6 +71,18 @@ function picture(src: string): IconComponent {
   return p
 }
 
+// Each tool server's icon, from any step that carried it: the host passes an icon on from the
+// steps after it first saw it, so a server's earlier steps learn it here.
+const serverIcons = new Map<string, string>()
+
+/** Notes the server icons the steps carry, so steps without one still draw their server's. */
+export function learnServerIcons(items: Item[]) {
+  for (const i of items) {
+    const b = i.body ?? {}
+    if (i.type === 'tool' && typeof b.server === 'string' && typeof b.icon === 'string' && b.icon.startsWith('data:image/')) serverIcons.set(b.server, b.icon)
+  }
+}
+
 /** The picture for a step that uses a tool, or null for a step that does not. */
 export function toolIcon(item: Item): ToolIcon | null {
   const b = item.body ?? {}
@@ -83,10 +95,12 @@ export function toolIcon(item: Item): ToolIcon | null {
       return { key: 'file_change', Icon: FilePen }
     case 'web_search':
       return { key: 'globe', Icon: Globe }
-    case 'tool':
+    case 'tool': {
       // A tool server's own icon, passed on by the host as a data URI; never fetched from elsewhere.
-      if (typeof b.icon === 'string' && b.icon.startsWith('data:image/')) return { key: 'mcp:' + (b.server ?? b.icon), Icon: picture(b.icon) }
+      const icon = typeof b.icon === 'string' && b.icon.startsWith('data:image/') ? b.icon : typeof b.server === 'string' ? serverIcons.get(b.server) : undefined
+      if (icon) return { key: 'mcp:' + (b.server ?? icon), Icon: picture(icon) }
       return { key: 'tool', Icon: Wrench }
+    }
     default:
       return null
   }

@@ -9,21 +9,58 @@ package mcpicon
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 const iconMax = 64 << 10
 
 var (
-	iconClient = &http.Client{Timeout: 3 * time.Second}
-	iconCache  sync.Map // src -> data URI, or "" when it could not be had
+	// The address comes from a tool server, so the host only goes to public addresses, over
+	// https all the way: never to itself or its own network, not even by a redirect.
+	iconClient = &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			Proxy:               nil,
+			DialContext:         (&net.Dialer{Timeout: 3 * time.Second, Control: publicOnly}).DialContext,
+			TLSHandshakeTimeout: 3 * time.Second,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 3 || req.URL.Scheme != "https" {
+				return errors.New("not followed")
+			}
+			return nil
+		},
+	}
+	iconCache sync.Map // src -> data URI, or "" when it could not be had
+	// Shared address space (100.64.0.0/10): carrier NAT and Tailscale, never the public internet.
+	cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+	// public says whether an address may be fetched from; tests widen it to their own server.
+	public = func(ip net.IP) bool {
+		return !(cgnat.Contains(ip) || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast())
+	}
 )
+
+// publicOnly refuses a connection to anything but a public address, checked on the address
+// actually dialled so a name that resolves somewhere private is refused too.
+func publicOnly(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); ip == nil || !public(ip) {
+		return errors.New("icon address is not public")
+	}
+	return nil
+}
 
 // Pick is the icon a tool result's _meta offers for its server: a vector, else the bitmap
 // nearest 32 pixels. "" when it offers none.
@@ -102,21 +139,31 @@ func Fetch(src string) string {
 	return uri
 }
 
-// Servers remembers each server's icon for one session, so a server's later steps show it from
-// the start. The zero value passes nothing on until Fetch is set.
+// Servers remembers each server's icon for one session, so a server's later steps show it. The
+// icon is fetched in the background, so a slow or missing picture never holds up the session:
+// the step that first offers it goes on without, and the steps after it carry it. The zero value
+// passes nothing on until Fetch is set.
 type Servers struct {
 	Fetch func(src string) string
-	icons map[string]string // server -> data URI, "" once known to have none
+	mu    sync.Mutex
+	icons map[string]string // server -> data URI, "" while fetching or once known to have none
 }
 
-// Known is the server's icon if a result has shown it already.
-func (s *Servers) Known(server string) string { return s.icons[server] }
+// Known is the server's icon if it has been fetched.
+func (s *Servers) Known(server string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.icons[server]
+}
 
-// Learn takes the icon a result's _meta offers for its server, fetched once, and says it.
+// Learn takes the icon a result's _meta offers for its server and fetches it once, in the
+// background. It says the icon if it is already to hand.
 func (s *Servers) Learn(server string, meta json.RawMessage) string {
 	if server == "" || s.Fetch == nil {
 		return ""
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if icon, ok := s.icons[server]; ok {
 		return icon
 	}
@@ -127,6 +174,12 @@ func (s *Servers) Learn(server string, meta json.RawMessage) string {
 	if s.icons == nil {
 		s.icons = map[string]string{}
 	}
-	s.icons[server] = s.Fetch(src)
-	return s.icons[server]
+	s.icons[server] = ""
+	go func() {
+		icon := s.Fetch(src)
+		s.mu.Lock()
+		s.icons[server] = icon
+		s.mu.Unlock()
+	}()
+	return ""
 }

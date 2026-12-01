@@ -167,6 +167,9 @@ export function Conversation({
   )
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)
+  // Each turn's latest block: a queued message can sit between two runs of the same turn.
+  const latest = new Map<string | undefined, number>()
+  blocks.forEach((b, n) => latest.set(turnOf(b), n))
   return (
     <MachineImages.Provider value={image}>
       {blocks.map((b, n) => {
@@ -179,7 +182,7 @@ export function Conversation({
             {b.kind === 'item' ? (
               <ItemControl item={b.item} ctx={ctx} />
             ) : (
-              <Work items={b.items} quiet={quiet} ctx={ctx} working={running && closes} turnRunning={running} />
+              <Work items={b.items} quiet={quiet} ctx={ctx} working={running && latest.get(id) === n} turnRunning={running} />
             )}
             {turn && closes && <TurnNote turn={turn} />}
           </div>

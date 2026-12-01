@@ -3,7 +3,7 @@ import { cn } from '../lib'
 import type { Item } from '../outpost/sessions'
 import { PHRASES } from './phrases'
 import { rankTools } from './rankTools'
-import { toolIcon } from './toolIcons'
+import { learnServerIcons, toolIcon } from './toolIcons'
 
 /** How far apart the overlapping chips sit; a chip is 18px across. */
 const STEP = 11
@@ -22,7 +22,10 @@ type Seen = { order: string[]; counts: Map<string, number>; failed: Set<string>;
  * on the first draw, so a finished run in the history sits still.
  */
 export function ToolStack({ items }: { items: Item[] }) {
-  const ranked = useMemo(() => rankTools(items, (i) => toolIcon(i)?.key ?? null), [items])
+  const ranked = useMemo(() => {
+    learnServerIcons(items)
+    return rankTools(items, (i) => toolIcon(i)?.key ?? null)
+  }, [items])
   const box = useRef<HTMLSpanElement>(null)
   const chips = useRef(new Map<string, HTMLSpanElement>())
   const seen = useRef<Seen | null>(null)
