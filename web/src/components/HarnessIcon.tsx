@@ -1,7 +1,6 @@
 import { cn } from '../lib'
 
-// Ported from Fabric's shared/harness/HarnessIcon: the agent as a tinted tile with its brand
-// mark. The marks are served from this origin (the page's content policy allows no other).
+// The marks are served from this origin (the page's content policy allows no other).
 
 export type Harness = 'claude' | 'codex'
 
@@ -15,8 +14,8 @@ const MARK: Record<Harness, { dark: string; light: string }> = {
   claude: { dark: 'claude', light: 'claude' },
   codex: { dark: 'openai', light: 'openai-ink' },
 }
-const TILE = { sm: 'size-6 rounded-md', xs: 'size-7 rounded-lg', md: 'size-9 rounded-xl', lg: 'size-10 rounded-xl' }
-const PX = { sm: 12, xs: 14, md: 18, lg: 24 }
+const FRAME = { inline: 'h-7 w-5 bg-transparent', sm: 'size-6 rounded-md', xs: 'size-7 rounded-lg', md: 'size-9 rounded-xl', lg: 'size-10 rounded-xl' }
+const PX = { inline: 18, sm: 12, xs: 14, md: 18, lg: 24 }
 
 /** Three bouncing dots: the agent is working. */
 export function PulseDots({ className = 'bg-accent', size = 'size-1' }: { className?: string; size?: string }) {
@@ -38,7 +37,7 @@ export function HarnessIcon({
   className,
 }: {
   harness: Harness
-  size?: keyof typeof TILE
+  size?: keyof typeof FRAME
   dim?: boolean
   /** Shows the dots along the bottom of the tile, as Fabric does. */
   working?: boolean
@@ -50,7 +49,7 @@ export function HarnessIcon({
   const mark = MARK[harness]
   const img = (name: string, cls?: string) => <img src={`/harness/${name}.svg`} alt="" width={px} height={px} style={{ width: px, height: px }} draggable={false} className={cls} />
   return (
-    <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className={cn('relative grid shrink-0 place-items-center', working && 'pb-1', TILE[size], TINT[harness], dim && '[&>img]:opacity-60', className)}>
+    <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className={cn('relative grid shrink-0 place-items-center', working && 'pb-1', TINT[harness], FRAME[size], dim && '[&>img]:opacity-60', dim && harness === 'codex' && size === 'inline' && 'dark:[&>img]:opacity-75', className)}>
       {mark.dark === mark.light ? (
         img(mark.dark)
       ) : (
@@ -66,7 +65,7 @@ export function HarnessIcon({
       )}
       {working && (
         <span className="pointer-events-none absolute inset-x-0 bottom-[2px] flex justify-center">
-          <PulseDots className="bg-current" size="size-[3px]" />
+          <PulseDots size="size-[3px]" />
         </span>
       )}
     </span>

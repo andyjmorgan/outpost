@@ -30,7 +30,7 @@ import { useHost } from './useHost'
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
   idle: { tone: 'muted', label: 'Idle' },
   starting: { tone: 'info', label: 'Starting' },
-  running: { tone: 'info', label: 'Working' },
+  running: { tone: 'accent', label: 'Working' },
   waiting: { tone: 'warning', label: 'Needs you' },
   failed: { tone: 'danger', label: 'Failed' },
 }
