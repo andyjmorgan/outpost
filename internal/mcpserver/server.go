@@ -317,6 +317,12 @@ func logged(next http.Handler) http.Handler {
 	})
 }
 
+// withIcons gives a tool its picture.
+func withIcons(t *mcp.Tool) *mcp.Tool {
+	t.Icons = toolIcons(t.Name)
+	return t
+}
+
 func readOnly() *mcp.ToolAnnotations {
 	f := false
 	return &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &f, OpenWorldHint: &f}
@@ -330,7 +336,7 @@ func acts(destructive bool) *mcp.ToolAnnotations {
 }
 
 func (s *Server) mcp() *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL, Icons: serverIcons()}, &mcp.ServerOptions{
 		Instructions: "Outpost reaches coding sessions on the user's own machines. A machine answers only once the user " +
 			"approves this connection in the Outpost web app. The user is normally sent there directly; when a tool's answer " +
 			"carries needs_approval and an approveUrl instead, give the user that link. " +
@@ -340,42 +346,42 @@ func (s *Server) mcp() *mcp.Server {
 	if s.extend != nil {
 		s.extend(srv)
 	}
-	mcp.AddTool(srv, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
-		Description: "The signed-in Outpost account, this connection's key, and the link that approves it on machines."}, s.whoami)
-	mcp.AddTool(srv, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
-		Description: "The user's machines: whether each is online, and whether it has approved this connection."}, s.machinesList)
-	mcp.AddTool(srv, &mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
+		Description: "The signed-in Outpost account, this connection's key, and the link that approves it on machines."}), s.whoami)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
+		Description: "The user's machines: whether each is online, and whether it has approved this connection."}), s.machinesList)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
 		Description: "Coding sessions (Claude Code, Codex) on the user's machines: title, folder, status, and whether one is waiting on the user. " +
-			"Pass machine to ask one machine; otherwise every online machine that approved this connection is asked."}, s.sessionsList)
-	mcp.AddTool(srv, &mcp.Tool{Name: "session_read", Title: "Read a session", Annotations: readOnly(),
+			"Pass machine to ask one machine; otherwise every online machine that approved this connection is asked."}), s.sessionsList)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_read", Title: "Read a session", Annotations: readOnly(),
 		Description: "The newest end of one coding session, to tell how it is getting on: its status, what it is waiting on the user for, " +
 			"and the last few things said, each followed by one line per step the agent has taken since, including what it asked the user and how that was answered. " +
 			"When waitingOn is set the session does nothing until that is answered: session_answer answers it. " +
 			"Take machineId and id from sessions_list. With steer access each step also carries what came of it (what a command printed, " +
-			"what a tool answered) and the agent's thinking is included; with view access only, it is the messages and one line per step."}, s.sessionRead)
-	mcp.AddTool(srv, &mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
+			"what a tool answered) and the agent's thinking is included; with view access only, it is the messages and one line per step."}), s.sessionRead)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
 		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
-			"A folder not listed can still be used with session_start by its full path."}, s.foldersList)
-	mcp.AddTool(srv, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
-		Description: "Create a named agent on an approved home machine with a permanent chat and standing instructions. Needs steer access. The chat starts idle in Ask mode. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
-	mcp.AddTool(srv, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
+			"A folder not listed can still be used with session_start by its full path."}), s.foldersList)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
+		Description: "Create a named agent on an approved home machine with a permanent chat and standing instructions. Needs steer access. The chat starts idle in Ask mode. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}), s.agentCreate)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code or Codex) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
 			"Pass branch to give the session a git worktree of its own on a new branch, leaving the folder's checkout untouched. " +
-			"Answers with the new session; follow it with session_read."}, s.sessionStart)
-	mcp.AddTool(srv, &mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
+			"Answers with the new session; follow it with session_read."}), s.sessionStart)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
 		Description: "Answer what a session is waiting on the user for: a request for permission, a question, or a plan to approve. Needs steer access. " +
 			"This decides for the user, on their machine: accepting lets the coding agent run the command, change the files or use the tool it asked about, " +
 			"and accept_session lets it do the like for the rest of the session without asking. So answer only as the user has told you to, for this request; " +
 			"show them what is asked (session_read's waitingOn) and ask when they have not said. Declining is always safe. " +
-			"The answer is recorded as given through this connection, not by the user directly. The first answer wins: if someone answered already, you are told what was decided."}, s.sessionAnswer)
-	mcp.AddTool(srv, &mcp.Tool{Name: "session_send", Title: "Send a session a message", Annotations: acts(false),
+			"The answer is recorded as given through this connection, not by the user directly. The first answer wins: if someone answered already, you are told what was decided."}), s.sessionAnswer)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_send", Title: "Send a session a message", Annotations: acts(false),
 		Description: "Send a coding session a message, as the user would type it: the next instruction, or a correction while it works. Needs steer access. " +
 			"The agent acts on it on the user's machine with whatever permissions the session has, so send what the user asked you to say. " +
-			"While the session is working the message is queued, or steers the turn under way where the agent supports that."}, s.sessionSend)
-	mcp.AddTool(srv, &mcp.Tool{Name: "session_stop", Title: "Stop a session's turn", Annotations: acts(false),
-		Description: "Stop what a session is doing now, as the Stop button does. Needs steer access. The session stays, with everything done so far; nothing is undone."}, s.sessionStop)
+			"While the session is working the message is queued, or steers the turn under way where the agent supports that."}), s.sessionSend)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_stop", Title: "Stop a session's turn", Annotations: acts(false),
+		Description: "Stop what a session is doing now, as the Stop button does. Needs steer access. The session stays, with everything done so far; nothing is undone."}), s.sessionStop)
 	return srv
 }
 
