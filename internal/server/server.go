@@ -108,6 +108,8 @@ type clientConn struct {
 	ws   *websocket.Conn
 	out  chan []byte
 	done chan struct{}
+	// drained is closed once the writer has stopped, after writing whatever was already queued.
+	drained chan struct{}
 	// told is closed once the reason frame has been written (or there was none to write).
 	told  chan struct{}
 	once  sync.Once
@@ -371,6 +373,8 @@ func (c *clientConn) close(reason []byte) {
 		close(c.done)
 		// Off the caller's goroutine: a dead client must not stall the host's read loop.
 		go func() {
+			// Frames the host queued before it closed go out first, then the reason.
+			<-c.drained
 			if reason != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				_ = c.ws.Write(ctx, websocket.MessageBinary, append([]byte{sc.KindClose}, reason...))
@@ -383,6 +387,7 @@ func (c *clientConn) close(reason []byte) {
 }
 
 func (c *clientConn) writer() {
+	defer close(c.drained)
 	for {
 		select {
 		case b := <-c.out:
@@ -394,7 +399,22 @@ func (c *clientConn) writer() {
 				return
 			}
 		case <-c.done:
-			return
+			// A host that answers and closes at once (an auth.token refusal) queues the
+			// answer just before the close; write what is queued so it is not lost. The whole
+			// drain shares one write timeout, so a slow client closed for falling behind still
+			// goes promptly.
+			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+			defer cancel()
+			for {
+				select {
+				case b := <-c.out:
+					if c.ws.Write(ctx, websocket.MessageBinary, b) != nil {
+						return
+					}
+				default:
+					return
+				}
+			}
 		}
 	}
 }
@@ -441,7 +461,7 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit)
-	c := &clientConn{ws: ws, out: make(chan []byte, clientQueue), done: make(chan struct{}), told: make(chan struct{}), seen: map[string]int{}}
+	c := &clientConn{ws: ws, out: make(chan []byte, clientQueue), done: make(chan struct{}), drained: make(chan struct{}), told: make(chan struct{}), seen: map[string]int{}}
 	if t := q.Get("tamper"); t != "" && s.TestHooks {
 		if mode, rest, ok := strings.Cut(t, "-"); ok {
 			if dir, n, ok := strings.Cut(rest, ":"); ok {
