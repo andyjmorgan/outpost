@@ -58,6 +58,8 @@ jobs:
       - run: npm ci
       # tsc -b, then vite build.
       - run: npm run build
+      # The unit tests (vitest).
+      - run: npm test
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist

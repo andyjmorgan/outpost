@@ -59,6 +59,8 @@ export class RpcError extends Error {
   constructor(
     public code: number,
     message: string,
+    /** The error's `data`, when the host sent one (a 409's resolution, for one). */
+    public data?: unknown,
   ) {
     super(message)
   }
@@ -209,7 +211,7 @@ export class HostConnection {
       const p = this.pending.get(m.id)
       if (!p) return
       this.pending.delete(m.id)
-      if (m.error) p.reject(new RpcError(m.error.code, m.error.message))
+      if (m.error) p.reject(new RpcError(m.error.code, m.error.message, m.error.data))
       else p.resolve(m.result)
       return
     }
