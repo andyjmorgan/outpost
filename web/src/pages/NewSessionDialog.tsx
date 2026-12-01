@@ -14,13 +14,14 @@ import { Callout } from "../components/Callout";
 import { FolderPanel } from "./FolderPanel";
 import { HarnessIcon } from "../components/HarnessIcon";
 import type { HostConnection } from "../outpost/connection";
-import { command } from "../outpost/sessions";
+import { command, refusal } from "../outpost/sessions";
 import { listModels, type Model } from "../outpost/catalog";
 import {
   connect,
   explain,
   listRelayHosts,
   reasonOf,
+  whenBack,
   type HostInfo,
   type RelayHost,
 } from "../outpost/hosts";
@@ -185,21 +186,33 @@ export function NewSessionDialog({
     };
   }, []);
 
-  // Choosing a machine opens its channel and asks what it has.
+  // Bumped when the machine's channel closes or comes back, so the dialog opens a fresh one: a
+  // dialog left open over a server restart must not keep the dead channel.
+  const [linkTry, setLinkTry] = useState(0);
   useEffect(() => {
     if (!hostId) return;
-    let live = true;
     setLink({ hostId });
     setRepo(null);
     setUseWorktree(false);
     setRecent([]);
+    setPath("");
+    return whenBack(hostId, () => setLinkTry((n) => n + 1));
+  }, [hostId]);
+
+  // Choosing a machine opens its channel and asks what it has.
+  useEffect(() => {
+    if (!hostId) return;
+    let live = true;
+    let off: (() => void) | undefined;
     (async () => {
       try {
         const conn = await connect(hostId);
         const info = await conn.call<HostInfo>("host.info");
         if (!live) return;
+        off = conn.onClose(() => live && setLinkTry((n) => n + 1));
         setLink({ hostId, conn, info });
-        setPath(lastFolder(hostId) ?? info.host.home ?? "/");
+        setError(null);
+        setPath((p) => p || (lastFolder(hostId) ?? info.host.home ?? "/"));
         const { sessions } = await conn.call<{
           sessions: { cwd?: string; updatedAt?: string }[];
         }>("claude.sessions.list");
@@ -222,8 +235,9 @@ export function NewSessionDialog({
     })();
     return () => {
       live = false;
+      off?.();
     };
-  }, [hostId]);
+  }, [hostId, linkTry]);
 
   const here = link && link.hostId === hostId ? link : undefined;
   const conn = here?.conn;
@@ -354,7 +368,7 @@ export function NewSessionDialog({
         `/machines/${encodeURIComponent(hostId)}/sessions/${sessionId}`,
       );
     } catch (e) {
-      setError((e as Error).message || "The session could not be started.");
+      setError(refusal(e) || "The session could not be started.");
       setBusy(false);
     }
   };

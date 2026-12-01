@@ -315,6 +315,26 @@ for (const engine of engines) {
     await fp.locator('[data-session-status="idle"]').waitFor()
     ok('a message that fails to send keeps its text and image', kept)
     ok('and sent again it arrives once', (await fp.locator('[data-shape="user_message"]', { hasText: 'keep me' }).count()) === 1 && (await fp.getByRole('img', { name: 'kept.png' }).count()) === 0)
+
+    // The new-session dialog left open over a dropped connection picks up the next one, rather
+    // than failing on the dead one for as long as it stays open.
+    await fp.getByRole('button', { name: 'New session' }).click()
+    const folderButton = fp.getByRole('button', { name: 'Folder', exact: true })
+    await fp.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes('Folder') && !b.disabled))
+    await folderButton.click()
+    const choose = fp.getByRole('heading', { name: 'Choose a folder' })
+    await choose.waitFor()
+    gate.cut = { min: 0, forward: false }
+    await fp.getByRole('button', { name: 'Refresh' }).click()
+    await fp.getByRole('dialog').filter({ has: choose }).getByRole('button', { name: 'Close' }).click()
+    await choose.waitFor({ state: 'hidden' })
+    gate.down = false
+    await fp.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes('Folder') && !b.disabled))
+    await fp.waitForTimeout(3000)
+    await folderButton.click()
+    await fp.getByLabel('Folder path').fill(home)
+    await fp.getByRole('treeitem', { name: 'work', exact: true }).waitFor({ timeout: 30000 })
+    ok('the new-session dialog reconnects after its connection drops', true)
     await flaky.close()
 
     // A request is held just above the composer, its controls in reach wherever the conversation

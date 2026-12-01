@@ -59,6 +59,36 @@ export function SessionRoute() {
   return <SessionPage key={hostId + '\n' + sessionId} />
 }
 
+// The last context reading seen for each session. A session update can arrive without one (a
+// restart, a reconnect, an agent that reports it only after a turn), and the wheel should keep
+// showing what was last known rather than vanish.
+const CONTEXT_KEY = 'outpost-context'
+type ContextUsage = { used: number; window: number }
+function lastContext(sessionId: string, now: ContextUsage | null | undefined): ContextUsage | undefined {
+  let all: Record<string, ContextUsage & { at: number }> = {}
+  try {
+    all = JSON.parse(localStorage.getItem(CONTEXT_KEY) ?? '{}')
+  } catch {
+    // Unreadable or blocked storage: only this page's reading counts.
+  }
+  if (now && now.window > 0) {
+    const was = all[sessionId]
+    if (!was || was.used !== now.used || was.window !== now.window) {
+      all[sessionId] = { used: now.used, window: now.window, at: Date.now() }
+      // Keep the hundred most recent sessions.
+      const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 100)
+      try {
+        localStorage.setItem(CONTEXT_KEY, JSON.stringify(Object.fromEntries(keep)))
+      } catch {
+        // Full or blocked: the reading still shows now.
+      }
+    }
+    return now
+  }
+  const was = all[sessionId]
+  return was && was.window > 0 ? { used: was.used, window: was.window } : undefined
+}
+
 export function SessionPage() {
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
   const composer = composerOf(hostId + '\n' + sessionId)
@@ -324,7 +354,8 @@ export function SessionPage() {
     }
   }
   const status = session ? SESSION_STATUS[session.status] : undefined
-  const context = session?.contextUsage && session.contextUsage.window > 0 ? Math.min(100, Math.round((100 * session.contextUsage.used) / session.contextUsage.window)) : null
+  const usage = lastContext(sessionId, session?.contextUsage)
+  const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
   const tasks = session?.backgroundTasks ?? []
 
   const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:px-6'
@@ -527,7 +558,7 @@ export function SessionPage() {
                 <span className={cn(modeOf(session).yolo && 'text-danger/80')}>{modeOf(session).label}</span>
               </span>
               {context !== null && (
-                <span className="ml-auto flex shrink-0 items-center gap-1 font-mono" title={`${session.contextUsage!.used.toLocaleString()} of ${session.contextUsage!.window.toLocaleString()} tokens of context used`}>
+                <span className="ml-auto flex shrink-0 items-center gap-1 font-mono" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
                   <svg viewBox="0 0 16 16" className={cn('size-3 -rotate-90', context >= 85 ? 'text-danger' : context >= 65 ? 'text-warning' : 'text-muted-foreground')} aria-hidden>
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${(context / 100) * 37.7} 37.7`} />
