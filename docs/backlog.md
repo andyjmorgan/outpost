@@ -75,3 +75,25 @@ first steps: remember the last choice on /grant, and longer idle and hard limits
   just after v0.1.75 was published. Not diagnosed.
 - Fork, restart survival mid-turn, the sign-in link and Codex Auto are tested against stand-ins only.
 - minigpu is enrolled but has neither Claude Code nor Codex installed.
+
+## Left open by the review of 2026-12-01
+
+Five Codex reviews (session core, adapters, web client, machine access control, server and
+rendering) found about 70 defects; all but these were fixed.
+
+- Agent updates are not signed. The checksum comes from the server that serves the binary. Needs
+  a signed manifest checked against a public key built into the agent, and a signing key in CI.
+- A machine's socket has no deadline tied to its token; closing on expiry would drop healthy
+  machines during an identity-provider outage, so it needs a grace rule.
+- A shell whose `terminal.open` reply was lost and whose tab then closed is left running. The
+  machine should end shells nobody attached to after a grace period.
+- The token-kind check lets a token with no `typ` through. Check a live Keycloak access token, and
+  make the check strict if it carries `typ: Bearer`.
+- The iPhone keyboard fix (shell follows the visible viewport) has not been seen on a device.
+- A lost answer after a restart ends the turn. It could be re-delivered if adapters reported that
+  the agent's request survived.
+- Sharing a live thread with Codex Desktop's own daemon is not implemented.
+- A delayed whole-conversation fork can pick up extra history if its source is deleted first.
+- The raw `claude.spawn`, `codex.attach` and `codex.detach` methods have no callers; remove them.
+- CLI error output is logged as it comes. Logs are on the owner's machine; revisit if they travel.
+- The login card no longer adopts a CLI's only loopback listener when a link names no port.
