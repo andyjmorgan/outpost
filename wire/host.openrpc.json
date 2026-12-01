@@ -698,7 +698,7 @@
     },
     {
       "name": "command",
-      "summary": "Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. Reachable by the Outpost MCP key.",
+      "summary": "Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. session.start refuses a cwd (or a worktree's repository) that is not an existing directory, 422, or the agent's state directory, 403, with data.reason folderMissing, notAFolder, folderUnreadable or protected. Reachable by the Outpost MCP key.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",

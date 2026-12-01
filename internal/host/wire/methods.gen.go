@@ -149,7 +149,7 @@ const (
 	MethodSessionMcpReconnect = "session.mcpReconnect"
 	// MethodSessionWorktreeDraft: The first prompt saved for a session whose worktree is being prepared (session.start with worktree.background). Registered only on hosts that prepare worktrees.
 	MethodSessionWorktreeDraft = "session.worktreeDraft"
-	// MethodCommand: Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. Reachable by the Outpost MCP key.
+	// MethodCommand: Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. session.start refuses a cwd (or a worktree's repository) that is not an existing directory, 422, or the agent's state directory, 403, with data.reason folderMissing, notAFolder, folderUnreadable or protected. Reachable by the Outpost MCP key.
 	MethodCommand = "command"
 	// MethodSessionsEvents: Changes to the list of sessions for a sessions.watch subscription, in seq order, up to 64 per notification.
 	MethodSessionsEvents = "sessions.events"
