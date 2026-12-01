@@ -37,6 +37,15 @@ The "doing now" line is the latest running child item's title. The per-row stop 
 A user preference (`quiet`, default on). T3 hides the mechanics of a turn until you ask for them.
 
 - **While working:** one line, "Working for 2m 26s", in place of a stream of tool calls and thinking.
+- **The run line** (asked for on 2026-12-01) reads "Working for 2m 26s · 9 steps" and ends with the
+  run's three most used tools as overlapping icons, most used in front (ties go to the tool used
+  first; thinking, plans and approvals do not count). A new tool flies in and knocks the stack, a
+  change of rank shuffles them like lotto balls, another call to a tool hops its icon, and a tool
+  whose call failed turns red. That red replaces a "1 failed" count. A finished run in the history
+  sits still.
+- **A cheeky line beneath a working run** ("Hoarding GPUs…"): typed out, held 20 seconds, struck
+  through and faded for the next; struck out when the run ends. The list is in
+  web/src/session/phrases.ts. The `workPhrases` preference turns it off.
 - **Expanded:** a compact list, one row per step, each with an icon for its kind (an eye for a read, a
   terminal for a command) and a one-line summary truncated with an ellipsis. Each row has its own
   chevron for the full input and output.

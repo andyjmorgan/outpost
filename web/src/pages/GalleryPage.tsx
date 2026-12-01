@@ -3,7 +3,7 @@
 // second half is real recordings run through the adapter (see gallery_test.go). The browser
 // tests open this page and fail if any shape falls through to the "unknown" control.
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import type { Answer, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
@@ -271,6 +271,44 @@ const TURNS = [
   turn('failed', { class: 'unknown', message: '' }),
 ]
 
+// A run that plays itself, so the tool icons can be watched arriving, shuffling, hopping and failing.
+const SCRIPT: [string, string, boolean?][] = [
+  ['command', 'npm run build'],
+  ['command', 'rg -n harness'],
+  ['file_change', 'src/Conversation.tsx'],
+  ['tool', 'Read'],
+  ['tool', 'Read'],
+  ['command', 'ls -l /tmp/nope', true],
+  ['web_search', 'prefers-reduced-motion'],
+  ['web_search', 'lotto ball animation'],
+  ['web_search', 'WAAPI composite'],
+  ['web_search', 'spring easing'],
+  ['file_change', 'src/ToolStack.tsx'],
+]
+function LiveRun() {
+  const [at, setAt] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setAt((n) => (n + 1) % (SCRIPT.length + 4)), 1400)
+    return () => clearInterval(t)
+  }, [])
+  const started = Date.now() - at * 1400
+  const done = at > SCRIPT.length
+  const items: Item[] = SCRIPT.slice(0, Math.min(at, SCRIPT.length)).map(([type, what, failed], k, all) => {
+    const status: ItemStatus = failed ? 'failed' : !done && k === all.length - 1 ? 'running' : 'completed'
+    const body =
+      type === 'command'
+        ? { command: what, description: '', background: false, output: '', outputTruncated: false, exitCode: failed ? 1 : 0 }
+        : type === 'file_change'
+          ? { changes: [{ path: what, kind: 'update', diff: '' }] }
+          : type === 'web_search'
+            ? { query: what }
+            : { name: what, server: null, input: {}, output: '', isError: false }
+    return { id: `live-${k}`, type, status, body, parentItemId: null, ordinal: k, turnId: 'live', startedAt: new Date(started + k * 1400).toISOString(), endedAt: status === 'running' ? null : new Date(started + (k + 1) * 1400).toISOString() } as Item
+  })
+  if (!items.length) return <div className="h-6" />
+  return <Conversation quiet items={items} turns={new Map()} requests={new Map()} canSteer onAnswer={() => {}} />
+}
+
 function Section({ title, note, children }: { title: string; note: string; children: ReactNode }) {
   return (
     <section className="space-y-3">
@@ -383,6 +421,10 @@ export function GalleryPage() {
             canSteer
             onAnswer={() => {}}
           />
+        </Section>
+
+        <Section title="Quiet mode, live" note="A run that plays itself on a loop: tools fly in, shuffle by use, hop when used again and turn red on a failure.">
+          <LiveRun />
         </Section>
 
         <div className="border-t border-border pt-8">

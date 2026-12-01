@@ -19,6 +19,8 @@ export interface Preferences {
   palette?: Palette
   /** A message sent while the agent works: steered into its turn (the default), or queued for after. */
   followUp?: 'steer' | 'queue'
+  /** The cheeky line under a run while it works ("Hoarding GPUs…"). On unless turned off. */
+  workPhrases?: boolean
   [key: string]: unknown
 }
 

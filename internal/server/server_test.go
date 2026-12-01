@@ -420,7 +420,7 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	}
 	// Nothing saved: the defaults, with full access as the mode.
 	code, body := h.do("GET", "/api/v1/preferences", "web:alice", "")
-	if code != 200 || !strings.Contains(body, `"defaultMode":"full-access"`) || !strings.Contains(body, `"shapeTelemetry":false`) {
+	if code != 200 || !strings.Contains(body, `"defaultMode":"full-access"`) || !strings.Contains(body, `"shapeTelemetry":false`) || !strings.Contains(body, `"workPhrases":true`) {
 		t.Fatalf("defaults: %d %s", code, body)
 	}
 	// A change merges; a key this server does not know is kept for the client that does.
