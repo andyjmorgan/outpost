@@ -509,7 +509,7 @@ Claude Desktop's SSH remote works too: a thin Go agent on the machine with the C
 claude -p --input-format stream-json --output-format stream-json --verbose
        --include-partial-messages --replay-user-messages
        --permission-prompt-tool stdio --permission-mode <mode> --allow-dangerously-skip-permissions
-       --setting-sources project  (--session-id <uuid> | --resume <uuid>)  [--model <m>] [--effort <e>]
+       (--session-id <uuid> | --resume <uuid>)  [--model <m>] [--effort <e>]
 ```
 
 - `--allow-dangerously-skip-permissions` lets the mode be switched into bypass later, so a mode
@@ -517,6 +517,9 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   restarted the CLI for it.
 - The host also passes `--mcp-config` and `--append-system-prompt` (Outpost's notes to the agent),
   and `--fork-session` with `--resume` to make a fork.
+- No `--setting-sources`: the CLI loads the user's own settings (`~/.claude/settings.json`) as a
+  terminal session would, so a gateway (`ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`), telemetry,
+  hooks and plugins set up there apply. Desktop and Fabric passed `--setting-sources project`.
 - `--replay-user-messages` echoes each prompt back with its id (`isReplay: true`), so the logged item
   and the transcript line carry the same id.
 - The machine's own `claude login` is the identity. API keys are stripped from the environment. No
