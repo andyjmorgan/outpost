@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/andyjmorgan/outpost/internal/host/channel"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -97,4 +98,53 @@ func TestImagesByPathNeedTheFilesScope(t *testing.T) {
 	forbidden(t, "send images", err)
 	r.must(r.commandAs([]string{peer.ScopeSteer, peer.ScopeFiles}, Command{ID: "send-2", SessionID: "ses-a", Op: "turn.send",
 		Args: body(map[string]any{"text": "this one", "images": []string{"/work/shot.png"}})}))
+}
+
+// nowhere is a connection that drops what it is sent.
+type nowhere struct{}
+
+func (nowhere) Notify(string, any) error { return nil }
+
+// A subscription is cancelled only from the connection that opened it. Another client that
+// knows its id is answered as if the id were unknown, and the subscription carries on.
+func TestOnlyItsOwnConnectionCancelsASubscription(t *testing.T) {
+	r := newRig(t, false)
+	router := rpc.NewRouter()
+	r.svc.Register(router)
+	call := func(mux *channel.Mux, method string, params any) any {
+		t.Helper()
+		h, _, _ := router.Lookup(method)
+		raw, _ := json.Marshal(params)
+		c := &rpc.Call{Ctx: r.ctx, Method: method, Params: raw, Mux: mux}
+		res, err := h(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.RunAfter()
+		return res
+	}
+	open := func() int {
+		r.svc.hub.mu.Lock()
+		defer r.svc.hub.mu.Unlock()
+		return len(r.svc.hub.subs)
+	}
+	mine, theirs := channel.NewMux(nowhere{}), channel.NewMux(nowhere{})
+	defer mine.Close()
+	defer theirs.Close()
+	sub := call(mine, MethodSessionsWatch, nil).(map[string]any)["sub"].(string)
+	if open() != 1 {
+		t.Fatalf("%d subscriptions open", open())
+	}
+	unknown, _ := json.Marshal(call(theirs, MethodSubscriptionCancel, map[string]string{"sub": "sub-nope"}))
+	other, _ := json.Marshal(call(theirs, MethodSubscriptionCancel, map[string]string{"sub": sub}))
+	if string(unknown) != string(other) {
+		t.Fatalf("someone else's subscription was answered %s, an unknown one %s", other, unknown)
+	}
+	if open() != 1 {
+		t.Fatal("another connection cancelled the subscription")
+	}
+	call(mine, MethodSubscriptionCancel, map[string]string{"sub": sub})
+	if open() != 0 {
+		t.Fatal("its own connection could not cancel the subscription")
+	}
 }

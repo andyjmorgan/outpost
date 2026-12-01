@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/andyjmorgan/outpost/internal/host/channel"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -33,17 +34,24 @@ const (
 
 type subscriptions struct {
 	mu   sync.Mutex
-	subs map[string]*Subscriber
+	subs map[string]subscription
+}
+
+// subscription is one open subscription and the connection it was opened on, which alone may
+// cancel it.
+type subscription struct {
+	sub *Subscriber
+	mux *channel.Mux
 }
 
 // Register adds the client API to a router.
 func (s *Service) Register(r *rpc.Router) {
-	subs := &subscriptions{subs: map[string]*Subscriber{}}
+	subs := &subscriptions{subs: map[string]subscription{}}
 
 	// follow sends a subscriber's events to the client until either side is done.
 	follow := func(c *rpc.Call, id, method string, sub *Subscriber) {
 		subs.mu.Lock()
-		subs.subs[id] = sub
+		subs.subs[id] = subscription{sub: sub, mux: c.Mux}
 		subs.mu.Unlock()
 		mux := c.Mux
 		c.After(func() {
@@ -115,14 +123,17 @@ func (s *Service) Register(r *rpc.Router) {
 		return map[string]any{"sub": id, "mode": "replay", "events": events}, nil
 	}), false)
 
-	r.Handle(MethodSubscriptionCancel, rpc.Typed(func(_ *rpc.Call, p *struct {
+	r.Handle(MethodSubscriptionCancel, rpc.Typed(func(c *rpc.Call, p *struct {
 		Sub string `json:"sub"`
 	}) (any, error) {
+		// Only the connection that opened a subscription may end it: another client that came
+		// to know its id must not cut someone else's view short. The answer is the same either
+		// way, so it does not tell whether such an id exists.
 		subs.mu.Lock()
-		sub := subs.subs[p.Sub]
+		open, ok := subs.subs[p.Sub]
 		subs.mu.Unlock()
-		if sub != nil {
-			sub.Close()
+		if ok && open.mux == c.Mux {
+			open.sub.Close()
 		}
 		return struct{}{}, nil
 	}), false)
