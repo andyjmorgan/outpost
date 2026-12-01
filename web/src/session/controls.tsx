@@ -3,7 +3,7 @@
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
 import { Diagram } from './Diagram'
-import { Children, createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Children, createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -49,6 +49,8 @@ export interface Ctx {
   image?: (path: string) => Promise<string>
   /** What forks the session from this reply, where that can be done. */
   fork?: (item: Item) => (() => void) | undefined
+  /** The request held above the composer; where it was asked, it is only marked. */
+  pinned?: string
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2))
@@ -366,7 +368,7 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
   switch (a.item.type) {
     case 'request': {
       const id = str(a.item.body?.requestId)
-      return a.ctx.request(id) === b.ctx.request(id)
+      return a.ctx.request(id) === b.ctx.request(id) && (a.ctx.pinned === id) === (b.ctx.pinned === id)
     }
     case 'assistant_message':
       return !a.ctx.fork?.(a.item) === !b.ctx.fork?.(b.item)
@@ -504,6 +506,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'request': {
       const req = ctx.request(str(b.requestId))
       // The request itself arrives in its own event; until it has, there is nothing to draw.
+      if (req && req.status === 'pending' && ctx.pinned === req.id) return <WaitingMarker request={req} />
       return req ? <RequestControl request={req} canSteer={ctx.canSteer} onAnswer={(a) => ctx.onAnswer(req.id, a)} /> : <div data-shape="request" data-status={item.status} />
     }
     case 'notice':
@@ -680,15 +683,69 @@ export function describe(item: Item): string {
 
 const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
 
-export function RequestControl({ request: r, canSteer, onAnswer }: { request: Request; canSteer: boolean; onAnswer: (a: Answer) => Promise<unknown> | void }) {
+const requestIcon = (r: Request) => (r.kind === 'question' ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion)
+
+/** Where a request was asked, while it is held above the composer to be answered there. */
+function WaitingMarker({ request: r }: { request: Request }) {
+  const Icon = requestIcon(r)
+  return (
+    <div data-shape="request" data-kind={(REQUEST_KINDS as readonly string[]).includes(r.kind) ? r.kind : 'unknown'} data-status="pending" data-pinned="" className="flex max-w-3xl items-center gap-2 py-1 text-xs">
+      <Icon className="size-3.5 shrink-0 text-warning" />
+      <span className="min-w-0 truncate font-semibold">{r.title}</span>
+      <span className="ml-auto flex shrink-0 items-center gap-1.5 text-warning">
+        <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-warning" />
+        Needs you
+      </span>
+    </div>
+  )
+}
+
+/** A key's hint on a button, from its data-key, for a keyboard and a pointer that can aim. Drawn
+ *  as a pseudo-element, so it is no part of the button's name or text. */
+const KEY_HINT =
+  'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
+
+/** Whether a keypress belongs to something being typed in or to a layer open over the page. */
+const typing = (e: KeyboardEvent) => {
+  const t = e.target instanceof HTMLElement ? e.target : null
+  if (t && (t.isContentEditable || t.closest('input, textarea, select'))) return true
+  return !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
+}
+
+export function RequestControl({
+  request: r,
+  canSteer,
+  onAnswer,
+  keys = false,
+  aside,
+}: {
+  request: Request
+  canSteer: boolean
+  onAnswer: (a: Answer) => Promise<unknown> | void
+  /** Answer from the keyboard: y and n, or an option's number. */
+  keys?: boolean
+  /** Beside the title. */
+  aside?: ReactNode
+}) {
   const d = r.detail ?? {}
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [sent, setSent] = useState(false)
   const [tab, setTab] = useState(0)
+  const onKey = useRef<(e: KeyboardEvent) => boolean>(() => false)
+  onKey.current = () => false
+  useEffect(() => {
+    if (!keys) return
+    const down = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e)) return
+      if (onKey.current(e)) e.preventDefault()
+    }
+    document.addEventListener('keydown', down)
+    return () => document.removeEventListener('keydown', down)
+  }, [keys])
   const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
   const isQuestion = r.kind === 'question'
-  const Icon = isQuestion ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion
+  const Icon = requestIcon(r)
 
   if (r.status !== 'pending') {
     const what =
@@ -765,12 +822,26 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
   }
   const onReview = tabbed && tab >= qs.length
   const shown = !isQuestion ? [] : tabbed ? (onReview ? [] : [qs[tab]]) : qs
+  // y and n for a yes-or-no; a question's options by number.
+  const yes = !isQuestion ? r.options.find((o) => o.decision === 'accept') : undefined
+  const no = !isQuestion ? (r.options.find((o) => o.decision === 'decline') ?? r.options.find((o) => o.decision === 'cancel')) : undefined
+  const numbered = keys && shown.length === 1 && !shown[0].multi ? shown[0] : undefined
+  if (keys && canSteer && !sent && r.answer === 'live')
+    onKey.current = (e) => {
+      const k = e.key.toLowerCase()
+      const o = k === 'y' ? yes : k === 'n' ? no : undefined
+      if (o) return click(o.decision), true
+      const pick = numbered && /^[1-9]$/.test(e.key) ? numbered.options?.[Number(e.key) - 1] : undefined
+      if (pick) return choose(numbered!, pick.label), true
+      return false
+    }
 
   return (
     <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="max-w-3xl rounded-lg border border-border border-l-2 border-l-warning bg-card p-3 [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         <Icon className="size-4 shrink-0 text-warning" />
-        {r.title}
+        <span className="min-w-0 flex-1">{r.title}</span>
+        {aside}
       </div>
 
       {r.kind === 'command' && <Code className="mt-3">{<><span className="select-none text-faint-foreground">$ </span>{str(d.command)}</>}</Code>}
@@ -825,7 +896,7 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
             {q.multi && <span className="block text-xs text-muted-foreground">Choose any that apply.</span>}
           </legend>
           <div className="flex flex-col gap-1.5">
-            {(q.options ?? []).map((o) => {
+            {(q.options ?? []).map((o, n) => {
               const on = picked[q.id]?.includes(o.label) ?? false
               return (
                 <button
@@ -833,20 +904,23 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
                   type="button"
                   role={q.multi ? 'checkbox' : 'radio'}
                   aria-checked={on}
+                  data-key={numbered === q && n < 9 ? String(n + 1) : undefined}
                   disabled={!canSteer || sent}
                   onClick={() => choose(q, o.label)}
                   className={cn(
                     'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] leading-5 transition-colors disabled:opacity-50',
                     on ? 'border-accent bg-accent-subtle' : 'border-border bg-card hover:bg-elevated',
+                    numbered === q && n < 9 && cn(KEY_HINT, 'after:mt-0.5'),
                   )}
                 >
                   <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-accent bg-accent text-on-accent' : 'border-border-strong')}>
                     {on && <Check className="size-3" strokeWidth={3} />}
                   </span>
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="font-semibold">{o.label}</span>
                     {o.description && <span className="block text-xs text-muted-foreground">{o.description}</span>}
                   </span>
+
                 </button>
               )
             })}
@@ -913,7 +987,8 @@ export function RequestControl({ request: r, canSteer, onAnswer }: { request: Re
                 key={o.decision}
                 size="sm"
                 variant={positive ? 'primary' : o.decision === 'accept_session' ? 'secondary' : 'outline'}
-                className="max-sm:flex-1"
+                className={cn('max-sm:flex-1', keys && (o === yes || o === no) && KEY_HINT)}
+                data-key={keys ? (o === yes ? 'Y' : o === no ? 'N' : undefined) : undefined}
                 title={o.warning}
                 disabled={!canSteer || sent || (positive && !complete)}
                 onClick={() => click(o.decision)}

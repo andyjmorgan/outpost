@@ -96,6 +96,8 @@
   --animate-overlay-in: overlay-in 160ms ease-out both;
   --animate-dialog-in: dialog-in 180ms ease-out both;
   --animate-menu-in: menu-in 140ms ease-out both;
+  --animate-pinned-in: pinned-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pinned-out: pinned-out 180ms ease-in both;
 }
 
 * {
@@ -171,6 +173,30 @@ pre {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+/* The request held above the composer: it opens and folds its own height, so the conversation
+   above eases out of its way rather than jumping. */
+@keyframes pinned-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes pinned-out {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

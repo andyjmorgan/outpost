@@ -22,6 +22,7 @@ import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings
 import { FolderPanel } from './FolderPanel'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
+import { PinnedRequest } from '../session/PinnedRequest'
 import { cn } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
@@ -207,6 +208,16 @@ export function SessionPage() {
       }),
     [hostId, sessionId],
   )
+  // What the session is waiting on, oldest first. The oldest is held above the composer, for a
+  // browser that may answer it; where it was asked it is only marked.
+  const waitingOn = useMemo(
+    () =>
+      [...snap.requests.values()]
+        .filter((r) => r.status === 'pending')
+        .sort((a, b) => (a.createdAt && b.createdAt ? a.createdAt.localeCompare(b.createdAt) : 0)),
+    [snap.requests],
+  )
+  const pinnedRequest = canSteer ? waitingOn[0] : undefined
   // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
   const agentCtx = useMemo<Ctx>(
     () => ({
@@ -216,9 +227,10 @@ export function SessionPage() {
       onAnswer,
       image: loadImage,
       loopback,
+      pinned: pinnedRequest?.id,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snap.items, snap.requests, canSteer],
+    [snap.items, snap.requests, canSteer, pinnedRequest?.id],
   )
 
   // The conversation is the only thing that scrolls. It stays at the newest message while that
@@ -439,7 +451,7 @@ export function SessionPage() {
               </Link>
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && (
@@ -470,6 +482,7 @@ export function SessionPage() {
         )}
       </div>
 
+      <PinnedRequest request={pinnedRequest} count={waitingOn.length} onAnswer={onAnswer} className={WIDTH} />
       <form
         className="shrink-0 border-t border-border bg-background pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5"
         onSubmit={(e) => {
