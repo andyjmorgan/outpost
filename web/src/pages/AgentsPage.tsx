@@ -1,52 +1,103 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bot, ChevronRight, Plus } from 'lucide-react'
-import { AgentProfileDialog } from '../agents/AgentProfileDialog'
-import { chatPath } from '../outpost/sessions'
-import { saveProfile } from '../agents/profiles'
+import { Bot, Plus } from 'lucide-react'
+import { toast } from 'sonner'
+import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
+import { chatPath, refusal } from '../outpost/sessions'
+import { readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty } from '../components/ListCard'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
-import { useActivity } from '../session/activity'
+import { useActivity, type ActivityRow, type Activity } from '../session/activity'
 import { sessionState } from '../session/SessionRow'
 import { Button } from '../ui/components/button'
+
+type Editor = {
+  row: ActivityRow
+  definition?: Awaited<ReturnType<typeof readProfile>>
+  schedule?: Awaited<ReturnType<typeof readSchedule>>
+}
 
 export function AgentsPage() {
   const { rows, hosts, machines, loaded } = useActivity()
   const [creating, setCreating] = useState('')
+  const [editor, setEditor] = useState<Editor>()
+  const [opening, setOpening] = useState<string>()
+  const openEditor = async (row: ActivityRow, host: Activity['hosts'][number]) => {
+    setOpening(row.hostId + row.session.id)
+    try {
+      const [definition, schedule] = await Promise.all([
+        host.manageAgents ? readProfile(row.hostId, row.session) : undefined,
+        host.manageSchedules ? readSchedule(row.hostId, row.session.id) : undefined,
+      ])
+      setEditor({ row, definition, schedule })
+    } catch (e) {
+      toast.error(refusal(e))
+    } finally {
+      setOpening(undefined)
+    }
+  }
   const navigate = useNavigate()
   const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine }))
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>
-      <PageHeader title="Agents" actions={<Button variant="primary" disabled={!choices.length} onClick={() => setCreating(crypto.randomUUID())}><Plus /><span>Create agent</span></Button>} />
+      <PageHeader title="Agents" actions={<Button variant="primary" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())}><Plus /><span>Create agent</span></Button>} />
       <ListCard>
         {!agents.length && <ListEmpty icon={Bot} title={!loaded ? 'Loading agents…' : choices.length ? 'No agents yet' : 'No available home machine'}
           hint={!loaded ? undefined : choices.length ? 'Create an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />}
         <div className="divide-y divide-border">
-          {agents.map(({ hostId, machine, title, session }) => {
+          {agents.map((row) => {
+            const { hostId, machine, title, session } = row
+            const host = hosts.find((h) => h.hostId === hostId)
             const profile = session.agent!
             const status = sessionState(session)
             return (
-              <Link key={hostId + session.id} to={chatPath(hostId, session)} aria-label={`Open ${title}`}
-                className="flex items-center gap-3 px-4 py-3 hover:bg-elevated focus-visible:bg-elevated">
-                <SessionIcon session={session} size="inline" working={status.live} count={session.backgroundTasks?.length} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{profile.job}</span>
-                  <span className="block truncate text-xs text-faint-foreground md:hidden">{machine}</span>
-                </span>
-                <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground md:block">{machine}</span>
-                <span className="hidden w-28 text-xs text-muted-foreground md:block"><HarnessLabel harness={session.harness} /></span>
-                <StatusPill tone={status.tone}>{status.label}</StatusPill>
-                <ChevronRight className="size-4 text-faint-foreground" />
-              </Link>
+              <div key={hostId + session.id} className="flex items-center pr-3">
+                <Link to={chatPath(hostId, session)} aria-label={`Open ${title}`}
+                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 hover:bg-elevated focus-visible:bg-elevated">
+                  <SessionIcon session={session} size="inline" working={status.live} count={session.backgroundTasks?.length} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{title}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{profile.job}</span>
+                    <span className="block truncate text-xs text-faint-foreground md:hidden">{machine}</span>
+                  </span>
+                  <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground md:block">{machine}</span>
+                  <span className="hidden w-28 text-xs text-muted-foreground md:block"><HarnessLabel harness={session.harness} /></span>
+                  <StatusPill tone={status.tone}>{status.label}</StatusPill>
+                </Link>
+                {host && (host.manageAgents || host.manageSchedules) && (
+                  <Button variant="outline" size="sm" className="ml-1 min-h-8 shrink-0" aria-label={`Edit ${title}`} disabled={!!opening} onClick={() => void openEditor(row, host)}>
+                    {opening === hostId + session.id ? 'Opening…' : 'Edit'}
+                  </Button>
+                )}
+              </div>
             )
           })}
         </div>
       </ListCard>
       {machines && (machines.total > machines.online || machines.unreachable > 0) && <p className="text-xs text-muted-foreground">Agents appear when their home machine is connected.</p>}
+      {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule}
+        machines={[{ id: editor.row.hostId, name: editor.row.machine }]} onClose={() => setEditor(undefined)} onSave={async (draft, schedule) => {
+          const { row, definition } = editor
+          let profileSaved = false
+          if (definition && (Object.keys(definition.profile) as (keyof AgentProfile)[]).some((key) => draft[key] !== definition.profile[key])) {
+            const effort = draft.effort !== definition.profile.effort ? draft.effort : undefined
+            const result = await saveProfile(row.session.id, { ...draft, effort }, definition.revision)
+            setEditor({ ...editor, definition: { profile: draft, revision: result.agent!.revision } })
+            profileSaved = true
+          }
+          if (editor.schedule && schedule !== undefined) {
+            try {
+              await saveSchedule(row.hostId, row.session.id, schedule, editor.schedule.revision)
+            } catch (e) {
+              if (profileSaved) throw new Error(`Profile saved. Schedule: ${refusal(e)}`)
+              throw e
+            }
+          }
+          setEditor(undefined)
+        }} />}
       {creating && <AgentProfileDialog machines={choices} onClose={() => setCreating('')} onSave={async (profile) => {
         const session = await saveProfile(creating, profile)
         navigate(chatPath(profile.machine, session))

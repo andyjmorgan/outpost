@@ -5,8 +5,10 @@ import { Pick, Row, plain } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { inputClassName } from '../ui/components/input'
-import { listModels, type Model, type Models } from '../outpost/catalog'
+import { listModels, modelOf, type Model, type Models } from '../outpost/catalog'
 import { getPreferences } from '../preferences'
+import { effortLabel } from '../session/SessionSettings'
+import { ScheduleFields, scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './ScheduleFields'
 import { MODES } from '../session/modes'
 import type { Mode } from '../outpost/sessions'
 import { AgentIcon } from './AgentIcon'
@@ -18,6 +20,7 @@ export type AgentProfile = {
   job: string
   machine: string
   harness: Harness
+  effort?: string
   model: string
   mode: Mode
   plan: boolean
@@ -25,13 +28,19 @@ export type AgentProfile = {
   prompt: string
 }
 
-export function AgentProfileDialog({ profile, machines, loadModels = listModels, onSave, onClose }: {
+export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onClose }: {
   profile?: AgentProfile
+  schedule?: ScheduleState
   machines: { id: string; name: string }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
-  onSave: (profile: AgentProfile) => void | Promise<void>
+  onSave: (profile: AgentProfile, schedule?: AgentSchedule | null) => void | Promise<void>
   onClose: () => void
 }) {
+  const scheduleOnly = !!schedule && !profile
+  const editing = !!(profile || schedule)
+  const [tab, setTab] = useState<'Profile' | 'Schedule'>(scheduleOnly ? 'Schedule' : 'Profile')
+  const [timing, setTiming] = useState(() => scheduleDraft(schedule?.schedule))
+  const tabsId = useId()
   const [draft, setDraft] = useState<AgentProfile>(profile ?? {
     name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: getPreferences().defaultMode, plan: false, model: '', iconUrl: '', prompt: '',
   })
@@ -41,7 +50,7 @@ export function AgentProfileDialog({ profile, machines, loadModels = listModels,
   const models = catalog?.key === catalogKey ? catalog.models : undefined
   useEffect(() => {
     let live = true
-    if (!draft.machine) return
+    if (!draft.machine || scheduleOnly) return
     loadModels(draft.machine, draft.harness).then(({ models }) => {
       if (!live) return
       setCatalog({ key: catalogKey, models })
@@ -51,12 +60,13 @@ export function AgentProfileDialog({ profile, machines, loadModels = listModels,
       }
     }, () => live && setCatalog({ key: catalogKey, models: [] }))
     return () => { live = false }
-  }, [catalogKey, draft.machine, draft.harness, profile, loadModels])
+  }, [catalogKey, draft.machine, draft.harness, profile, loadModels, scheduleOnly])
   const modes = MODES.filter((m) => draft.harness === 'claude' || !m.plan)
   const permission = modes.find((m) => m.id === (draft.plan ? 'plan' : draft.mode))!
+  const efforts = modelOf(models, draft.model)?.efforts ?? []
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const valid = draft.machine && draft.name.trim() && draft.job.trim() && draft.prompt.trim()
+  const valid = scheduleOnly || (draft.machine && draft.name.trim() && draft.job.trim() && draft.prompt.trim())
   const [expanded, setExpanded] = useState(false)
   const promptId = useId()
   const promptRef = useRef<HTMLTextAreaElement>(null)
@@ -68,38 +78,73 @@ export function AgentProfileDialog({ profile, machines, loadModels = listModels,
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent className={expanded ? 'h-[min(85dvh,50rem)] max-w-3xl max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:rounded-none' : 'max-w-md'} aria-describedby={undefined}
         onEscapeKeyDown={(e) => { if (expanded) { e.preventDefault(); resizePrompt(false) } }}>
-        <DialogHeader><DialogTitle>{profile ? 'Edit agent' : 'Create agent'}</DialogTitle></DialogHeader>
-        <form className={cn('flex min-h-0 flex-col', expanded && 'flex-1')} onSubmit={async (e) => {
+        <DialogHeader><DialogTitle>{editing ? 'Edit agent' : 'Create agent'}</DialogTitle></DialogHeader>
+        {profile && schedule && !expanded && (
+          <div role="tablist" aria-label="Agent settings" className="flex shrink-0 gap-4 border-b border-border px-4">
+            {(['Profile', 'Schedule'] as const).map((name) => (
+              <button key={name} type="button" role="tab" id={tabsId + name} aria-selected={tab === name} aria-controls={tabsId + 'panel'} tabIndex={tab === name ? 0 : -1}
+                disabled={saving} onClick={() => setTab(name)} onKeyDown={(e) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+                  e.preventDefault()
+                  const next = e.key === 'Home' ? 'Profile' : e.key === 'End' ? 'Schedule' : tab === 'Profile' ? 'Schedule' : 'Profile'
+                  setTab(next)
+                  document.getElementById(tabsId + next)?.focus()
+                }}
+                className={cn('relative cursor-pointer py-2.5 text-[13px] font-medium', tab === name ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                {name}
+                {tab === name && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent" />}
+              </button>
+            ))}
+          </div>
+        )}
+        <form noValidate className={cn('flex min-h-0 flex-col', expanded && 'flex-1')} onSubmit={async (e) => {
           e.preventDefault()
           if (!valid || saving) return
+          const invalid = e.currentTarget.querySelector<HTMLInputElement>(':invalid')
+          if (invalid) {
+            setTab(invalid.closest('[data-schedule]') ? 'Schedule' : 'Profile')
+            setExpanded(false)
+            requestAnimationFrame(() => invalid.reportValidity())
+            return
+          }
+          let changedSchedule: AgentSchedule | null | undefined
+          try {
+            if (schedule) changedSchedule = scheduleChange(timing, schedule.schedule)
+          } catch (e) {
+            setTab('Schedule')
+            setExpanded(false)
+            setError(refusal(e))
+            return
+          }
           setSaving(true)
           setError('')
           try {
-            await onSave({ ...draft, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() })
+            await onSave({ ...draft, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() }, changedSchedule)
           } catch (e) {
             setError(refusal(e))
           } finally {
             setSaving(false)
           }
         }}>
-          <DialogBody inert={saving} className={expanded ? 'flex flex-col space-y-0' : undefined}>
-            <div hidden={expanded} className="divide-y divide-border rounded-lg border border-border [&>div:focus-within]:bg-elevated">
-              <Row label="Name"><input aria-label="Name" className={plain} autoFocus required value={draft.name} placeholder="Navi" onChange={(e) => change({ name: e.target.value })} /></Row>
-              <Row label="Job"><input aria-label="Job" className={plain} required value={draft.job} placeholder="Release coordinator" onChange={(e) => change({ job: e.target.value })} /></Row>
-              <Row label="Home machine">
-                <Pick label="Home machine" value={draft.machine} disabled={!!profile} options={machines.map((m) => [m.id, m.name])} onChange={(machine) => change({ machine, model: '' })} />
-              </Row>
-              <Row label="Harness">
-                {profile ? <HarnessLabel harness={draft.harness} /> : <div role="radiogroup" aria-label="Harness" className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
-                  {(['codex', 'claude'] as const).map((harness) => (
-                    <label key={harness} className="relative cursor-pointer">
-                      <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => change({ harness, model: '', plan: false })} />
-                      <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
-                        <HarnessLabel harness={harness} />
-                      </span>
-                    </label>
-                  ))}
-                </div>}
+          <DialogBody id={tabsId + 'panel'} role={profile && schedule ? 'tabpanel' : undefined} aria-labelledby={profile && schedule && !expanded ? tabsId + tab : undefined} inert={saving} className={expanded ? 'flex flex-col space-y-0' : undefined}>
+            {!scheduleOnly && <div hidden={tab !== 'Profile'} className={cn('space-y-4', expanded && 'flex min-h-0 flex-1 flex-col space-y-0')}>
+              <div hidden={expanded} className="divide-y divide-border rounded-lg border border-border [&>div:focus-within]:bg-elevated">
+                <Row label="Name"><input aria-label="Name" className={plain} autoFocus={!editing} required value={draft.name} placeholder="Navi" onChange={(e) => change({ name: e.target.value })} /></Row>
+                <Row label="Job"><input aria-label="Job" className={plain} required value={draft.job} placeholder="Release coordinator" onChange={(e) => change({ job: e.target.value })} /></Row>
+                <Row label="Home machine">
+                  <Pick label="Home machine" value={draft.machine} disabled={!!profile} options={machines.map((m) => [m.id, m.name])} onChange={(machine) => change({ machine, model: '' })} />
+                </Row>
+                <Row label="Harness">
+                  {profile ? <HarnessLabel harness={draft.harness} /> : <div role="radiogroup" aria-label="Harness" className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+                    {(['codex', 'claude'] as const).map((harness) => (
+                      <label key={harness} className="relative cursor-pointer">
+                        <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => change({ harness, model: '', plan: false })} />
+                        <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
+                          <HarnessLabel harness={harness} />
+                        </span>
+                      </label>
+                    ))}
+                  </div>}
               </Row>
               <Row label="Model">
                 {models?.length === 0
@@ -107,6 +152,9 @@ export function AgentProfileDialog({ profile, machines, loadModels = listModels,
                   : <Pick label="Model" value={draft.model} disabled={!models} onChange={(model) => change({ model })}
                       options={[['', 'Harness default'], ...(draft.model && !models?.some((m) => m.id === draft.model) ? [[draft.model, draft.model] as [string, string]] : []), ...(models ?? []).map((m): [string, string] => [m.id, m.label])]} />}
               </Row>
+              {profile && efforts.length > 0 && <Row label="Reasoning"><Pick label="Reasoning" value={draft.effort ?? ''} options={[
+                ['', 'Harness default'], ...[...new Set([...(draft.effort ? [draft.effort] : []), ...efforts])].map((e): [string, string] => [e, effortLabel(e)]),
+              ]} onChange={(effort) => change({ effort })} /></Row>}
               <Row label="Permissions">
                 <Pick label="Permissions" value={permission.id} danger={permission.yolo} options={modes.map((m) => [m.id, m.label])}
                   onChange={(id) => {
@@ -130,11 +178,15 @@ export function AgentProfileDialog({ profile, machines, loadModels = listModels,
                 className={cn(inputClassName, 'h-auto py-2 leading-5', expanded ? 'min-h-0 flex-1 resize-none' : 'resize-y')}
                 placeholder="What should this agent do each time it wakes?" />
             </div>
+            </div>}
+            {schedule && <div hidden={tab !== 'Schedule'} data-schedule className="space-y-4">
+              <ScheduleFields draft={timing} onChange={setTiming} state={schedule} />
+            </div>}
           </DialogBody>
           {error && <p role="alert" className="px-5 pb-2 text-sm text-danger">{error}</p>}
           <DialogFooter>
             <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : profile ? 'Save changes' : 'Create agent'}</Button>
+            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create agent'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
