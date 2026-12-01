@@ -23,26 +23,26 @@ Open design questions:
 ## Parity with Fabric: what the 2026-11-30 audit found missing
 
 An audit of Fabric's session UI against Outpost, trued up 2026-12-01. What is still left, most
-visible first. "Ready" means the machine already has the data or the call. Done since the audit:
-the changes panel, the files panel in a session, login links, tmux, and failed MCP servers.
+visible first. Done since the audit:
+the changes panel, the files panel in a session, login links, tmux, failed MCP servers, the request
+waiting on you pinned above the composer, the needs-you strip and in-app toast, and git commit and
+push cards in the conversation.
 
-1. A request waiting on you pinned above the composer, with y / n keys.
+1. y / n keys for the request pinned above the composer.
 2. Copy buttons on commands and their output (messages have one).
-3. A needs-you strip and in-app toast (the push half is step 8, notifications).
-4. Branch and a worktree mark on list rows: on Activity, and on the phone (the session header
+3. Branch and a worktree mark on list rows: on Activity, and on the phone (the session header
    already shows live git for any session).
-5. A filter on the session list; the sidebar lists only ten current sessions.
-6. Live command output and per-step duration (`output.subscribe` is in the contract, not built;
-   only a folded run of steps shows how long it took).
-7. Background task detail: elapsed, exit code, output (needs host work: a task carries only its
-   id, kind and title).
-8. Tokens per turn in the conversation, and cost anywhere (cost needs host work; Details shows
+4. A filter on the session list; the sidebar lists only ten current sessions.
+5. Live command output and per-step duration (needs host work: the contract has no live output for
+   a running command; only a folded run of steps shows how long it took).
+6. Background task detail: exit code and full output (needs host work: a task carries its start
+   and latest line of output, which the Agents sheet shows, but not how it ended).
+7. Tokens per turn in the conversation, and cost anywhere (cost needs host work; Details shows
    last-turn and session tokens).
-9. Git commit and push cards in the conversation (ready).
-10. "Applies next turn" / "restarts the session" hints when settings change.
-11. Metrics and session counts on the Machines list.
-12. File download, upload and git badges in the files panel (`DirectoryTree` takes a `badge`).
-13. Import a session started outside Outpost (the machine has `claude.sessions.import`; the web
+8. "Applies next turn" / "restarts the session" hints when settings change.
+9. Metrics and session counts on the Machines list.
+10. File download, upload and git badges in the files panel (`DirectoryTree` takes a `badge`).
+11. Import a session started outside Outpost (the machine has `claude.sessions.import`; the web
     does not call it); pull request chips (GitHub integration, above).
 
 Slash commands are parked (researched 2026-11-30: a `/` menu from Claude's command list, command

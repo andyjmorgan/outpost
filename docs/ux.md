@@ -1,7 +1,8 @@
 # UX to build
 
 Tracked here so it is not lost while the contract and adapters are built. The bar is T3 Code: its
-session view is the reference for polish. None of this is built yet.
+session view is the reference for polish. Each section says what is built; anything not built yet
+is marked so.
 
 ## Defaults
 
@@ -10,19 +11,28 @@ session view is the reference for polish. None of this is built yet.
 
 ## Sub-agents on the canvas (from T3 Code)
 
-- **A card per sub-agent, inline in the conversation.** It shows a status dot, the task title, the
-  state ("Working", "Completed"), the elapsed time, and a second line with the harness mark, model and
-  effort. A running card shows the one thing the agent is doing now ("Running Outline EventSink"); a
-  finished card shows the start of its result. A chevron opens the sub-agent's own conversation.
-- **A floating pill at the bottom of the session** with a people icon and a count of done over total
-  ("1/5"). Tapping it lists the sub-agents and jumps to one.
-- **"Waiting on a subagent"** as the session's own status line while it is blocked on one.
+- **A card per sub-agent, inline in the conversation.** It shows a status dot, the task title and
+  the state ("Working", "Completed"), and a second line with the agent type and, while it runs, the
+  one thing it is doing now ("Running go test ./..."). A chevron unfolds the sub-agent's own
+  conversation inside the card. Not built yet: the elapsed time on the card, and the harness mark,
+  model and effort on its second line.
+- **A floating pill at the bottom of the session** with a people icon and a number: how many
+  sub-agents are working, or how many there were once none is. Beside it, a second half for
+  background tasks (a count, the one task's name and running time, or a failure for a few seconds
+  after one fails). Each half opens the Agents sheet on its own tab. On a desktop the same lists sit
+  in the session's side pane instead.
+- Not built yet: a done-over-total count on the pill ("1/5"), and "Waiting on a subagent" as the
+  session's own status line while it is blocked on one.
 
 - **The Agents sheet** (asked for on 2026-11-30, from T3 Code on a phone). The pill opens a bottom
-  sheet titled "Agents" with a grab handle and a round close button. One row per sub-agent: a status
-  dot, the task title, the state as coloured text ("Working"), the elapsed time, a chevron into its
-  conversation, and a second line with the harness mark and model ("Claude · Fable 5.2"). Each running
-  row has its own large round stop button at the right edge, reachable with a thumb.
+  sheet with a grab handle that closes it, and two tabs, "Sub-agents" and "Background tasks", each
+  with its count. A sub-agent row has a status dot, the task title, the state as coloured text
+  ("Working"), the elapsed time, a chevron, and a second line with the agent type and what it is
+  doing now; tapping it opens the sub-agent's conversation in a panel of its own. A background task
+  row has its own round stop button at the right edge, and tapping the row jumps to its card; tasks
+  that ended in the last minute stay listed under "Just finished". Not built yet: a visible "Agents"
+  title, a round close button, the harness mark and model on a row ("Claude · Fable 5.2"), and a
+  stop button on a sub-agent row.
 
 - **A sub-agent is a canvas, with no result box** (decided 2026-11-30). Sub-agents can be spoken to
   again and can talk back and forth with their parent, so a "final result" is wrong as soon as that
@@ -30,18 +40,19 @@ session view is the reference for polish. None of this is built yet.
   state follows its own turns (working again when spoken to again). Waiting is not a step.
 
 Contract support: `subagent` items with `parentItemId` nesting, `childSessionId`, and status per item.
-The "doing now" line is the latest running child item's title. The per-row stop is `task.stop`.
+The "doing now" line is the latest running child item, described in a few words. A background
+task's stop is `task.stop`.
 
 ## Quiet mode
 
 A user preference (`quiet`, default on). T3 hides the mechanics of a turn until you ask for them.
 
 - **While working:** one line, "Working for 2m 26s", in place of a stream of tool calls and thinking.
-- **The run line** (asked for on 2026-12-01) reads "Working for 2m 26s · 9 steps" and ends with the
-  run's three most used tools as overlapping icons, most used in front (ties go to the tool used
-  first; thinking, plans and approvals do not count). A new tool flies in and knocks the stack, a
-  change of rank shuffles them like lotto balls, another call to a tool hops its icon, and a tool
-  whose call failed turns red. That red replaces a "1 failed" count. A finished run in the history
+- **The run line** (asked for on 2026-12-01) reads "Working for 2m 26s" then "9 steps", with no
+  separator between them, and ends with the run's three most used tools as overlapping icons, most
+  used in front (ties go to the tool used first; thinking, plans and approvals do not count). A new
+  tool flies in and knocks the stack, a change of rank shuffles them like lotto balls, another call
+  to a tool hops its icon, and a tool whose call failed turns red. That red replaces a "1 failed" count. A finished run in the history
   sits still. A command is drawn by its program (Python, Git, GitHub, Go, text search, packages,
   containers, network; a terminal otherwise), and an MCP tool by its server's own icon when the
   server sends one (Obsidian and Telegram do), else a wrench. Steps that look alike count together.
@@ -70,9 +81,10 @@ looked at, so we know it works and what it looks like before it turns up in a re
   `compaction`), in each status it can have (running, waiting, completed, failed, interrupted,
   declined). Each request kind (`command`, `file_change`, `tool`, `question`, `elicitation`, `plan`),
   pending and resolved. Each session and turn status, including failed with a usage limit.
-- **A gallery page** in the web client that renders all of them from fixed data, with no machine
-  needed. It shows each control in light and dark and at phone width, and is the first place a new
-  shape is drawn.
+- **A gallery page** (`/gallery`, built) in the web client that renders all of them from fixed
+  data, with no machine needed, and is the first place a new shape is drawn. It is drawn in the
+  app's current theme and width; showing each control in light and dark and at phone width side by
+  side is not built yet.
 - **Fed by real data.** The gallery's fixtures are items produced by running the recorded transcripts
   through the adapters, so the controls are checked against what the harnesses really send, not
   against invented examples.
@@ -90,17 +102,16 @@ This is Fabric's shape-stories idea, applied to the new contract.
 - The New session dialog uses Fabric's directory tree; the machine cards, the worktree section and the
   frame are still Outpost's own.
 
-## Machine view: folder browser and floating terminal
+## Machine view: folder browser and floating terminal (built)
 
-Asked for on 2026-11-30. Both live on the machine page.
+Asked for on 2026-11-30. Both start from the machine page.
 
-- **Folder browser.** Browse the machine's folders and files from its page, using the directory tree
-  already ported from Fabric (`web/src/fabric/DirectoryTree.tsx`) in the full-screen panel the New
+- **Folder browser.** The Files button browses the machine's folders and files, using the directory
+  tree ported from Fabric (`web/src/fabric/DirectoryTree.tsx`) in the full-screen panel the New
   session dialog uses.
-- **Floating terminal.** A terminal on the machine in a floating window with the machine's name in its
-  title bar. Port how Fabric does its floating CLI window (drag, resize, minimise) rather than
-  inventing one. Deferred until after the folder browser; the agent already has the terminal and tmux
-  services.
+- **Floating terminal.** A terminal on the machine, desktop only. Docked, it fills the main area;
+  detached, it is a window you can drag, resize and minimise over whatever page is open
+  (`web/src/terminal/FloatingTerminals.tsx`).
 
 ## Fork from a reply (built 2026-11-30)
 
