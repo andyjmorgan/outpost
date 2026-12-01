@@ -63,23 +63,29 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   // A click asks once to start the session to look; the refreshes after it stay passive.
   const [wake, setWake] = useState(0)
   const forced = useRef(false)
-  const held = !!inline && !passive && wake === 0
+  const [asking, setAsking] = useState(false)
+  // An older machine starts the session to answer whatever it is asked: there, only a click asks,
+  // and the button is back whenever nothing is shown and nothing is on its way.
+  const legacy = !!inline && !passive
+  const held = legacy && details === null && !asking
   useEffect(() => {
-    // An older machine starts the session to answer whatever it is asked: there, only a click asks.
-    if (!conn || !shown || held || (inline && !passive && !forced.current)) return
+    if (!conn || !shown || (legacy && !forced.current)) return
     let live = true
     const force = forced.current
     forced.current = false
+    setAsking(true)
+    setFailed(false)
     conn.call<SessionDetails>('session.inspect', { sessionId: session.id, ifRunning: !!inline && !force }, 60000).then(
       (d) => live && setDetails(d),
       () => live && setFailed(true),
-    )
+    ).finally(() => live && setAsking(false))
     return () => {
       live = false
+      setAsking(false)
     }
     // In the side pane it stays mounted: asked again whenever its tab comes into view, and when a
     // turn starts or ends.
-  }, [conn, session.id, inline ? session.activeTurnId : null, shown, wake, held])
+  }, [conn, session.id, inline ? session.activeTurnId : null, shown, wake, legacy])
 
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
