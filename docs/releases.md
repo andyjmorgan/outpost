@@ -3,8 +3,8 @@
 ## How a version is made
 
 Every push to `main` that changes code runs `.github/workflows/ci.yml`: gofmt, `go vet`,
-`go test ./...`, the web typecheck and build, and the browser tests in Chromium. When all of it
-passes, the same run publishes a GitHub Release. Nobody tags anything.
+`go test ./...`, the web typecheck, build and unit tests, and the browser tests in Chromium.
+When all of it passes, the same run publishes a GitHub Release. Nobody tags anything.
 
 The version is `v0.1.<commits on main>`: `v0.1.$(git rev-list --count HEAD)` gives the same
 answer on any checkout. It only ever grows, and a run that finishes after a newer release exists
@@ -19,7 +19,7 @@ A release carries:
 
 Releases hold binaries only. The server image is built from the `Dockerfile` with
 `--build-arg VERSION=v0.1.N`, which stamps the same version into the server, the agents it
-ships under `/download/`, and `/downloads/VERSION`.
+serves under `/download/`, and the `VERSION` file beside them in the image (`/downloads/VERSION`).
 
 ## How the agent updates
 

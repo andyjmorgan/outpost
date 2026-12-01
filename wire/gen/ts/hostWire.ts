@@ -785,7 +785,7 @@ export interface ClaudeSessionsResult {
 }
 
 /**
- * A registry record (docs/claude-workspaces.md Thread, without open). status: busy (a child
+ * A claude.sessions registry record. status: busy (a child
  * of this agent runs it), idle (one ran in this agent's lifetime), notLoaded.
  */
 export interface ClaudeSession {

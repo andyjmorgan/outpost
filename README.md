@@ -16,7 +16,7 @@ Start a change in its own Git worktree, close the tab and come back when the age
 1. On the Mac or Linux machine where you work, install and sign in to the Claude Code or Codex CLI you want to use.
 2. Sign in to Outpost. Under **Machines**, choose **Add a machine**. Run the command it shows in a terminal on that machine.
 3. Follow the installer’s sign-in link using the same account. The host agent runs as your user and connects outward to the relay.
-4. Under **Sessions**, choose **New session**. Pick your machine, agent and project folder, then send your first prompt.
+4. Under **Activity**, choose **New session**. Pick your machine, agent and project folder, then send your first prompt.
 
 ## What end-to-end encryption protects
 
@@ -47,7 +47,7 @@ First turn it on: in a trusted Outpost browser, open **Preferences → Outpost M
 | Setting | What the client can do |
 | --- | --- |
 | Allow MCP | List sessions and recent folders. Read messages, step summaries and pending requests. |
-| Allow steering | Also read tool output and diffs, send instructions, answer requests and start sessions. Create named agents, schedule assignments and set temporary wakes. |
+| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions and mark them complete. Create named agents, schedule assignments and set temporary wakes. |
 
 Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).
 

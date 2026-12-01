@@ -102,7 +102,7 @@ the same way on every machine:
 
 ## Keys without state
 
-The service stores one secret, `OUTPOST_MCP_SECRET` (32 bytes, hex). The account's key is
+The service stores one secret, `OUTPOST_MCP_SECRET` (at least 32 bytes, hex). The account's key is
 `HKDF-SHA256(secret, "outpost-mcp/2", sub)`, re-derived on every call and never written down. Every
 MCP client that signs in as the account, whatever its OAuth client or sign-in session, acts with it.
 Leaking the secret exposes every account that has MCP on; rotating it changes every key, and each
@@ -137,3 +137,4 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 | `OUTPOST_URL` | the server, for the API and the relay (in-cluster is fine) |
 | `OUTPOST_WEB_URL` | the web app, for chat links |
 | `OUTPOST_MCP_SECRET` | 32+ bytes, hex |
+| `ADDR` | listen address; default `0.0.0.0:8080` |

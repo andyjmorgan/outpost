@@ -312,7 +312,8 @@ func (a *Agent) SafeHello() wire.HostHelloParams {
 	}
 }
 
-// SetNotifier gives the login-link service the device socket to send host.openUrl on.
+// SetNotifier gives the login-link service where to send host.openUrl for a link no session
+// claims: in the agent, notify reaches the owner's browsers that hold steer.
 func (a *Agent) SetNotifier(notify func(method string, params any) error) {
 	if a.OpenURL == nil {
 		return
