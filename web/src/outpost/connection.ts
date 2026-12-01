@@ -18,7 +18,7 @@ const STREAM_CHUNK = 64 * 1024
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
-export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 export const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (x) => parseInt(x, 16))
 
 function toBase64(b: Uint8Array): string {
@@ -34,11 +34,11 @@ function fromBase64(s: string): Uint8Array {
   return out
 }
 
-export async function clientIdOf(pub: Uint8Array): Promise<string> {
+async function clientIdOf(pub: Uint8Array): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', pub as BufferSource)).subarray(0, 16))
 }
 
-export function prologue(pattern: string, hostId: string, clientId: string): Uint8Array {
+function prologue(pattern: string, hostId: string, clientId: string): Uint8Array {
   const out: number[] = []
   for (const f of ['outpost/1', pattern, hostId, clientId]) {
     const b = enc.encode(f)

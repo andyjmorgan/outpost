@@ -1,34 +1,15 @@
 import { chatPath } from '../outpost/sessions'
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, MessageSquare, Plus, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
-import {
-  Cell,
-  ListBar,
-  ListCard,
-  ListEmpty,
-  ListHead,
-  ListRow,
-  ListRows,
-  Primary,
-} from "../components/ListCard";
-import { IconTile } from "../components/IconTile";
-import { HarnessIcon } from "../components/HarnessIcon";
-import { StatusPill, type Tone } from "../components/StatusPill";
+import { ListCard, ListEmpty, ListRows } from "../components/ListCard";
 import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
-import { connect, listRelayHosts, type HostInfo } from "../outpost/hosts";
-import { absoluteTime, cn, relativeTime } from "../lib";
+import { cn } from "../lib";
 import { toast } from "sonner";
-import {
-  command,
-  refusal,
-  watchSessions,
-  type Session,
-} from "../outpost/sessions";
+import { command, refusal } from "../outpost/sessions";
 import { NewSessionDialog } from "./NewSessionDialog";
-import { sessionTitle } from "./SessionPage";
 import { SessionRow } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";
 

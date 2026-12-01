@@ -7,7 +7,7 @@
 import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
-import { loadIdentity, pinHost, pinnedHosts, unpinHost, type PinnedHost } from './keystore'
+import { loadIdentity, pinHost, pinnedHosts, unpinHost } from './keystore'
 import { applyMcp, settingOf } from './mcp'
 import { freshPreferences } from '../preferences'
 

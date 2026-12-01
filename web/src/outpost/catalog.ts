@@ -31,7 +31,7 @@ export interface Models {
   fetchedAt: string
 }
 
-export interface Limit {
+interface Limit {
   id: string
   label: string
   /** 0 to 100. */

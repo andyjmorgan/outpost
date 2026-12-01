@@ -27,13 +27,13 @@ export function parentPath(path: string): string {
 }
 
 /** Folders first, then by name, the way a file tree reads (the daemon lists unsorted). */
-export function sortEntries(entries: DirEntry[]): DirEntry[] {
+function sortEntries(entries: DirEntry[]): DirEntry[] {
   return [...entries].sort(
     (a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.fileName.localeCompare(b.fileName),
   )
 }
 
-export function isHidden(entry: DirEntry): boolean {
+function isHidden(entry: DirEntry): boolean {
   return entry.fileName.startsWith('.')
 }
 

@@ -3,7 +3,7 @@
 // staging around it), so nothing else it printed is hidden; anything not understood is null,
 // and the step stays a command row.
 
-export type GitOp = 'commit' | 'push' | 'pull' | 'switch' | 'merge' | 'rebase' | 'stash' | 'tag'
+type GitOp = 'commit' | 'push' | 'pull' | 'switch' | 'merge' | 'rebase' | 'stash' | 'tag'
 
 export interface GitActivity {
   op: GitOp

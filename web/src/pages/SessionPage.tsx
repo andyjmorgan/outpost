@@ -39,8 +39,6 @@ export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }
   failed: { tone: 'danger', label: 'Failed' },
 }
 
-export const MODE_LABEL: Record<string, string> = { ask: 'Ask', 'accept-edits': 'Accept edits', auto: 'Auto', 'full-access': 'Full access' }
-
 const tildeOf = (path: string, home: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 const leaf = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path
 export const sessionTitle = (s: Pick<Session, 'title' | 'cwd' | 'preparation'>) => s.title || s.preparation?.branch || leaf(s.cwd) || 'Untitled session'
@@ -93,7 +91,7 @@ function lastContext(sessionId: string, now: ContextUsage | null | undefined): C
   return was && was.window > 0 ? { used: was.used, window: was.window } : undefined
 }
 
-export function SessionPage() {
+function SessionPage() {
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
   const composer = composerOf(hostId + '\n' + sessionId)
   const host = useHost(hostId)

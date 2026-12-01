@@ -34,8 +34,6 @@ export interface Preferences {
 
 let current: Preferences = { defaultMode: 'full-access' }
 let loading: Promise<void> | null = null
-// Whether the account's own preferences have been read, rather than the defaults standing in.
-let loaded = false
 // Counts changes made in this tab. A read that started before a change is older than it, and is
 // dropped rather than let put back what the change replaced.
 let changes = 0
@@ -55,7 +53,6 @@ export function loadPreferences(): Promise<void> {
       if (!res.ok) throw new Error(`the server answered ${res.status}`)
       const read = await res.json()
       if (before === changes) set({ ...current, ...read })
-      loaded = true
     })
     .catch(() => {
       loading = null // try again next time something asks
@@ -63,12 +60,6 @@ export function loadPreferences(): Promise<void> {
 }
 
 export const getPreferences = () => current
-
-/** The account's preferences once read from the server; null when they could not be. */
-export async function loadedPreferences(): Promise<Preferences | null> {
-  await loadPreferences()
-  return loaded ? current : null
-}
 
 /**
  * Reads the account's preferences again, now: for acting on a setting another browser may
@@ -83,7 +74,6 @@ export async function freshPreferences(): Promise<Preferences | null> {
     const read = await res.json()
     if (before !== changes) return null // a change in this tab overtook it
     set({ ...current, ...read })
-    loaded = true
     return current
   } catch {
     return null
