@@ -1,6 +1,8 @@
+import { AgentIcon } from '../agents/AgentIcon'
+import type { Session } from '../outpost/sessions'
 import { cn } from '../lib'
 
-// The marks are served from this origin (the page's content policy allows no other).
+// The harness marks ship with the web client.
 
 export type Harness = 'claude' | 'codex'
 
@@ -43,26 +45,26 @@ export function PulseDots({ className = 'bg-accent', size = 'size-1' }: { classN
   )
 }
 
-export function HarnessIcon({
-  harness,
-  size = 'md',
-  dim = false,
-  working = false,
-  count = 0,
-  className,
-}: {
-  harness: Harness
+type IconProps = {
   size?: keyof typeof FRAME
   dim?: boolean
-  /** Shows the dots along the bottom of the tile, as Fabric does. */
   working?: boolean
-  /** What it has running in the background, as a chip on the corner. */
   count?: number
   className?: string
-}) {
+}
+
+export function HarnessIcon({ harness, ...props }: IconProps & { harness: Harness }) {
+  return <SessionIcon session={{ harness }} {...props} />
+}
+
+type IconSession = Pick<Session, 'harness'> & { title?: string | null; agent?: { iconUrl: string } }
+
+export function SessionIcon({ session, size = 'md', dim = false, working = false, count = 0, className }: IconProps & { session: IconSession }) {
+  const { agent, harness } = session
+  const label = agent ? session.title ?? '' : NAME[harness]
   return (
-    <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className={cn('relative grid shrink-0 place-items-center', working && 'pb-1', TINT[harness], FRAME[size], dim && '[&>img]:opacity-60', dim && harness === 'codex' && size === 'inline' && 'dark:[&>img]:opacity-75', className)}>
-      <HarnessMark harness={harness} px={PX[size]} />
+    <span role="img" aria-label={label} title={label} className={cn('relative grid shrink-0 place-items-center', working && 'pb-1', !agent && TINT[harness], FRAME[size], dim && '[&>img]:opacity-60', dim && harness === 'codex' && size === 'inline' && 'dark:[&>img]:opacity-75', className)}>
+      {agent ? <AgentIcon name={label} iconUrl={agent.iconUrl} px={PX[size]} /> : <HarnessMark harness={harness} px={PX[size]} />}
       {count > 0 && (
         <span data-testid="background-count" title={`${count} in background`} className="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-info px-[3px] font-mono text-[9px] font-semibold leading-none text-white ring-2 ring-background">
           {count}

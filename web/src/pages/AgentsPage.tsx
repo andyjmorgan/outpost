@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bot, ChevronRight, Plus } from 'lucide-react'
-import { AgentIcon } from '../agents/AgentIcon'
 import { AgentProfileDialog } from '../agents/AgentProfileDialog'
 import { chatPath } from '../outpost/sessions'
 import { saveProfile } from '../agents/profiles'
-import { HarnessLabel } from '../components/HarnessIcon'
+import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty } from '../components/ListCard'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
@@ -32,7 +31,7 @@ export function AgentsPage() {
             return (
               <Link key={hostId + session.id} to={chatPath(hostId, session)} aria-label={`Open ${title}`}
                 className="flex items-center gap-3 px-4 py-3 hover:bg-elevated focus-visible:bg-elevated">
-                <AgentIcon name={title} iconUrl={profile.iconUrl} />
+                <SessionIcon session={session} size="inline" working={status.live} count={session.backgroundTasks?.length} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{title}</span>
                   <span className="block truncate text-xs text-muted-foreground">{profile.job}</span>

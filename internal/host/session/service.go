@@ -348,6 +348,10 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			Effort *string `json:"effort"`
 		}
 		_ = json.Unmarshal(cmd.Args, &a)
+		if sess.Agent != nil && ((a.Mode != nil && *a.Mode != sess.Mode) ||
+			(a.Plan != nil && *a.Plan != sess.Plan) || (a.Model != nil && (sess.Model == nil || *a.Model != *sess.Model))) {
+			sess.Agent.Revision = newID("rev")
+		}
 		if a.Mode != nil {
 			if !validMode(*a.Mode) {
 				return 0, errf("invalid", "unknown permission mode %q", *a.Mode)
@@ -1112,7 +1116,8 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if ev.Title != nil && strings.TrimSpace(*ev.Title) != "" && sess.TitleBy != "user" && (sess.TitleBy != "" || sess.Title == nil) {
 			sess.Title, sess.TitleBy = ptr(clipTitle(*ev.Title)), "harness"
 		}
-		if ev.Model != nil {
+		// A named agent keeps the model selected by its owner, including a harness default or alias.
+		if ev.Model != nil && sess.Agent == nil {
 			sess.Model = ev.Model
 		}
 		if ev.ContextUsage != nil {

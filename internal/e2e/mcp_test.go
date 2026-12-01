@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
 )
 
@@ -168,6 +169,9 @@ func TestTheMCPServiceNeedsABrowsersGrant(t *testing.T) {
 	}
 	if err := delegated.Call(r.ctx, "agents.create", map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
 		t.Fatal("create accepted a target ID and revision")
+	}
+	if err := delegated.Call(r.ctx, "agents.create", map[string]string{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "mode": "full-access"}, nil); code(err) != wire.CodeBadParams {
+		t.Fatalf("delegated creation accepted owner run settings: %v", err)
 	}
 	delegated.Close()
 

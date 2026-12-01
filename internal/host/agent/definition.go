@@ -187,6 +187,9 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 	router.Handle("agents.saveDefinition", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, false) }), false)
 	if svc != nil {
 		router.Handle("agents.create", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) {
+			if p.Mode != "" || p.Model != nil || p.Plan != nil {
+				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
+			}
 			if p.ID != "" || p.Revision != "" {
 				return nil, wire.Errorf(wire.CodeBadParams, "agents.create cannot target an existing profile")
 			}
@@ -213,7 +216,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			}
 			if sess != nil {
 				_, prompt, _ := strings.Cut(doc, promptDivider)
-				return &profileRequest{definitionRequest: definitionRequest{ID: p.ID, Prompt: prompt}, AgentSettings: session.AgentSettings{Name: *sess.Title, Job: sess.Agent.Job, IconURL: sess.Agent.IconURL, Harness: sess.Harness, Revision: sess.Agent.Revision}}, nil
+				return &profileRequest{definitionRequest: definitionRequest{ID: p.ID, Prompt: prompt}, AgentSettings: session.AgentSettings{Name: *sess.Title, Job: sess.Agent.Job, IconURL: sess.Agent.IconURL, Harness: sess.Harness, Revision: sess.Agent.Revision, Mode: sess.Mode, Plan: &sess.Plan, Model: sess.Model}}, nil
 			}
 		}
 		data, err := os.ReadFile(path)

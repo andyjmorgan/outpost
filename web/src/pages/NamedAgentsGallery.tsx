@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Bot, Clock3, Monitor, Pencil, Plus, Repeat2, Square } from 'lucide-react'
-import { AgentIcon } from '../agents/AgentIcon'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import { describeWake, WakeScheduleDialog, type WakeSchedule } from '../agents/WakeScheduleDialog'
-import { HarnessLabel } from '../components/HarnessIcon'
+import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill } from '../components/StatusPill'
 import { cn } from '../lib'
 import type { Item } from '../outpost/sessions'
@@ -17,6 +16,11 @@ type GalleryAgent = AgentProfile & {
   wake: WakeSchedule | null
 }
 
+const galleryModels = async (_machine: string, harness: AgentProfile['harness']) => ({
+  models: harness === 'codex' ? [{ id: 'gpt-5.4', label: 'GPT-5.4' }] : [{ id: 'sonnet', label: 'Sonnet' }, { id: 'opus', label: 'Opus' }],
+  fetchedAt: '',
+})
+
 const machines = ['Studio Mac', 'Build box']
 
 function message(id: string, type: 'user_message' | 'assistant_message', text: string): Item {
@@ -26,7 +30,7 @@ function message(id: string, type: 'user_message' | 'assistant_message', text: s
 function fixtures(): GalleryAgent[] {
   return [
     {
-      id: 'navi', name: 'Navi', job: 'Release coordinator', machine: machines[0], harness: 'codex', iconUrl: '', working: false,
+      id: 'navi', name: 'Navi', job: 'Release coordinator', machine: machines[0], harness: 'codex', iconUrl: '', mode: 'ask', plan: false, model: '', working: false,
       prompt: 'Follow each change through merge. Steer the workers when you can, bring me decisions that need my input, and notify me when the batch ships.',
       wake: { kind: 'once', at: new Date(Date.now() + 10 * 60_000).toISOString() },
       messages: [
@@ -35,7 +39,7 @@ function fixtures(): GalleryAgent[] {
       ],
     },
     {
-      id: 'cleanup', name: 'Cleanup', job: 'Worktree maintenance', machine: machines[1], harness: 'claude', iconUrl: '', working: true,
+      id: 'cleanup', name: 'Cleanup', job: 'Worktree maintenance', machine: machines[1], harness: 'claude', iconUrl: '', mode: 'ask', plan: false, model: '', working: true,
       prompt: 'Tidy up unused worktrees. Before removing one, verify the branch is merged, the tree is clean, and no active session is using it.',
       wake: { kind: 'daily', time: '02:00', zone: 'UTC' },
       messages: [
@@ -44,7 +48,7 @@ function fixtures(): GalleryAgent[] {
       ],
     },
     {
-      id: 'report', name: 'Ship Report', job: 'Daily shipping report', machine: machines[0], harness: 'codex', iconUrl: '', working: false,
+      id: 'report', name: 'Ship Report', job: 'Daily shipping report', machine: machines[0], harness: 'codex', iconUrl: '', mode: 'ask', plan: false, model: '', working: false,
       prompt: 'Review the past 24 hours of agent activity. Report which changes merged, with evidence, and flag anything still waiting.',
       wake: { kind: 'daily', time: '09:00', zone: 'Europe/Dublin' },
       messages: [
@@ -84,7 +88,7 @@ export function NamedAgentsGallery() {
                 aria-label={`Open ${a.name}`} title={a.name}
                 className={cn('flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg border border-transparent px-1 py-2 text-left @2xl:flex-row @2xl:gap-2.5 @2xl:px-2',
                   a.id === selected ? 'border-border bg-card' : 'hover:bg-elevated')}>
-                <AgentIcon name={a.name} iconUrl={a.iconUrl} />
+                <SessionIcon session={{ harness: a.harness, title: a.name, agent: a }} size="inline" working={a.working} />
                 <span className="min-w-0 max-w-full">
                   <span className="block truncate text-xs font-semibold @2xl:text-[13px]">{a.name}</span>
                   <span className="hidden truncate text-[11.5px] text-muted-foreground @2xl:block">{a.job}</span>
@@ -135,7 +139,7 @@ export function NamedAgentsGallery() {
           </form>
         </section>
       </div>
-      {(dialog === 'edit' || dialog === 'create') && <AgentProfileDialog profile={dialog === 'edit' ? agent : undefined} machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile) => {
+      {(dialog === 'edit' || dialog === 'create') && <AgentProfileDialog loadModels={galleryModels} profile={dialog === 'edit' ? agent : undefined} machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile) => {
         if (dialog === 'edit') update(profile)
         else {
           const id = crypto.randomUUID()

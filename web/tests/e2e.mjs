@@ -963,6 +963,8 @@ for (const engine of engines) {
       const gallery = page.getByTestId('named-agents-gallery')
       const dialog = page.getByRole('dialog')
       ok('an agent without an icon shows the first letter of its name', await gallery.getByRole('button', { name: 'Open Ship Report' }).getByText('S', { exact: true }).isVisible())
+      const cleanupIcon = gallery.getByRole('button', { name: 'Open Cleanup' })
+      ok('working named agents show the same three dots as a working session', await cleanupIcon.getByRole('status', { name: 'working' }).count() === 1 && await gallery.getByRole('button', { name: 'Open Navi' }).getByRole('status', { name: 'working' }).count() === 0)
       await gallery.getByRole('button', { name: 'Create agent' }).click()
       await dialog.getByLabel('Name', { exact: true }).fill('Scout')
       await dialog.getByLabel('Job', { exact: true }).fill('Build monitor')
@@ -987,6 +989,7 @@ for (const engine of engines) {
       await dialog.getByRole('button', { name: 'Save changes' }).click()
       await gallery.getByRole('button', { name: 'Open Cleanup' }).click()
       await gallery.getByRole('button', { name: 'Stop current turn' }).click()
+      ok('the working dots disappear when the named agent stops', await cleanupIcon.getByRole('status', { name: 'working' }).count() === 0)
       await gallery.getByRole('button', { name: 'Open Lookout' }).click()
       const chat = gallery.getByRole('region', { name: 'Lookout chat' })
       ok('a named chat keeps its messages and schedule across a rename and a session switch',
@@ -1120,6 +1123,8 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Create agent' }).click()
     await agentDialog.getByLabel('Name', { exact: true }).fill('Navi')
     await agentDialog.getByLabel('Job', { exact: true }).fill('Release coordinator')
+    await agentDialog.getByLabel('Permissions').selectOption('ask')
+    await agentDialog.getByLabel('Model', { exact: true }).selectOption('gpt-fake')
     const standing = '  Follow the current release and report what shipped.\n'
     await agentDialog.getByLabel('Standing prompt').fill(standing)
     await agentDialog.getByRole('button', { name: 'Create agent' }).click()
@@ -1150,6 +1155,13 @@ for (const engine of engines) {
     const renamed = 'Navi · ' + engine
     const revised = standing + 'Check merge status before reporting.\n'
     ok('editing reads the exact standing prompt from the device', await agentDialog.getByLabel('Standing prompt').inputValue() === standing)
+    ok('the profile retains the model and permissions after a turn and reload', await agentDialog.getByLabel('Model', { exact: true }).inputValue() === 'gpt-fake' && await agentDialog.getByLabel('Permissions').inputValue() === 'ask')
+    await agentDialog.getByLabel('Permissions').selectOption('accept-edits')
+    await agentDialog.getByLabel('Model', { exact: true }).selectOption('')
+    const iconUrl = 'https://icons.example.test/compass.svg'
+    await page.route(iconUrl, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="9"/></svg>' }))
+    await agentDialog.getByLabel('Icon URL').fill(iconUrl)
+    await page.waitForFunction((url) => [...document.querySelectorAll('img')].some((img) => img.src === url && img.naturalWidth > 0), iconUrl)
     await agentDialog.getByLabel('Name', { exact: true }).fill(renamed)
     await agentDialog.getByLabel('Standing prompt').fill(revised)
     await agentDialog.getByRole('button', { name: 'Save changes' }).click()
@@ -1161,6 +1173,9 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     const resume = readFileSync(join(home, 'codex.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).findLast((m) => m.method === 'thread/resume')
     ok('editing resumes the native chat with the revised instructions', resume?.params.developerInstructions.includes('Agent name: ' + renamed) && resume.params.developerInstructions.endsWith(revised))
+    ok('the resumed harness takes the edited model and permissions', resume?.params.model === undefined && resume?.params.sandbox === 'workspace-write')
+    const sidebarIcon = page.getByRole('link', { name: renamed, exact: true }).locator('img')
+    ok('the sidebar renders a compact external SVG', await sidebarIcon.evaluate((img) => img.naturalWidth > 0 && img.getBoundingClientRect().width === 12))
     // A shutdown between the profile commit and file publication is repaired at startup.
     writeFileSync(doc, originalDoc)
     // The connection drops (the agent restarts): a toast says so, and it comes back by itself.
@@ -1177,6 +1192,10 @@ for (const engine of engines) {
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
     await page.getByText('Looking at the merge status', { exact: true }).waitFor()
     ok('the renamed agent keeps both turns across a machine restart', page.url() === permanentUrl)
+    await page.getByRole('button', { name: 'Session menu' }).click()
+    await page.getByRole('menuitem', { name: 'Edit agent' }).click()
+    ok('the harness default and new permissions survive a turn and a machine restart', await agentDialog.getByLabel('Model', { exact: true }).inputValue() === '' && await agentDialog.getByLabel('Permissions').inputValue() === 'accept-edits')
+    await agentDialog.getByRole('button', { name: 'Cancel' }).click()
     ok('startup repairs the local instruction file from the saved revision', readFileSync(doc, 'utf8').endsWith(revised))
     await page.goto(base + '/activity')
     await page.locator('[data-group]').first().waitFor()

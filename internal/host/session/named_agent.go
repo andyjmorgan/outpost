@@ -7,11 +7,14 @@ import (
 )
 
 type AgentSettings struct {
-	Name     string `json:"name"`
-	Job      string `json:"job"`
-	IconURL  string `json:"iconUrl"`
-	Harness  string `json:"harness"`
-	Revision string `json:"revision"`
+	Name     string  `json:"name"`
+	Job      string  `json:"job"`
+	IconURL  string  `json:"iconUrl"`
+	Harness  string  `json:"harness"`
+	Revision string  `json:"revision"`
+	Mode     string  `json:"mode,omitempty"`
+	Plan     *bool   `json:"plan,omitempty"`
+	Model    *string `json:"model,omitempty"`
 }
 
 type AgentDocument struct {
@@ -69,7 +72,28 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 		if sess.Agent == nil || sess.Harness != settings.Harness {
 			return nil, errf("conflict", "this identity already belongs to another conversation")
 		}
-		if *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL {
+	}
+	currentModel := ""
+	if sess.Model != nil {
+		currentModel = *sess.Model
+	}
+	mode := pick(settings.Mode, sess.Mode)
+	if !validMode(mode) {
+		return nil, errf("invalid", "unknown permission mode %q", mode)
+	}
+	plan := sess.Plan
+	if settings.Plan != nil {
+		plan = *settings.Plan
+		if plan && settings.Harness != "claude" {
+			return nil, errf("invalid", "Plan is only available for Claude Code")
+		}
+	}
+	model := currentModel
+	if settings.Model != nil {
+		model = *settings.Model
+	}
+	if sess.Agent != nil {
+		if mode == sess.Mode && plan == sess.Plan && model == currentModel && *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL {
 			current, err := s.store.agentDocument(ctx, id)
 			if err != nil {
 				return nil, err
@@ -81,6 +105,11 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 		if sess.Agent.Revision != settings.Revision {
 			return nil, errf("conflict", "the profile changed; reopen the editor to load the latest version")
 		}
+	}
+	sess.Mode, sess.Plan = mode, plan
+	sess.Model = nil
+	if model != "" {
+		sess.Model = &model
 	}
 	sess.Agent = &AgentProfile{Job: settings.Job, IconURL: settings.IconURL, Revision: newID("rev")}
 	sess.Title, sess.TitleBy = &settings.Name, "user"
