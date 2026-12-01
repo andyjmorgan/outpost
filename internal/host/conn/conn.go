@@ -75,6 +75,8 @@ type Config struct {
 	// Hello builds host.hello for each connection.
 	Hello func() wire.HostHelloParams
 	// Announce, when set, sends further notifications right after host.hello.
+	// Wake delivers only an opaque ID. The device verifies its own scheduled intent.
+	Wake      func(context.Context, string) error
 	Announce  func(notify func(method string, params any) error)
 	UserAgent string
 
@@ -139,6 +141,22 @@ func New(cfg Config) *Client {
 		cfg.Fatal = func(error) bool { return false }
 	}
 	return &Client{cfg: cfg}
+}
+
+// ChangeWake stores or removes one opaque timer on this device's control socket.
+func (c *Client) ChangeWake(ctx context.Context, id string, at *time.Time) error {
+	s := c.current.Load()
+	if s == nil {
+		return ErrNotConnected
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	method := "host.wake.set"
+	if at == nil {
+		method = "host.wake.clear"
+	}
+	_, err := s.call(ctx, method, map[string]any{"id": id, "at": at})
+	return err
 }
 
 // Connects is how many connections succeeded so far.
@@ -277,6 +295,11 @@ func (c *Client) once(ctx context.Context) (connected bool, err error) {
 	if c.cfg.Announce != nil {
 		c.cfg.Announce(s.Notify)
 	}
+	if c.cfg.Wake != nil {
+		if err := s.Notify("host.wake.ready", struct{}{}); err != nil {
+			return true, err
+		}
+	}
 	go s.ep.Run()
 	go s.pingLoop()
 	if c.cfg.Tokens != nil {
@@ -303,9 +326,10 @@ type session struct {
 	cancel context.CancelFunc
 	ep     *rpc.Endpoint
 
-	wmu      sync.Mutex
-	lastRecv atomic.Int64
-	fatal    atomic.Pointer[error]
+	wmu             sync.Mutex
+	processingWakes atomic.Bool
+	lastRecv        atomic.Int64
+	fatal           atomic.Pointer[error]
 }
 
 func (s *session) write(msg *wire.Message) error {
@@ -376,6 +400,28 @@ func (s *session) readLoop() error {
 
 // local answers the control plane's host.ping; everything else goes to the router.
 func (s *session) local(msg *wire.Message) bool {
+	if msg.Method == "host.wake.due" && !msg.IsRequest() && s.c.cfg.Wake != nil {
+		var p struct {
+			IDs []string `json:"ids"`
+		}
+		if json.Unmarshal(msg.Params, &p) == nil && len(p.IDs) <= 32 && s.processingWakes.CompareAndSwap(false, true) {
+			go func() {
+				defer s.processingWakes.Store(false)
+				for _, id := range p.IDs {
+					if s.ctx.Err() != nil {
+						return
+					}
+					if err := s.c.cfg.Wake(s.ctx, id); err != nil {
+						continue
+					}
+					ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+					_, _ = s.call(ctx, "host.wake.clear", map[string]string{"id": id})
+					cancel()
+				}
+			}()
+		}
+		return true
+	}
 	if msg.Method != wire.MethodHostPing {
 		return false
 	}

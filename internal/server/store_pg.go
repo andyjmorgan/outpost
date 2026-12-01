@@ -21,6 +21,14 @@ CREATE TABLE IF NOT EXISTS devices (
 	agent_version text NOT NULL DEFAULT '',
 	enrolled_at   timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS agent_wakes (
+	device_id text NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+	owner text NOT NULL,
+	id text NOT NULL,
+	due_at timestamptz NOT NULL,
+	PRIMARY KEY (device_id,owner,id)
+);
+CREATE INDEX IF NOT EXISTS agent_wakes_due ON agent_wakes(device_id,owner,due_at);
 CREATE INDEX IF NOT EXISTS devices_owner ON devices (owner);
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS preferences (

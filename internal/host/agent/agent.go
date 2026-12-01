@@ -50,6 +50,7 @@ type Options struct {
 	StateDir string
 	// StablePromptURL is the control plane's shared prompt for named agents.
 	StablePromptURL string
+	MCPURL          string
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
 	// negative: never).
 	TerminalIdle time.Duration
@@ -212,6 +213,8 @@ func (a *Agent) startSessions(opts Options) {
 	}); err != nil {
 		log.Printf("named agents: restoring definitions: %v", err)
 	}
+	svc.HomeMachine = opts.DeviceID
+	svc.MCPURL = opts.MCPURL
 	registerDefinitions(a.Router, dir, opts.StablePromptURL, opts.Home, svc)
 	if a.git != nil {
 		svc.Worktree = a.git.NewWorktree

@@ -129,6 +129,7 @@ type Session struct {
 	ID          string        `json:"id"`
 	Agent       *AgentProfile `json:"agent,omitempty"`
 	// Instructions are populated only when opening a named agent runtime.
+	MCPURL       string  `json:"-"` // filled only when opening a named agent
 	Instructions string  `json:"-"`
 	Harness      string  `json:"harness"`
 	NativeID     *string `json:"nativeId"`

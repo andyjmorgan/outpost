@@ -343,7 +343,11 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	a := agent.New(agent.Options{DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
+	mcpURL := os.Getenv("OUTPOST_MCP_URL")
+	if mcpURL == "" && promptURL == config.DefaultControlPlane+"/api/v1/agents/stable-prompt" {
+		mcpURL = "https://outpost-mcp.andrewmorgan.ai/mcp"
+	}
+	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin})
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The
@@ -374,7 +378,15 @@ func cmdRun(args []string) error {
 		// Dev mode has no identity provider: the dev server's single account owns everything.
 		peers.Owner, peers.Verifier = "dev", peer.DevVerifier{}
 	}
-	client := conn.New(conn.Config{
+	var wake func(context.Context, string) error
+	if a.Sessions2 != nil {
+		wake = a.Sessions2.DeliverWake
+		a.Sessions2.CanWake = func(id string) bool {
+			rec := store.Lookup(id)
+			return rec != nil && rec.Has(peer.ScopeSteer) && rec.Active(time.Now())
+		}
+	}
+	client := conn.New(conn.Config{Wake: wake,
 		URL: target, DeviceID: dev.DeviceID, Tokens: tokens, Peers: peers, Hello: a.SafeHello, UserAgent: userAgent(),
 		// The machine's public key, so browsers can open a channel to it. They pin it on first
 		// use; the control plane could lie about it once, and never unnoticed after that.
@@ -396,6 +408,9 @@ func cmdRun(args []string) error {
 			_ = config.SaveStatus(dir, status)
 		},
 	})
+	if a.Sessions2 != nil {
+		a.Sessions2.ChangeWake = client.ChangeWake
+	}
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

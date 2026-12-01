@@ -74,11 +74,16 @@ func start(t *testing.T) *rig {
 		Owner: "alice", Verifier: fakeIssuer{}}
 	ws := "ws" + strings.TrimPrefix(hs.URL, "http")
 	// The production wiring: no Router for the control plane, clients through Peers.
-	c := conn.New(conn.Config{URL: ws + "/api/v1/hosts/connect", DeviceID: "host-e2e", Peers: table, Hello: a.SafeHello,
+	c := conn.New(conn.Config{Wake: a.Sessions2.DeliverWake, PingEvery: 200 * time.Millisecond, URL: ws + "/api/v1/hosts/connect", DeviceID: "host-e2e", Peers: table, Hello: a.SafeHello,
 		Backoff: []time.Duration{50 * time.Millisecond}, Logf: t.Logf,
 		Announce: func(notify func(string, any) error) {
 			_ = notify(peer.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
 		}})
+	a.Sessions2.ChangeWake = c.ChangeWake
+	a.Sessions2.CanWake = func(id string) bool {
+		rec := store.Lookup(id)
+		return rec != nil && rec.Has(peer.ScopeSteer) && rec.Active(time.Now())
+	}
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
 	t.Cleanup(func() {
