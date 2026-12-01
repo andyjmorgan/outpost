@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { X } from 'lucide-react'
+import { Button } from '../ui/components/button'
 import { cn } from '../lib'
 import type { HostConnection } from '../outpost/connection'
 import type { Session, SessionDetails } from '../outpost/sessions'
 
 // A session's details: what fills its context, which tool servers it has, and what it has used.
-// The panel flies up from the bottom like the settings do, opened from the session's menu. The details are asked of the machine when it opens; nothing here reaches the
-// model.
+// Like the folder browser, it fills a phone's screen and slides in from the right on desktop.
+// The details are asked of the machine when it opens; nothing here reaches the model.
 
 const k = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
 
@@ -56,17 +58,19 @@ export function SessionSheet({ conn, session, onClose }: { conn: HostConnection 
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 animate-overlay-in" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
           data-testid="session-sheet"
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85dvh] w-full max-w-3xl flex-col rounded-t-xl border border-b-0 border-border bg-card text-foreground shadow-2xl outline-none motion-safe:animate-[sheet-in_180ms_ease-out]"
+          className="fixed inset-0 z-[60] flex flex-col bg-card text-foreground shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border motion-safe:data-[state=open]:animate-[panel-in_200ms_ease-out]"
         >
-          <DialogPrimitive.Close aria-label="Close" className="mx-auto block shrink-0 cursor-pointer px-8 pb-1 pt-2">
-            <span className="block h-1 w-8 rounded-full bg-border-strong" />
-          </DialogPrimitive.Close>
-          <DialogPrimitive.Title className="sr-only">Session details</DialogPrimitive.Title>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
+            <DialogPrimitive.Title className="text-sm font-semibold">Session details</DialogPrimitive.Title>
+            <Button variant="ghost" size="iconSm" aria-label="Close" onClick={onClose}>
+              <X />
+            </Button>
+          </div>
           <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
             {!details && (
               <p className="px-4 py-3 text-xs text-muted-foreground" role="status">
