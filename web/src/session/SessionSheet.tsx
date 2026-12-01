@@ -66,13 +66,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   const [asking, setAsking] = useState(false)
   // An older machine starts the session to answer whatever it is asked: there, only a click asks,
   // and the button is back whenever nothing is shown and nothing is on its way.
-  // Once this page has seen the session at work over this connection, its process is up: asking
-  // an older machine then starts nothing, so it is asked between turns like any other. A new
-  // connection (the machine may have restarted) or a failure puts the click back in charge.
-  const [awakeOn, setAwakeOn] = useState<HostConnection | null>(null)
-  if (busy && conn && awakeOn !== conn) setAwakeOn(conn)
-  if (session.status === 'failed' && awakeOn) setAwakeOn(null)
-  const legacy = !!inline && !passive && (!conn || awakeOn !== conn)
+  const legacy = !!inline && !passive
   const held = legacy && details === null && !asking
   // In the side pane it stays mounted, so it is asked again between turns: once as a turn starts,
   // then when it ends and as its context is reported (a moment after). Not during a turn: the
