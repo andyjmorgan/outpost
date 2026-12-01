@@ -21,7 +21,9 @@ describe('parseDiff', () => {
   })
 
   it('reads a fragment whose headers were cut off', () => {
-    expect(parseDiff(['ext line', ' a', '-b', '+c'].join('\n')).map((r) => r.kind)).toEqual(['note', 'context', 'removed', 'added'])
+    const rows = parseDiff(['ext line', ' a', '--- old comment', '+++ new', '-b', '+c'].join('\n'))
+    expect(rows.map((r) => r.kind)).toEqual(['note', 'context', 'removed', 'added', 'removed', 'added'])
+    expect(rows[2]).toMatchObject({ text: '-- old comment' })
   })
 
   it('shows a patch without numbers as lines without numbers', () => {
@@ -39,7 +41,7 @@ describe('parseDiff', () => {
     // A new file that holds a diff of its own is still the file's contents.
     const doc = '# Example\n\n```diff\n@@ -1 +1 @@\n-a\n+b\n```'
     expect(parseDiff(doc, 'added').map((r) => ('text' in r ? r.text : ''))).toEqual(doc.split('\n'))
-    expect(parseDiff('@@ -0,0 +1 @@\n+x', 'added')).toEqual([{ kind: 'hunk', line: 1, context: '' }, { kind: 'added', new: 1, text: 'x' }])
+    expect(parseDiff('@@ -1 +1 @@\n-a', 'added').map((r) => ('text' in r ? r.text : ''))).toEqual(['@@ -1 +1 @@', '-a'])
   })
 
   it('marks the words an edited line changed', () => {
@@ -52,6 +54,11 @@ describe('parseDiff', () => {
 })
 
 describe('wordDiff', () => {
+  it('never splits a character', () => {
+    const [a, b] = wordDiff('smile 😀 now', 'smile 😁 now')!
+    expect(a.filter((s) => s.changed).map((s) => s.text)).toEqual(['😀'])
+    expect(b.filter((s) => s.changed).map((s) => s.text)).toEqual(['😁'])
+  })
   it('leaves lines that were replaced, not edited, unmarked', () => {
     expect(wordDiff('import x from "y"', 'const total = items.length')).toBeNull()
   })

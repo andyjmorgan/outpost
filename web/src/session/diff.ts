@@ -20,16 +20,15 @@ export interface DiffLine {
 export type DiffRow = { kind: 'hunk'; line?: number; context: string } | DiffLine | { kind: 'note'; text: string }
 
 // Lines git writes about a file before its hunks; they say nothing the panel does not already show.
-const HEADER = /^(diff --git |index |--- |\+\+\+ )/
+const HEADER = /^(index |--- |\+\+\+ )/
 
 /**
  * Reads a unified diff: whole, one file's hunks, or a fragment whose headers were cut off (a
  * long diff keeps only its end). Given `whole`, the text is instead a file's entire contents (a
- * tool sends an added or deleted file that way), kept line for line as written unless it opens
- * on a hunk.
+ * tool sends an added or deleted file that way), kept line for line as written.
  */
 export function parseDiff(text: string, whole?: 'added' | 'removed'): DiffRow[] {
-  if (whole && !text.startsWith('@@ ')) return text.split('\n').map((line) => ({ kind: whole, text: line }))
+  if (whole) return text.split('\n').map((line) => ({ kind: whole, text: line }))
   const rows: DiffRow[] = []
   // Inside a hunk: the lines still owed to each side, or null where the header gave no counts.
   let oldLeft: number | null = 0
@@ -37,7 +36,11 @@ export function parseDiff(text: string, whole?: 'added' | 'removed'): DiffRow[] 
   let inHunk = false
   let oldNo: number | undefined
   let newNo: number | undefined
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n')
+  // A file's header: from git's "diff --git" line, or a patch that opens on its "---"/"+++" pair,
+  // up to its first hunk. Only there do those lines belong to git rather than to the file.
+  let inHeader = lines[0]?.startsWith('--- ') && lines[1]?.startsWith('+++ ')
+  for (const line of lines) {
     const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(line)
     if (hunk) {
       oldNo = +hunk[1]
@@ -45,6 +48,7 @@ export function parseDiff(text: string, whole?: 'added' | 'removed'): DiffRow[] 
       oldLeft = hunk[2] === undefined ? 1 : +hunk[2]
       newLeft = hunk[4] === undefined ? 1 : +hunk[4]
       inHunk = true
+      inHeader = false
       rows.push({ kind: 'hunk', line: newNo || oldNo || 1, context: hunk[5].trim() })
       continue
     }
@@ -53,13 +57,21 @@ export function parseDiff(text: string, whole?: 'added' | 'removed'): DiffRow[] 
       oldNo = newNo = undefined
       oldLeft = newLeft = null
       inHunk = true
+      inHeader = false
       const context = line.replace(/^@@[^@]*@@ ?/, '').replace(/^@@ ?/, '').trim()
       if (rows.length > 0 || context) rows.push({ kind: 'hunk', context })
       continue
     }
-    if (line.startsWith('diff --git ')) inHunk = false
+    if (line.startsWith('diff --git ')) {
+      inHunk = false
+      inHeader = true
+      continue
+    }
+    if (inHeader) {
+      if (line && !HEADER.test(line)) rows.push({ kind: 'note', text: line })
+      continue
+    }
     if (inHunk && oldLeft !== null && newLeft !== null && oldLeft <= 0 && newLeft <= 0 && !line.startsWith('\\')) inHunk = false
-    if (!inHunk && HEADER.test(line)) continue
     const mark = line[0]
     if (mark === '+' || mark === '-' || mark === ' ' || (inHunk && line === '')) {
       const body = line.slice(1)
@@ -87,7 +99,8 @@ export function parseDiff(text: string, whole?: 'added' | 'removed'): DiffRow[] 
   return rows
 }
 
-const tokens = (s: string) => s.match(/\w+|\s+|[^\w\s]/g) ?? []
+// Words, runs of space, and single characters otherwise; by code point, so no character is split.
+const tokens = (s: string) => s.match(/[\p{L}\p{N}\p{M}_]+|\s+|[^\p{L}\p{N}\p{M}_\s]/gu) ?? []
 
 /** The two lines cut into pieces, with the pieces that are not common to both marked. */
 export function wordDiff(a: string, b: string): [Segment[], Segment[]] | null {
