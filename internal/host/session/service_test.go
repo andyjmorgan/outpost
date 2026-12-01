@@ -1012,11 +1012,12 @@ func TestABackgroundSubAgentOutlivesItsTurn(t *testing.T) {
 	// Its task ends later, between turns: the card finishes and the session stays idle.
 	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "bg", Type: "subagent", Status: ItemCompleted, Body: body(map[string]any{"title": "Survey", "background": false})}}
 	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "unknown:x", Type: "unknown", Status: ItemCompleted, Body: body(map[string]any{"where": "x"})}}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "notice:n1", Type: "notice", Status: ItemCompleted, Body: body(map[string]string{"text": "The background task ended."})}}
 	deadline := time.After(5 * time.Second)
 	for {
 		open, _ = r.store.OpenItems(r.ctx, id)
 		items, _ := r.store.Items(r.ctx, id, 0, 50)
-		if len(open) == 0 && items[len(items)-1].Type == "unknown" {
+		if len(open) == 0 && len(items) >= 2 && items[len(items)-2].Type == "unknown" && items[len(items)-1].Type == "notice" {
 			break
 		}
 		select {

@@ -1149,9 +1149,8 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if err != nil {
 			return err
 		}
-		if item == nil && u.Type == "unknown" && sess.ActiveTurnID == nil {
-			// Something unrecognised said between turns is noted on the last turn. It is not
-			// the harness starting to work again.
+		if item == nil && (u.Type == "unknown" || u.Type == "notice") && sess.ActiveTurnID == nil {
+			// A notice or unrecognised message between turns belongs to the last turn.
 			turns, err := s.store.Turns(ctx, sessionID)
 			if err != nil || len(turns) == 0 {
 				return err

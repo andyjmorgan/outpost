@@ -6,6 +6,7 @@ import { Diagram } from './Diagram'
 import { Children, createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { toast } from 'sonner'
 import {
   Bot,
   Check,
@@ -14,9 +15,11 @@ import {
   CircleDashed,
   CircleDot,
   Copy,
+  ExternalLink,
   FilePen,
   GitFork,
   Globe,
+  Info,
   KeyRound,
   Brain,
   ListChecks,
@@ -31,6 +34,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { cn } from '../lib'
 import { PulseDots } from '../components/HarnessIcon'
@@ -584,12 +588,15 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       if (req && req.status === 'pending' && ctx.pinned === req.id) return <WaitingMarker request={req} />
       return req ? <RequestControl request={req} canSteer={ctx.canSteer} onAnswer={(a) => ctx.onAnswer(req.id, a)} /> : <div data-shape="request" data-status={item.status} />
     }
-    case 'notice':
+    case 'notice': {
+      const Icon = b.level === 'warning' ? TriangleAlert : b.level === 'info' ? Info : null
       return (
-        <p data-shape="notice" data-status={item.status} className={cn('max-w-3xl text-xs', b.tone === 'danger' ? 'text-danger' : 'text-muted-foreground')}>
+        <p data-shape="notice" data-status={item.status} className={cn('flex max-w-3xl items-start gap-2 text-xs leading-5', b.tone === 'danger' ? 'text-danger' : b.level === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
+          {Icon && <Icon aria-label={b.level === 'warning' ? 'Warning' : 'Information'} className="mt-0.5 size-4 shrink-0" />}
           {str(b.text)}
         </p>
       )
+    }
     case 'link':
       return <LoginLink body={b} ctx={ctx} />
     case 'unknown':
@@ -775,6 +782,7 @@ export function describe(item: Item): string {
 // ---- requests: something is waiting on you ----
 
 const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
+const ELICITATION_OUTCOMES: Record<string, string> = { accept: 'Acknowledged', decline: 'Declined', cancel: 'Cancelled' }
 
 const requestIcon = (r: Request) => (r.kind === 'question' ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion)
 
@@ -821,6 +829,10 @@ export function RequestControl({
   aside?: ReactNode
 }) {
   const d = r.detail ?? {}
+  const isURLRequest = r.kind === 'elicitation' && typeof d.url === 'string'
+  const openedKey = 'outpost-elicitation-opened:' + r.id
+  const [opened, setOpened] = useState(() => isURLRequest && sessionStorage.getItem(openedKey) === '1')
+  const [urlCopied, setURLCopied] = useState(false)
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [sent, setSent] = useState(false)
@@ -838,6 +850,8 @@ export function RequestControl({
   }, [keys])
   const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
   const isQuestion = r.kind === 'question'
+  const link = isURLRequest ? URL.parse(d.url) : null
+  const webLink = link && (link.protocol === 'https:' || link.protocol === 'http:') ? link : null
   const Icon = requestIcon(r)
 
   if (r.status !== 'pending') {
@@ -854,7 +868,7 @@ export function RequestControl({
               ? r.resolution?.decision === 'accept'
                 ? 'Plan approved'
                 : 'Kept planning'
-              : (RESOLVED[r.resolution?.decision ?? ''] ?? 'Answered')
+              : ((isURLRequest ? ELICITATION_OUTCOMES : RESOLVED)[r.resolution?.decision ?? ''] ?? 'Answered')
     const answers = Object.values(r.resolution?.answers ?? {})
       .flat()
       .join(', ')
@@ -881,6 +895,7 @@ export function RequestControl({
         <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || d.command || d.paths?.[0] || r.title}</span>
+        {webLink && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
         {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
       </div>
     )
@@ -895,12 +910,16 @@ export function RequestControl({
     return q.multi ? [...(p[q.id] ?? []), ...(text ? [text] : [])] : text ? [text] : (p[q.id] ?? [])
   }
   const complete = !isQuestion || qs.every((q) => valueOf(q).length > 0)
+  const canAccept = complete && (!isURLRequest || (!!webLink && opened))
   const click = (decision: string, p = picked, t = typed) => {
+    if (isURLRequest && decision === 'accept' && !canAccept) return
     setSent(true)
     const done = onAnswer(isQuestion && decision === 'accept' ? { decision, answers: Object.fromEntries(qs.map((q) => [q.id, valueOf(q, p, t)])) } : { decision })
     // Refused or never delivered: the choice is offered again. Taken, the request's own update
     // replaces this card.
-    if (done) done.then(undefined, () => setSent(false))
+    if (isURLRequest || done) Promise.resolve(done).then(() => {
+      if (isURLRequest) sessionStorage.removeItem(openedKey)
+    }, () => setSent(false))
   }
   const choose = (q: Question, label: string) => {
     const had = picked[q.id] ?? []
@@ -916,7 +935,7 @@ export function RequestControl({
   const onReview = tabbed && tab >= qs.length
   const shown = !isQuestion ? [] : tabbed ? (onReview ? [] : [qs[tab]]) : qs
   // y and n for a yes-or-no; a question's options by number.
-  const yes = !isQuestion ? r.options.find((o) => o.decision === 'accept') : undefined
+  const yes = !isQuestion && !isURLRequest ? r.options.find((o) => o.decision === 'accept') : undefined
   const no = !isQuestion ? (r.options.find((o) => o.decision === 'decline') ?? r.options.find((o) => o.decision === 'cancel')) : undefined
   const numbered = keys && shown.length === 1 && !shown[0].multi ? shown[0] : undefined
   if (keys && canSteer && !sent && r.answer === 'live')
@@ -955,6 +974,56 @@ export function RequestControl({
       {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
         <>
           {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
+          {isURLRequest && (
+            <div className="relative mt-2">
+              <Input
+                type="url"
+                aria-label="Destination URL"
+                dir="ltr"
+                readOnly
+                value={d.url}
+                title={d.url}
+                className="h-9 truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
+              />
+              <div className="absolute inset-y-0 right-1 flex items-center">
+                <Button
+                  variant="ghost"
+                  size="iconSm"
+                  aria-label="Copy"
+                  title="Copy URL"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(d.url)
+                      setURLCopied(true)
+                      setTimeout(() => setURLCopied(false), 1500)
+                    } catch {
+                      toast.error('Could not copy the link. Select the URL to copy it.')
+                    }
+                  }}
+                >
+                  {urlCopied ? <Check aria-hidden="true" className="text-success" /> : <Copy aria-hidden="true" />}
+                </Button>
+                {webLink && canSteer && !sent && r.answer === 'live' && (
+                  <Button asChild variant="ghost" size="iconSm">
+                    <a
+                      href={webLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open"
+                      title="Open URL in a new tab"
+                      onClick={() => {
+                        setOpened(true)
+                        sessionStorage.setItem(openedKey, '1')
+                      }}
+                    >
+                      <ExternalLink aria-hidden="true" />
+                    </a>
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {isURLRequest && webLink && <p className="mt-2 text-xs text-muted-foreground">Finish in the other tab, then return here to continue.</p>}
           {d.tool && <p className="mt-2 font-mono text-xs text-muted-foreground">{str(d.tool)}</p>}
           {d.input && Object.keys(d.input).length > 0 && <Code className="mt-2">{str(d.input)}</Code>}
         </>
@@ -1083,10 +1152,10 @@ export function RequestControl({
                 className={cn('max-sm:flex-1', keys && (o === yes || o === no) && KEY_HINT)}
                 data-key={keys ? (o === yes ? 'Y' : o === no ? 'N' : undefined) : undefined}
                 title={o.warning}
-                disabled={!canSteer || sent || (positive && !complete)}
+                disabled={!canSteer || sent || (positive && !canAccept)}
                 onClick={() => click(o.decision)}
               >
-                {positive && tabbed ? 'Submit answers' : o.label}
+                {positive && isURLRequest ? 'I’m done, continue' : positive && tabbed ? 'Submit answers' : o.label}
               </Button>
             )
           })}

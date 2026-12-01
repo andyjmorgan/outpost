@@ -6,6 +6,7 @@ package claudecode
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -79,7 +80,7 @@ type tool struct {
 }
 
 type request struct {
-	tool        string
+	elicitation bool
 	input       json.RawMessage
 	suggestions json.RawMessage
 	questions   []session.Question
@@ -304,9 +305,6 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			if !l.IsReplay {
 				return
 			}
-		case "control_request":
-			res.Replies = append(res.Replies, controlReply(l.RequestID, map[string]any{"behavior": "deny", "message": "The user stopped this turn.", "interrupt": true}, ""))
-			return
 		}
 	}
 	working := func() {
@@ -335,6 +333,30 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				e.Model = &l.Model
 			}
 			emit(e)
+		case l.Subtype == "informational" || l.Subtype == "model_refusal_no_fallback":
+			if t.draining() {
+				break
+			}
+			var notice struct {
+				Content     string `json:"content"`
+				Level       string `json:"level"`
+				Explanation string `json:"api_refusal_explanation"`
+			}
+			_ = json.Unmarshal(raw, &notice)
+			level, text := "info", notice.Content
+			if l.Subtype == "model_refusal_no_fallback" {
+				level, text = "warning", pick(text, notice.Explanation, "Claude declined the request.")
+			} else if notice.Level == "warning" {
+				level = "warning"
+			}
+			if text != "" {
+				id := l.UUID
+				if id == "" {
+					id = newUUID()
+				}
+				body, _ := json.Marshal(map[string]string{"text": text, "level": level})
+				emit(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + id, Type: "notice", Status: session.ItemCompleted, Body: body}})
+			}
 		case l.Subtype == "background_tasks_changed":
 			var tasks []struct {
 				ID          string `json:"task_id"`
@@ -518,8 +540,33 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			Title       string          `json:"title"`
 			BlockedPath string          `json:"blocked_path"`
 			Suggestions json.RawMessage `json:"permission_suggestions"`
+			Server      string          `json:"mcp_server_name"`
+			Message     string          `json:"message"`
+			Mode        string          `json:"mode"`
+			URL         string          `json:"url"`
 		}
 		_ = json.Unmarshal(l.Request, &req)
+		if t.draining() {
+			response := map[string]any{"behavior": "deny", "message": "The user stopped this turn.", "interrupt": true}
+			if req.Subtype == "elicitation" {
+				response = map[string]any{"action": "cancel"}
+			}
+			res.Replies = append(res.Replies, controlReply(l.RequestID, response, ""))
+			break
+		}
+		if req.Subtype == "elicitation" && req.Mode == "url" {
+			link, err := url.Parse(req.URL)
+			if err == nil && (link.Scheme == "https" || link.Scheme == "http") && link.Hostname() != "" && l.RequestID != "" {
+				working()
+				t.requests[l.RequestID] = &request{elicitation: true}
+				detail, _ := json.Marshal(map[string]string{"message": req.Message, "server": req.Server, "url": req.URL})
+				emit(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{
+					Key: l.RequestID, Kind: "elicitation", Title: pick(req.Server, "A tool server") + " needs your input",
+					Detail: detail, Options: []session.Option{{Decision: "accept", Label: "I’m done, continue"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}},
+				}})
+				break
+			}
+		}
 		if req.Subtype != "can_use_tool" {
 			// Hooks and anything else this client did not register for: refused, so the CLI is
 			// not left waiting, and shown, since it is a shape this code does not know.
@@ -921,7 +968,7 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 func (t *Translator) permission(id, toolName string, input json.RawMessage, title, blockedPath string, suggestions json.RawMessage) session.AdapterEvent {
 	var in map[string]any
 	_ = json.Unmarshal(input, &in)
-	pending := &request{tool: toolName, input: input, suggestions: suggestions}
+	pending := &request{input: input, suggestions: suggestions}
 	t.requests[id] = pending
 	open := &session.RequestOpen{Key: id, Answer: session.AnswerLive}
 	detail := map[string]any{"tool": toolName, "input": in}
@@ -992,7 +1039,7 @@ func controlReply(requestID string, response any, errText string) map[string]any
 	return map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": requestID, "response": response}}
 }
 
-// Answer builds the reply to a permission request, or false when the request is not open.
+// Answer builds the reply to a control request, or false when the request is not open.
 // Nothing is ever allowed except by this.
 func (t *Translator) Answer(requestID string, a session.Answer) (map[string]any, bool) {
 	pending := t.requests[requestID]
@@ -1000,6 +1047,13 @@ func (t *Translator) Answer(requestID string, a session.Answer) (map[string]any,
 		return nil, false
 	}
 	delete(t.requests, requestID)
+	if pending.elicitation {
+		action := a.Decision
+		if action != "accept" && action != "cancel" {
+			action = "decline"
+		}
+		return controlReply(requestID, map[string]any{"action": action}, ""), true
+	}
 	var input map[string]any
 	_ = json.Unmarshal(pending.input, &input)
 	if input == nil {

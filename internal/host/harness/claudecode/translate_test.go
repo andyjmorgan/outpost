@@ -384,6 +384,74 @@ func mustJSON(v any) []byte {
 	return b
 }
 
+// The five reported outlines replayed with synthetic values. The timestamps on later CLI
+// versions do not change the meaning of either system message.
+func TestReportedShapes(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/reported_shapes.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranslator()
+	tr.OnUnknown = func(where string, _ json.RawMessage) { t.Fatalf("unexpected report: %s", where) }
+	var notices []string
+	var elicitation []byte
+	for _, line := range strings.Split(strings.TrimSpace(string(fixture)), "\n") {
+		res := tr.Line([]byte(line))
+		if len(res.Replies) != 0 {
+			t.Fatalf("unsolicited reply: %v", res.Replies)
+		}
+		for _, e := range res.Events {
+			switch e.Kind {
+			case session.EventItem:
+				if e.Item.Type != "notice" || e.Item.Status != session.ItemCompleted {
+					t.Fatalf("unexpected item: %+v", e.Item)
+				}
+				notices = append(notices, e.Item.Key+" "+field(e.Item, "level").(string)+" "+field(e.Item, "text").(string))
+			case session.EventRequestOpened:
+				r := e.Request
+				var d map[string]string
+				if r.Key != "e1" || r.Kind != "elicitation" || json.Unmarshal(r.Detail, &d) != nil ||
+					d["url"] != "https://example.invalid/connect" || d["message"] != "Connect your calendar." || d["server"] != "calendar" ||
+					!reflect.DeepEqual(r.Options, []session.Option{{Decision: "accept", Label: "I’m done, continue"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}) {
+					t.Fatalf("elicitation: %+v, detail %s", r, r.Detail)
+				}
+				elicitation = []byte(line)
+			}
+		}
+	}
+	want := []string{"notice:i1 info A task finished.", "notice:n1 warning The model declined this request.",
+		"notice:i2 warning A task needs attention.", "notice:n2 warning Claude declined the calendar request."}
+	if !reflect.DeepEqual(notices, want) {
+		t.Fatalf("notices: %v", notices)
+	}
+	if elicitation == nil {
+		t.Fatal("URL request never opened")
+	}
+	for _, decision := range []string{"accept", "decline", "cancel"} {
+		reply, ok := tr.Answer("e1", session.Answer{Decision: decision})
+		if !ok || !reflect.DeepEqual(reply, controlReply("e1", map[string]any{"action": decision}, "")) {
+			t.Fatalf("%s reply: %v", decision, reply)
+		}
+		if _, ok := tr.Answer("e1", session.Answer{Decision: decision}); ok {
+			t.Fatal("answered the same request twice")
+		}
+		tr.Line(elicitation)
+	}
+	res := tr.Line([]byte(`{"type":"control_cancel_request","request_id":"e1"}`))
+	if len(res.Events) != 1 || res.Events[0].Outcome != session.RequestCancelled {
+		t.Fatalf("withdrawn elicitation: %+v", res)
+	}
+	if _, ok := tr.Answer("e1", session.Answer{Decision: "accept"}); ok {
+		t.Fatal("answered a withdrawn request")
+	}
+	tr.Prompted("stopped")
+	tr.Abandon("stopped")
+	res = tr.Line(elicitation)
+	if len(res.Events) != 0 || !reflect.DeepEqual(res.Replies, []any{controlReply("e1", map[string]any{"action": "cancel"}, "")}) {
+		t.Fatalf("elicitation on a stopped turn: %+v", res)
+	}
+}
+
 func TestModesAndLines(t *testing.T) {
 	for mode, want := range map[string]string{session.ModeAsk: "default", session.ModeAcceptEdits: "acceptEdits", session.ModeAuto: "auto", session.ModeFullAccess: "bypassPermissions", "": "default"} {
 		if got := CLIMode(mode, false); got != want {
