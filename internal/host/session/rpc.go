@@ -18,6 +18,9 @@ const (
 	MethodCommand            = "command"
 	MethodSubscriptionCancel = "subscription.cancel"
 	MethodSessionInspect     = "session.inspect"
+	// InspectIfRunningCapability is advertised by hosts whose session.inspect honours ifRunning,
+	// so a client knows it may ask for details unasked without starting a dormant harness.
+	InspectIfRunningCapability = "session.inspect.ifRunning"
 
 	// Notifications to a client.
 	NotifySessionsEvents     = "sessions.events"     // {sub, events}: changes to the list of sessions

@@ -101,7 +101,9 @@ export function SidePane({
     if (around !== null) told.current?.(fits)
   }, [fits, around])
   const open = active && pane.open && fits
-  const [seen, setSeen] = useState<Set<PaneTab>>(() => new Set(open ? [tab] : []))
+  // Agents is always mounted (it starts nothing): it keeps note of background tasks as they end,
+  // so its "just finished" list is right whenever it is first opened.
+  const [seen, setSeen] = useState<Set<PaneTab>>(() => new Set<PaneTab>(['agents', ...(open ? [tab] : [])]))
   if (open && !seen.has(tab)) setSeen(new Set([...seen, tab]))
   // While dragging, the width follows the pointer without being written down each pixel.
   const [dragged, setDragged] = useState<number | null>(null)

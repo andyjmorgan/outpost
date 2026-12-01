@@ -245,7 +245,7 @@ func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter, codexAdapter *co
 func (a *Agent) Capabilities() []string {
 	methods := a.Router.Methods()
 	return append([]string{wire.MethodHostPing, wire.MethodHostAuth, wire.MethodStreamData, wire.MethodStreamEof,
-		wire.MethodStreamError, wire.MethodStreamAck, metrics.Capability}, methods...)
+		wire.MethodStreamError, wire.MethodStreamAck, metrics.Capability, session.InspectIfRunningCapability}, methods...)
 }
 
 // Hello builds host.hello.

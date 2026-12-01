@@ -39,7 +39,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
  * onCompact, when given, offers to summarise the conversation so far to free the window. It is
  * left out when this browser may not steer the session.
  */
-export function SessionSheet({ conn, session, onClose, onCompact, inline, shown = true }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void>; inline?: boolean; shown?: boolean }) {
+export function SessionSheet({ conn, session, onClose, onCompact, inline, shown = true, passive = false }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void>; inline?: boolean; shown?: boolean; passive?: boolean }) {
   const [compacting, setCompacting] = useState(false)
   const busy = session.status === 'running' || session.status === 'starting' || session.status === 'waiting'
   const compact = async () => {
@@ -58,9 +58,12 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   const [failed, setFailed] = useState(false)
   // Shown unasked in the side pane, the details start nothing: a session whose agent is not
   // running says so, and is started only when asked to (wake). The sheet is asked for, so it may.
+  // passive: the machine can be asked without starting anything. An older one cannot, so the pane
+  // waits to be asked there.
   const [wake, setWake] = useState(0)
+  const held = !!inline && !passive && wake === 0
   useEffect(() => {
-    if (!conn || !shown) return
+    if (!conn || !shown || held) return
     let live = true
     conn.call<SessionDetails>('session.inspect', { sessionId: session.id, ifRunning: !!inline && wake === 0 }, 60000).then(
       (d) => live && setDetails(d),
@@ -71,7 +74,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
     }
     // In the side pane it stays mounted: asked again whenever its tab comes into view, and when a
     // turn starts or ends.
-  }, [conn, session.id, inline ? session.activeTurnId : null, shown, wake])
+  }, [conn, session.id, inline ? session.activeTurnId : null, shown, wake, held])
 
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
@@ -89,7 +92,17 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   const body = (
     <>
           <div className={cn('min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain', !compactButton && 'pb-[env(safe-area-inset-bottom)]')}>
-            {!details && (
+            {held && (
+              <Section title="Details">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-faint-foreground">Looking may start the session on this machine.</p>
+                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => setWake((n) => n + 1)}>
+                    Inspect
+                  </Button>
+                </div>
+              </Section>
+            )}
+            {!details && !held && (
               <p className="px-4 py-3 text-xs text-muted-foreground" role="status">
                 {failed ? 'The machine could not be asked for this session’s details.' : !conn ? 'Waiting for the machine…' : 'Asking the machine…'}
               </p>

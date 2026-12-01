@@ -686,7 +686,7 @@ export function SessionPage() {
           available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', ...(canTerminal ? (['terminal'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: sideLive || (sideAgents.length + tasks.length) || undefined }}
           render={(tab, shown) =>
-            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} />
+            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
