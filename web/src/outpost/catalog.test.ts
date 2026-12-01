@@ -1,0 +1,34 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { lowestUsageHarness } from './catalog'
+import type { Harness } from './sessions'
+
+const { call } = vi.hoisted(() => ({ call: vi.fn() }))
+vi.mock('./hosts', () => ({ connect: async () => ({ call }) }))
+
+const installed: Harness[] = ['claude', 'codex']
+const limit = (id: string, usedPercent: number) => ({ id, usedPercent })
+beforeEach(() => { call.mockReset() })
+
+it('compares the fullest subscription window, excluding model and extra-spend limits', async () => {
+  call.mockResolvedValueOnce({ limits: [limit('five_hour', 20), limit('seven_day', 50), limit('monthly_spend', 99), limit('seven_day_opus', 100)] })
+      .mockResolvedValueOnce({ limits: [limit('primary', 5), limit('secondary', 60)] })
+  expect(await lowestUsageHarness('machine', installed)).toEqual({ id: 'claude', usedPercent: 50 })
+})
+
+it('prefers a known percentage, including zero, when a probe fails', async () => {
+  call.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ limits: [limit('primary', 0)] })
+  expect(await lowestUsageHarness('machine', installed)).toEqual({ id: 'codex', usedPercent: 0 })
+})
+
+it('breaks ties in installed order, including when neither agent reports a limit', async () => {
+  call.mockResolvedValueOnce({ limits: [limit('five_hour', 30)] }).mockResolvedValueOnce({ limits: [limit('primary', 30)] })
+  expect(await lowestUsageHarness('machine', installed)).toEqual({ id: 'claude', usedPercent: 30 })
+  call.mockResolvedValue({ limits: [] })
+  expect(await lowestUsageHarness('machine', installed)).toEqual({ id: 'claude' })
+})
+
+it('skips probes when there is no choice to make', async () => {
+  expect(await lowestUsageHarness('machine', ['codex'])).toEqual({ id: 'codex' })
+  expect(await lowestUsageHarness('machine', [])).toBeUndefined()
+  expect(call).not.toHaveBeenCalled()
+})

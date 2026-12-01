@@ -23,6 +23,7 @@ const PALETTES = [
 const AGENTS: [NonNullable<Preferences['defaultHarness']>, string][] = [
   ['claude', 'Claude Code'],
   ['codex', 'Codex'],
+  ['lowest-usage', 'Lowest usage'],
 ]
 
 function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boolean) => void; title: string; hint: string }) {
@@ -91,7 +92,7 @@ export function PreferencesPage() {
           <Row label="Permissions">
             <Pick label="Default permissions" value={prefs.defaultMode} onChange={(v) => save({ defaultMode: v as Preferences['defaultMode'] })} options={MODES} />
           </Row>
-          <Row label="Agent">
+          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Chooses the agent with the most room left across its subscription windows on the selected machine.'}>
             <Pick label="Default agent" value={prefs.defaultHarness ?? 'claude'} onChange={(v) => save({ defaultHarness: v as Preferences['defaultHarness'] })} options={AGENTS} />
           </Row>
         </div>

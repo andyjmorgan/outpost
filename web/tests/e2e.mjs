@@ -455,8 +455,20 @@ for (const engine of engines) {
     ok('no id is shown anywhere on the home screen', !(await page.locator('main').innerText()).includes('dev-'))
 
     // The same again with Codex: one contract, a different agent underneath.
+    const saved = () => page.waitForResponse((r) => r.url().endsWith('/api/v1/preferences') && r.request().method() === 'PUT')
+    await page.getByRole('link', { name: 'Preferences' }).click()
+    await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Lowest usage' })])
+    await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/ }).click()
+    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
+    await page.getByRole('radio', { name: /Claude Code/ }).click()
+    await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Model One' }).waitFor({ state: 'attached' })
+    ok('the lowest-usage choice can be overridden for this session', await page.getByRole('radio', { name: /Claude Code/ }).isChecked())
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.reload()
+    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
+    ok('the next session picks the agent with the lower usage again', true)
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
     await page.getByLabel('Folder path').fill(home)
@@ -632,7 +644,6 @@ for (const engine of engines) {
     ok('and reopened from the Complete group', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore)
 
     // Preferences belong to the account: what new sessions start with. They are a page of their own.
-    const saved = () => page.waitForResponse((r) => r.url().endsWith('/api/v1/preferences') && r.request().method() === 'PUT')
     const account = async () => {
       await page.getByRole('link', { name: 'Preferences' }).click()
       await page.getByRole('heading', { name: 'Preferences' }).waitFor()
