@@ -2,6 +2,7 @@
 // one starts waiting. The session open on screen is left out; its own request is held above
 // its composer.
 
+import { chatPath } from '../outpost/sessions'
 import { useEffect, useRef } from 'react'
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
@@ -9,12 +10,13 @@ import { toast } from 'sonner'
 import { useActivity, type ActivityRow } from './activity'
 
 const keyOf = (r: ActivityRow) => r.hostId + '\n' + r.session.id
-const pathOf = (r: ActivityRow) => `/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`
+const pathOf = (r: ActivityRow) => chatPath(r.hostId, r.session)
 const toastId = (key: string) => 'needs-you\n' + key
 
 /** The session on screen, as hostId + '\n' + sessionId. */
 function useOpenSession() {
-  const m = matchPath('/machines/:hostId/sessions/:sessionId', useLocation().pathname)
+  const path = useLocation().pathname
+  const m = matchPath('/machines/:hostId/sessions/:sessionId', path) ?? matchPath('/agents/:hostId/:sessionId', path)
   return m ? m.params.hostId + '\n' + m.params.sessionId : ''
 }
 

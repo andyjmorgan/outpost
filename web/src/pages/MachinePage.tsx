@@ -1,3 +1,4 @@
+import { chatPath } from '../outpost/sessions'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, FolderOpen, MessageSquare, SquareTerminal } from 'lucide-react'
@@ -122,7 +123,7 @@ export function MachinePage() {
         <ListRows>
           {sessions?.length === 0 && <ListEmpty icon={MessageSquare} title="No sessions yet" hint="Sessions you start on this machine show up here." />}
           {sessions?.map((s) => (
-            <SessionRow key={s.id} cols={COLS} session={s} title={sessionTitle(s)} folder={tilde(s.cwd, h?.home)} onOpen={() => navigate(`sessions/${s.id}`)} />
+            <SessionRow key={s.id} cols={COLS} session={s} title={sessionTitle(s)} folder={tilde(s.cwd, h?.home)} onOpen={() => navigate(chatPath(hostId, s))} />
           ))}
         </ListRows>
       </ListCard>

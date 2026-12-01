@@ -8,6 +8,9 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
+import { AgentIcon } from '../agents/AgentIcon'
+import { AgentProfileDialog } from '../agents/AgentProfileDialog'
+import { readProfile, saveProfile } from '../agents/profiles'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, forkName, forkPoints, refusal, SessionView, type Answer, type Item, type Session, type SessionStatus } from '../outpost/sessions'
@@ -113,6 +116,18 @@ export function SessionPage() {
   }
   const [sending, setSending] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [profile, setProfile] = useState<Awaited<ReturnType<typeof readProfile>> | null>(null)
+  const [openingProfile, setOpeningProfile] = useState(false)
+  const editProfile = async () => {
+    setOpeningProfile(true)
+    try {
+      setProfile(await readProfile(hostId, sessionId))
+    } catch (e) {
+      toast.error(refusal(e))
+    } finally {
+      setOpeningProfile(false)
+    }
+  }
   const [changes, setChanges] = useState(false)
   const [files, setFiles] = useState(false)
   // Read again whenever the session moves: a turn ending, a step finishing.
@@ -379,14 +394,15 @@ export function SessionPage() {
     <>
       <div className="shrink-0 border-b border-border" data-session-status={session?.status}>
         <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
-          <Link to="/activity" aria-label="Activity" className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
+          <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
             <ChevronLeft className="size-4" />
           </Link>
+          {session?.agent && <AgentIcon name={sessionTitle(session)} iconUrl={session.agent.iconUrl} />}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
             {session && (
               <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
-                <span className="min-w-0 truncate">{[host.status === 'ready' ? host.info.host.hostname : '', tildeOf(session.cwd, home)].filter(Boolean).join(' · ')}</span>
+                <span className="min-w-0 truncate">{session.agent ? [session.agent.job, host.status === 'ready' ? host.info.host.hostname : ''].filter(Boolean).join(' · ') : [host.status === 'ready' ? host.info.host.hostname : '', tildeOf(session.cwd, home)].filter(Boolean).join(' · ')}</span>
                 {/* Where the work is, and how much of it is uncommitted. */}
                 {(git?.branch || session.git?.branch) && (
                   <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
@@ -438,7 +454,10 @@ export function SessionPage() {
                 <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
                   {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
                 </DropdownMenuItem>
-                {canSteer && (
+                {session.agent && host.status === 'ready' && host.info.scopes.includes('admin') && (
+                  <DropdownMenuItem disabled={openingProfile} onSelect={() => void editProfile()}><Pencil /> Edit agent</DropdownMenuItem>
+                )}
+                {canSteer && !session.agent && (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
@@ -596,7 +615,7 @@ export function SessionPage() {
               value={draft}
               disabled={!canSteer || !session}
               readOnly={sending}
-              placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
+              placeholder={!online ? 'Waiting for the machine…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
               onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
@@ -635,6 +654,11 @@ export function SessionPage() {
       </form>
       {changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
       {files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
+      {profile && <AgentProfileDialog profile={profile} machines={[{ id: hostId, name: (host.status === 'ready' && host.info.host.hostname) || hostId }]}
+        onClose={() => setProfile(null)} onSave={async (draft) => {
+          await saveProfile(sessionId, draft, profile.revision)
+          setProfile(null)
+        }} />}
       {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
       {sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} />}
       {renaming !== null && (

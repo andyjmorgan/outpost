@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Sun, X } from 'lucide-react'
+import { Activity, Bot, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import {
@@ -19,6 +19,8 @@ import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { useActivity } from '../session/activity'
 import { openShell, patchWindow, terminalPath, useTerminals } from '../terminal/store'
 import { useTmux } from '../terminal/tmux'
+import { AgentIcon } from '../agents/AgentIcon'
+import { chatPath } from '../outpost/sessions'
 import { HarnessIcon } from './HarnessIcon'
 import { SidebarUsage } from './SidebarUsage'
 import { sessionState } from '../session/SessionRow'
@@ -28,7 +30,6 @@ export const REPO = 'https://github.com/andyjmorgan/outpost'
 
 type NavItem = { name: string; href: string; icon: typeof Server; color: string }
 
-// Activity has the menu to itself; what the work is costing and where it runs sit in the footer.
 const ACTIVITY: NavItem = { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' }
 const FOOTER: NavItem[] = [
   { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
@@ -42,25 +43,26 @@ const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-le
 const SUB_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
 
 /** Under Activity on a desktop: the ten sessions still in play, each agent's mark showing what it is doing. */
-function CurrentSessions({ collapsed, onOpen }: { collapsed: boolean; onOpen: () => void }) {
+function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: boolean; named?: boolean; onOpen: () => void }) {
   const { rows } = useActivity()
-  const current = rows.filter((r) => !r.session.archivedAt).slice(0, 10)
+  const eligible = rows.filter((r) => !r.session.archivedAt && !!r.session.agent === named)
+  const current = named ? eligible.sort((a, b) => a.title.localeCompare(b.title)) : eligible.slice(0, 10)
   if (current.length === 0) return null
   return (
-    <div data-current-sessions className="space-y-px">
+    <div data-current-sessions={named ? undefined : true} className="space-y-px">
       {current.map((r) => {
         const st = sessionState(r.session, r.stale)
         return (
           <NavLink
             key={r.hostId + r.session.id}
-            to={`/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`}
+            to={chatPath(r.hostId, r.session)}
             title={`${r.title} · ${st.label} · ${r.machine}`}
             aria-label={r.title}
             onClick={onOpen}
             data-state={r.session.status}
             className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
           >
-            <HarnessIcon harness={r.session.harness} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={RING[st.tone]} />
+            {r.session.agent ? <AgentIcon name={r.title} iconUrl={r.session.agent.iconUrl} small /> : <HarnessIcon harness={r.session.harness} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={RING[st.tone]} />}
             <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
           </NavLink>
         )
@@ -175,7 +177,7 @@ function useKeyboardViewport() {
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
-  const fill = /\/sessions\/[^/]+$|^\/terminals\//.test(pathname)
+  const fill = /\/sessions\/[^/]+$|^\/terminals\/|^\/agents\/[^/]+\/[^/]+$/.test(pathname)
   useEffect(() => {
     void loadPreferences()
   }, [])
@@ -230,12 +232,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
             onClick={() => setOpen(false)}
             title={collapsed ? ACTIVITY.name : undefined}
             aria-label={ACTIVITY.name}
-            className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive || (fill && collapsed) ? 'bg-elevated text-foreground' : ROW_REST)}
+            className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive || (fill && collapsed && !pathname.startsWith('/agents/')) ? 'bg-elevated text-foreground' : ROW_REST)}
           >
             <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
             <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
           </NavLink>
           <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
+          <NavLink to="/agents" onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
+            className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}>
+            <Bot className="size-4 shrink-0 text-accent" />
+            <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
+          </NavLink>
+          <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />
           <Terminals collapsed={collapsed} />
         </nav>
         <SidebarUsage collapsed={collapsed} />

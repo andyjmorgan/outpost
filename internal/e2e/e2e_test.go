@@ -43,13 +43,13 @@ type rig struct {
 // the session contract's tests point it at the stand-in that speaks Claude's stream-json.
 var fakeBin = "../host/agent/testdata/fakebin"
 
-func newAgent(t *testing.T, home string) *agent.Agent {
+func newAgent(t *testing.T, home, promptURL string) *agent.Agent {
 	fakes, err := filepath.Abs(fakeBin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home, "FAKE_CLAUDE_LOG=" + filepath.Join(home, "cli.log"), "PATH=" + fakes + ":/usr/bin:/bin", "CODEX_INSTALL_DIR=" + fakes, "SHELL=/bin/sh", "LANG=C.UTF-8", "TMUX_TMPDIR=" + home}
-	a := agent.New(agent.Options{DeviceID: "host-e2e", Version: "test", Home: home, StateDir: filepath.Join(home, ".config", "outpost-host"),
+	a := agent.New(agent.Options{DeviceID: "host-e2e", Version: "test", Home: home, StateDir: filepath.Join(home, ".config", "outpost-host"), StablePromptURL: promptURL,
 		Env: func() []string { return append([]string(nil), env...) }})
 	t.Cleanup(func() { a.Shutdown(2 * time.Second) })
 	return a
@@ -64,7 +64,7 @@ func start(t *testing.T) *rig {
 	if err := os.Mkdir(filepath.Join(home, "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a := newAgent(t, home)
+	a := newAgent(t, home, hs.URL+"/api/v1/agents/stable-prompt")
 	store := &peer.Store{Dir: filepath.Join(home, ".config", "outpost-host")}
 	static, err := store.Identity()
 	if err != nil {
@@ -152,6 +152,40 @@ func code(err error) int {
 		return we.Code
 	}
 	return 0
+}
+
+func TestNamedAgentDefinitionOnTheHomeMachine(t *testing.T) {
+	r := start(t)
+	c, err := r.dial(r.signIn(), "KK")
+	must(t, err)
+	id := wire.NewUUID()
+	for _, private := range []string{"Watch the current release.", "  " + canary + "\n\n  Keep this indentation.\n"} {
+		must(t, c.Call(r.ctx, "agents.saveDefinition", map[string]string{"id": id, "prompt": private}, nil))
+		var saved struct{ Prompt string }
+		must(t, c.Call(r.ctx, "agents.readDefinition", map[string]string{"id": id}, &saved))
+		if saved.Prompt != private {
+			t.Fatal("editable prompt changed on the round trip")
+		}
+		file, err := os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", id, "AGENT.md"))
+		must(t, err)
+		if !bytes.HasPrefix(file, []byte("You are a named agent in Outpost.")) || !bytes.HasSuffix(file, []byte("\n\n"+private)) {
+			t.Fatal("local definition is missing its server prompt or exact standing prompt")
+		}
+	}
+	fields := map[string]string{"id": id, "name": "Navi", "job": "Release coordinator", "harness": "codex", "prompt": canary}
+	var agentSession session.Session
+	must(t, c.Call(r.ctx, "agents.saveProfile", fields, &agentSession))
+	if agentSession.ID != id || agentSession.Agent == nil || agentSession.Agent.Revision == "" {
+		t.Fatal("profile is missing its permanent chat")
+	}
+	fields["revision"] = "stale"
+	fields["name"] = "Outdated"
+	if err := c.Call(r.ctx, "agents.saveProfile", fields, nil); code(err) != wire.CodeConflict {
+		t.Fatalf("stale profile edit: %v", err)
+	}
+	if r.srv.Stats.CanaryHits.Load() != 0 {
+		t.Fatal("relay saw the private prompt")
+	}
 }
 
 func TestSignInThenDriveAClaudeSession(t *testing.T) {
@@ -266,6 +300,11 @@ func TestOnlyTheOwnersBrowsersAreTrusted(t *testing.T) {
 	c, err = r.dial(limited, "KK")
 	must(t, err)
 	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, nil, nil))
+	for _, method := range []string{"agents.saveProfile", "agents.readDefinition", "agents.saveDefinition"} {
+		if err := c.Call(r.ctx, method, map[string]string{"id": "navi"}, nil); code(err) != peer.CodeForbidden {
+			t.Fatalf("%s with only the view scope: %v", method, err)
+		}
+	}
 	if err := c.Call(r.ctx, wire.MethodClaudeSpawn, wire.ClaudeSpawnParams{Cwd: "work"}, nil); code(err) != peer.CodeForbidden {
 		t.Fatalf("spawn with only the view scope: %v", err)
 	}
@@ -342,7 +381,7 @@ func TestTheControlPlaneCannotCallTheHost(t *testing.T) {
 	hub := hubtest.New()
 	defer hub.Close()
 	home := t.TempDir()
-	a := newAgent(t, home)
+	a := newAgent(t, home, "")
 	store := &peer.Store{}
 	static, _ := store.Identity()
 	table := &peer.Table{HostID: "host-e2e", Static: static, Store: store, Router: a.Router}

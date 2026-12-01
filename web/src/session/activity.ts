@@ -22,7 +22,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; terminal: boolean }[]
+  hosts: { hostId: string; machine: string; manageAgents: boolean; terminal: boolean }[]
 }
 
 const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
@@ -72,7 +72,7 @@ function start(): () => void {
       if (!live || watches.get(hostId) !== self) return
       failed.delete(hostId)
       const machine = info.host.hostname || name || 'Unnamed machine'
-      known = { ...known, [hostId]: { hostId, machine, terminal: info.scopes?.includes('terminal') ?? false } }
+      known = { ...known, [hostId]: { hostId, machine, manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')), terminal: info.scopes?.includes('terminal') ?? false } }
       const off = watchSessions(
         conn,
         (sessions) => {
@@ -135,7 +135,7 @@ function start(): () => void {
   }
 }
 
-const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal)
+const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal && h.manageAgents === b[i].manageAgents)
 
 function subscribe(fn: () => void) {
   listeners.add(fn)

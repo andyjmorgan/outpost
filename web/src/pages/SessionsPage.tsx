@@ -1,3 +1,4 @@
+import { chatPath } from '../outpost/sessions'
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, MessageSquare, Plus, Server } from "lucide-react";
@@ -167,7 +168,7 @@ export function SessionsPage() {
                         }
                         onOpen={() =>
                           navigate(
-                            `/machines/${encodeURIComponent(r.hostId)}/sessions/${r.session.id}`,
+                            chatPath(r.hostId, r.session),
                           )
                         }
                       />

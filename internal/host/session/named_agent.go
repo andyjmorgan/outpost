@@ -1,0 +1,104 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+type AgentSettings struct {
+	Name     string `json:"name"`
+	Job      string `json:"job"`
+	IconURL  string `json:"iconUrl"`
+	Harness  string `json:"harness"`
+	Revision string `json:"revision"`
+}
+
+type AgentDocument struct {
+	ID       string
+	Document string
+}
+
+func (s *Store) agentDocument(ctx context.Context, id string) (string, error) {
+	var doc string
+	err := s.db.QueryRowContext(ctx, "SELECT document FROM agent_documents WHERE session_id=?", id).Scan(&doc)
+	return doc, err
+}
+
+// EachAgentDocument restores the local AGENT.md mirrors after an interrupted save.
+// A profile, its permanent chat and the exact document for that revision commit together.
+func (s *Service) EachAgentDocument(ctx context.Context, visit func(id, document string) error) error {
+	rows, err := s.store.db.QueryContext(ctx, "SELECT session_id, document FROM agent_documents")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var restoreErr error
+	for rows.Next() {
+		var id, doc string
+		if err := rows.Scan(&id, &doc); err != nil {
+			return err
+		}
+		restoreErr = errors.Join(restoreErr, visit(id, doc))
+	}
+	return errors.Join(restoreErr, rows.Err())
+}
+
+// SaveAgent creates or edits the permanent session. A matching revision guards edits
+// from another browser. Replaying a save with the same content is harmless.
+func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentSettings, document string) (*Session, error) {
+	adapter := s.adapters[settings.Harness]
+	if adapter == nil {
+		return nil, errf("invalid", "unknown agent harness")
+	}
+	l := s.session(id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := s.store.Session(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	w := Write{AgentDocument: &AgentDocument{ID: id, Document: document}}
+	if sess == nil {
+		if settings.Revision != "" {
+			return nil, errf("not_found", "this agent no longer exists")
+		}
+		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: ModeAsk, Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
+		w.Creates = []string{id}
+	} else {
+		if sess.Agent == nil || sess.Harness != settings.Harness {
+			return nil, errf("conflict", "this identity already belongs to another conversation")
+		}
+		if *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL {
+			current, err := s.store.agentDocument(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if current == document {
+				return sess, nil
+			}
+		}
+		if sess.Agent.Revision != settings.Revision {
+			return nil, errf("conflict", "the profile changed; reopen the editor to load the latest version")
+		}
+	}
+	sess.Agent = &AgentProfile{Job: settings.Job, IconURL: settings.IconURL, Revision: newID("rev")}
+	sess.Title, sess.TitleBy = &settings.Name, "user"
+	w.Changes = []any{touch(sess)}
+	_, err = s.commit(ctx, w)
+	return sess, err
+}
+
+// ReadAgent reads the profile and prompt under the session lock, so the editor
+// gets one revision even when two devices open and save it at once.
+func (s *Service) ReadAgent(ctx context.Context, id string) (*Session, string, error) {
+	l := s.session(id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := s.store.Session(ctx, id)
+	if err != nil || sess == nil || sess.Agent == nil {
+		return nil, "", err
+	}
+	doc, err := s.store.agentDocument(ctx, id)
+	return sess, doc, err
+}

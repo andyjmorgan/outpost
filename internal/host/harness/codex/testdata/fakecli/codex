@@ -8,7 +8,7 @@ FAKE_CODEX_FLOOD=n says n things before answering thread/start. FAKE_CODEX_EXIT_
 right after answering it. FAKE_CODEX_SLOW_START waits before answering turn/start and again
 before turn/started, as the real one leaves a gap between them. A thread id starting "unborn-"
 was never prompted, so resuming it fails as the real one does."""
-import json, os, sys, time
+import json, os, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
     print('codex-cli 0.172.0'); sys.exit(0)
@@ -23,6 +23,7 @@ def out(o):
 def note(method, params=None, **more):
     out({'method': method, 'params': params or more})
 
+id_prefix = ''
 thread, turn, n, pending = 'thr-1', None, 0, None
 for line in sys.stdin:
     if not line.strip():
@@ -38,6 +39,8 @@ for line in sys.stdin:
                 out({'id': m['id'], 'error': {'code': -32600, 'message': 'no rollout found for thread id ' + m['params']['threadId']}})
                 continue
             thread = m['params']['threadId']
+            # The real app-server assigns fresh turn and item IDs after a resume.
+            id_prefix = uuid.uuid4().hex + '-'
         for i in range(int(os.environ.get('FAKE_CODEX_FLOOD', '0'))):
             note('thread/name/updated', threadName='name %d' % i)
         out({'id': m['id'], 'result': {'thread': {'id': thread}, 'model': m['params'].get('model') or 'gpt-fake'}})
@@ -67,7 +70,8 @@ for line in sys.stdin:
         out({'id': m['id'], 'result': {'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': False}})
     elif method == 'turn/start':
         n += 1
-        turn = 'turn-%d' % n
+        key = id_prefix + str(n)
+        turn = 'turn-' + key
         text = m['params']['input'][0]['text']
         slow = os.environ.get('FAKE_CODEX_SLOW_START')
         if slow:
@@ -93,11 +97,11 @@ for line in sys.stdin:
         note('turn/started', threadId=thread, turn={'id': turn, 'status': 'inProgress'})
         if os.environ.get('FAKE_CODEX_ODD'):  # a notification no client has a mapping for
             note('something/new', threadId=thread, secret='do-not-leak', depth=3)
-        note('item/started', threadId=thread, turnId=turn, item={'type': 'userMessage', 'id': 'u%d' % n, 'content': m['params']['input']})
-        note('item/started', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a%d' % n, 'text': ''})
+        note('item/started', threadId=thread, turnId=turn, item={'type': 'userMessage', 'id': 'u' + key, 'content': m['params']['input']})
+        note('item/started', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a' + key, 'text': ''})
         for word in ('Looking ', 'at ', text):
-            note('item/agentMessage/delta', threadId=thread, turnId=turn, itemId='a%d' % n, delta=word)
-        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a%d' % n, 'text': 'Looking at ' + text})
+            note('item/agentMessage/delta', threadId=thread, turnId=turn, itemId='a' + key, delta=word)
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a' + key, 'text': 'Looking at ' + text})
         if 'sign in' in text and os.environ.get('BROWSER'):
             # What a CLI does to log in: hand its browser a link that calls back to this machine.
             import subprocess
@@ -106,15 +110,15 @@ for line in sys.stdin:
             continue
         if text == 'die':
             sys.stderr.write('codex: lost its footing\n'); sys.exit(3)
-        note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c%d' % n, 'command': "/bin/bash -lc ls", 'commandActions': [{'type': 'unknown', 'command': 'ls'}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
+        note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c' + key, 'command': "/bin/bash -lc ls", 'commandActions': [{'type': 'unknown', 'command': 'ls'}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
         pending = 100 + n
-        out({'id': pending, 'method': 'item/commandExecution/requestApproval', 'params': {'threadId': thread, 'turnId': turn, 'itemId': 'c%d' % n, 'command': '/bin/bash -lc ls', 'cwd': os.getcwd(), 'commandActions': [{'type': 'unknown', 'command': 'ls'}]}})
+        out({'id': pending, 'method': 'item/commandExecution/requestApproval', 'params': {'threadId': thread, 'turnId': turn, 'itemId': 'c' + key, 'command': '/bin/bash -lc ls', 'cwd': os.getcwd(), 'commandActions': [{'type': 'unknown', 'command': 'ls'}]}})
     elif method == 'turn/steer':
         if turn is None or m['params'].get('expectedTurnId') != turn:
             out({'id': m['id'], 'error': {'code': -32600, 'message': 'no active turn to steer'}})
             continue
         out({'id': m['id'], 'result': {'turnId': turn}})
-        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 's%d' % n, 'text': 'Noted: ' + m['params']['input'][0]['text']})
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 's' + key, 'text': 'Noted: ' + m['params']['input'][0]['text']})
     elif method == 'turn/interrupt':
         if turn is None or m['params'].get('turnId') != turn:
             out({'id': m['id'], 'error': {'code': -32600, 'message': 'no active turn to interrupt'}})
@@ -126,8 +130,8 @@ for line in sys.stdin:
         decision = m['result']['decision']
         ok = decision in ('accept', 'acceptForSession')
         note('serverRequest/resolved', threadId=thread, requestId=pending)
-        note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId='c%d' % n, delta='a.txt\nb.txt\n' if ok else '')
-        note('item/completed', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c%d' % n, 'command': '/bin/bash -lc ls', 'commandActions': [{'type': 'unknown', 'command': 'ls'}],
+        note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId='c' + key, delta='a.txt\nb.txt\n' if ok else '')
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c' + key, 'command': '/bin/bash -lc ls', 'commandActions': [{'type': 'unknown', 'command': 'ls'}],
                                                                    'status': 'completed' if ok else 'declined', 'aggregatedOutput': None, 'exitCode': 0 if ok else None})
         note('thread/tokenUsage/updated', threadId=thread, turnId=turn, tokenUsage={'total': {'totalTokens': 10, 'inputTokens': 7, 'cachedInputTokens': 0, 'cacheWriteInputTokens': 0, 'outputTokens': 3, 'reasoningOutputTokens': 0},
                                                                                      'last': {'totalTokens': 10, 'inputTokens': 7, 'cachedInputTokens': 0, 'cacheWriteInputTokens': 0, 'outputTokens': 3, 'reasoningOutputTokens': 0}, 'modelContextWindow': 1000})

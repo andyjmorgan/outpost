@@ -244,6 +244,31 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// The prompt endpoint belongs to the same deployment as the host socket,
+// including any reverse-proxy path prefix. A custom dev hub uses its origin.
+func stablePromptURL(target string) (string, error) {
+	u, err := url.Parse(target)
+	if err != nil {
+		return "", err
+	}
+	switch u.Scheme {
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	case "http", "https":
+	default:
+		return "", fmt.Errorf("invalid host socket URL scheme %q", u.Scheme)
+	}
+	prefix, standard := strings.CutSuffix(u.Path, "/api/v1/hosts/connect")
+	if !standard {
+		prefix = ""
+	}
+	u.Path = prefix + "/api/v1/agents/stable-prompt"
+	u.RawPath, u.RawQuery, u.Fragment = "", "", ""
+	return u.String(), nil
+}
+
 func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	controlPlane := fs.String("control-plane", "", "control plane URL (default: the enrolment's)")
@@ -314,7 +339,11 @@ func cmdRun(args []string) error {
 		// to start used to take the first one's sign-in links away.
 		openURLDir = filepath.Join(dir, "open-url")
 	}
-	a := agent.New(agent.Options{DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
+	promptURL, err := stablePromptURL(target)
+	if err != nil {
+		return err
+	}
+	a := agent.New(agent.Options{DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin})
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The

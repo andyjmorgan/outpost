@@ -14,6 +14,7 @@ import { LimitMeters } from '../session/Limits'
 import recordedClaude from '../session/recorded.json'
 import recordedCodex from '../session/recorded-codex.json'
 import { SESSION_STATUS } from './SessionPage'
+import { NamedAgentsGallery } from './NamedAgentsGallery'
 
 // Every reply here shows the fork button, so it is seen beside copy; in a session it is only
 // offered where the agent can branch.
@@ -328,6 +329,10 @@ export function GalleryPage() {
     <>
       <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
       <div className="space-y-10 pb-16">
+        <Section title="Named agents" note="Try a permanent chat, edit an agent, or change its wake schedule. Changes last until you leave the gallery.">
+          <NamedAgentsGallery />
+        </Section>
+
         <Section title="Session status" note="Each status a session can have, as it reads in the list and at the top of a session.">
           <div className="flex flex-wrap gap-2">
             {Object.entries(SESSION_STATUS).map(([k, s]) => (

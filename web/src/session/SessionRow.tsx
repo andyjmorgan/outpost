@@ -1,5 +1,6 @@
 import { CircleCheck, RotateCcw } from 'lucide-react'
 import { Cell, ListRow, Primary } from '../components/ListCard'
+import { AgentIcon } from '../agents/AgentIcon'
 import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { absoluteTime, cn, relativeTime } from '../lib'
@@ -78,7 +79,7 @@ export function SessionRow({
   const detail = [stale ? 'Reconnecting…' : machine, s.preparation?.branch || folder].filter(Boolean).join(' · ')
   const quiet = s.status === 'idle'
   const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
-  const archive = onArchive && !stale && !(s.preparation && s.status === 'starting') && (
+  const archive = !s.agent && onArchive && !stale && !(s.preparation && s.status === 'starting') && (
     <button
       type="button"
       aria-label={s.archivedAt ? 'Reopen' : 'Mark complete'}
@@ -96,7 +97,7 @@ export function SessionRow({
     <>
       <div className="flex items-center md:hidden">
         <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2.5 pl-3 pr-1 text-left active:bg-elevated">
-          <HarnessIcon harness={s.harness} size="inline" dim={quiet} working={st.live} count={tasks} />
+          {s.agent ? <AgentIcon name={title} iconUrl={s.agent.iconUrl} /> : <HarnessIcon harness={s.harness} size="inline" dim={quiet} working={st.live} count={tasks} />}
           <span className="min-w-0 flex-1">
             <span className="flex items-center justify-between gap-2">
               <span className="truncate text-sm font-semibold leading-5">{title}</span>
@@ -116,7 +117,7 @@ export function SessionRow({
       <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>
           <div className="flex min-w-0 items-center gap-3">
-            <HarnessIcon harness={s.harness} dim={quiet} working={st.live} count={tasks} />
+            {s.agent ? <AgentIcon name={title} iconUrl={s.agent.iconUrl} /> : <HarnessIcon harness={s.harness} dim={quiet} working={st.live} count={tasks} />}
             <Primary title={title} subtitle={s.preparation ? detail : machine ?? (s.git?.branch || undefined)} />
           </div>
           <Cell label="Where">
