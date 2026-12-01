@@ -34,9 +34,8 @@ export function sessionState(s: Session): { tone: Tone; label: string; live: boo
     case 'waiting':
       return { tone: 'warning', label: ASKS[s.pendingRequest?.kind ?? ''] ?? 'Approval', live: false }
     case 'running':
-      return { tone: 'info', label: 'Working', live: true }
     case 'starting':
-      return { tone: 'info', label: 'Starting', live: true }
+      return { ...SESSION_STATUS[s.status], live: true }
     case 'failed':
       return { tone: 'danger', label: s.lastError?.class === 'usage_limit' ? 'Usage limit' : 'Failed', live: false }
     default:
@@ -87,20 +86,22 @@ export function SessionRow({
   return (
     <>
       <div className="flex items-center md:hidden">
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 pl-4 pr-2 text-left active:bg-elevated">
-        <HarnessIcon harness={s.harness} size="xs" dim={quiet} working={st.live} count={tasks} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold leading-5">{title}</span>
-          <span className="block truncate text-xs leading-4 text-muted-foreground">{[machine, folder].filter(Boolean).join(' · ')}</span>
-        </span>
-        <span className="flex shrink-0 flex-col items-end gap-0.5">
-          <span data-state={s.status} className={cn('inline-flex items-center gap-1.5 text-xs', st.tone === 'muted' ? 'font-medium' : 'font-semibold', TEXT_TONE[st.tone])}>
-            <span className={cn('size-1.5 rounded-full bg-current', st.live && 'animate-pulse')} />
-            {st.label}
+        <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2.5 pl-3 pr-1 text-left active:bg-elevated">
+          <HarnessIcon harness={s.harness} size="inline" dim={quiet} working={st.live} count={tasks} />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate text-sm font-semibold leading-5">{title}</span>
+              <span data-state={s.status} className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs', st.tone === 'muted' ? 'font-medium' : 'font-semibold', TEXT_TONE[st.tone])}>
+                <span className={cn('size-1.5 rounded-full bg-current', st.live && 'animate-pulse')} />
+                {st.label}
+              </span>
+            </span>
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs leading-4 text-muted-foreground">{[machine, folder].filter(Boolean).join(' · ')}</span>
+              <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{short(relativeTime(s.updatedAt))}</span>
+            </span>
           </span>
-          <span className="font-mono text-[11px] text-faint-foreground">{short(relativeTime(s.updatedAt))}</span>
-        </span>
-      </button>
+        </button>
         {archive}
       </div>
       <div className="hidden md:block">
