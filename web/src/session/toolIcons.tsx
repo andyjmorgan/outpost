@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { Container, FilePen, Globe, Package, SquareTerminal, TextSearch, Wrench } from 'lucide-react'
+import { Container, Eye, FilePen, FolderSearch, Globe, Package, SquareTerminal, TextSearch, Wrench } from 'lucide-react'
 import { siGit, siGithub, siGo, siPython } from 'simple-icons'
 import type { Item } from '../outpost/sessions'
 
@@ -22,18 +22,27 @@ const Git = brand(siGit)
 const GitHub = brand(siGithub)
 const Go = brand(siGo)
 
+const READ: ToolIcon = { key: 'read', Icon: Eye }
+const FIND: ToolIcon = { key: 'find', Icon: FolderSearch }
+const SEARCH: ToolIcon = { key: 'text-search', Icon: TextSearch }
+const WEB: ToolIcon = { key: 'globe', Icon: Globe }
 // What a command is, by the program it runs. Anything not listed is a terminal.
 const PROGRAMS: [RegExp, ToolIcon][] = [
   [/^(python\d*(\.\d+)?|pip\d*|uv|uvx|pytest|poetry)$/, { key: 'python', Icon: Python }],
   [/^git$/, { key: 'git', Icon: Git }],
   [/^gh$/, { key: 'github', Icon: GitHub }],
-  [/^(grep|egrep|fgrep|rg|ag|sed|awk)$/, { key: 'text-search', Icon: TextSearch }],
+  [/^(grep|egrep|fgrep|rg|ag|sed|awk)$/, SEARCH],
+  [/^(cat|head|tail|less|more|bat|wc|nl)$/, READ],
+  [/^(ls|find|fd|tree|du)$/, FIND],
   [/^(npm|npx|node|pnpm|yarn|bun|bunx)$/, { key: 'package', Icon: Package }],
   [/^(docker|kubectl|helm|podman)$/, { key: 'container', Icon: Container }],
-  [/^(curl|wget)$/, { key: 'globe', Icon: Globe }],
+  [/^(curl|wget)$/, WEB],
   [/^go$/, { key: 'go', Icon: Go }],
 ]
 const TERMINAL: ToolIcon = { key: 'terminal', Icon: SquareTerminal }
+
+// The agents' own tools, by name. Reading a file looks the same whether a tool or cat did it.
+const BUILTIN: Record<string, ToolIcon> = { Read: READ, NotebookRead: READ, Grep: SEARCH, Glob: FIND, LS: FIND, WebFetch: WEB }
 
 // Words in front of the program that are not the program.
 const WRAPPERS = new Set(['sudo', 'env', 'time', 'nohup', 'nice', 'exec', 'command'])
@@ -95,12 +104,12 @@ export function toolIcon(item: Item, serverIcons?: Map<string, string>): ToolIco
     case 'file_change':
       return { key: 'file_change', Icon: FilePen }
     case 'web_search':
-      return { key: 'globe', Icon: Globe }
+      return WEB
     case 'tool': {
       // A tool server's own icon, passed on by the host as a data URI; never fetched from elsewhere.
       const icon = typeof b.icon === 'string' && b.icon.startsWith('data:image/') ? b.icon : typeof b.server === 'string' ? serverIcons?.get(b.server) : undefined
       if (icon) return { key: 'mcp:' + (b.server ?? icon), Icon: picture(icon) }
-      return { key: 'tool', Icon: Wrench }
+      return BUILTIN[typeof b.name === 'string' ? b.name : ''] ?? { key: 'tool', Icon: Wrench }
     }
     default:
       return null

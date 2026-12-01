@@ -16,13 +16,15 @@ describe('program', () => {
 
 describe('toolIcon', () => {
   it('draws a command by its program, and a terminal for the rest', () => {
-    expect(['python3.12 x.py', 'uv run t', 'git diff', 'gh pr view', 'rg -n foo | head', 'kubectl get pods', 'ls -la'].map((c) => toolIcon(command(c))?.key)).toEqual([
+    expect(['python3.12 x.py', 'uv run t', 'git diff', 'gh pr view', 'rg -n foo | head', 'kubectl get pods', 'cat x', 'find . -name y', 'make'].map((c) => toolIcon(command(c))?.key)).toEqual([
       'python',
       'python',
       'git',
       'github',
       'text-search',
       'container',
+      'read',
+      'find',
       'terminal',
     ])
   })
@@ -31,6 +33,7 @@ describe('toolIcon', () => {
     const tool = (icon: unknown) => ({ id: 't', type: 'tool', status: 'completed', body: { name: 'mcp__obsidian__list', server: 'obsidian', icon } }) as unknown as Item
     expect(toolIcon(tool('data:image/svg+xml;base64,PHN2Zy8+'))?.key).toBe('mcp:obsidian')
     expect(toolIcon(tool('https://example.com/icon.svg'))?.key).toBe('tool')
+    expect(toolIcon({ id: 'g', type: 'tool', status: 'completed', body: { name: 'Read', server: null } } as unknown as Item)?.key).toBe('read')
     expect(toolIcon({ id: 'r', type: 'reasoning', status: 'completed', body: {} } as unknown as Item)).toBeNull()
   })
 })
