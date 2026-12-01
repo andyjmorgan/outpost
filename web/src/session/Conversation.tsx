@@ -1,14 +1,16 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { cn } from '../lib'
+import { usePreferences } from '../preferences'
 import type { Item, Request, Turn } from '../outpost/sessions'
-import { describe, ItemControl, MachineImages, sameRow, TurnNote, type Ctx } from './controls'
+import { ItemControl, MachineImages, sameRow, TurnNote, type Ctx } from './controls'
+import { ToolStack, WorkPhrase } from './ToolStack'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
 // run down a rule, and in quiet mode each run is a single line until it is opened.
 const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_search', 'plan'])
 
-/** A run of work is folded unless something in it needs an answer; failures fold too, counted on the line. */
+/** A run of work is folded unless something in it needs an answer; failures fold too, shown red in its tool icons. */
 const isWork = (i: Item, requests: Map<string, Request>) =>
   MECHANICS.has(i.type) ||
   // An approval once given is part of the run it belonged to; one still waiting never is.
@@ -30,10 +32,14 @@ type WorkProps = { items: Item[]; quiet: boolean; ctx: Ctx }
 const sameWork = (a: WorkProps, b: WorkProps) =>
   a.quiet === b.quiet && a.items.length === b.items.length && a.items.every((item, n) => sameRow({ item, ctx: a.ctx }, { item: b.items[n], ctx: b.ctx }))
 
-/** A run of steps. Quiet: one line, "Working for 1m 12s" or "Worked for 48s", opened on demand. */
+/**
+ * A run of steps. Quiet: one line, "Working for 1m 12s · 9 steps" or "Worked for 48s · 15 steps",
+ * with its most used tools as icons at the end and, while it works, a cheeky line beneath.
+ */
 const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
   const doing = items.findLast((i) => i.status === 'running')
   const live = doing !== undefined
+  const phrases = usePreferences().workPhrases !== false
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -55,6 +61,7 @@ const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
   // Under a second is not worth a number.
   const took = Number.isFinite(start) && Number.isFinite(end) && end - start >= 1000 ? clock(end - start) : ''
   const steps = items.reduce((count, item) => count + Number(item.type !== 'request'), 0) || items.length
+  // Shown as red tool icons; said aloud for screen readers, who do not see the icons.
   const failed = items.reduce((count, item) => count + Number(item.status === 'failed'), 0)
   return (
     <div data-shape="work" data-status={live ? 'running' : 'completed'} className="max-w-3xl">
@@ -69,10 +76,12 @@ const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
           {live ? 'Working' : 'Worked'}
           {took && ` for ${took}`}
         </span>
-        <span className="min-w-0 flex-1 truncate">{live && doing ? describe(doing) : `${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
-        {failed > 0 && <span className="shrink-0 font-medium text-danger">{failed} failed</span>}
+        <span className="min-w-0 flex-1 truncate">{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
+        {failed > 0 && <span className="sr-only">{`, ${failed} failed`}</span>}
+        <ToolStack items={items} />
         <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
       </button>
+      {phrases && <WorkPhrase live={live} />}
       {open && <div className="mt-1">{renderRows()}</div>}
     </div>
   )
