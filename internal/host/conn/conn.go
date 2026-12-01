@@ -174,13 +174,6 @@ func (c *Client) Notify(method string, params any) error {
 	return s.Notify(method, params)
 }
 
-// Drop closes the current socket (as a network failure would); the client reconnects.
-func (c *Client) Drop() {
-	if s := c.current.Load(); s != nil {
-		s.ws.CloseNow()
-	}
-}
-
 // Run connects and reconnects until ctx ends or the device is revoked or replaced.
 func (c *Client) Run(ctx context.Context) error {
 	attempt := 0

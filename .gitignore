@@ -7,3 +7,6 @@ web/dist/
 # Local agent state and credentials
 .claude/
 authorized_tokens.json
+
+# The relay binary when built at the root (go build ./cmd/outpost)
+/outpost
