@@ -141,6 +141,10 @@ const (
 	MethodSessionRead = "session.read"
 	// MethodSessionInspect: What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).
 	MethodSessionInspect = "session.inspect"
+	// MethodSessionMcpSignIn: Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is also added to the conversation as a link item with server set. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.
+	MethodSessionMcpSignIn = "session.mcpSignIn"
+	// MethodSessionMcpReconnect: Connects one of a session's tool servers again (Claude Code only, mcp_reconnect): after a sign-in that ends on the provider's site, or to retry a failed server.
+	MethodSessionMcpReconnect = "session.mcpReconnect"
 	// MethodSessionWorktreeDraft: The first prompt saved for a session whose worktree is being prepared (session.start with worktree.background). Registered only on hosts that prepare worktrees.
 	MethodSessionWorktreeDraft = "session.worktreeDraft"
 	// MethodCommand: Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. Reachable by the Outpost MCP key.
@@ -262,6 +266,8 @@ var Methods = []MethodInfo{
 	{Name: MethodSessionRecent, Direction: "plane", Notification: false},
 	{Name: MethodSessionRead, Direction: "plane", Notification: false},
 	{Name: MethodSessionInspect, Direction: "plane", Notification: false},
+	{Name: MethodSessionMcpSignIn, Direction: "plane", Notification: false},
+	{Name: MethodSessionMcpReconnect, Direction: "plane", Notification: false},
 	{Name: MethodSessionWorktreeDraft, Direction: "plane", Notification: false},
 	{Name: MethodCommand, Direction: "plane", Notification: false},
 	{Name: MethodSessionsEvents, Direction: "agent", Notification: true},

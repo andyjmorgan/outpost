@@ -657,6 +657,26 @@
       "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "session.mcpSignIn",
+      "summary": "Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is also added to the conversation as a link item with server set. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionMcpServerParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionMcpSignInResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "session.mcpReconnect",
+      "summary": "Connects one of a session's tool servers again (Claude Code only, mcp_reconnect): after a sign-in that ends on the provider's site, or to retry a failed server.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionMcpServerParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "session.worktreeDraft",
       "summary": "The first prompt saved for a session whose worktree is being prepared (session.start with worktree.background). Registered only on hosts that prepare worktrees.",
       "x-direction": "plane",
@@ -2445,9 +2465,26 @@
           "status": { "type": "string", "description": "connected | connecting | needs_auth | failed | disabled, or what the harness says." },
           "tools": { "type": "integer" },
           "scope": { "type": "string" },
-          "error": { "type": "string" }
+          "error": { "type": "string" },
+          "signIn": { "type": "boolean", "description": "Reached over the network (HTTP, SSE or a claude.ai connector), so session.mcpSignIn can sign it in." }
         },
         "required": ["name", "status", "tools"]
+      },
+      "SessionMcpServerParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "server": { "type": "string" }
+        },
+        "required": ["sessionId", "server"]
+      },
+      "SessionMcpSignInResult": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string" },
+          "callback": { "type": "boolean" }
+        },
+        "required": ["url", "callback"]
       },
       "WorktreeDraft": {
         "type": "object",
