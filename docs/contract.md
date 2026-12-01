@@ -489,6 +489,7 @@ Preferences {
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex'
   defaultModel?: { claude?: string, codex?: string }
+  palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
 }
 ```
 
