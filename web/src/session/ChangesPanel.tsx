@@ -15,13 +15,14 @@ const MARK: Record<string, { letter: string; tone: string; word: string }> = {
   modified: { letter: 'M', tone: 'text-warning', word: 'Modified' },
 }
 
-function FileRow({ conn, cwd, file, version }: { conn: HostConnection; cwd: string; file: GitState['files'][number]; version: GitState }) {
+function FileRow({ conn, cwd, file, version, shown = true }: { conn: HostConnection; cwd: string; file: GitState['files'][number]; version: GitState; shown?: boolean }) {
   const [open, setOpen] = useState(false)
   const [diff, setDiff] = useState<string | null>(null)
   // Read on opening, and again whenever the folder is read again (it may have moved); what is
   // shown stays until the new diff arrives.
   useEffect(() => {
-    if (!open) return
+    // Out of sight (another tab, a folded pane) nothing is read; it is read again on coming back.
+    if (!open || !shown) return
     let live = true
     fileDiff(conn, cwd, file.path).then(
       (d) => live && setDiff(d),
@@ -30,7 +31,7 @@ function FileRow({ conn, cwd, file, version }: { conn: HostConnection; cwd: stri
     return () => {
       live = false
     }
-  }, [open, conn, cwd, file.path, version])
+  }, [open, conn, cwd, file.path, version, shown])
   const mark = MARK[file.kind] ?? MARK.modified
   const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/') + 1) : ''
   return (
@@ -69,7 +70,7 @@ export function ChangesList({ conn, cwd, git, shown, onShown }: { conn: HostConn
   return (
     <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       {git.files.map((f) => (
-        <FileRow key={f.path} conn={conn} cwd={cwd} file={f} version={git} />
+        <FileRow key={f.path} conn={conn} cwd={cwd} file={f} version={git} shown={shown} />
       ))}
     </ul>
   )

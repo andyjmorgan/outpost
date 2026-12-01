@@ -103,6 +103,23 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
   const body = (
     <>
           <div className={cn('min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain', !compactButton && 'pb-[env(safe-area-inset-bottom)]')}>
+            {legacy && details && (
+              // An older machine is asked only on a click; this is that click, again.
+              <div className="flex justify-end px-4 pt-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="inspect-refresh"
+                  disabled={asking}
+                  onClick={() => {
+                    forced.current = true
+                    setWake((n) => n + 1)
+                  }}
+                >
+                  {asking ? 'Asking…' : 'Refresh'}
+                </Button>
+              </div>
+            )}
             {held && (
               <Section title="Details">
                 <div className="flex items-center justify-between gap-3">
