@@ -933,7 +933,9 @@ export function RequestControl({
   const qs = r.questions
   const tabbed = isQuestion && qs.length > 1
   const valueOf = (q: Question, p = picked, t = typed): string[] => {
-    const text = (t[q.id] ?? '').trim()
+    // A form's text goes to the tool server as typed; a question's reply is tidied.
+    const raw = t[q.id] ?? ''
+    const text = raw.trim() ? (isForm ? raw : raw.trim()) : ''
     return q.multi ? [...(p[q.id] ?? []), ...(text ? [text] : [])] : text ? [text] : (p[q.id] ?? [])
   }
   // A typed answer that must be a number and is not one would be dropped by the machine.

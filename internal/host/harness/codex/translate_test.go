@@ -470,7 +470,7 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 	res := tr.Frame([]byte(`{"id":7,"method":"mcpServer/elicitation/request","params":{"serverName":"Deployer","threadId":"t","mode":"form","message":"Roll out",
 		"requestedSchema":{"type":"object","required":["environment","replicas"],"properties":{
 			"environment":{"type":"string","enum":["staging","production"],"enumNames":["Staging","Production"],"default":"production"},
-			"replicas":{"type":"integer","description":"How many replicas?","default":2},
+			"replicas":{"type":"integer","description":"How many replicas?","default":2.0},
 			"notify":{"type":"boolean","default":true},
 			"regions":{"type":"array","items":{"type":"string","enum":["eu-west","us-east"]},"default":["us-east","nowhere"]},
 			"weight":{"type":"number"},

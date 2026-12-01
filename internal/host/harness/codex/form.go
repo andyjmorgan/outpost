@@ -2,6 +2,7 @@ package codex
 
 import (
 	"encoding/json"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -147,10 +148,16 @@ func (f field) defaults(raw json.RawMessage) []string {
 		if json.Unmarshal(raw, &s) == nil {
 			return []string{s}
 		}
-	case "number", "integer":
+	case "number":
 		var n json.Number
 		if json.Unmarshal(raw, &n) == nil {
 			return []string{n.String()}
+		}
+	case "integer":
+		// Written as it is read back: 2.0 or 2e0 is 2.
+		var n float64
+		if json.Unmarshal(raw, &n) == nil && n == math.Trunc(n) && math.Abs(n) < 1<<53 {
+			return []string{strconv.FormatInt(int64(n), 10)}
 		}
 	case "boolean":
 		var b bool
