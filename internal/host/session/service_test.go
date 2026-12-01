@@ -1114,3 +1114,45 @@ func TestARequestsSizeCountsItsDefaults(t *testing.T) {
 		t.Fatalf("a 4 KiB default added %d", requestSize(filled)-requestSize(plain))
 	}
 }
+
+// task.stop names the task it stops: without one there is nothing to ask the harness.
+func TestTaskStopNeedsATaskID(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("run it in the background")
+	rt := r.untilCalls(1)
+	if _, err := r.cmd(id, "task.stop", map[string]any{}); code(err) != "invalid" {
+		t.Fatalf("task.stop without a taskId: %v", err)
+	}
+	if _, err := r.cmd(id, "task.stop", map[string]any{"taskId": "  "}); code(err) != "invalid" {
+		t.Fatalf("task.stop with a blank taskId: %v", err)
+	}
+	r.must(r.cmd(id, "task.stop", map[string]any{"taskId": "t1"}))
+	r.untilCalls(2)
+	if calls := rt.Calls(); calls[len(calls)-1] != "stop:t1" {
+		t.Fatalf("calls: %v", calls)
+	}
+}
+
+// A write that names one session several times announces it once, after everything else it
+// changed, with the state it was written in.
+func TestAWriteAnnouncesItsSessionOnce(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("hello")
+	sess, err := r.store.Session(r.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := &Turn{ID: newID("trn"), SessionID: id, Ordinal: 99, Status: TurnCompleted, Trigger: "user", StartedAt: time.Now().UTC()}
+	sess.Title = ptr("renamed")
+	events, err := r.store.Commit(r.ctx, Write{Changes: []any{touch(sess), turn, touch(sess)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Type != EventTurnUpdated || events[1].Type != EventSessionUpdated {
+		t.Fatalf("events: %+v", events)
+	}
+	var got Session
+	if err := json.Unmarshal(events[1].Entity, &got); err != nil || got.Title == nil || *got.Title != "renamed" {
+		t.Fatalf("announced %s (%v)", events[1].Entity, err)
+	}
+}
