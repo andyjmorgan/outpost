@@ -61,6 +61,7 @@ type Options struct {
 // Agent is one agent run.
 type Agent struct {
 	opts       Options
+	git        *gitops.Service
 	instanceID string
 	startedAt  time.Time
 	facts      hostenv.Facts
@@ -129,7 +130,8 @@ func New(opts Options) *Agent {
 	(&terminal.Service{Manager: a.Processes, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
 	(&tmux.Service{Env: opts.Env}).Register(a.Router)
 	(&files.Service{Fence: f}).Register(a.Router)
-	(&gitops.Service{Fence: f, Env: opts.Env}).Register(a.Router)
+	a.git = &gitops.Service{Fence: f, Env: opts.Env}
+	a.git.Register(a.Router)
 	a.codex = &codex.Service{Fence: f, Env: opts.Env, Links: a.OpenURL}
 	a.codex.Register(a.Router)
 	claudeHome := filepath.Join(opts.Home, ".claude")
@@ -203,6 +205,9 @@ func (a *Agent) startSessions(opts Options) {
 	a.startCatalog(claudeAdapter, codexAdapter)
 	svc := session.New(store, claudeAdapter, codexAdapter)
 	svc.Logf = log.Printf
+	if a.git != nil {
+		svc.Worktree = a.git.NewWorktree
+	}
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
 	}

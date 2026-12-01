@@ -1,7 +1,11 @@
 # The MCP service
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
-`whoami`, `machines_list`, `sessions_list`, `session_read`. All read-only.
+`whoami`, `machines_list`, `sessions_list`, `folders_list` and `session_read` read; `session_start`,
+`session_answer`, `session_send` and `session_stop` act, and need a grant with `steer`.
+
+`folders_list` is where sessions have worked on each machine, newest first. A grant cannot browse
+a machine's files, so this is how a client finds a folder; any full path can still be given.
 
 `session_read` is how a client tells how a session is getting on: its status, what it is waiting on
 the person for, and the last few things said, each followed by what was done since. How much it
@@ -9,6 +13,35 @@ tells follows the grant. With `steer` it calls `session.read` on the machine: ea
 came of it (what a command printed, what a tool answered, a diff) and the agent's thinking. A key
 that may steer can have the agent show it all of that anyway. With `view` only it calls
 `session.recent`: the messages and one line per step. Neither tells a login link a CLI opened.
+
+A question or a request for permission is an entry of its own, saying what was asked and how it
+was answered, and by whom when that was not the person. What a session is waiting on now is in
+`waitingOn`, with the tool, command, paths or plan it is about and whether it can be answered as
+the agent waits (`answerBy`). The tools under Steering answer one or send a message.
+
+## Steering
+
+With `steer`, four tools act, each answering with the session as it then stands:
+
+| Tool | Does |
+|---|---|
+| `session_answer { machine, session, request, decision, answers, note }` | Answers what the session is waiting on (`request.answer`). `request` is `waitingOn.id`, so an answer never lands on a later request; the machine refuses a decision the request does not offer, and the first answer wins. |
+| `session_send { machine, session, text }` | Sends a message (`turn.send`). |
+| `session_stop { machine, session }` | Stops the turn under way (`turn.interrupt`). |
+| `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. With `branch` the machine makes the session a worktree of its own on a new branch. |
+
+An answer given this way is recorded as given through the service (`resolution.by` is `delegate`,
+`via` its name), and reads that way in the session and in `session_read`. The tools are marked as
+acting, and `session_answer` as destructive, so a client asks its user before calling them; their
+descriptions tell the model to answer as the user said, not on its own judgement. Nothing in the
+service stops a model that ignores that: a grant with `steer` is trusted to steer.
+
+That reaches further than it looks when the client is itself a coding agent. A session that has
+this service among its tools can steer other sessions and start new ones, so one started to ask
+before it acts can start another that does not. The service cannot tell such a caller from the
+person's own client: behind a gateway every caller arrives with the gateway's sign-in. Where that
+matters, the gateway is the place to ask the person first (a confirm rule on `session_start` and
+`session_answer`), or the grant is given `view` only.
 
 ## Trust
 

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -525,6 +526,58 @@ func (s *Service) WorktreeCreate(c *rpc.Call, p *wire.GitWorktreeCreateParams) (
 		real = target
 	}
 	return wire.GitWorktreeResult{Success: true, Path: opt(real), Branch: opt(p.Branch), SourceBranch: opt(source)}, nil
+}
+
+// WorktreesDir is where a session's own worktree goes, under the repository's main folder.
+const WorktreesDir = ".claude/worktrees"
+
+// NewWorktree makes a worktree on a new branch for a session to work in, as the web app does
+// before it starts one: under the repository's main folder, named for the branch's last part.
+// folder is anywhere inside the repository and from is what to branch off (HEAD when empty).
+// It returns the repository's main folder and the worktree's.
+func (s *Service) NewWorktree(ctx context.Context, folder, branch, from string) (repo, path string, err error) {
+	dir, err := s.Fence.Resolve(folder, true)
+	if err != nil {
+		return "", "", err
+	}
+	root, err := s.root(ctx, dir)
+	if err != nil {
+		return "", "", err
+	}
+	if root == "" {
+		return "", "", fmt.Errorf("%s is not in a git repository, so it cannot have a branch of its own", folder)
+	}
+	// From a linked worktree, the new one still goes beside the others under the main folder.
+	repo = root
+	if rc, out, _, _ := s.git(ctx, root, Timeout, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"); rc == 0 {
+		if dirs := strings.Split(strings.TrimSpace(out), "\n"); len(dirs) == 2 && filepath.Clean(dirs[0]) != filepath.Clean(dirs[1]) && filepath.Base(filepath.Clean(dirs[1])) == ".git" {
+			repo = filepath.Dir(filepath.Clean(dirs[1]))
+		}
+	}
+	if rc, _, _, _ := s.git(ctx, repo, Timeout, "check-ref-format", "--branch", branch); rc != 0 || strings.HasPrefix(branch, "-") {
+		return "", "", fmt.Errorf("%q is not a name a branch can have", branch)
+	}
+	leaf := branch[strings.LastIndex(branch, "/")+1:]
+	path = filepath.Join(repo, WorktreesDir, leaf)
+	if _, err := os.Lstat(path); err == nil {
+		return "", "", fmt.Errorf("there is already a worktree at %s; choose another branch name", path)
+	}
+	if from == "" {
+		from = "HEAD"
+	} else if strings.HasPrefix(from, "-") {
+		return "", "", fmt.Errorf("%q is not something to branch from", from)
+	}
+	rc, _, errOut, err := s.git(ctx, repo, 2*time.Minute, "worktree", "add", "-b", branch, path, from)
+	if err != nil {
+		return "", "", err
+	}
+	if rc != 0 {
+		return "", "", fmt.Errorf("git could not make the worktree: %s", cut(strings.TrimSpace(errOut), 300))
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	return repo, path, nil
 }
 
 // WorktreeRemove answers git.worktreeRemove. A git failure is success: false with its message.

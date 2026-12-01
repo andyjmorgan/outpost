@@ -1,7 +1,9 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -38,7 +40,7 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	for _, e := range got.Entries {
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, ",") != "user,assistant,step" {
+	if strings.Join(kinds, ",") != "user,assistant,step,request" {
 		t.Fatalf("entries are %v: %s", kinds, raw)
 	}
 	said := got.Entries[1]
@@ -48,7 +50,10 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	if step := got.Entries[2]; step.Text != "Ran ls -la …" || step.Status != ItemRunning {
 		t.Fatalf("the step: %+v", step)
 	}
-	if w := got.Waiting; w == nil || w.Kind != "command" || w.Title != "Run ls" || w.Command != "ls -la" || len(w.Options) != 2 {
+	if asked := got.Entries[3]; asked.Status != "pending" || asked.Text != "Asked permission. Run ls: ls -la\nNot answered yet." || asked.Detail != "" {
+		t.Fatalf("what was asked: %+v", asked)
+	}
+	if w := got.Waiting; w == nil || w.Kind != "command" || w.Title != "Run ls" || w.Command != "ls -la" || len(w.Options) != 2 || w.AnswerBy == "" || w.Detail != "" {
 		t.Fatalf("what it is waiting on: %+v", w)
 	}
 	if got.Session == nil || got.Session.Status != StatusWaiting {
@@ -62,7 +67,7 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ = json.Marshal(full)
-	for _, told := range []string{"private thinking", "secret output", "second line"} {
+	for _, told := range []string{"private thinking", "secret output", "second line", "do-not-tell"} {
 		if !strings.Contains(string(raw), told) {
 			t.Errorf("a full read leaves out %q: %s", told, raw)
 		}
@@ -81,10 +86,56 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(one.Entries) != 2 || one.Entries[0].Kind != "assistant" || !one.HasMore {
+	if len(one.Entries) != 3 || one.Entries[0].Kind != "assistant" || !one.HasMore {
 		t.Fatalf("the last message and what followed it: %+v, more %v", one.Entries, one.HasMore)
 	}
 	if _, err := r.svc.Recent(r.ctx, "no-such", 0, false); code(err) != "not_found" {
 		t.Fatalf("a session that is not there: %v", err)
+	}
+
+	// Once answered, the read says how.
+	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": got.Waiting.ID, "decision": "decline", "feedback": "not now", "via": "Claude (MCP)"}))
+	r.until(id, "the session to stop waiting", func(s *Session) bool { return s.PendingRequest == nil })
+	after, err := r.svc.Recent(r.ctx, id, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked := after.Entries[3]; after.Waiting != nil || asked.Status != "resolved" || asked.Text != "Asked permission. Run ls: ls -la\nAnswered: Deny\nWith the note: not now\n(answered through Claude (MCP), not by the person directly)" {
+		t.Fatalf("an answered request: %+v, waiting %+v", asked, after.Waiting)
+	}
+}
+
+// A client that cannot reach git asks the machine to make the session's worktree, and the
+// session starts in it on its branch.
+func TestStartOnABranchOfItsOwn(t *testing.T) {
+	r := newRig(t, false)
+	if _, err := r.cmd("", "session.start", map[string]any{"sessionId": "ses-none", "harness": "fake", "cwd": "/work", "worktree": map[string]any{"branch": "x"}}); code(err) != "unavailable" {
+		t.Fatalf("a machine that cannot make worktrees: %v", err)
+	}
+	var asked []string
+	r.svc.Worktree = func(_ context.Context, folder, branch, from string) (string, string, error) {
+		asked = append(asked, folder+"|"+branch+"|"+from)
+		if branch == "taken" {
+			return "", "", errors.New("there is already a worktree there")
+		}
+		return "/work", "/work/.claude/worktrees/" + branch, nil
+	}
+	if _, err := r.cmd("", "session.start", map[string]any{"sessionId": "ses-taken", "harness": "fake", "cwd": "/work/pkg", "worktree": map[string]any{"branch": "taken"}}); code(err) != "invalid" {
+		t.Fatalf("a worktree that cannot be made: %v", err)
+	}
+	if s, _ := r.store.Session(r.ctx, "ses-taken"); s != nil {
+		t.Fatal("a session was started without its worktree")
+	}
+	r.must(r.cmd("", "session.start", map[string]any{"sessionId": "ses-own", "harness": "fake", "cwd": "/work/pkg", "title": "Try it",
+		"worktree": map[string]any{"branch": " try-it ", "from": "main"}}))
+	s, err := r.store.Session(r.ctx, "ses-own")
+	if err != nil || s == nil {
+		t.Fatalf("the session: %v", err)
+	}
+	if s.Cwd != "/work/.claude/worktrees/try-it" || s.Git == nil || s.Git.Repo != "/work" || *s.Git.Branch != "try-it" || *s.Git.Worktree != s.Cwd {
+		t.Fatalf("started in %q with %+v", s.Cwd, s.Git)
+	}
+	if got := asked[len(asked)-1]; got != "/work/pkg|try-it|main" {
+		t.Fatalf("the machine was asked for %q", got)
 	}
 }
