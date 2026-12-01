@@ -326,7 +326,7 @@ func TestInspectingASession(t *testing.T) {
 	if len(c.MemoryFiles) != 1 || c.MemoryFiles[0].Path != "/work/CLAUDE.md" {
 		t.Fatalf("memory files: %+v", c.MemoryFiles)
 	}
-	if len(d.MCPServers) != 3 || d.MCPServers[0] != (session.MCPServer{Name: "github", Status: "connected", Tools: 2, Scope: "user"}) ||
+	if len(d.MCPServers) != 3 || d.MCPServers[0] != (session.MCPServer{Name: "github", Status: "connected", Tools: 2, Scope: "user", SignIn: true}) ||
 		d.MCPServers[1].Status != "needs_auth" || !d.MCPServers[1].SignIn || d.MCPServers[2].Error != "spawn ENOENT" || d.MCPServers[2].SignIn {
 		t.Fatalf("servers: %+v", d.MCPServers)
 	}

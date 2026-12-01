@@ -100,12 +100,16 @@ func contextDetail(raw json.RawMessage) *session.ContextDetail {
 func mcpServers(raw json.RawMessage) []session.MCPServer {
 	var b struct {
 		Servers []struct {
-			Name      string            `json:"name"`
-			Status    string            `json:"status"`
-			Scope     string            `json:"scope"`
-			Error     string            `json:"error"`
-			Transport string            `json:"transport"`
-			Tools     []json.RawMessage `json:"tools"`
+			Name      string `json:"name"`
+			Status    string `json:"status"`
+			Scope     string `json:"scope"`
+			Error     string `json:"error"`
+			Transport string `json:"transport"`
+			// Only the type: an older CLI says the transport nowhere else.
+			Config struct {
+				Type string `json:"type"`
+			} `json:"config"`
+			Tools []json.RawMessage `json:"tools"`
 		} `json:"mcpServers"`
 	}
 	if json.Unmarshal(raw, &b) != nil {
@@ -117,8 +121,12 @@ func mcpServers(raw json.RawMessage) []session.MCPServer {
 		if status == "pending" {
 			status = "connecting"
 		}
+		transport := s.Transport
+		if transport == "" {
+			transport = s.Config.Type
+		}
 		out = append(out, session.MCPServer{Name: s.Name, Status: status, Tools: len(s.Tools), Scope: s.Scope, Error: s.Error,
-			SignIn: signInTransports[s.Transport]})
+			SignIn: signInTransports[transport]})
 	}
 	return out
 }

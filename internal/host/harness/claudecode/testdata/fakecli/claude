@@ -60,7 +60,7 @@ for line in sys.stdin:
         elif sub == 'mcp_status':
             body = {'mcpServers': [{'name': 'github', 'status': 'connected', 'scope': 'user', 'tools': [{'name': 'x'}, {'name': 'y'}],
                                     'config': {'type': 'http', 'url': 'https://secret.example.invalid/mcp'}},
-                                   {'name': 'drive', 'status': 'needs-auth', 'scope': 'user', 'transport': 'http'},
+                                   {'name': 'drive', 'status': 'needs-auth', 'scope': 'user', 'config': {'type': 'http', 'url': 'https://secret.example.invalid/drive'}},
                                    {'name': 'local', 'status': 'failed', 'scope': 'project', 'error': 'spawn ENOENT', 'transport': 'stdio'}]}
         elif sub == 'mcp_reconnect':
             body = {}

@@ -107,13 +107,8 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
     setSignIns((m) => ({ ...m, [server]: { phase: 'starting' } }))
     try {
       const r = await onSignIn(server)
-      // No page: the harness signed it in by itself, and the next look says how it went.
-      setSignIns((m) => {
-        const next = { ...m }
-        if (r.url) next[server] = { phase: 'waiting', url: r.url, callback: r.callback, since: Date.now() }
-        else delete next[server]
-        return next
-      })
+      // No page: the harness signed it in by itself and is connecting it; the looks say when.
+      setSignIns((m) => ({ ...m, [server]: { phase: 'waiting', url: r.url, callback: r.callback, since: Date.now() } }))
       setWake((n) => n + 1)
     } catch (e) {
       setSignIns((m) => ({ ...m, [server]: { phase: 'error', message: (e as Error).message || 'The sign-in did not start.' } }))
@@ -281,15 +276,16 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
                   <ul className="space-y-1 text-[13px]" data-testid="mcp-servers">
                     {details.mcpServers.map((s) => {
                       const sign = signIns[s.name]
-                      const open = sign?.phase === 'waiting' && s.status !== 'connected'
-                      const st = open ? { label: 'Waiting for sign-in…', tone: 'text-info' } : SERVER[s.status] ?? { label: s.status, tone: 'text-muted-foreground' }
+                      const pending = sign?.phase === 'waiting' && s.status !== 'connected'
+                      const open = pending && !!sign.url
+                      const st = pending ? { label: open ? 'Waiting for sign-in…' : 'Connecting…', tone: 'text-info' } : SERVER[s.status] ?? { label: s.status, tone: 'text-muted-foreground' }
                       const busyRow = sign?.phase === 'starting' || sign?.phase === 'reconnecting'
                       // Only Claude Code takes these from here.
                       const claude = session.harness === 'claude'
                       const canSign = claude && !!onSignIn && !!s.signIn && SIGNABLE.has(s.status) && !busyRow
                       // Either is offered a plain retry too: a failed one may have been down, not signed
                       // out, and a claude.ai connector signed in on claude.ai connects only when asked.
-                      const canRetry = claude && !!onReconnect && SIGNABLE.has(s.status) && !busyRow && !open
+                      const canRetry = claude && !!onReconnect && SIGNABLE.has(s.status) && !busyRow && !pending
                       return (
                         <li key={s.name}>
                           <div className="flex min-h-7 items-center gap-2">
@@ -299,7 +295,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
                               {s.status === 'connected' ? `${s.tools} ${s.tools === 1 ? 'tool' : 'tools'}` : st.label}
                             </span>
                             {busyRow && <span className="shrink-0 text-xs text-muted-foreground">{sign.phase === 'starting' ? 'Starting…' : 'Reconnecting…'}</span>}
-                            {canSign && !open && (
+                            {canSign && !pending && (
                               <Button variant="outline" size="sm" data-testid={`mcp-sign-in-${s.name}`} onClick={() => void signIn(s.name)}>
                                 Sign in
                               </Button>
@@ -310,7 +306,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
                               </Button>
                             )}
                           </div>
-                          {s.error && !open && <p className="ml-3.5 break-words text-[11.5px] text-danger">{s.error}</p>}
+                          {s.error && !pending && <p className="ml-3.5 break-words text-[11.5px] text-danger">{s.error}</p>}
                           {open && (
                             <div className="mt-1 ml-3.5 rounded-lg border border-border bg-card p-2.5 text-xs">
                               <p className="text-muted-foreground">
