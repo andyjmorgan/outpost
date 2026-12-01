@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { SheetOverlay } from '../ui/components/dialog'
 import { X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
@@ -375,7 +376,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
+        <SheetOverlay />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}

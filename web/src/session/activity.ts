@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { connect, FINAL, listRelayHosts, reasonOf, type HostInfo } from '../outpost/hosts'
 import { watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
-import { whileVisible } from '../lib'
+import { tilde, whileVisible } from '../lib'
 
 export interface ActivityRow {
   hostId: string
@@ -25,8 +25,6 @@ export interface Activity {
   /** The machines being watched, and whether this browser may open a terminal on each. */
   hosts: { hostId: string; machine: string; manageAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
 }
-
-const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 
 const RANK: Record<string, number> = { failed: 0, idle: 1 }
 const ACTIVE = new Set(['waiting', 'running', 'starting'])

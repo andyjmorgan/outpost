@@ -16,10 +16,10 @@ import { SessionRow } from '../session/SessionRow'
 import { sessionTitle } from './SessionPage'
 import { FolderPanel } from './FolderPanel'
 import { useHost } from './useHost'
+import { tilde } from '../lib'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
 
-const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 
 function BackLink({ to, children }: { to: string; children: string }) {
   return (

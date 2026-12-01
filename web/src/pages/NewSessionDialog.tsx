@@ -33,7 +33,7 @@ import {
   type RelayHost,
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
-import { cn } from "../lib";
+import { cn, tilde } from "../lib";
 import { Pick, plain, Row, Switch } from "../components/SettingsList";
 import { MODES, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
@@ -111,10 +111,6 @@ const validBranch = (n: string) =>
   !n.endsWith(".lock") &&
   !n.includes("..") &&
   !n.includes("//");
-const tilde = (path: string, home: string) =>
-  home && (path === home || path.startsWith(home + "/"))
-    ? "~" + path.slice(home.length)
-    : path;
 
 // The folder last chosen on each machine, kept in this browser only so the server never learns
 // a machine's paths. It is the folder picked, never the worktree made inside it.
