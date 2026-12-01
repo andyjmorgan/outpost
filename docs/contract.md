@@ -258,6 +258,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
 | `session.inspect { sessionId, ifRunning? }` | "Session details", below. |
+| `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
 | `session.worktreeDraft { sessionId }` | A worktree draft's first prompt ("Commands", below). |
 | `command { id, sessionId?, op, args }` | Every mutation. Returns `{ seq }`. |
@@ -268,8 +269,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
 
 Notifications are `sessions.events { sub, events }`, `session.events { sub, events }` and
-`subscription.closed { sub, reason }`. A snapshot is `{ seq, session, turns, items, requests, hasMore }`;
-`turns` (here and in a page) is null when there are none.
+`subscription.closed { sub, reason }`. A snapshot is `{ seq, session, turns, items, requests, hasMore }`.
 
 **Snapshot or replay** is the host's decision from one cursor (T3). It replays when the client has
 missed at most 128 events and 1 MiB of the session's retained log; otherwise it sends a snapshot. The

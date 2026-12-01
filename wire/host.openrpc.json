@@ -657,6 +657,16 @@
       "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "session.debug",
+      "summary": "The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionDebugParams" } }],
+      "result": { "name": "result", "schema": { "oneOf": [{ "$ref": "#/components/schemas/SessionDebugPage" }, { "$ref": "#/components/schemas/EmptyResult" }] } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }]
+    },
+    {
       "name": "session.mcpSignIn",
       "summary": "Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is also added to the conversation as a link item with server set. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.",
       "x-direction": "plane",
@@ -2375,9 +2385,9 @@
         "properties": {
           "seq": { "type": "integer" },
           "session": { "$ref": "#/components/schemas/Session" },
-          "turns": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionTurn" }, "description": "null when there are none." },
-          "items": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionItem" }, "description": "null when there are none." },
-          "requests": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionRequest" }, "description": "null when there are none." },
+          "turns": { "type": "array", "items": { "$ref": "#/components/schemas/SessionTurn" }, "description": "Empty, never null, when there are none." },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SessionItem" }, "description": "Empty, never null, when there are none." },
+          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequest" }, "description": "Empty, never null, when there are none." },
           "hasMore": { "type": "boolean", "description": "Older items exist (session.page)." }
         },
         "required": ["seq", "session", "turns", "items", "requests", "hasMore"]
@@ -2385,9 +2395,9 @@
       "SessionPage": {
         "type": "object",
         "properties": {
-          "items": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionItem" }, "description": "null when there are none." },
-          "turns": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionTurn" }, "description": "null when there are none." },
-          "requests": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionRequest" }, "description": "null when there are none." },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SessionItem" }, "description": "Empty, never null, when there are none." },
+          "turns": { "type": "array", "items": { "$ref": "#/components/schemas/SessionTurn" }, "description": "Empty, never null, when there are none." },
+          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequest" }, "description": "Empty, never null, when there are none." },
           "hasMore": { "type": "boolean" }
         },
         "required": ["items", "turns", "requests", "hasMore"]
@@ -2469,6 +2479,38 @@
           "signIn": { "type": "boolean", "description": "Reached over the network (HTTP, SSE or a claude.ai connector), so session.mcpSignIn can sign it in." }
         },
         "required": ["name", "status", "tools"]
+      },
+      "SessionDebugParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "action": { "type": "string", "enum": ["prime", "open", "read", "close"] },
+          "after": { "type": "integer", "description": "With read: the last sequence already seen (exclusive)." }
+        },
+        "required": ["sessionId", "action"]
+      },
+      "SessionDebugPage": {
+        "type": "object",
+        "properties": {
+          "first": { "type": "integer" },
+          "last": { "type": "integer" },
+          "frames": {
+            "type": ["array", "null"],
+            "description": "Ascending by seq, at most about 256 KiB of raw text.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seq": { "type": "integer" },
+                "at": { "type": "string", "format": "date-time" },
+                "direction": { "type": "string", "enum": ["in", "out"], "description": "in: from the CLI; out: to it." },
+                "raw": { "type": "string" },
+                "omitted": { "type": "integer", "description": "Bytes cut from the end of a message over 4 MiB." }
+              },
+              "required": ["seq", "at", "direction", "raw"]
+            }
+          }
+        },
+        "required": ["first", "last", "frames"]
       },
       "SessionMcpServerParams": {
         "type": "object",
