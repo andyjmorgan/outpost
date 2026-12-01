@@ -330,6 +330,12 @@ for (const engine of engines) {
 
     // Git in the title bar: the branch, and what is uncommitted with a panel to read it in.
     await page.getByTestId('branch-chip').getByText('claude/e2e-' + engine).waitFor()
+    // A clean repository has no chip; the session menu still opens the changes panel.
+    await page.getByRole('button', { name: 'Session menu' }).click()
+    await page.getByRole('menuitem', { name: 'Changes' }).click()
+    await page.getByText('Nothing has changed since the last commit.').waitFor()
+    ok('the session menu opens the changes panel on a clean repository', true)
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'README.md'), 'hello\nand a second line\n')
     writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'notes.txt'), 'new\n')
     await page.reload()

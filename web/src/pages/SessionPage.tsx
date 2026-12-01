@@ -372,6 +372,11 @@ export function SessionPage() {
                 <DropdownMenuItem onSelect={() => setFiles(true)}>
                   <FolderOpen /> Files
                 </DropdownMenuItem>
+                {git?.isRepo && (
+                  <DropdownMenuItem onSelect={() => setChanges(true)}>
+                    <FilePen /> Changes
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
                   {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
                 </DropdownMenuItem>
