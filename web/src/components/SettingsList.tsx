@@ -34,7 +34,6 @@ export function Row({
 /** A native select with no box: the value, and a chevron to say it can be changed. */
 export function Pick({
   label,
-  describedBy,
   value,
   onChange,
   options,
@@ -43,7 +42,6 @@ export function Pick({
   mono,
 }: {
   label: string;
-  describedBy?: string;
   value: string;
   onChange: (value: string) => void;
   options: [string, string][];
@@ -55,7 +53,6 @@ export function Pick({
     <span className="relative flex min-w-0 max-w-full items-center">
       <select
         aria-label={label}
-        aria-describedby={describedBy}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}

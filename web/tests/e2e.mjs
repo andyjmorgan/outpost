@@ -36,7 +36,7 @@ git('commit', '-q', '-m', 'first')
 // Codex is out, Claude Code is current.
 const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
 const procs = [
   spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
@@ -175,9 +175,10 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
     ok('the dialog shows the machine and both agents installed on it', await page.getByRole('radio', { name: /Codex/ }).isEnabled())
-    const modelQuota = page.locator('#new-session-model-usage')
-    await modelQuota.filter({ hasText: '58% remaining' }).waitFor()
-    ok('the default agent’s quota describes the model picker', (await page.getByLabel('Model', { exact: true }).getAttribute('aria-describedby')) === 'new-session-model-usage')
+    const agentQuota = page.locator('#new-session-agent-usage')
+    await agentQuota.filter({ hasText: '58% remaining' }).waitFor()
+    await agentQuota.getByText('Fable 93% remaining', { exact: true }).waitFor()
+    ok('the subscription quotas describe the agent picker', (await page.getByRole('radiogroup', { name: 'Agent' }).getAttribute('aria-describedby')) === 'new-session-agent-usage')
     // The folder is chosen in its own panel, by browsing the machine.
     const pick = async (name) => {
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
@@ -487,13 +488,14 @@ for (const engine of engines) {
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
     await page.getByRole('radio', { name: /Claude Code/ }).click()
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Model One' }).waitFor({ state: 'attached' })
-    await modelQuota.filter({ hasText: '58% remaining' }).waitFor()
+    await agentQuota.filter({ hasText: '58% remaining' }).waitFor()
     ok('the lowest-usage choice can be overridden for this session', await page.getByRole('radio', { name: /Claude Code/ }).isChecked())
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.reload()
     await page.getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
-    await modelQuota.filter({ hasText: '61% remaining' }).waitFor()
+    await agentQuota.getByText('61% remaining', { exact: true }).waitFor()
+    ok('Codex shows only its overall quota', (await agentQuota.textContent()) === '61% remaining')
     ok('the next session picks the agent with the lower usage and shows its remaining quota', true)
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()

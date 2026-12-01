@@ -38,7 +38,7 @@ for line in sys.stdin:
         elif sub == 'get_usage':
             body = {'subscription_type': 'max', 'rate_limits_available': True, 'rate_limits': {
                 'five_hour': {'utilization': 42, 'resets_at': '2026-12-01T10:00:00.5+00:00'}, 'seven_day': None,
-                'model_scoped': [{'display_name': 'Model One', 'utilization': 7, 'resets_at': None}]}}
+                'model_scoped': [{'display_name': os.environ.get('FAKE_CLAUDE_SCOPED_MODEL', 'Model One'), 'utilization': 7, 'resets_at': None}]}}
         elif sub == 'get_context_usage':
             body = {'categories': [{'id': 'system_prompt', 'name': 'System prompt', 'tokens': 2800, 'kind': 'used'},
                                    {'id': 'system_tools', 'name': 'System tools', 'tokens': 21000, 'kind': 'used'},

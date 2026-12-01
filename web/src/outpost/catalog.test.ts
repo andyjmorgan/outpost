@@ -10,9 +10,9 @@ const limit = (id: string, usedPercent: number) => ({ id, usedPercent })
 beforeEach(() => { call.mockReset() })
 
 it('compares the fullest subscription window, excluding model and extra-spend limits', async () => {
-  call.mockResolvedValueOnce({ limits: [limit('five_hour', 20), limit('seven_day', 50), limit('monthly_spend', 99), limit('seven_day_opus', 100)] })
+  call.mockResolvedValueOnce({ limits: [limit('five_hour', 20), limit('seven_day', 50), limit('monthly_spend', 99), limit('seven_day_opus', 100), limit('seven_day_fable', 95)] })
       .mockResolvedValueOnce({ limits: [limit('primary', 5), limit('secondary', 60)] })
-  expect(await lowestUsageHarness('machine', installed)).toEqual({ id: 'claude', usedPercent: 50 })
+  expect(await lowestUsageHarness('machine', installed)).toEqual({ id: 'claude', usedPercent: 50, fableUsedPercent: 95 })
 })
 
 it('prefers a known percentage, including zero, when a probe fails', async () => {

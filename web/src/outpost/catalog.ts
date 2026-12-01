@@ -60,16 +60,25 @@ export async function readUsage(hostId: string, harness: Harness): Promise<Usage
   return { ...res, limits: res.limits ?? [] }
 }
 
+export interface HarnessUsage {
+  id: Harness
+  usedPercent?: number
+  fableUsedPercent?: number
+}
+
 /** Compare the fullest account-wide window for each installed agent. The caller's order breaks ties. */
-export async function lowestUsageHarness(hostId: string, installed: Harness[]): Promise<{ id: Harness; usedPercent?: number } | undefined> {
+export async function lowestUsageHarness(hostId: string, installed: Harness[]): Promise<HarnessUsage | undefined> {
   if (!installed.length) return undefined
   const choices = await Promise.all(installed.map(async (id) => {
     const usage = await readUsage(hostId, id).catch(() => undefined)
     // Claude also reports model-specific limits and an optional extra-spend budget.
-    const windows = usage?.limits.filter((limit) =>
-      Number.isFinite(limit.usedPercent) && (id === 'codex' || limit.id === 'five_hour' || limit.id === 'seven_day')
-    )
-    return { id, usedPercent: windows?.length ? Math.max(...windows.map((w) => w.usedPercent)) : undefined }
+    const limits = (usage?.limits ?? []).filter((limit) => Number.isFinite(limit.usedPercent))
+    const windows = limits.filter((limit) => id === 'codex' || limit.id === 'five_hour' || limit.id === 'seven_day')
+    return {
+      id,
+      usedPercent: windows.length ? Math.max(...windows.map((w) => w.usedPercent)) : undefined,
+      fableUsedPercent: id === 'claude' ? limits.find((limit) => limit.id === 'seven_day_fable')?.usedPercent : undefined,
+    }
   }))
   return choices.reduce((best, choice) =>
     (choice.usedPercent ?? Infinity) < (best.usedPercent ?? Infinity) ? choice : best
