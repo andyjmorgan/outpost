@@ -270,11 +270,14 @@ func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter, codexAdapter *co
 	a.Catalog.Register(a.Router)
 }
 
-// Capabilities lists the methods this agent answers (stream.* and host.* included).
+// Capabilities lists what a client may send this agent over its channel: every routed method,
+// the methods the channel answers itself (host.info, auth.token, grants.list, mcp.set), the
+// stream.* notifications, and feature flags.
 func (a *Agent) Capabilities() []string {
 	methods := a.Router.Methods()
-	return append([]string{wire.MethodHostPing, wire.MethodHostAuth, wire.MethodStreamData, wire.MethodStreamEof,
-		wire.MethodStreamError, wire.MethodStreamAck, metrics.Capability, session.InspectIfRunningCapability}, methods...)
+	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet,
+		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,
+		metrics.Capability, session.InspectIfRunningCapability}, methods...)
 }
 
 // Hello builds host.hello.

@@ -39,3 +39,12 @@ func TestToolsUpdateNeedsAdmin(t *testing.T) {
 		t.Errorf("tools.check needs %q; want view", got)
 	}
 }
+
+// The table guards calls a client makes. A notification only the agent sends is never one.
+func TestScopeTableHoldsNoAgentNotifications(t *testing.T) {
+	for _, m := range wire.Methods {
+		if m.Notification && m.Direction == "agent" && Listed(m.Name) {
+			t.Errorf("%s is a notification the agent sends, not a method a client calls", m.Name)
+		}
+	}
+}

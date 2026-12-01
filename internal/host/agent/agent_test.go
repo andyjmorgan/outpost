@@ -102,6 +102,17 @@ func TestHelloAndPing(t *testing.T) {
 	if !contains(hello.Capabilities, wire.MethodProcessSpawn) || !contains(hello.Capabilities, wire.MethodTerminalOpen) {
 		t.Fatalf("capabilities missing methods: %v", hello.Capabilities)
 	}
+	// The channel answers these itself; host.ping and host.auth belong to the control plane's socket.
+	for _, m := range []string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet} {
+		if !contains(hello.Capabilities, m) {
+			t.Fatalf("capabilities missing %s: %v", m, hello.Capabilities)
+		}
+	}
+	for _, m := range []string{wire.MethodHostPing, wire.MethodHostAuth} {
+		if contains(hello.Capabilities, m) {
+			t.Fatalf("capabilities list %s, which a client cannot call: %v", m, hello.Capabilities)
+		}
+	}
 	if r.host.Header.Get("X-Device-Id") != "dev-test" || r.host.Header.Get("Authorization") != "" {
 		t.Fatalf("headers: device %q, auth set %v", r.host.Header.Get("X-Device-Id"), r.host.Header.Get("Authorization") != "")
 	}

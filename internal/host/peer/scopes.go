@@ -63,14 +63,12 @@ var methodScope = map[string]string{
 	wire.MethodClaudeSessionsUpdate: ScopeSteer,
 	wire.MethodClaudeSessionsImport: ScopeSteer,
 	wire.MethodClaudeSessionsRemove: ScopeSteer,
-	wire.MethodCodexStep:            ScopeSteer,
 	wire.MethodHttpLoopbackGet:      ScopeSteer,
 
 	wire.MethodFilesWrite:        ScopeFiles,
 	wire.MethodFilesMkdir:        ScopeFiles,
 	wire.MethodFilesRemove:       ScopeFiles,
 	wire.MethodFilesPush:         ScopeFiles,
-	wire.MethodFilesPushDone:     ScopeFiles,
 	wire.MethodGitWorktreeCreate: ScopeFiles,
 	wire.MethodGitWorktreeRemove: ScopeFiles,
 
