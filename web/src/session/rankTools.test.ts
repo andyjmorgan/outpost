@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Item } from '../outpost/sessions'
-import { rankTools } from './toolStack'
+import { rankTools } from './rankTools'
 
 const step = (type: string, status = 'completed') => ({ id: Math.random().toString(36), type, status }) as unknown as Item
 

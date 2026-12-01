@@ -3,7 +3,7 @@ import { FilePen, Globe, SquareTerminal, Wrench, type LucideIcon } from 'lucide-
 import { cn } from '../lib'
 import type { Item } from '../outpost/sessions'
 import { PHRASES } from './phrases'
-import { rankTools, type ToolKind } from './toolStack'
+import { rankTools, type ToolKind } from './rankTools'
 
 const ICON: Record<ToolKind, LucideIcon> = { command: SquareTerminal, file_change: FilePen, web_search: Globe, tool: Wrench }
 
@@ -46,6 +46,7 @@ export function ToolStack({ items }: { items: Item[] }) {
     const entered = order.filter((k) => !prev.order.includes(k))
     const shuffled = order.some((k, i) => prev.order.includes(k) && prev.order.indexOf(k) !== i)
     const timers: number[] = []
+    const restacks: (() => void)[] = []
 
     ranked.forEach((t, i) => {
       const el = chips.current.get(t.kind)
@@ -92,8 +93,10 @@ export function ToolStack({ items }: { items: Item[] }) {
           { duration: 460, easing: 'ease-out' },
         )
         // Keep the old stacking until the top of the arc, so nothing pops in front early.
+        const restack = () => (el.style.zIndex = String(10 - i))
         el.style.zIndex = String(10 - was)
-        timers.push(window.setTimeout(() => (el.style.zIndex = String(10 - i)), 190))
+        restacks.push(restack)
+        timers.push(window.setTimeout(restack, 190))
         return
       }
       if (entered.length && dx) {
@@ -129,7 +132,11 @@ export function ToolStack({ items }: { items: Item[] }) {
         )
       }
     })
-    return () => timers.forEach((t) => clearTimeout(t))
+    return () => {
+      // Cut short by the next update: settle the stacking now, or it would stay in the old order.
+      timers.forEach((t) => clearTimeout(t))
+      restacks.forEach((r) => r())
+    }
     // The key changes exactly when the ranking does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])

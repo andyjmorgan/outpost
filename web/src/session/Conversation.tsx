@@ -61,6 +61,8 @@ const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
   // Under a second is not worth a number.
   const took = Number.isFinite(start) && Number.isFinite(end) && end - start >= 1000 ? clock(end - start) : ''
   const steps = items.reduce((count, item) => count + Number(item.type !== 'request'), 0) || items.length
+  // Shown as red tool icons; said aloud for screen readers, who do not see the icons.
+  const failed = items.reduce((count, item) => count + Number(item.status === 'failed'), 0)
   return (
     <div data-shape="work" data-status={live ? 'running' : 'completed'} className="max-w-3xl">
       <button
@@ -75,6 +77,7 @@ const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
           {took && ` for ${took}`}
         </span>
         <span className="min-w-0 flex-1 truncate">{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
+        {failed > 0 && <span className="sr-only">{`, ${failed} failed`}</span>}
         <ToolStack items={items} />
         <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
       </button>
