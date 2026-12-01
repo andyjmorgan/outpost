@@ -509,6 +509,30 @@ for (const engine of engines) {
     const more = (text) => bubble(text).getByRole('button', { name: 'Queued message actions' })
     await more('take me back').waitFor()
     ok('a queued message has a menu, and a sent one does not', (await more('steer me in').count()) === 1 && (await page.getByRole('button', { name: 'Queued message actions' }).count()) === 2)
+    // On a phone the menu opens over the button: a tap opens it and chooses nothing.
+    const thumb = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: engine === 'chromium' })).newPage()
+    await thumb.goto(page.url())
+    const tapMore = thumb.locator('[data-shape="user_message"]', { hasText: 'take me back' }).getByRole('button', { name: 'Queued message actions' })
+    await tapMore.waitFor()
+    // Touching down alone opens nothing: were the menu open under the finger, lifting it would choose.
+    if (engine === 'chromium') {
+      const at = await tapMore.boundingBox()
+      const cdp = await thumb.context().newCDPSession(thumb)
+      const point = [{ x: at.x + at.width / 2, y: at.y + at.height / 2 }]
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point })
+      await thumb.waitForTimeout(300)
+      const openOnDown = await thumb.locator('[role="menuitem"]').count()
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      ok('a finger touching down does not open the menu', openOnDown === 0, String(openOnDown))
+    } else {
+      await tapMore.tap()
+    }
+    await thumb.getByRole('menuitem', { name: 'Remove' }).waitFor()
+    await thumb.waitForTimeout(400)
+    const tapped = { items: await thumb.getByRole('menuitem').count(), queued: await thumb.locator('[aria-label="Queued message actions"]').count() }
+    if (shots) await thumb.screenshot({ path: join(shots, `${engine}-5j-queued-menu-phone.png`) })
+    ok('a tap on a phone opens the menu and chooses nothing', tapped.items === 2 && tapped.queued === 2, JSON.stringify(tapped))
+    await thumb.close()
     await more('take me back').click()
     await page.waitForTimeout(200)
     if (shots) await shot('5i-queued-menu')
