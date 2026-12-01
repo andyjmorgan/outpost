@@ -22,6 +22,8 @@ type fake struct {
 	gates map[string]chan struct{}
 	// effortAtStart is Capabilities.EffortAtStart.
 	effortAtStart bool
+	// steerErr is what Steer returns.
+	steerErr error
 }
 
 func (f *fake) gate(kind string) chan struct{} {
@@ -94,7 +96,9 @@ func (r *fakeRuntime) StartTurn(in TurnInput) error {
 func (r *fakeRuntime) Steer(in TurnInput) error {
 	r.record("steer:" + in.Text)
 	r.owner.wait("steer")
-	return nil
+	r.owner.mu.Lock()
+	defer r.owner.mu.Unlock()
+	return r.owner.steerErr
 }
 func (r *fakeRuntime) Interrupt() error { r.record("interrupt"); return nil }
 func (r *fakeRuntime) Answer(id string, a Answer) error {

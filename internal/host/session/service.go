@@ -535,7 +535,13 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		if caps.Steer && delivery != "queue" && sess.Status == StatusRunning && l.rt != nil {
 			rt := l.rt
 			w.Changes = append(w.Changes, message(*sess.ActiveTurnID, "steer"), touch(sess))
-			return []func(){s.effect(w, sess.ID, "turn.steer", func() error { return rt.Steer(in) })}, nil
+			return []func(){s.effect(w, sess.ID, "turn.steer", func() error {
+				err := rt.Steer(in)
+				if err != nil {
+					err = s.steerFailed(sess.ID, in, err)
+				}
+				return err
+			})}, nil
 		}
 		// Behind the running turn: started when that one ends.
 		l.turnOrd++
@@ -564,6 +570,84 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 	w.Changes = append(w.Changes, turn, message(turn.ID, "start"), touch(sess))
 	return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
+}
+
+// steerFailed deals with a message the harness did not add to the running turn, so it is never
+// lost without a word. A harness that found the turn already over has not delivered it: the
+// message becomes a queued turn of its own, started now if nothing else is running or else
+// when the running turn ends, and it is delivered once. Any other failure is shown on the
+// message. It returns the error left to report, nil once the message is queued.
+func (s *Service) steerFailed(sessionID string, in TurnInput, cause error) error {
+	ctx := context.Background()
+	l := s.session(sessionID)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := s.store.Session(ctx, sessionID)
+	if err != nil || sess == nil {
+		return cause
+	}
+	if err := l.load(ctx, s.store, sessionID); err != nil {
+		return cause
+	}
+	item, err := s.store.Item(ctx, in.MessageID)
+	if err != nil || item == nil || item.SessionID != sessionID {
+		return cause
+	}
+	now := time.Now().UTC()
+	var w Write
+	var next func()
+	var ended interface{ TurnEnded() bool }
+	requeue := errors.As(cause, &ended) && ended.TurnEnded()
+	if requeue {
+		// Nothing running and nothing waiting: it starts now. Otherwise it waits its turn, and
+		// the oldest waiting message goes first if nothing is running.
+		idle := sess.ActiveTurnID == nil && !isActive(sess.Status)
+		queued, err := s.store.TurnsWithStatus(ctx, sessionID, TurnQueued)
+		if err != nil {
+			return cause
+		}
+		status := TurnQueued
+		if idle && len(queued) == 0 {
+			status = TurnStarting
+		} else if idle {
+			if next, err = s.startQueued(ctx, sess, &w); err != nil {
+				return cause
+			}
+		}
+		l.turnOrd++
+		turn := &Turn{ID: newID("trn"), SessionID: sessionID, Ordinal: l.turnOrd, Status: status, Trigger: "user", StartedAt: now}
+		var b map[string]any
+		if json.Unmarshal(item.Body, &b) != nil || b == nil {
+			b = map[string]any{}
+		}
+		b["intent"] = "queued"
+		// It moves to the end, after what the turn it missed went on to say.
+		l.itemOrd++
+		item.TurnID, item.Ordinal, item.Body = turn.ID, l.itemOrd, body(b)
+		w.Changes = append(w.Changes, turn, item)
+		if status == TurnStarting {
+			sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
+			next = s.startTurn(&w, sessionID, turn.ID, TurnInput{MessageID: item.ID, Text: in.Text, Images: in.Images})
+		}
+	} else {
+		item.Status = ItemFailed
+		l.itemOrd++
+		notice := &Item{ID: newID("itm"), SessionID: sessionID, TurnID: item.TurnID, Ordinal: l.itemOrd, Type: "notice", Status: ItemCompleted,
+			StartedAt: now, EndedAt: &now, Body: body(map[string]string{"text": "This message could not be added to the running turn: " + cause.Error(), "tone": "danger"})}
+		w.Changes = append(w.Changes, item, notice)
+	}
+	w.Changes = append(w.Changes, touch(sess))
+	if _, err := s.commit(ctx, w); err != nil {
+		l.loaded = false
+		return cause
+	}
+	if next != nil {
+		l.effects.push(next)
+	}
+	if requeue {
+		return nil
+	}
+	return cause
 }
 
 // clipTitle is the first line of some text, short enough to be a title.

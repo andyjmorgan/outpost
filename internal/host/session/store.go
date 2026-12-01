@@ -201,8 +201,11 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 	case *Item:
 		typ, sessionID = EventItemUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
+		// The turn and place are written again too: a message a harness would not take into a
+		// running turn moves to a turn of its own.
 		_, err = tx.ExecContext(ctx, `INSERT INTO items (id, session_id, turn_id, ordinal, native_id, status, payload) VALUES (?,?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.TurnID, v.Ordinal, v.NativeID, v.Status, payload)
+			ON CONFLICT(id) DO UPDATE SET turn_id=excluded.turn_id, ordinal=excluded.ordinal, status=excluded.status, payload=excluded.payload`,
+			v.ID, v.SessionID, v.TurnID, v.Ordinal, v.NativeID, v.Status, payload)
 	case *Request:
 		typ, sessionID = EventRequestUpdated, v.SessionID
 		payload, _ = json.Marshal(v)

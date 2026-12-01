@@ -218,6 +218,9 @@ op: 'session.start'   { harness, cwd, mode, plan?, model?, effort?, title?, work
 - A reconnect never replays a mutation by itself. Retrying is the caller's job, and idempotency makes
   it safe (T3).
 - `delivery: 'auto'` is resolved by the host from what the harness can do: steer if it can, else queue.
+- A steer that reaches the harness after its turn ended is not lost: the message moves to a turn of
+  its own (`intent: 'queued'`), which starts once nothing else is running. Any other steer failure
+  marks the message `failed` and adds a notice saying why.
 - Acknowledged means "recorded", not "done".
 - `command` needs the `steer` scope. Some arguments need more, and are refused with a 403 otherwise:
   a session put into `full-access` mode (by `session.start`, where it is the default when `mode` is

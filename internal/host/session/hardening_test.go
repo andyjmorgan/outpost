@@ -695,3 +695,107 @@ func TestBackgroundWorkOfAnyKindOutlivesItsTurn(t *testing.T) {
 		}
 	}
 }
+
+// turnOver is how a harness says a steer found its turn already ended (the Codex adapter's
+// error has this method).
+type turnOver struct{}
+
+func (turnOver) Error() string   { return "the turn had already ended" }
+func (turnOver) TurnEnded() bool { return true }
+
+func (f *fake) failSteers(err error) {
+	f.mu.Lock()
+	f.steerErr = err
+	f.mu.Unlock()
+}
+
+// count is how many times the harness was handed call.
+func count(rt *fakeRuntime, call string) int {
+	n := 0
+	for _, c := range rt.Calls() {
+		if c == call {
+			n++
+		}
+	}
+	return n
+}
+
+// A message steered into a turn that had already ended becomes a turn of its own and is sent
+// once, whether the turn's end is recorded before or after the harness turns the steer away.
+func TestASteerThatMissedItsTurnIsSentOnce(t *testing.T) {
+	r := newRig(t, true)
+	r.fake.failSteers(fmt.Errorf("steer: %w", turnOver{}))
+	id := r.start("first")
+	rt := r.runtimeOf(r.fake, id)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	first := *r.until(id, "running", func(s *Session) bool { return s.ActiveTurnID != nil }).ActiveTurnID
+
+	// The steer is turned away while the turn is still recorded as running: the message waits
+	// for it to end.
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "late", "messageId": "msg-late"}))
+	moved := func(msg string) *Item {
+		t.Helper()
+		var item *Item
+		r.until(id, msg+" to move", func(*Session) bool {
+			item, _ = r.store.Item(r.ctx, msg)
+			return item != nil && item.TurnID != first
+		})
+		return item
+	}
+	item := moved("msg-late")
+	if turn, _ := r.store.Turn(r.ctx, item.TurnID); turn.Status != TurnQueued || !strings.Contains(string(item.Body), `"intent":"queued"`) {
+		t.Fatalf("the message went to %+v as %s", turn, item.Body)
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "the message's turn", func(s *Session) bool { return s.ActiveTurnID != nil && *s.ActiveTurnID == item.TurnID })
+	r.untilCalls(3)
+	if n := count(rt, "start:late"); n != 1 {
+		t.Fatalf("the message was started %d times: %v", n, rt.Calls())
+	}
+	if msg, _ := r.store.TurnMessage(r.ctx, item.TurnID); msg == nil || msg.ID != "msg-late" {
+		t.Fatalf("the new turn's message is %+v", msg)
+	}
+
+	// The turn's end is recorded first, then the steer comes back: the message starts at once.
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	second := item.TurnID
+	gate := r.fake.gate("steer")
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "later", "messageId": "msg-later"}))
+	r.untilCalls(4) // the steer is in the harness's hands
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	first = second
+	close(gate)
+	item = moved("msg-later")
+	r.until(id, "the message's turn", func(s *Session) bool { return s.ActiveTurnID != nil && *s.ActiveTurnID == item.TurnID })
+	r.untilCalls(5)
+	if n := count(rt, "start:later"); n != 1 {
+		t.Fatalf("the message was started %d times: %v", n, rt.Calls())
+	}
+}
+
+// Any other steer failure is shown on the message, not only written to the log.
+func TestASteerThatFailedSaysSo(t *testing.T) {
+	r := newRig(t, true)
+	r.fake.failSteers(fmt.Errorf("the pipe broke"))
+	id := r.start("first")
+	rt := r.runtimeOf(r.fake, id)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	r.must(r.cmd(id, "turn.send", map[string]any{"text": "more", "messageId": "msg-more"}))
+	var item *Item
+	r.until(id, "the message to fail", func(*Session) bool {
+		item, _ = r.store.Item(r.ctx, "msg-more")
+		return item != nil && item.Status == ItemFailed
+	})
+	items, _ := r.store.Items(r.ctx, id, 0, 50)
+	last := items[len(items)-1]
+	if last.Type != "notice" || last.TurnID != item.TurnID || !strings.Contains(string(last.Body), "the pipe broke") {
+		t.Fatalf("no notice says why: %+v %s", last, last.Body)
+	}
+	if count(rt, "start:more") != 0 {
+		t.Fatal("a message that failed to steer was sent as a turn")
+	}
+}
