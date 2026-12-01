@@ -53,11 +53,7 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 	defer cancel()
 	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
 	if c == nil {
-		var out AgentCreated
-		if early != nil {
-			out = AgentCreated{MachineID: h.ID, Access: early.Access, ApproveURL: early.ApproveURL, Error: early.Error}
-		}
-		return ask, out, err
+		return ask, AgentCreated{MachineID: h.ID, Access: early.Access, ApproveURL: early.ApproveURL, Error: early.Error}, err
 	}
 	defer c.Close()
 	// The MCP service handles the private prompt, then sends it over the encrypted channel.
@@ -69,8 +65,7 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 		if errors.As(err, &rpcErr) {
 			switch {
 			case needsSteer(err):
-				recordGrantRequest(ctx, c, u, peer.ScopeSteer)
-				ask, approval, err := s.machineApproval(u, req, h, peer.ScopeSteer)
+				ask, approval, err := s.askSteer(ctx, c, u, req, h)
 				return ask, AgentCreated{MachineID: h.ID, Access: approval.Access, ApproveURL: approval.ApproveURL, Error: "Choose View and steer sessions for this machine to create an agent."}, err
 			case rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && strings.Contains(rpcErr.Message, `"admin" scope`)):
 				return nil, AgentCreated{}, fmt.Errorf("update Outpost on %s to a version that supports agent_create", h.Name)

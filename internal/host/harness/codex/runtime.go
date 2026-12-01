@@ -478,25 +478,13 @@ func (rt *runtime) awaitTurn(endedBefore string, limit time.Duration) string {
 	}
 }
 
-// TurnEndedError is what Steer returns when there is no turn to add the message to: it ended
-// before the message got there. The message was not delivered, and was not made into a turn of
-// its own; that is the caller's decision.
-type TurnEndedError struct{ Reason string }
-
-func (e *TurnEndedError) Error() string {
-	return "the turn had already ended, so the message was not added to it (" + e.Reason + ")"
-}
-
-// TurnEnded marks the error for a caller that cannot name this package's types.
-func (e *TurnEndedError) TurnEnded() bool { return true }
-
 // Steer adds a message to the turn in progress.
 func (rt *runtime) Steer(in session.TurnInput) error {
 	rt.mu.Lock()
 	thread, turn := rt.tr.ThreadID(), rt.tr.TurnID()
 	rt.mu.Unlock()
 	if turn == "" {
-		return &TurnEndedError{Reason: "no turn is running"}
+		return &session.TurnEndedError{Reason: "no turn is running"}
 	}
 	params := map[string]any{"threadId": thread, "expectedTurnId": turn, "input": input(in)}
 	if in.MessageID != "" {
@@ -509,7 +497,7 @@ func (rt *runtime) Steer(in session.TurnInput) error {
 		strings.Contains(err.Error(), "cannot steer a compact turn")) {
 		// Codex refused because the turn it was meant for is over (seen as "no active turn to
 		// steer"), or a newer one has taken its place.
-		return &TurnEndedError{Reason: err.Error()}
+		return &session.TurnEndedError{Reason: err.Error()}
 	}
 	return err
 }

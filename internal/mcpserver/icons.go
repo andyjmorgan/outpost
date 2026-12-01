@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"embed"
 	"encoding/base64"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -39,30 +38,31 @@ func svgURI(svg []byte) string {
 	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)
 }
 
-// serverIcons is the brand mark for light and dark backgrounds; light first, for a client that
-// takes the first it can show.
-func serverIcons() []mcp.Icon {
-	light, _ := brand.ReadFile("icons/outpost-light.svg")
-	dark, _ := brand.ReadFile("icons/outpost-dark.svg")
-	return []mcp.Icon{
-		{Source: svgURI(light), MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: mcp.IconThemeLight},
-		{Source: svgURI(dark), MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: mcp.IconThemeDark},
-	}
-}
+// The service is stateless, so every request builds a fresh MCP server; the icons are encoded
+// once here rather than on each build.
+var (
+	brandIcons = func() []mcp.Icon {
+		light, _ := brand.ReadFile("icons/outpost-light.svg")
+		dark, _ := brand.ReadFile("icons/outpost-dark.svg")
+		return themed(svgURI(light), svgURI(dark))
+	}()
+	glyphIcons = func() map[string][]mcp.Icon {
+		out := make(map[string][]mcp.Icon, len(toolGlyphs))
+		for name, glyph := range toolGlyphs {
+			ink := func(color string) string {
+				return svgURI([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="` + color +
+					`" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + glyph + `</svg>`))
+			}
+			out[name] = themed(ink(inkOnLight), ink(inkOnDark))
+		}
+		return out
+	}()
+)
 
-// toolIcons is a tool's glyph inked for light and dark backgrounds; nil for a tool without one.
-func toolIcons(name string) []mcp.Icon {
-	glyph, ok := toolGlyphs[name]
-	if !ok {
-		return nil
-	}
-	ink := func(color string) string {
-		return svgURI([]byte(strings.Join([]string{
-			`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="`, color,
-			`" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`, glyph, `</svg>`}, "")))
-	}
+// themed is a light and a dark SVG; light first, for a client that takes the first it can show.
+func themed(light, dark string) []mcp.Icon {
 	return []mcp.Icon{
-		{Source: ink(inkOnLight), MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: mcp.IconThemeLight},
-		{Source: ink(inkOnDark), MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: mcp.IconThemeDark},
+		{Source: light, MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: mcp.IconThemeLight},
+		{Source: dark, MIMEType: "image/svg+xml", Sizes: []string{"any"}, Theme: mcp.IconThemeDark},
 	}
 }

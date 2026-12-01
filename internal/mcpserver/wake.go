@@ -49,9 +49,7 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 	defer cancel()
 	c, h, ask, early, err := s.reach(ctx, req, u, in.Machine, peer.ScopeSteer)
 	if c == nil {
-		if early != nil {
-			result.Access, result.ApproveURL, result.Error = early.Access, early.ApproveURL, early.Error
-		}
+		result.Access, result.ApproveURL, result.Error = early.Access, early.ApproveURL, early.Error
 		return ask, result, err
 	}
 	defer c.Close()
@@ -59,8 +57,7 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 	if err != nil {
 		var rpcErr *wire.Error
 		if needsSteer(err) {
-			recordGrantRequest(ctx, c, u, peer.ScopeSteer)
-			ask, approval, err := s.machineApproval(u, req, h, peer.ScopeSteer)
+			ask, approval, err := s.askSteer(ctx, c, u, req, h)
 			return ask, AgentWakeResult{Access: approval.Access, ApproveURL: approval.ApproveURL, Error: "Choose View and steer sessions for this machine to schedule a wake."}, err
 		}
 		if errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {

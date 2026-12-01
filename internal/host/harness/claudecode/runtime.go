@@ -502,12 +502,12 @@ func (rt *runtime) prompt(in session.TurnInput, priority string) error {
 		// Nothing to steer into: the CLI would make the message a turn of its own, which the
 		// service would not know was coming. The service queues it instead.
 		rt.mu.Unlock()
-		return &TurnEndedError{Reason: "no turn is running"}
+		return &session.TurnEndedError{Reason: "no turn is running"}
 	} else if rt.tr.Ended() != in.TurnsEnded {
 		// The turn the service meant has ended here, and it has not heard yet: the message
 		// would land in a turn it does not know of.
 		rt.mu.Unlock()
-		return &TurnEndedError{Reason: "the turn it was meant for has ended"}
+		return &session.TurnEndedError{Reason: "the turn it was meant for has ended"}
 	} else {
 		rt.tr.Steered(id, in.MessageID) // the turn's result says if it was never taken in
 	}
@@ -515,17 +515,6 @@ func (rt *runtime) prompt(in session.TurnInput, priority string) error {
 	rt.mu.Unlock()
 	return rt.write(UserLine(native, id, in.Text, images, priority))
 }
-
-// TurnEndedError is what Steer returns when there is no turn to add the message to. The message
-// was not delivered; the service makes it a turn of its own.
-type TurnEndedError struct{ Reason string }
-
-func (e *TurnEndedError) Error() string {
-	return "the turn had already ended, so the message was not added to it (" + e.Reason + ")"
-}
-
-// TurnEnded marks the error for a caller that cannot name this package's types.
-func (e *TurnEndedError) TurnEnded() bool { return true }
 
 func (rt *runtime) StartTurn(in session.TurnInput) error { return rt.prompt(in, "") }
 
