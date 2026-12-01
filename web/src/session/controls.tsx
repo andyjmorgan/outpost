@@ -684,7 +684,7 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
     <div data-shape="link" data-status={state === 'done' ? 'completed' : 'waiting'} className="rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 font-semibold">
         <KeyRound className="size-3.5 shrink-0 text-info" />
-        Sign in{host && ` at ${host}`}
+        {b.server ? `Sign in to ${str(b.server)}` : `Sign in${host && ` at ${host}`}`}
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <a href={/^https?:\/\//i.test(url) ? url : undefined} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong">

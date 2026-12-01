@@ -782,6 +782,7 @@ for (const engine of engines) {
     const sheet = await page.getByTestId('session-details').innerText()
     ok('the session sheet lists the tool servers and their state', /github[\s\S]*3 tools/.test(sheet) && /drive[\s\S]*Needs sign-in/.test(sheet), sheet.slice(0, 300))
     ok('the session sheet offers to compact an idle session', await page.getByTestId('compact').isEnabled())
+    ok('Codex offers no tool server sign-in', (await page.getByTestId('mcp-sign-in-drive').count()) === 0)
 
     // The composer: what the session runs with is read above it and changed behind the cog, and
     // an image goes to the machine as it is attached.
@@ -882,6 +883,19 @@ for (const engine of engines) {
     await page.getByTestId('context-parts').waitFor()
     const claudeSheet = await page.getByTestId('session-details').innerText()
     ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
+    // A tool server that needs signing in is signed in from here: the page opens from the
+    // details, and its link (with the paste-back for its localhost callback) lands in the
+    // conversation.
+    await page.getByTestId('mcp-sign-in-drive').click()
+    const signInOpen = page.getByTestId('mcp-sign-in-open-drive')
+    await signInOpen.waitFor()
+    ok('a tool server sign-in opens the page the CLI gave', (await signInOpen.getAttribute('href')).startsWith('https://auth.example/authorize'))
+    const signInCard = page.locator('[data-shape="link"]').filter({ hasText: 'Sign in to drive' })
+    await signInCard.waitFor()
+    ok('the sign-in link lands in the conversation with its paste-back', await signInCard.getByPlaceholder(/localhost:41999/).isVisible())
+    ok('a server on the machine is offered a retry, not a sign-in', (await page.getByTestId('mcp-sign-in-local').count()) === 0 && (await page.getByTestId('mcp-retry-local').count()) === 1)
+    await page.getByTestId('mcp-retry-local').click()
+    await page.getByTestId('mcp-retry-local').waitFor()
     await shot('side-pane-details')
     // A phone is as it was: no pane, and the menu still opens the details as a sheet.
     await page.setViewportSize({ width: 390, height: 844 })

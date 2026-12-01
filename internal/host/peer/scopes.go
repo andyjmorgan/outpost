@@ -46,6 +46,9 @@ var methodScope = map[string]string{
 	"session.recent":        ScopeView,
 	"session.read":          ScopeSteer,
 	"session.inspect":       ScopeView,
+	// Signing a session's tool server in acts on the machine: its CLI keeps the credential.
+	"session.mcpSignIn":     ScopeSteer,
+	"session.mcpReconnect":  ScopeSteer,
 	"session.worktreeDraft": ScopeView,
 	"subscription.cancel":   ScopeView,
 	"command":               ScopeSteer,

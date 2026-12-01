@@ -179,6 +179,21 @@ func (s *Service) Register(r *rpc.Router) {
 		return d, WireError(err)
 	}), false)
 
+	r.Handle(MethodSessionMCPSignIn, rpc.Typed(func(c *rpc.Call, p *struct {
+		SessionID string `json:"sessionId"`
+		Server    string `json:"server"`
+	}) (any, error) {
+		in, err := s.SignInMCP(c.Ctx, p.SessionID, p.Server)
+		return in, WireError(err)
+	}), false)
+
+	r.Handle(MethodSessionMCPReconnect, rpc.Typed(func(c *rpc.Call, p *struct {
+		SessionID string `json:"sessionId"`
+		Server    string `json:"server"`
+	}) (any, error) {
+		return struct{}{}, WireError(s.ReconnectMCP(c.Ctx, p.SessionID, p.Server))
+	}), false)
+
 	r.Handle(MethodCommand, rpc.Typed(func(c *rpc.Call, cmd *Command) (any, error) {
 		// The command scope is steer, which covers talking to sessions. Running commands unasked
 		// and reading files by path are what the terminal and files scopes are for.

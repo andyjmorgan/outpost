@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
 import type { HostConnection } from '../outpost/connection'
-import type { Session, SessionDetails } from '../outpost/sessions'
+import type { MCPSignIn, Session, SessionDetails } from '../outpost/sessions'
 
 // A session's details: what fills its context, which tool servers it has, and what it has used.
 // Like the folder browser, it fills a phone's screen and slides in from the right on desktop.
@@ -35,11 +35,29 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   )
 }
 
+// A tool server that can be signed in from here: one waiting for it, or one that failed (often
+// for want of it), and reached over the network (signIn).
+const SIGNABLE = new Set(['needs_auth', 'failed'])
+// While a sign-in is open the details are asked again this often, to see the server connect.
+const SIGN_IN_POLL = 4000
+// and for this long, the time the machine replays the sign-in's callback.
+const SIGN_IN_WINDOW = 10 * 60 * 1000
+
+// A sign-in that needed no page is given this long to connect before the row is itself again.
+const SETTLE_WINDOW = 60 * 1000
+
+type SignInState = { phase: 'starting' } | { phase: 'reconnecting' } | { phase: 'waiting'; url: string; callback: boolean; since: number } | { phase: 'error'; message: string }
+
+// A sign-in still worth waiting on: its page is open, or it needed none and is connecting.
+const live = (st: SignInState): st is Extract<SignInState, { phase: 'waiting' }> =>
+  st.phase === 'waiting' && Date.now() - st.since < (st.url ? SIGN_IN_WINDOW : SETTLE_WINDOW)
+
 /**
  * onCompact, when given, offers to summarise the conversation so far to free the window. It is
- * left out when this browser may not steer the session.
+ * left out when this browser may not steer the session. onSignIn and onReconnect, likewise,
+ * start a tool server's sign-in (its link also lands in the conversation) and connect it again.
  */
-export function SessionSheet({ conn, session, onClose, onCompact, inline, shown = true, passive = false }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void>; inline?: boolean; shown?: boolean; passive?: boolean }) {
+export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onReconnect, inline, shown = true, passive = false }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void>; onSignIn?: (server: string) => Promise<MCPSignIn>; onReconnect?: (server: string) => Promise<void>; inline?: boolean; shown?: boolean; passive?: boolean }) {
   const [compacting, setCompacting] = useState(false)
   const busy = session.status === 'running' || session.status === 'starting' || session.status === 'waiting'
   const compact = async () => {
@@ -89,6 +107,53 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
       setAsking(false)
     }
   }, [conn, session.id, turnKey, shown, wake, legacy])
+
+  const [signIns, setSignIns] = useState<Record<string, SignInState>>({})
+  const signIn = async (server: string) => {
+    if (!onSignIn) return
+    setSignIns((m) => ({ ...m, [server]: { phase: 'starting' } }))
+    try {
+      const r = await onSignIn(server)
+      // No page: the harness signed it in by itself and is connecting it; the looks say when.
+      setSignIns((m) => ({ ...m, [server]: { phase: 'waiting', url: r.url, callback: r.callback, since: Date.now() } }))
+      setWake((n) => n + 1)
+    } catch (e) {
+      setSignIns((m) => ({ ...m, [server]: { phase: 'error', message: (e as Error).message || 'The sign-in did not start.' } }))
+    }
+  }
+  const reconnect = async (server: string) => {
+    if (!onReconnect) return
+    setSignIns((m) => ({ ...m, [server]: { phase: 'reconnecting' } }))
+    try {
+      await onReconnect(server)
+      setSignIns((m) => {
+        const next = { ...m }
+        delete next[server]
+        return next
+      })
+      setWake((n) => n + 1)
+    } catch (e) {
+      setSignIns((m) => ({ ...m, [server]: { phase: 'error', message: (e as Error).message || 'It did not reconnect.' } }))
+    }
+  }
+  // A server that has connected is done with its sign-in.
+  useEffect(() => {
+    if (!details) return
+    setSignIns((m) => {
+      const done = Object.keys(m).filter((name) => m[name].phase !== 'error' && details.mcpServers.some((s) => s.name === name && s.status === 'connected'))
+      if (!done.length) return m
+      const next = { ...m }
+      for (const name of done) delete next[name]
+      return next
+    })
+  }, [details])
+  // While a sign-in is open, look again a while after each look ends, to see it connect.
+  const waiting = Object.values(signIns).some(live)
+  useEffect(() => {
+    if (!waiting || !shown || asking) return
+    const t = setTimeout(() => setWake((n) => n + 1), SIGN_IN_POLL)
+    return () => clearTimeout(t)
+  }, [waiting, shown, asking])
 
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
@@ -217,17 +282,62 @@ export function SessionSheet({ conn, session, onClose, onCompact, inline, shown 
                 ) : (
                   <ul className="space-y-1 text-[13px]" data-testid="mcp-servers">
                     {details.mcpServers.map((s) => {
-                      const st = SERVER[s.status] ?? { label: s.status, tone: 'text-muted-foreground' }
+                      const sign = signIns[s.name]
+                      // One that needed no page has failed once the harness says so.
+                      const pending = !!sign && live(sign) && s.status !== 'connected' && !(sign.phase === 'waiting' && !sign.url && s.status === 'failed')
+                      const open = pending && !!sign.url
+                      const st = pending ? { label: open ? 'Waiting for sign-in…' : 'Connecting…', tone: 'text-info' } : SERVER[s.status] ?? { label: s.status, tone: 'text-muted-foreground' }
+                      const busyRow = sign?.phase === 'starting' || sign?.phase === 'reconnecting'
+                      // Only Claude Code takes these from here.
+                      const claude = session.harness === 'claude'
+                      const canSign = claude && !!onSignIn && !!s.signIn && SIGNABLE.has(s.status) && !busyRow
+                      // Either is offered a plain retry too: a failed one may have been down, not signed
+                      // out, and a claude.ai connector signed in on claude.ai connects only when asked.
+                      const canRetry = claude && !!onReconnect && SIGNABLE.has(s.status) && !busyRow && !pending
                       return (
                         <li key={s.name}>
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-h-7 items-center gap-2">
                             <span className={cn('size-1.5 shrink-0 rounded-full bg-current', st.tone)} />
                             <span className="min-w-0 flex-1 truncate">{s.name}</span>
                             <span className={cn('shrink-0 text-xs', s.status === 'connected' ? 'font-mono text-muted-foreground' : st.tone)}>
                               {s.status === 'connected' ? `${s.tools} ${s.tools === 1 ? 'tool' : 'tools'}` : st.label}
                             </span>
+                            {busyRow && <span className="shrink-0 text-xs text-muted-foreground">{sign.phase === 'starting' ? 'Starting…' : 'Reconnecting…'}</span>}
+                            {canSign && !pending && (
+                              <Button variant="outline" size="sm" data-testid={`mcp-sign-in-${s.name}`} onClick={() => void signIn(s.name)}>
+                                Sign in
+                              </Button>
+                            )}
+                            {canRetry && (
+                              <Button variant="outline" size="sm" data-testid={`mcp-retry-${s.name}`} onClick={() => void reconnect(s.name)}>
+                                Retry
+                              </Button>
+                            )}
                           </div>
-                          {s.error && <p className="ml-3.5 break-words text-[11.5px] text-danger">{s.error}</p>}
+                          {s.error && !pending && <p className="ml-3.5 break-words text-[11.5px] text-danger">{s.error}</p>}
+                          {open && (
+                            <div className="mt-1 ml-3.5 rounded-lg border border-border bg-card p-2.5 text-xs">
+                              <p className="text-muted-foreground">
+                                {sign.callback ? 'The sign-in link is also in the conversation. Signing in on another device? Paste the localhost address it ends on there.' : 'Finish signing in on the page, then reconnect it here.'}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <a href={sign.url} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`} className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong">
+                                  Open sign-in
+                                </a>
+                                {!sign.callback && onReconnect && (
+                                  <Button variant="outline" size="sm" data-testid={`mcp-reconnect-${s.name}`} onClick={() => void reconnect(s.name)}>
+                                    Reconnect
+                                  </Button>
+                                )}
+                                {canSign && (
+                                  <Button variant="ghost" size="sm" onClick={() => void signIn(s.name)}>
+                                    Start again
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                          {sign?.phase === 'error' && <p className="ml-3.5 break-words text-[11.5px] text-danger">{sign.message}</p>}
                         </li>
                       )
                     })}

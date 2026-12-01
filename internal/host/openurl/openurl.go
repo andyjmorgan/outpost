@@ -267,18 +267,24 @@ func (s *Service) Accept(req Request, peer int) (wire.HostOpenURLParams, error) 
 	}
 	// Recorded only now: a link nobody received opens no replay.
 	if params.RedirectPort != nil {
-		s.mu.Lock()
-		if s.ports == nil {
-			s.ports = map[int]announced{}
-		}
-		s.ports[int(*params.RedirectPort)] = announced{host: *params.RedirectHost, path: *params.RedirectPath, until: s.now().Add(Window)}
-		s.mu.Unlock()
+		s.Announce(*params.RedirectHost, int(*params.RedirectPort), *params.RedirectPath)
 	}
 	// The authorize URL carries no secret (the code comes back on the callback), but keep the log
 	// to its host anyway.
 	log.Printf("open-url: %s link to %s from %s (callback port %d)", source, u.Host, wire.Val(params.SessionHint, "an unknown process"),
 		wire.Val(params.RedirectPort, 0))
 	return params, nil
+}
+
+// Announce lets http.loopbackGet replay a delivered link's callback (its loopback host, port and
+// path, from ParseRedirect) for Window.
+func (s *Service) Announce(host string, port int, path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ports == nil {
+		s.ports = map[int]announced{}
+	}
+	s.ports[port] = announced{host: host, path: path, until: s.now().Add(Window)}
 }
 
 // ParseRedirect reads a login URL's redirect_uri: its host, port and path when it is an http
