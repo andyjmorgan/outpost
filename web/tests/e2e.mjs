@@ -2,7 +2,7 @@
 // stand-in `claude` on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
@@ -37,9 +37,32 @@ git('commit', '-q', '-m', 'first')
 const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
 const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+// The slow-checkout scenario uses real Git with a delay at the checkout boundary.
+const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
+const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
+if (checkoutTest) {
+  const shims = join(home, 'shims')
+  mkdirSync(shims)
+  if (checkoutTest === 'short') writeFileSync(join(home, 'hold-checkout'), '')
+  writeFileSync(join(shims, 'git'), `#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = checkout ]; then
+    echo 'Updating files: 50% (5/10)' >&2
+    while [ -e "$HOME/hold-checkout" ]; do sleep 0.1; done
+    sleep ${checkoutSeconds}
+    break
+  fi
+done
+exec /usr/bin/git "$@"
+`, { mode: 0o755 })
+  env.PATH = shims + ':' + env.PATH
+}
 const procs = [
-  spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
+  startServer(),
 ]
+function startServer() {
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+}
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 let agent = startAgent()
@@ -137,6 +160,77 @@ for (const engine of engines) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`) }))
   try {
+    if (checkoutTest) {
+      // Use a single phone tab and close it for the second half of checkout.
+      const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
+      const context = await pw[engine].launchPersistentContext(profile, { viewport: { width: 390, height: 844 } })
+      const page = context.pages()[0]
+
+      await page.goto(base + '/activity')
+      await page.getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
+      await page.getByRole('button', { name: 'Folder', exact: true }).click()
+      await page.getByLabel('Folder path').fill(home)
+      await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
+      await page.getByRole('button', { name: 'Use this folder' }).click()
+      await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
+      await page.getByLabel('New branch').fill('feature/slow')
+      await page.getByLabel('First prompt').fill('survive the disconnect')
+      await page.getByLabel('Permissions').selectOption('ask')
+      await page.getByRole('button', { name: 'Create', exact: true }).click()
+      await page.getByText('50%', { exact: true }).waitFor()
+      const sessionURL = page.url()
+      const sessionID = sessionURL.split('/').pop()
+      const started = Date.now()
+      if (shots) await page.screenshot({ path: join(shots, engine + '-worktree-progress.png') })
+      if (checkoutTest !== 'long') {
+        await page.getByRole('button', { name: 'View activity' }).click()
+        const row = page.locator('main button').filter({ hasText: 'feature/slow' })
+        await row.getByText('Checking out files 50%').waitFor()
+        const server = procs[0]
+        const exited = new Promise((resolve) => server.once('exit', resolve))
+        server.kill()
+        await exited
+        await row.getByText(/Last report/).waitFor()
+        ok('Activity retains the last Git report while disconnected', await row.getByText('Checking out files 50%').isVisible())
+        procs.push(startServer())
+        await row.getByText(/Last report/).waitFor({ state: 'detached', timeout: 60000 })
+        await row.click()
+        await page.getByRole('button', { name: 'Cancel setup…' }).click()
+        await page.getByRole('button', { name: 'Keep preparing' }).click()
+        await page.getByRole('button', { name: 'Cancel setup…' }).click()
+        await page.getByRole('button', { name: 'Cancel setup', exact: true }).click()
+        await page.locator('[data-setup-phase="cancelled"]').waitFor()
+        ok('cancel cleans up the private checkout', readdirSync(join(repo, '.claude/worktrees')).length === 0)
+        ok('cancel keeps the editable first prompt', await page.getByLabel('First prompt').inputValue() === 'survive the disconnect')
+        unlinkSync(join(home, 'hold-checkout'))
+        await page.getByRole('button', { name: 'Create', exact: true }).click()
+        await page.getByText('50%', { exact: true }).waitFor()
+      }
+      console.log('  checkout running, session ' + sessionID)
+      await page.getByRole('button', { name: 'View activity' }).click()
+      await page.locator('main button').filter({ hasText: 'feature/slow' }).first().waitFor()
+      await page.waitForTimeout(checkoutSeconds * 500)
+      // Close Chromium itself. Reopen its on-disk profile with the original non-extractable key.
+      await context.close()
+      console.log('  browser disconnected at ' + Math.round((Date.now() - started)/1000) + 's')
+      const target = join(repo, '.claude/worktrees/slow')
+      const launches = () => readFileSync(join(home, 'cli.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((entry) => entry.cwd === target && entry.argv.includes('--session-id'))
+      const deadline = Date.now() + checkoutSeconds * 500 + 30000
+      while (!launches().length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500))
+      ok('the host launched the agent while the browser was closed', launches().length === 1)
+      const reopened = await pw[engine].launchPersistentContext(profile)
+      const back = reopened.pages()[0]
+      await back.goto(sessionURL)
+      await back.getByText('Looking at survive the disconnect', { exact: true }).waitFor()
+      ok('the first prompt was delivered once', await back.locator('[data-shape="user_message"]').count() === 1 && await back.getByText('Looking at survive the disconnect', { exact: true }).count() === 1)
+      const entries = git('worktree', 'list', '--porcelain').toString()
+      ok('exactly one new worktree and branch', entries.split('worktree ').length === 3 && entries.includes('branch refs/heads/feature/slow'))
+      await reopened.close()
+      console.log('  rejoined after ' + Math.round((Date.now() - started)/1000) + 's')
+      await browser.close()
+      continue
+    }
     // Older history is read from where the unbroken run of items ends, not from a stray item a
     // live update brought in, and a page that arrives after a fresh snapshot is dropped.
     {
@@ -953,7 +1047,7 @@ for (const engine of engines) {
     ok('no page errors', real.length === 0, real.join(' | '))
   } catch (e) {
     ok('suite completed', false, e.message.split('\n')[0] + (errors.length ? ' | page: ' + errors.join(' | ') : ''))
-    await shot('failure')
+    if (!page.isClosed()) await shot('failure')
   }
   await browser.close()
 }

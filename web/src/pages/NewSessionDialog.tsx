@@ -455,7 +455,8 @@ export function NewSessionDialog({
     setError(null);
     setFetchError(null);
     try {
-      if (worktreeOn) {
+      const background = worktreeOn && !!info?.host.capabilities?.includes("session.worktreeDraft");
+      if (worktreeOn && !background) {
         const made = await conn.call<{ success: boolean; error?: string; fetchFailed?: boolean }>(
           "git.worktreeCreate",
           {
@@ -483,12 +484,13 @@ export function NewSessionDialog({
       const args = {
         sessionId,
         harness: harness.id,
-        cwd,
+        cwd: background ? folder : cwd,
+        worktree: background ? { branch, from: sourceBranch, background: true } : undefined,
         mode: mode?.mode ?? "full-access",
         plan: !!mode?.plan,
         title: name.trim() || undefined,
         model: model.trim() || undefined,
-        git: worktreeOn
+        git: worktreeOn && !background
           ? { repo: repoHere!.root, branch, worktree: cwd }
           : undefined,
         prompt: first || undefined,

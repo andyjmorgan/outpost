@@ -4,6 +4,7 @@ import { HarnessIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { absoluteTime, cn, relativeTime } from '../lib'
 import type { Session } from '../outpost/sessions'
+import { setupLabels } from './WorktreePreparation'
 import { SESSION_STATUS } from '../pages/SessionPage'
 
 const TEXT_TONE: Record<Tone, string> = {
@@ -28,8 +29,13 @@ const short = (ago: string) =>
 const ASKS: Record<string, string> = { question: 'Question', elicitation: 'Question', plan: 'Plan to review' }
 
 /** What the agent is doing, in a word or two: busy, at rest, or held up and on what. */
-export function sessionState(s: Session): { tone: Tone; label: string; live: boolean } {
+export function sessionState(s: Session, stale = false): { tone: Tone; label: string; live: boolean } {
   if (s.archivedAt) return { tone: 'muted', label: 'Complete', live: false }
+  const p = s.preparation
+  if (p) {
+    const pct = p.total && !['failed', 'cancelled', 'cancelling'].includes(p.phase) ? ' ' + Math.floor(100 * (p.done ?? 0) / p.total) + '%' : ''
+    return { label: setupLabels[p.phase] + pct, tone: stale ? 'muted' : p.phase === 'failed' ? 'danger' : p.phase === 'cancelled' ? 'muted' : 'info', live: !stale && s.status === 'starting' }
+  }
   switch (s.status) {
     case 'waiting':
       return { tone: 'warning', label: ASKS[s.pendingRequest?.kind ?? ''] ?? 'Approval', live: false }
@@ -54,6 +60,7 @@ export function SessionRow({
   title,
   machine,
   folder,
+  stale,
   onOpen,
   onArchive,
 }: {
@@ -62,14 +69,16 @@ export function SessionRow({
   title: string
   machine?: string
   folder: string
+  stale?: boolean
   onOpen: () => void
   /** Marks the session complete, or reopens a completed one. Left out, the row has no such button. */
   onArchive?: () => void
 }) {
-  const st = sessionState(s)
+  const st = sessionState(s, stale)
+  const detail = [stale ? 'Reconnecting…' : machine, s.preparation?.branch || folder].filter(Boolean).join(' · ')
   const quiet = s.status === 'idle'
   const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
-  const archive = onArchive && (
+  const archive = onArchive && !stale && !(s.preparation && s.status === 'starting') && (
     <button
       type="button"
       aria-label={s.archivedAt ? 'Reopen' : 'Mark complete'}
@@ -97,8 +106,8 @@ export function SessionRow({
               </span>
             </span>
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs leading-4 text-muted-foreground">{[machine, folder].filter(Boolean).join(' · ')}</span>
-              <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{short(relativeTime(s.updatedAt))}</span>
+              <span className="truncate text-xs leading-4 text-muted-foreground">{detail}</span>
+              <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{stale && 'Last report '}{short(relativeTime(s.preparation?.reportedAt ?? s.updatedAt))}</span>
             </span>
           </span>
         </button>
@@ -108,7 +117,7 @@ export function SessionRow({
         <ListRow cols={cols} onClick={onOpen}>
           <div className="flex min-w-0 items-center gap-3">
             <HarnessIcon harness={s.harness} dim={quiet} working={st.live} count={tasks} />
-            <Primary title={title} subtitle={machine ?? (s.git?.branch || undefined)} />
+            <Primary title={title} subtitle={s.preparation ? detail : machine ?? (s.git?.branch || undefined)} />
           </div>
           <Cell label="Where">
             <span className="block truncate font-mono text-xs text-muted-foreground" title={folder}>
@@ -123,7 +132,7 @@ export function SessionRow({
           <Cell label="Last active">
             <span className="flex items-center justify-between gap-2">
               <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(s.updatedAt)}>
-                {relativeTime(s.updatedAt)}
+                {stale && 'Last report '}{relativeTime(s.preparation?.reportedAt ?? s.updatedAt)}
               </span>
               {archive}
             </span>

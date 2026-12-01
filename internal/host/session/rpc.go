@@ -47,6 +47,14 @@ type subscription struct {
 // Register adds the client API to a router.
 func (s *Service) Register(r *rpc.Router) {
 	subs := &subscriptions{subs: map[string]subscription{}}
+	if s.Prepare != nil {
+		r.Handle("session.worktreeDraft", rpc.Typed(func(c *rpc.Call, p *struct {
+			SessionID string `json:"sessionId"`
+		}) (any, error) {
+			d, err := s.setupDraft(c.Ctx, p.SessionID)
+			return d, wireErr(err)
+		}), false)
+	}
 
 	// follow sends a subscriber's events to the client until either side is done.
 	follow := func(c *rpc.Call, id, method string, sub *Subscriber) {
@@ -206,11 +214,15 @@ func (s *Service) Close() error {
 	s.mu.Unlock()
 	for _, l := range lives {
 		l.mu.Lock()
+		if l.cancelSetup != nil {
+			l.cancelSetup()
+		}
 		if l.rt != nil {
 			_ = l.rt.Close()
 			l.rt = nil
 		}
 		l.mu.Unlock()
 	}
+	s.setupWorkers.Wait()
 	return s.store.Close()
 }

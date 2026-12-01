@@ -94,7 +94,12 @@ func (s *Service) fetchPublished(ctx context.Context, repo, requested string, al
 	// credentials work here. No transport helper or repository-local program is needed.
 	env := []string{"GIT_ALLOW_PROTOCOL=" + protocols, "GIT_ASKPASS=" + os.DevNull, "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never"}
 	config := []string{"remote.outpost-source.url=" + address}
-	rc, _, msg, err := s.runGit(ctx, tmp, Timeout, config, env, "fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "outpost-source", up.ref+":refs/outpost/published")
+	args := []string{"fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance"}
+	if s.job != nil {
+		args = append(args, "--progress")
+	}
+	args = append(args, "outpost-source", up.ref+":refs/outpost/published")
+	rc, _, msg, err := s.runGit(ctx, tmp, Timeout, config, env, args...)
 	if err != nil {
 		return "", err
 	}
@@ -115,6 +120,11 @@ func (s *Service) fetchPublished(ctx context.Context, repo, requested string, al
 	}
 	// Explicit empty refmap, no destination ref and no FETCH_HEAD: this copies objects without
 	// updating even a remote-tracking ref in the working repository.
+	if s.job != nil {
+		if err := s.job.phase("import", strings.TrimSpace(out)); err != nil {
+			return "", err
+		}
+	}
 	rc, _, _, err = s.runGit(ctx, repo, Timeout, []string{"credential.helper=", "fetch.writeCommitGraph=false"}, fileOnly,
 		"fetch", "--no-tags", "--no-prune", "--no-write-fetch-head", "--refmap=", "--no-recurse-submodules", "--no-auto-maintenance", "--", tmp, "refs/outpost/published")
 	if err != nil || rc != 0 {

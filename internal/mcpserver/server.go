@@ -581,6 +581,7 @@ type SessionsInput struct {
 
 // Session is one row of sessions_list.
 type Session struct {
+	SetupPhase  string     `json:"setupPhase,omitempty" jsonschema:"worktree preparation stage while a setup or draft exists"`
 	Machine     string     `json:"machine"`
 	MachineID   string     `json:"machineId"`
 	ID          string     `json:"id"`
@@ -607,6 +608,11 @@ type Sessions struct {
 
 // hostSession is the part of the host's session row this tool reads (docs/contract.md, section 3).
 type hostSession struct {
+	Preparation *struct {
+		Phase  string
+		Branch string
+		Error  string
+	} `json:"preparation"`
 	ID      string  `json:"id"`
 	Harness string  `json:"harness"`
 	Title   *string `json:"title"`
@@ -754,6 +760,9 @@ func sessionRow(h relayHost, hs hostSession) Session {
 	}
 	if hs.Git != nil && hs.Git.Branch != nil {
 		row.Branch = *hs.Git.Branch
+	}
+	if hs.Preparation != nil {
+		row.SetupPhase, row.Branch, row.LastError = hs.Preparation.Phase, hs.Preparation.Branch, hs.Preparation.Error
 	}
 	if hs.Model != nil {
 		row.Model = *hs.Model
@@ -1118,7 +1127,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 		args["effort"] = in.Effort
 	}
 	if in.Branch = strings.TrimSpace(in.Branch); in.Branch != "" {
-		args["worktree"] = map[string]string{"branch": in.Branch, "from": strings.TrimSpace(in.From)}
+		args["worktree"] = map[string]any{"branch": in.Branch, "from": strings.TrimSpace(in.From), "background": true}
 	}
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
 	if err := c.Call(ctx, "command", cmd, nil); err != nil {

@@ -73,6 +73,27 @@ const (
 )
 
 func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []Effect) error {
+	if p := sess.Preparation; p != nil {
+		if p.stopped() {
+			return nil
+		}
+		var cleanupErr error
+		if s.DiscardPreparation != nil {
+			cleanupErr = s.DiscardPreparation(ctx, sess.Cwd, p.Branch, p.Key)
+		}
+		if cleanupErr != nil {
+			p.Phase, p.Error, sess.Status = "failed", "Setup stopped. "+cleanupErr.Error(), StatusFailed
+		} else if p.Phase == "cancelling" {
+			p.Phase = "cancelled"
+			sess.Status = StatusIdle
+		} else {
+			p.Phase = "failed"
+			p.Error = "The host restarted during setup. Your draft is saved."
+			sess.Status = StatusFailed
+		}
+		_, err := s.commit(ctx, Write{Changes: []any{touch(sess)}})
+		return err
+	}
 	l := s.session(sess.ID)
 	l.mu.Lock()
 	defer l.mu.Unlock()

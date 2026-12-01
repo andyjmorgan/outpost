@@ -16,6 +16,7 @@ import (
 type Store struct{ db *sql.DB }
 
 const schemaSQL = `
+CREATE TABLE IF NOT EXISTS worktree_drafts (session_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS turns_session ON turns (session_id, ordinal);
@@ -92,7 +93,9 @@ type Finished struct {
 // and requests written without an event each: history copied into a session nobody is following
 // yet, which a client reads as a snapshot.
 type Write struct {
-	Receipt *Receipt
+	Draft      *worktreeDraft
+	ClearDraft string
+	Receipt    *Receipt
 	// Creates names sessions this write makes. Each must not exist yet, checked in the same
 	// transaction, so two commands that make the same id never mix two conversations under it:
 	// the second gets ErrSessionExists.
@@ -146,6 +149,16 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		}
 		if n > 0 {
 			return nil, ErrSessionExists
+		}
+	}
+	if w.Draft != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO worktree_drafts(session_id,payload) VALUES(?,?)", w.Draft.SessionID, string(body(w.Draft))); err != nil {
+			return nil, err
+		}
+	}
+	if w.ClearDraft != "" {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM worktree_drafts WHERE session_id=?", w.ClearDraft); err != nil {
+			return nil, err
 		}
 	}
 	for _, c := range w.Copies {
@@ -219,7 +232,7 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 	case Removed:
 		typ, sessionID = EventSessionRemoved, v.SessionID
 		payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
-		for _, table := range []string{"turns", "items", "requests", "outbox"} {
+		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}

@@ -36,7 +36,10 @@ type Service struct {
 	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
 	// from, and returns the repository's main folder and the worktree's. Nil where the machine
 	// cannot: starting a session on a branch of its own is then refused.
-	Worktree func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
+	Worktree           func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
+	Prepare            prepareWorktree
+	DiscardPreparation func(context.Context, string, string, string) error
+	setupWorkers       sync.WaitGroup
 
 	// lane serialises commit-then-publish, so subscribers see events in commit order.
 	lane sync.Mutex
@@ -57,15 +60,16 @@ type Service struct {
 
 // live is what the service holds in memory for one session.
 type live struct {
-	mu      sync.Mutex // one decision at a time per session
-	rt      Runtime
-	loaded  bool
-	turnOrd int
-	itemOrd int
-	keys    map[string]string // harness item key -> item id
-	effort  string            // the reasoning effort the open runtime was started with
-	effects *queue            // carried out one at a time, in order
-	ended   int               // turn ends seen from rt (TurnInput.TurnsEnded)
+	cancelSetup context.CancelFunc
+	mu          sync.Mutex // one decision at a time per session
+	rt          Runtime
+	loaded      bool
+	turnOrd     int
+	itemOrd     int
+	keys        map[string]string // harness item key -> item id
+	effort      string            // the reasoning effort the open runtime was started with
+	effects     *queue            // carried out one at a time, in order
+	ended       int               // turn ends seen from rt (TurnInput.TurnsEnded)
 }
 
 // queue carries out one session's effects one at a time, in order. Adding to it never blocks:
@@ -258,6 +262,19 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		return 0, err
 	}
 	w := Write{Receipt: &Receipt{CommandID: cmd.ID, SessionID: sess.ID, Op: cmd.Op}}
+	if sess.Preparation != nil {
+		switch cmd.Op {
+		case "worktree.cancel", "worktree.retry":
+			return s.setupCommand(ctx, l, sess, cmd, may, w)
+		case "session.delete", "session.archive":
+			if !sess.Preparation.stopped() {
+				return 0, errf("conflict", "cancel worktree setup first")
+			}
+		case "session.rename":
+		default:
+			return 0, errf("conflict", "finish worktree setup first")
+		}
+	}
 	var after []func()
 	switch cmd.Op {
 	case "turn.send":
@@ -426,11 +443,12 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 		MessageID string   `json:"messageId"`
 		Images    []string `json:"images"`
 		// Worktree asks the machine to make the session a worktree on a new branch of the
-		// repository cwd is in, and to start it there. A browser makes its own first and passes
-		// git; a client that cannot reach git asks for it here.
+		// repository cwd is in, and to start it there. Background returns once the host
+		// has saved the draft and accepted the work.
 		Worktree *struct {
-			Branch string `json:"branch"`
-			From   string `json:"from"`
+			Branch     string `json:"branch"`
+			From       string `json:"from"`
+			Background bool   `json:"background"`
 		} `json:"worktree"`
 	}
 	if err := json.Unmarshal(cmd.Args, &a); err != nil {
@@ -467,7 +485,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	} else if existing != nil {
 		return 0, errf("conflict", "that session already exists")
 	}
-	if a.Worktree != nil {
+	if a.Worktree != nil && !a.Worktree.Background {
 		branch := strings.TrimSpace(a.Worktree.Branch)
 		if branch == "" {
 			return 0, errf("invalid", "a worktree needs a name for its branch")
@@ -492,6 +510,17 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 		sess.Title = nil
 	}
 	w := Write{Receipt: &Receipt{CommandID: cmd.ID, SessionID: sess.ID, Op: cmd.Op}, Creates: []string{sess.ID}, Changes: []any{sess}}
+	if a.Worktree != nil && a.Worktree.Background {
+		if s.Prepare == nil {
+			return 0, errf("unavailable", "this machine cannot prepare worktrees in the background")
+		}
+		if strings.TrimSpace(a.Worktree.Branch) == "" {
+			return 0, errf("invalid", "a worktree needs a branch name")
+		}
+		sess.Preparation = &Preparation{Key: newID("prep"), Branch: strings.TrimSpace(a.Worktree.Branch), From: strings.TrimSpace(a.Worktree.From)}
+		w.Draft = &worktreeDraft{SessionID: sess.ID, Text: a.Prompt, Images: a.Images, MessageID: pick(a.MessageID, newID("itm"))}
+		return s.beginSetup(ctx, l, sess, w)
+	}
 	var after []func()
 	if strings.TrimSpace(a.Prompt) != "" || len(a.Images) > 0 {
 		var err error

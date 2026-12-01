@@ -117,10 +117,11 @@ type BackgroundTask struct {
 
 // Session is one conversation with a harness, in one folder on this machine.
 type Session struct {
-	ID       string  `json:"id"`
-	Harness  string  `json:"harness"`
-	NativeID *string `json:"nativeId"`
-	Title    *string `json:"title"`
+	Preparation *Preparation `json:"preparation,omitempty"`
+	ID          string       `json:"id"`
+	Harness     string       `json:"harness"`
+	NativeID    *string      `json:"nativeId"`
+	Title       *string      `json:"title"`
 	// TitleBy says where the title came from: "prompt" (the first thing asked), "harness" (the
 	// agent named the conversation) or "user" (renamed by hand, which nothing overrides).
 	TitleBy         string           `json:"titleBy,omitempty"`

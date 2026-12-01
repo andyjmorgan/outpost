@@ -9,6 +9,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Delete',
+  cancelLabel = 'Cancel',
   busy = false,
   error,
   onCancel,
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   open: boolean
   title: string
   description?: ReactNode
+  cancelLabel?: string
   confirmLabel?: string
   busy?: boolean
   error?: string
@@ -39,7 +41,7 @@ export function ConfirmDialog({
           </DialogBody>
         )}
         <DialogFooter>
-          <Button variant="outline" autoFocus disabled={busy} onClick={onCancel}>Cancel</Button>
+          <Button variant="outline" autoFocus disabled={busy} onClick={onCancel}>{cancelLabel}</Button>
           <Button variant="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</Button>
         </DialogFooter>
       </DialogContent>
