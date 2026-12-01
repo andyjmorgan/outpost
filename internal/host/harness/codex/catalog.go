@@ -33,7 +33,11 @@ func (c *Catalog) open() (*runtime, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return c.Adapter.start(dir, session.Session{Cwd: dir})
+	rt, err := c.Adapter.start(dir, session.Session{Cwd: dir})
+	if err == nil {
+		rt.out.Stop() // a probe's events have no reader; they must not queue up waiting for one
+	}
+	return rt, err
 }
 
 func (c *Catalog) Models(ctx context.Context) ([]catalog.Model, error) {

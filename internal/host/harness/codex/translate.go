@@ -7,7 +7,10 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -23,24 +26,45 @@ type Translator struct {
 	threadID string
 	turnID   string
 	inTurn   bool
+	// A turn this client asked for: turn/start answers with its id before turn/started arrives,
+	// and a stop or a steer in between needs that id.
+	announced string
+	lastEnded string
+	starting  int // turn/start calls not yet answered
+	// adrift: a sub-agent went on working after the turn that started it ended, and what it did
+	// was reported with no turn of this thread's open. The session service holds that work in a
+	// turn of its own, which ends when the sub-agent's turn does.
+	adrift   bool
 	text     map[string]*strings.Builder // streamed text per item (message, reasoning, command output)
 	changes  map[string][]string         // the paths of a file change, by item id
 	requests map[string]*pending
 	agents   map[string]*agent // sub-agents, by the thread each one runs in
-	usage    *session.Usage
-	failure  *session.Failure
-	strays   []session.AdapterEvent
-	unknowns map[string]int
+	// The app-server reports the thread's running total of tokens. A turn's usage is the
+	// difference from the total when it started; base is that starting total.
+	total, base *tokens
+	usage       *session.Usage
+	failure     *session.Failure
+	limits      json.RawMessage // the account's last reported limits, for when a quota runs out
+	strays      []session.AdapterEvent
+	unknowns    map[string]int
 }
 
 // agent is a sub-agent: a thread of its own on the same app-server, drawn as one card in the
 // conversation that started it, with what it does nested inside.
 type agent struct {
 	key, title, model, prompt, result, status string
+	// background: the turn that started it has ended while it still works. The session service
+	// leaves such a card running when it settles that turn; the sub-agent's own turn ending is
+	// what finishes it.
+	background bool
 }
 
 func (a *agent) event() session.AdapterEvent {
-	body, _ := json.Marshal(map[string]any{"title": a.title, "agentType": a.model, "prompt": a.prompt, "result": a.result, "childSessionId": strings.TrimPrefix(a.key, "agent:")})
+	b := map[string]any{"title": a.title, "agentType": a.model, "prompt": a.prompt, "result": a.result, "childSessionId": strings.TrimPrefix(a.key, "agent:")}
+	if a.background {
+		b["background"] = true
+	}
+	body, _ := json.Marshal(b)
 	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: a.key, Type: "subagent", Status: a.status, Body: body}}
 }
 
@@ -57,8 +81,12 @@ type pending struct {
 	id        json.RawMessage // the JSON-RPC id, echoed in the reply
 	method    string
 	questions []session.Question
-	always    json.RawMessage // the "always allow" decision the app-server offered, if any
+	// decisions maps each option offered to exactly what is sent for it. Nil means the
+	// app-server did not list its decisions and the four plain ones are taken as named.
+	decisions map[string]json.RawMessage
 	grant     json.RawMessage // the permissions asked for, granted as asked on accept
+	form      *form           // an MCP form, when its schema could be put as questions
+	unmapped  bool            // an MCP form whose schema could not be: it can only be refused
 }
 
 func NewTranslator() *Translator {
@@ -104,13 +132,31 @@ func (t *Translator) unknown(where string, raw []byte) {
 // ThreadID is the native id of the conversation.
 func (t *Translator) ThreadID() string { return t.threadID }
 
-// TurnID is the turn in progress, or "".
+// TurnID is the turn in progress, or "". A turn this client started counts from the moment
+// turn/start answered with its id, before turn/started arrives.
 func (t *Translator) TurnID() string {
-	if !t.inTurn {
-		return ""
+	if t.inTurn {
+		return t.turnID
 	}
-	return t.turnID
+	return t.announced
 }
+
+// BeginStart notes that a turn/start is on its way; Started takes its answer.
+func (t *Translator) BeginStart() { t.starting++ }
+
+// Started takes the id turn/start answered with ("" when it failed).
+func (t *Translator) Started(id string) {
+	if t.starting > 0 {
+		t.starting--
+	}
+	if id == "" || id == t.lastEnded || (t.inTurn && t.turnID == id) {
+		return // already over, or already known from turn/started
+	}
+	t.announced = id
+}
+
+// Starting reports whether a turn/start has not been answered yet.
+func (t *Translator) Starting() bool { return t.starting > 0 }
 
 func (t *Translator) SetThread(id string) { t.threadID = id }
 
@@ -146,16 +192,18 @@ var quiet = map[string]bool{
 
 // Frame handles one line from the app-server.
 func (t *Translator) Frame(raw []byte) (res Result) {
+	// Whatever was not understood goes out with this frame's events, so it is never held back
+	// waiting for a frame that may not come (the last line before the process ends).
+	defer func() {
+		res.Events = append(res.Events, t.strays...)
+		t.strays = nil
+	}()
 	var f frame
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.unknown("not json", raw)
 		return
 	}
 	emit := func(e session.AdapterEvent) { res.Events = append(res.Events, e) }
-	defer func() {
-		res.Events = append(res.Events, t.strays...)
-		t.strays = nil
-	}()
 	hasID := len(f.ID) > 0 && string(f.ID) != "null"
 	switch {
 	case f.Method == "" && hasID:
@@ -223,13 +271,21 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			ag.status = session.ItemRunning
 			return []session.AdapterEvent{ag.event()}
 		case "turn/completed":
-			ag.status = session.ItemCompleted
+			ag.status, ag.background = session.ItemCompleted, false
 			if p.Turn != nil && p.Turn.Status == "interrupted" {
 				ag.status = session.ItemInterrupted
 			} else if p.Turn != nil && p.Turn.Status == "failed" {
 				ag.status = session.ItemFailed
 			}
-			return []session.AdapterEvent{ag.event()}
+			out := []session.AdapterEvent{ag.event()}
+			if t.adrift && !t.inTurn && t.starting == 0 && !t.agentsWorking() {
+				// The last of the work reported after this thread's turn ended is done, so the
+				// turn the service holds it in ends too. Never while a turn of this thread is
+				// running or being started: a sub-agent's turn does not end its parent's.
+				t.adrift = false
+				out = append(out, session.AdapterEvent{Kind: session.EventTurnEnded, Status: session.TurnCompleted})
+			}
+			return out
 		case "item/started", "item/completed":
 			// What it is told (at the start, and whenever it is spoken to again) is part of its
 			// conversation, so it is drawn there.
@@ -245,6 +301,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 				if f.Method != "item/completed" {
 					return nil
 				}
+				defer func() { out = t.adriftIf(out) }()
 				var text []string
 				for _, c := range told.Content {
 					if c.Type == "text" && c.Text != "" {
@@ -267,23 +324,32 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			ev, ok = t.streamed(p.ItemID, "reasoning", p.Delta), true
 		case "item/commandExecution/outputDelta":
 			t.builder(p.ItemID).WriteString(p.Delta)
+		case "thread/tokenUsage/updated", "error", "turn/plan/updated", "thread/name/updated", "model/rerouted", "thread/compacted":
+			// The sub-agent's own totals, retries, plan and name: its card does not show them.
+		default:
+			t.unmapped(f.Method, raw)
 		}
 		if !ok || ev.Item == nil || ev.Item.Type == "subagent" {
-			return nil
+			return t.adriftIf(nil)
 		}
 		ev.Item.ParentKey = ag.key
-		return []session.AdapterEvent{ev}
+		return t.adriftIf([]session.AdapterEvent{ev})
 	}
 	switch f.Method {
 	case "turn/started":
 		if p.Turn != nil {
 			t.turnID = p.Turn.ID
 		}
-		t.inTurn, t.failure, t.usage = true, nil, nil
+		t.inTurn, t.failure, t.usage, t.announced, t.adrift = true, nil, nil, "", false
+		t.base = t.total
 		return []session.AdapterEvent{{Kind: session.EventTurnStarted, NativeTurnID: t.turnID}}
 	case "turn/completed":
 		if p.Turn == nil {
 			return nil
+		}
+		t.lastEnded = p.Turn.ID
+		if t.announced == p.Turn.ID {
+			t.announced = ""
 		}
 		status := map[string]string{"completed": session.TurnCompleted, "interrupted": session.TurnInterrupted, "failed": session.TurnFailed}[p.Turn.Status]
 		if status == "" {
@@ -291,7 +357,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		}
 		failure := t.failure
 		if p.Turn.Error != nil {
-			failure = p.Turn.Error.failure()
+			failure = p.Turn.Error.failure(t.limits)
 		}
 		if status != session.TurnFailed {
 			failure = nil
@@ -299,10 +365,19 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			failure = &session.Failure{Class: "unknown", Message: "Codex did not say why the turn failed."}
 		}
 		t.inTurn = false
-		return []session.AdapterEvent{{Kind: session.EventTurnEnded, Status: status, Failure: failure, Usage: t.usage}}
+		// A sub-agent still at work outlives this turn: its card says so, so that settling the
+		// turn does not mark it finished.
+		var out []session.AdapterEvent
+		for _, ag := range t.agents {
+			if ag.status == session.ItemRunning && !ag.background {
+				ag.background = true
+				out = append(out, ag.event())
+			}
+		}
+		return append(out, session.AdapterEvent{Kind: session.EventTurnEnded, Status: status, Failure: failure, Usage: t.usage})
 	case "error":
 		if p.Error != nil && !p.WillRetry {
-			t.failure = p.Error.failure()
+			t.failure = p.Error.failure(t.limits)
 		}
 	case "item/started", "item/completed":
 		if ev, ok := t.item(p.Item, f.Method == "item/completed"); ok {
@@ -333,7 +408,17 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "plan:" + p.TurnID, Type: "plan", Status: status, Body: body}}}
 	case "thread/tokenUsage/updated":
 		if u := p.TokenUsage; u != nil {
-			t.usage = &session.Usage{Input: u.Total.Input, Output: u.Total.Output, CacheRead: u.Total.Cached, CacheWrite: u.Total.CacheWrite, Reasoning: u.Total.Reasoning}
+			if t.base == nil || u.Total.Total < t.base.Total {
+				// The first report since this process opened the thread (a resumed or forked
+				// thread's total already holds its earlier turns), or a total that went back:
+				// what came before this one model call is the starting point.
+				b := u.Total.minus(u.Last)
+				t.base = &b
+			}
+			total := u.Total
+			t.total = &total
+			d := total.minus(*t.base)
+			t.usage = &session.Usage{Input: d.Input, Output: d.Output, CacheRead: d.Cached, CacheWrite: d.CacheWrite, Reasoning: d.Reasoning}
 			if u.Window != nil && *u.Window > 0 {
 				return []session.AdapterEvent{{Kind: session.EventMeta, ContextUsage: &session.ContextUsage{Used: u.Last.Total, Window: *u.Window}}}
 			}
@@ -357,18 +442,45 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			return []session.AdapterEvent{{Kind: session.EventRequestClosed, RequestKey: key, Outcome: "resolved"}}
 		}
 	case "account/rateLimits/updated":
-		if t.OnRateLimits != nil && len(p.RateLimits) > 0 {
-			t.OnRateLimits(p.RateLimits)
+		if len(p.RateLimits) > 0 {
+			t.limits = append(json.RawMessage(nil), p.RateLimits...)
+			if t.OnRateLimits != nil {
+				t.OnRateLimits(p.RateLimits)
+			}
 		}
 	case "thread/closed", "thread/archived", "thread/deleted", "thread/unarchived", "thread/reverted":
 		// The conversation changed under us from another client; nothing to draw.
 	default:
-		if !quiet[f.Method] && !strings.HasPrefix(f.Method, "thread/realtime/") && !strings.HasPrefix(f.Method, "windows") &&
-			!strings.HasPrefix(f.Method, "fuzzyFileSearch/") && !strings.HasPrefix(f.Method, "externalAgentConfig/") && !strings.HasPrefix(f.Method, "thread/search/") {
-			t.unknown("notification "+f.Method, raw)
-		}
+		t.unmapped(f.Method, raw)
 	}
 	return nil
+}
+
+// unmapped reports a notification this code has no mapping for, unless it is one known to say
+// nothing a session shows.
+func (t *Translator) unmapped(method string, raw []byte) {
+	if !quiet[method] && !strings.HasPrefix(method, "thread/realtime/") && !strings.HasPrefix(method, "windows") &&
+		!strings.HasPrefix(method, "fuzzyFileSearch/") && !strings.HasPrefix(method, "externalAgentConfig/") && !strings.HasPrefix(method, "thread/search/") {
+		t.unknown("notification "+method, raw)
+	}
+}
+
+func (t *Translator) agentsWorking() bool {
+	for _, ag := range t.agents {
+		if ag.status == session.ItemRunning {
+			return true
+		}
+	}
+	return false
+}
+
+// adriftIf notes that a sub-agent's work is being reported while this thread has no turn open
+// or being started, so the service will hold it in a turn of its own (see adrift).
+func (t *Translator) adriftIf(out []session.AdapterEvent) []session.AdapterEvent {
+	if len(out) > 0 && !t.inTurn && t.starting == 0 && t.announced == "" {
+		t.adrift = true
+	}
+	return out
 }
 
 type tokens struct {
@@ -380,13 +492,19 @@ type tokens struct {
 	Reasoning  int64 `json:"reasoningOutputTokens"`
 }
 
+func (a tokens) minus(b tokens) tokens {
+	sub := func(x, y int64) int64 { return max(x-y, 0) }
+	return tokens{Total: sub(a.Total, b.Total), Input: sub(a.Input, b.Input), Cached: sub(a.Cached, b.Cached),
+		CacheWrite: sub(a.CacheWrite, b.CacheWrite), Output: sub(a.Output, b.Output), Reasoning: sub(a.Reasoning, b.Reasoning)}
+}
+
 type turnError struct {
 	Message string          `json:"message"`
 	Info    json.RawMessage `json:"codexErrorInfo"`
 	Details string          `json:"additionalDetails"`
 }
 
-func (e *turnError) failure() *session.Failure {
+func (e *turnError) failure(limits json.RawMessage) *session.Failure {
 	info := strings.Trim(string(e.Info), `"`)
 	class := "provider"
 	switch {
@@ -401,7 +519,83 @@ func (e *turnError) failure() *session.Failure {
 	if e.Details != "" && !strings.Contains(msg, e.Details) {
 		msg = strings.TrimSpace(msg + "\n" + e.Details)
 	}
-	return &session.Failure{Class: class, Message: msg}
+	f := &session.Failure{Class: class, Message: msg}
+	if class == "usage_limit" {
+		if at, ok := retryAt(msg, time.Now()); ok {
+			f.ResetAt = &at
+		} else if at, ok := exhaustedUntil(limits); ok {
+			f.ResetAt = &at
+		}
+	}
+	return f
+}
+
+var (
+	retryAtRE = regexp.MustCompile(`(?i)try again at\s+(.+?)\.?\s*$`)
+	retryInRE = regexp.MustCompile(`(?i)try again in\s+((?:\d+(?:\.\d+)?\s*[a-z]+[\s,]*(?:and\s+)?)+)`)
+	partRE    = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*([a-z]+)`)
+	ordinalRE = regexp.MustCompile(`(\d)(st|nd|rd|th)\b`)
+)
+
+// retryAt reads when a quota frees up from Codex's message for it: "… or try again at 3:04 PM."
+// (today, or tomorrow if that has passed), "… try again at Dec 3rd, 2026 4:05 PM.", or "try
+// again in 2 hours 5 minutes". Codex writes the time in this machine's own zone.
+func retryAt(msg string, now time.Time) (time.Time, bool) {
+	if m := retryAtRE.FindStringSubmatch(msg); m != nil {
+		when := strings.TrimSpace(ordinalRE.ReplaceAllString(strings.Replace(m[1], " at ", " ", 1), "$1"))
+		for _, layout := range []string{"Jan 2, 2006 3:04 PM", "Jan 2 2006 3:04 PM", "Jan 2, 3:04 PM", "Jan 2 3:04 PM"} {
+			if at, err := time.ParseInLocation(layout, when, now.Location()); err == nil {
+				if at.Year() == 0 {
+					at = at.AddDate(now.Year(), 0, 0)
+				}
+				return at, true
+			}
+		}
+		if at, err := time.ParseInLocation("3:04 PM", when, now.Location()); err == nil {
+			at = time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, now.Location())
+			if at.Before(now) {
+				at = at.AddDate(0, 0, 1)
+			}
+			return at, true
+		}
+	}
+	if m := retryInRE.FindStringSubmatch(msg); m != nil {
+		var d time.Duration
+		for _, part := range partRE.FindAllStringSubmatch(m[1], -1) {
+			n, _ := strconv.ParseFloat(part[1], 64)
+			unit := map[string]time.Duration{"ms": time.Millisecond, "s": time.Second, "sec": time.Second, "second": time.Second, "seconds": time.Second,
+				"m": time.Minute, "min": time.Minute, "mins": time.Minute, "minute": time.Minute, "minutes": time.Minute,
+				"h": time.Hour, "hour": time.Hour, "hours": time.Hour, "d": 24 * time.Hour, "day": 24 * time.Hour, "days": 24 * time.Hour}[strings.ToLower(part[2])]
+			d += time.Duration(n * float64(unit))
+		}
+		if d > 0 {
+			return now.Add(d).Truncate(time.Second), true
+		}
+	}
+	return time.Time{}, false
+}
+
+// exhaustedUntil is when the account's used-up limit window resets, from its last reported
+// limits: the latest reset among the windows at 100%.
+func exhaustedUntil(limits json.RawMessage) (time.Time, bool) {
+	var l map[string]json.RawMessage
+	if json.Unmarshal(limits, &l) != nil {
+		return time.Time{}, false
+	}
+	var latest int64
+	for _, raw := range l {
+		var w struct {
+			Used     *float64 `json:"usedPercent"`
+			ResetsAt int64    `json:"resetsAt"`
+		}
+		if json.Unmarshal(raw, &w) == nil && w.Used != nil && *w.Used >= 100 && w.ResetsAt > latest {
+			latest = w.ResetsAt
+		}
+	}
+	if latest == 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(latest, 0).UTC(), true
 }
 
 func (t *Translator) builder(id string) *strings.Builder {
@@ -475,12 +669,12 @@ func itemStatus(native string, completed bool) string {
 // item maps a thread item to the contract's item for what it does.
 func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
 	var it struct {
-		Type    string   `json:"type"`
-		ID      string   `json:"id"`
-		Text    string   `json:"text"`
-		Summary []string `json:"summary"`
-		Content []string `json:"content"`
-		Status  string   `json:"status"`
+		Type    string          `json:"type"`
+		ID      string          `json:"id"`
+		Text    string          `json:"text"`
+		Summary json.RawMessage `json:"summary"`
+		Content json.RawMessage `json:"content"`
+		Status  string          `json:"status"`
 		// commandExecution
 		Command string `json:"command"`
 		Actions []struct {
@@ -522,7 +716,28 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		AgentPath     string  `json:"agentPath"`
 		Model         *string `json:"model"`
 	}
-	if json.Unmarshal(raw, &it) != nil || it.ID == "" && it.Type == "" {
+	if err := json.Unmarshal(raw, &it); err != nil {
+		// A field of a shape this code does not expect. The item is still shown, as a tool
+		// call by its own name, and reported.
+		var head struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		}
+		if json.Unmarshal(raw, &head) != nil || head.ID == "" {
+			t.unknown("undecodable item", raw)
+			return session.AdapterEvent{}, false
+		}
+		t.unknown("item "+head.Type, raw)
+		var whole any
+		_ = json.Unmarshal(raw, &whole)
+		b, _ := json.Marshal(map[string]any{"name": pick(head.Type, "item"), "server": nil, "input": whole, "output": "", "isError": false})
+		status := session.ItemRunning
+		if completed {
+			status = session.ItemCompleted
+		}
+		return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: head.ID, Type: "tool", Status: status, Body: b}}, true
+	}
+	if it.ID == "" && it.Type == "" {
 		return session.AdapterEvent{}, false
 	}
 	emit := func(typ, status string, body map[string]any) (session.AdapterEvent, bool) {
@@ -551,9 +766,9 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		}
 		return emit("assistant_message", done, map[string]any{"text": text, "streaming": !completed})
 	case "reasoning":
-		text := strings.TrimSpace(strings.Join(it.Summary, "\n\n"))
+		text := strings.TrimSpace(strings.Join(texts(it.Summary), "\n\n"))
 		if text == "" {
-			text = strings.TrimSpace(strings.Join(it.Content, "\n\n"))
+			text = strings.TrimSpace(strings.Join(texts(it.Content), "\n\n"))
 		}
 		if text == "" {
 			if b := t.text[it.ID]; b != nil {
@@ -696,6 +911,27 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 	return emit("tool", done, map[string]any{"name": it.Type, "server": nil, "input": whole, "output": "", "isError": false})
 }
 
+// texts reads a list that holds strings, or parts with a text field.
+func texts(raw json.RawMessage) []string {
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var out []string
+	for _, part := range list {
+		var s string
+		var p struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(part, &s) == nil {
+			out = append(out, s)
+		} else if json.Unmarshal(part, &p) == nil && p.Text != "" {
+			out = append(out, p.Text)
+		}
+	}
+	return out
+}
+
 // contentText joins the text parts of MCP-style content.
 func contentText(parts []json.RawMessage) string {
 	var out []string
@@ -753,33 +989,47 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 		if len(a.Network) > 0 && string(a.Network) != "null" {
 			open.Title = "Allow network access"
 		}
-		open.Options = []session.Option{{Decision: "accept", Label: "Allow"}}
 		if len(a.Available) == 0 {
-			open.Options = append(open.Options, session.Option{Decision: "accept_session", Label: "Allow for this session"})
-			open.Options = append(open.Options, deny...)
+			open.Options = append([]session.Option{{Decision: "accept", Label: "Allow"}, {Decision: "accept_session", Label: "Allow for this session"}}, deny...)
 			break
 		}
-		// The app-server says which answers it will take for this command.
-		has := map[string]bool{}
+		// The app-server says which answers it will take for this command, and those are the
+		// buttons: none is added, and each sends the decision its label names.
+		listed := map[string]json.RawMessage{}
 		for _, d := range a.Available {
 			var name string
 			if json.Unmarshal(d, &name) == nil {
-				has[name] = true
-			} else if strings.Contains(string(d), "acceptWithExecpolicyAmendment") {
-				p.always = append(json.RawMessage(nil), d...)
+				listed[name] = d
+				continue
+			}
+			var amend map[string]json.RawMessage
+			if json.Unmarshal(d, &amend) == nil {
+				for k := range amend {
+					listed[k] = d
+				}
 			}
 		}
-		switch {
-		case has["acceptForSession"]:
-			open.Options = append(open.Options, session.Option{Decision: "accept_session", Label: "Allow for this session"})
-		case p.always != nil:
-			open.Options = append(open.Options, session.Option{Decision: "accept_session", Label: "Always allow this command"})
+		p.decisions = map[string]json.RawMessage{}
+		offer := func(decision, label string, raw json.RawMessage) {
+			p.decisions[decision] = raw
+			open.Options = append(open.Options, session.Option{Decision: decision, Label: label})
 		}
-		if has["decline"] {
-			open.Options = append(open.Options, session.Option{Decision: "decline", Label: "Deny"})
+		if d, ok := listed["accept"]; ok {
+			offer("accept", "Allow", d)
 		}
-		if has["cancel"] || !has["decline"] {
-			open.Options = append(open.Options, session.Option{Decision: "cancel", Label: "Deny and stop"})
+		// The contract has one "for longer" answer. Allowing for this session is what it means;
+		// a rule kept beyond the session is offered under its own name only when that is all
+		// there is.
+		if d, ok := listed["acceptForSession"]; ok {
+			offer("accept_session", "Allow for this session", d)
+		} else if d, ok := listed["acceptWithExecpolicyAmendment"]; ok {
+			offer("accept_session", "Always allow this command", d)
+		}
+		if d, ok := listed["decline"]; ok {
+			offer("decline", "Deny", d)
+		}
+		if d, ok := listed["cancel"]; ok {
+			offer("cancel", "Deny and stop", d)
 		}
 	case "item/fileChange/requestApproval":
 		var a struct {
@@ -830,10 +1080,11 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 		open.Options = []session.Option{{Decision: "accept", Label: "Answer"}, {Decision: "decline", Label: "Skip"}}
 	case "mcpServer/elicitation/request":
 		var a struct {
-			Server  string `json:"serverName"`
-			Mode    string `json:"mode"`
-			Message string `json:"message"`
-			URL     string `json:"url"`
+			Server  string          `json:"serverName"`
+			Mode    string          `json:"mode"`
+			Message string          `json:"message"`
+			URL     string          `json:"url"`
+			Schema  json.RawMessage `json:"requestedSchema"`
 		}
 		_ = json.Unmarshal(f.Params, &a)
 		open.Kind, open.Title = "elicitation", pick(a.Server, "A tool server")+" needs something"
@@ -841,7 +1092,25 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 		if a.URL != "" {
 			detail["url"] = a.URL
 		}
-		open.Options = []session.Option{{Decision: "accept", Label: "Done"}, {Decision: "decline", Label: "Cancel"}}
+		if a.Mode == "url" || (a.Mode == "" && a.URL != "") {
+			open.Options = []session.Option{{Decision: "accept", Label: "Done"}, {Decision: "decline", Label: "Cancel"}}
+			break
+		}
+		// A form: its fields become questions, and the answers become what is sent back.
+		if fm, ok := parseForm(a.Schema); ok {
+			p.form, open.Questions, p.questions = fm, fm.questions, fm.questions
+			open.Options = []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}
+			break
+		}
+		// A form this client cannot draw. Accepting it would send the server nothing in place
+		// of what it asked for, so it can only be refused.
+		p.unmapped = true
+		if len(a.Schema) > 0 {
+			var schema any
+			_ = json.Unmarshal(a.Schema, &schema)
+			detail["schema"] = schema
+		}
+		open.Options = []session.Option{{Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}
 	case "item/permissions/requestApproval":
 		var a struct {
 			Reason      string          `json:"reason"`
@@ -877,9 +1146,16 @@ func (t *Translator) Answer(key string, a session.Answer) (any, bool) {
 	var result any
 	switch p.method {
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-		var decision any = map[string]string{"accept": "accept", "accept_session": "acceptForSession", "decline": "decline", "cancel": "cancel"}[a.Decision]
-		if a.Decision == "accept_session" && p.always != nil {
-			decision = p.always
+		plain := map[string]string{"accept": "accept", "accept_session": "acceptForSession", "decline": "decline", "cancel": "cancel"}
+		var decision any = plain[a.Decision]
+		if p.decisions != nil {
+			if d, ok := p.decisions[a.Decision]; ok {
+				decision = d // exactly what the app-server listed for this button
+			} else if a.Decision != "decline" && a.Decision != "cancel" {
+				// Not offered: nothing is ever allowed that the app-server did not list. A
+				// refusal is always taken (Codex accepts decline even when it lists only cancel).
+				decision = "decline"
+			}
 		}
 		if decision == "" || decision == nil {
 			decision = "decline"
@@ -896,8 +1172,15 @@ func (t *Translator) Answer(key string, a session.Answer) (any, bool) {
 		}
 		result = map[string]any{"answers": answers}
 	case "mcpServer/elicitation/request":
-		action := map[string]string{"accept": "accept", "accept_session": "accept", "cancel": "cancel"}[a.Decision]
-		result = map[string]any{"action": pick(action, "decline"), "content": nil, "_meta": nil}
+		action := pick(map[string]string{"accept": "accept", "accept_session": "accept", "cancel": "cancel"}[a.Decision], "decline")
+		var content any
+		switch {
+		case action == "accept" && p.unmapped:
+			action = "decline" // never an accept with nothing in it
+		case action == "accept" && p.form != nil:
+			content = p.form.content(a.Answers)
+		}
+		result = map[string]any{"action": action, "content": content, "_meta": nil}
 	case "item/permissions/requestApproval":
 		granted, scope := json.RawMessage(`{}`), "turn"
 		if a.Decision == "accept" || a.Decision == "accept_session" {
@@ -929,6 +1212,19 @@ func grant(asked json.RawMessage) json.RawMessage {
 
 // InTurn reports whether a turn is in progress.
 func (t *Translator) InTurn() bool { return t.inTurn }
+
+// Gone settles what the process took with it when it ended: sub-agents still at work, whose
+// cards the service would otherwise leave running (it does not settle background ones).
+func (t *Translator) Gone() []session.AdapterEvent {
+	var out []session.AdapterEvent
+	for _, ag := range t.agents {
+		if ag.status == session.ItemRunning {
+			ag.status, ag.background = session.ItemInterrupted, false
+			out = append(out, ag.event())
+		}
+	}
+	return out
+}
 
 // EndTurn ends the turn from this side, when the app-server will not (it exited mid-turn).
 func (t *Translator) EndTurn(status string) session.AdapterEvent {

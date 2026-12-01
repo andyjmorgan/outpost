@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -358,5 +359,201 @@ func TestAnUnknownNotificationIsShown(t *testing.T) {
 	b := body(t, again.Events[0].Item.Body)
 	if b["where"] != "notification something/new" || b["count"] != float64(2) || !strings.Contains(b["sample"].(string), `"depth":4`) || len(seen) != 2 {
 		t.Fatalf("the card: %v (reported %v)", b, seen)
+	}
+}
+
+// The app-server reports the thread's running total; a turn's usage is what that turn added.
+func TestUsageIsPerTurn(t *testing.T) {
+	ended := run(t, "approve").kinds(session.EventTurnEnded)
+	if len(ended) != 2 || ended[0].Usage.Input != 32869 || ended[1].Usage.Input != 54647-32869 || ended[1].Usage.Output != 91-68 || ended[1].Usage.CacheRead != 32640-16256 {
+		t.Fatalf("usage per turn: %+v, %+v", ended[0].Usage, ended[1].Usage)
+	}
+	// A resumed thread's first report already holds the turns before it.
+	tr := NewTranslator()
+	tr.SetThread("t")
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"t","turn":{"id":"u3","status":"inProgress"}}}`))
+	tr.Frame([]byte(`{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"u3","tokenUsage":{"total":{"totalTokens":54738,"inputTokens":54647,"cachedInputTokens":32640,"outputTokens":91,"reasoningOutputTokens":14},"last":{"totalTokens":21801,"inputTokens":21778,"cachedInputTokens":16384,"outputTokens":23,"reasoningOutputTokens":14}}}}`))
+	res := tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"u3","status":"completed"}}}`))
+	if u := res.Events[0].Usage; u == nil || u.Input != 21778 || u.Output != 23 || u.CacheRead != 16384 || u.Reasoning != 14 {
+		t.Fatalf("a resumed thread's turn: %+v", u)
+	}
+}
+
+// A sub-agent still working when the turn that started it ends is marked as working in the
+// background, so settling that turn leaves it alone. Its own turn ending finishes it, and work it
+// reports in between does not leave a turn open forever.
+func TestASubAgentOutlivesItsTurn(t *testing.T) {
+	tr := NewTranslator()
+	tr.SetThread("main")
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"main","turn":{"id":"p1","status":"inProgress"}}}`))
+	tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","turnId":"p1","item":{"type":"subAgentActivity","id":"a1","kind":"started","agentThreadId":"child","agentPath":"/root/long_job","model":"m"}}}`))
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"child","turn":{"id":"c1","status":"inProgress"}}}`))
+	res := tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"main","turn":{"id":"p1","status":"completed"}}}`))
+	if len(res.Events) != 2 || res.Events[0].Item == nil || res.Events[0].Item.Status != session.ItemRunning ||
+		body(t, res.Events[0].Item.Body)["background"] != true || res.Events[1].Kind != session.EventTurnEnded {
+		t.Fatalf("the parent's turn ending: %+v", res.Events)
+	}
+	// The child goes on: what it does is shown in its card.
+	res = tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"child","turnId":"c1","item":{"type":"agentMessage","id":"m1","text":"still going"}}}`))
+	if len(res.Events) != 1 || res.Events[0].Item.ParentKey != "agent:child" {
+		t.Fatalf("the child's later work: %+v", res.Events)
+	}
+	res = tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"c1","status":"completed"}}}`))
+	if len(res.Events) != 2 || res.Events[0].Item.Status != session.ItemCompleted || body(t, res.Events[0].Item.Body)["background"] != nil ||
+		res.Events[1].Kind != session.EventTurnEnded || res.Events[1].Status != session.TurnCompleted {
+		t.Fatalf("the child's turn ending: %+v", res.Events)
+	}
+
+	// While a turn of the parent's runs, a child's turn ending never ends it.
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"child","turn":{"id":"c2","status":"inProgress"}}}`))
+	tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"child","turnId":"c2","item":{"type":"agentMessage","id":"m2","text":"again"}}}`))
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"main","turn":{"id":"p2","status":"inProgress"}}}`))
+	res = tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"c2","status":"completed"}}}`))
+	if len(res.Events) != 1 || res.Events[0].Kind != session.EventItem {
+		t.Fatalf("a child's turn ending during the parent's: %+v", res.Events)
+	}
+	// And the process ending settles a sub-agent still at work.
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"child","turn":{"id":"c3","status":"inProgress"}}}`))
+	if gone := tr.Gone(); len(gone) != 1 || gone[0].Item.Status != session.ItemInterrupted {
+		t.Fatalf("at exit: %+v", gone)
+	}
+}
+
+// An MCP form is put as questions, and the answers are sent back as the object it asked for.
+func TestAnMCPForm(t *testing.T) {
+	tr := NewTranslator()
+	res := tr.Frame([]byte(`{"id":5,"method":"mcpServer/elicitation/request","params":{"serverName":"jira","threadId":"t","mode":"form","message":"New ticket",
+		"requestedSchema":{"type":"object","required":["summary"],"properties":{
+			"summary":{"type":"string","title":"Summary"},
+			"points":{"type":"integer","description":"Story points"},
+			"priority":{"type":"string","enum":["p1","p2"],"enumNames":["Urgent","Later"]},
+			"notify":{"type":"boolean","title":"Notify"},
+			"labels":{"type":"array","items":{"anyOf":[{"const":"bug","title":"Bug"},{"const":"ui","title":"UI"}]}}}}}}`))
+	q := res.Events[0].Request
+	var ids, opts []string
+	for _, x := range q.Questions {
+		ids = append(ids, x.ID)
+		for _, o := range x.Options {
+			opts = append(opts, o.Label)
+		}
+	}
+	if strings.Join(ids, ",") != "summary,labels,notify,points,priority" || strings.Join(opts, ",") != "Bug,UI,Yes,No,Urgent,Later" || !q.Questions[1].Multi || !q.Questions[0].FreeText {
+		t.Fatalf("the questions: %+v", q.Questions)
+	}
+	if len(q.Options) != 3 || q.Options[0].Decision != "accept" {
+		t.Fatalf("the options: %+v", q.Options)
+	}
+	reply, _ := tr.Answer(q.Key, session.Answer{Decision: "accept", Answers: map[string][]string{
+		"summary": {"It broke"}, "points": {"3"}, "priority": {"Urgent"}, "notify": {"No"}, "labels": {"Bug", "UI"}}})
+	got, _ := json.Marshal(reply)
+	if string(got) != `{"id":5,"result":{"_meta":null,"action":"accept","content":{"labels":["bug","ui"],"notify":false,"points":3,"priority":"p1","summary":"It broke"}}}` {
+		t.Fatalf("the reply: %s", got)
+	}
+	// One this client cannot draw can only be refused: accepting it would send nothing.
+	res = tr.Frame([]byte(`{"id":6,"method":"mcpServer/elicitation/request","params":{"serverName":"x","threadId":"t","mode":"form","message":"?",
+		"requestedSchema":{"type":"object","properties":{"address":{"type":"object","properties":{"street":{"type":"string"}}}}}}}`))
+	q = res.Events[0].Request
+	if len(q.Options) != 2 || q.Options[0].Decision != "decline" || q.Options[1].Decision != "cancel" {
+		t.Fatalf("an unmapped form's options: %+v", q.Options)
+	}
+	reply, _ = tr.Answer(q.Key, session.Answer{Decision: "accept"})
+	if got, _ := json.Marshal(reply); string(got) != `{"id":6,"result":{"_meta":null,"action":"decline","content":null}}` {
+		t.Fatalf("accepting an unmapped form: %s", got)
+	}
+}
+
+// The buttons are exactly the decisions the app-server listed, and each sends the one it names.
+func TestApprovalButtonsAreTheListedDecisions(t *testing.T) {
+	ask := func(available string) (*Translator, *session.RequestOpen) {
+		tr := NewTranslator()
+		res := tr.Frame([]byte(`{"id":3,"method":"item/commandExecution/requestApproval","params":{"command":"make","cwd":"/w","availableDecisions":` + available + `}}`))
+		return tr, res.Events[0].Request
+	}
+	options := func(q *session.RequestOpen) string {
+		var out []string
+		for _, o := range q.Options {
+			out = append(out, o.Decision+":"+o.Label)
+		}
+		return strings.Join(out, ",")
+	}
+	reply := func(tr *Translator, q *session.RequestOpen, decision string) string {
+		v, _ := tr.Answer(q.Key, session.Answer{Decision: decision})
+		b, _ := json.Marshal(v.(map[string]any)["result"])
+		return string(b)
+	}
+	tr, q := ask(`["accept","acceptForSession",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["make"]}},"decline"]`)
+	if got := options(q); got != "accept:Allow,accept_session:Allow for this session,decline:Deny" {
+		t.Fatalf("options: %s", got)
+	}
+	if got := reply(tr, q, "accept_session"); got != `{"decision":"acceptForSession"}` {
+		t.Fatalf("allow for this session sent %s", got)
+	}
+	// Nothing to allow with: no Allow button, and an accept that was not offered is a refusal.
+	tr, q = ask(`["acceptForSession","decline"]`)
+	if got := options(q); got != "accept_session:Allow for this session,decline:Deny" {
+		t.Fatalf("options: %s", got)
+	}
+	if got := reply(tr, q, "accept"); got != `{"decision":"decline"}` {
+		t.Fatalf("an accept not offered sent %s", got)
+	}
+	// Only a rule beyond the session on offer: that is what the button says and sends.
+	tr, q = ask(`["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["make"]}},"cancel"]`)
+	if got := options(q); got != "accept:Allow,accept_session:Always allow this command,cancel:Deny and stop" {
+		t.Fatalf("options: %s", got)
+	}
+	if got := reply(tr, q, "accept_session"); got != `{"decision":{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["make"]}}}` {
+		t.Fatalf("always allow sent %s", got)
+	}
+}
+
+// Shapes this code does not know are shown, not dropped: an item whose fields have another
+// shape, a child thread's unknown notification, and a malformed last line.
+func TestUnknownShapesAreNeverDropped(t *testing.T) {
+	tr := NewTranslator()
+	tr.SetThread("main")
+	var seen []string
+	tr.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
+	res := tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","item":{"type":"reasoning","id":"r1","summary":[],"content":[{"type":"reasoning_text","text":"Weighing it up"}]}}}`))
+	if len(res.Events) != 1 || body(t, res.Events[0].Item.Body)["text"] != "Weighing it up" {
+		t.Fatalf("reasoning in parts: %+v", res.Events)
+	}
+	res = tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","item":{"type":"agentMessage","id":"x1","text":{"rich":true}}}}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Type != "tool" || res.Events[0].Item.Key != "x1" {
+		t.Fatalf("an item of another shape: %+v", res.Events)
+	}
+	tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","item":{"type":"subAgentActivity","id":"a1","kind":"started","agentThreadId":"child","agentPath":"/root/x"}}}`))
+	res = tr.Frame([]byte(`{"method":"child/novelty","params":{"threadId":"child","depth":2}}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
+		t.Fatalf("a child's unknown notification: %+v", res.Events)
+	}
+	res = tr.Frame([]byte(`{"method":"turn/compl`))
+	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
+		t.Fatalf("a malformed line: %+v", res.Events)
+	}
+	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,not json" {
+		t.Fatalf("reported: %v", seen)
+	}
+}
+
+// A quota failure says when it frees up: from the message, or else from the account's limits.
+func TestAUsageLimitSaysWhenItResets(t *testing.T) {
+	now := time.Date(2026, 11, 30, 16, 0, 0, 0, time.Local)
+	for msg, want := range map[string]time.Time{
+		"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 5:30 PM.": time.Date(2026, 11, 30, 17, 30, 0, 0, time.Local),
+		"You've hit your usage limit. Try again at 9:05 AM.":               time.Date(2026, 12, 1, 9, 5, 0, 0, time.Local),
+		"You've hit your usage limit. Try again at Dec 3rd, 2026 4:05 PM.": time.Date(2026, 12, 3, 16, 5, 0, 0, time.Local),
+		"Rate limited; try again in 2 hours 5 minutes.":                    now.Add(2*time.Hour + 5*time.Minute),
+	} {
+		if got, ok := retryAt(msg, now); !ok || !got.Equal(want) {
+			t.Errorf("%q: %v, want %v", msg, got, want)
+		}
+	}
+	tr := NewTranslator()
+	tr.SetThread("t")
+	tr.Frame([]byte(`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1796079836},"secondary":{"usedPercent":40,"resetsAt":1796579836}}}}`))
+	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"t","turn":{"id":"u","status":"inProgress"}}}`))
+	res := tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"u","status":"failed","error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}}}`))
+	if f := res.Events[0].Failure; f == nil || f.Class != "usage_limit" || f.ResetAt == nil || f.ResetAt.Unix() != 1796079836 {
+		t.Fatalf("the failure: %+v", f)
 	}
 }

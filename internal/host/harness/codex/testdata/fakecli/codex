@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """A stand-in for `codex app-server` on stdio, for the runtime's tests. It records what it is
 asked, and for each prompt streams a reply, asks to run a command, and finishes the turn
-according to the answer. A prompt of "hang" never finishes until it is interrupted."""
-import json, os, sys
+according to the answer. A prompt of "hang" never finishes until it is interrupted; "die" ends
+the process in the middle of the turn.
+
+FAKE_CODEX_FLOOD=n says n things before answering thread/start. FAKE_CODEX_EXIT_AFTER_OPEN exits
+right after answering it. FAKE_CODEX_SLOW_START waits before answering turn/start and again
+before turn/started, as the real one leaves a gap between them. A thread id starting "unborn-"
+was never prompted, so resuming it fails as the real one does."""
+import json, os, sys, time
 
 if sys.argv[1:] == ['--version']:
     print('codex-cli 0.172.0'); sys.exit(0)
@@ -28,8 +34,17 @@ for line in sys.stdin:
         out({'id': m['id'], 'result': {'userAgent': 'fake', 'codexHome': '/nowhere'}})
     elif method in ('thread/start', 'thread/resume'):
         if method == 'thread/resume':
+            if m['params']['threadId'].startswith('unborn-'):
+                out({'id': m['id'], 'error': {'code': -32600, 'message': 'no rollout found for thread id ' + m['params']['threadId']}})
+                continue
             thread = m['params']['threadId']
+        for i in range(int(os.environ.get('FAKE_CODEX_FLOOD', '0'))):
+            note('thread/name/updated', threadName='name %d' % i)
         out({'id': m['id'], 'result': {'thread': {'id': thread}, 'model': m['params'].get('model') or 'gpt-fake'}})
+        if os.environ.get('FAKE_CODEX_EXIT_AFTER_OPEN'):
+            for i in range(50):
+                note('thread/name/updated', threadName='going %d' % i)
+            sys.exit(0)
         note('thread/started', thread={'id': thread})
     elif method == 'thread/fork':
         # A new thread holding the named one's turns (through lastTurnId when given).
@@ -54,7 +69,27 @@ for line in sys.stdin:
         n += 1
         turn = 'turn-%d' % n
         text = m['params']['input'][0]['text']
+        slow = os.environ.get('FAKE_CODEX_SLOW_START')
+        if slow:
+            time.sleep(0.4)
         out({'id': m['id'], 'result': {'turn': {'id': turn, 'status': 'inProgress', 'items': []}}})
+        if slow:
+            time.sleep(0.4)
+            # Whatever came in the gap is handled first, as the real one does.
+            import select
+            while select.select([sys.stdin], [], [], 0)[0]:
+                early = sys.stdin.readline()
+                if not early:
+                    break
+                e = json.loads(early)
+                log.write(json.dumps(e) + '\n'); log.flush()
+                if e.get('method') == 'turn/interrupt':
+                    out({'id': e['id'], 'result': {}})
+                    note('turn/started', threadId=thread, turn={'id': turn, 'status': 'inProgress'})
+                    note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'interrupted', 'error': None})
+                    turn = None
+            if turn is None:
+                continue
         note('turn/started', threadId=thread, turn={'id': turn, 'status': 'inProgress'})
         if os.environ.get('FAKE_CODEX_ODD'):  # a notification no client has a mapping for
             note('something/new', threadId=thread, secret='do-not-leak', depth=3)
@@ -69,13 +104,21 @@ for line in sys.stdin:
             subprocess.run(os.environ['BROWSER'] + " 'https://auth.example.invalid/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A4321%2Fcallback'", shell=True, timeout=20)
         if text == 'hang':
             continue
+        if text == 'die':
+            sys.stderr.write('codex: lost its footing\n'); sys.exit(3)
         note('item/started', threadId=thread, turnId=turn, item={'type': 'commandExecution', 'id': 'c%d' % n, 'command': "/bin/bash -lc ls", 'commandActions': [{'type': 'unknown', 'command': 'ls'}], 'status': 'inProgress', 'aggregatedOutput': None, 'exitCode': None})
         pending = 100 + n
         out({'id': pending, 'method': 'item/commandExecution/requestApproval', 'params': {'threadId': thread, 'turnId': turn, 'itemId': 'c%d' % n, 'command': '/bin/bash -lc ls', 'cwd': os.getcwd(), 'commandActions': [{'type': 'unknown', 'command': 'ls'}]}})
     elif method == 'turn/steer':
+        if turn is None or m['params'].get('expectedTurnId') != turn:
+            out({'id': m['id'], 'error': {'code': -32600, 'message': 'no active turn to steer'}})
+            continue
         out({'id': m['id'], 'result': {'turnId': turn}})
         note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 's%d' % n, 'text': 'Noted: ' + m['params']['input'][0]['text']})
     elif method == 'turn/interrupt':
+        if turn is None or m['params'].get('turnId') != turn:
+            out({'id': m['id'], 'error': {'code': -32600, 'message': 'no active turn to interrupt'}})
+            continue
         out({'id': m['id'], 'result': {}})
         note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'interrupted', 'error': None})
         turn = None

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -120,7 +121,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 		return nil, err
 	}
 	rt := &runtime{a: a, cmd: cmd, stdin: stdin, tr: NewTranslator(), conf: s,
-		events: make(chan session.AdapterEvent, 256), waiters: map[string]chan *Response{}, held: map[string]session.AdapterEvent{}, done: make(chan struct{})}
+		out: feed.New(), waiters: map[string]chan *Response{}, done: make(chan struct{})}
 	rt.tr.OnUnknown, rt.tr.OnRateLimits = a.OnUnknown, a.OnRateLimits
 	cmd.Stderr = &rt.stderr
 	started := func(int) {}
@@ -130,6 +131,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 		cmd.Env = append(cmd.Env, extra...)
 	}
 	if err := cmd.Start(); err != nil {
+		rt.out.Stop()
 		if rt.gone != nil {
 			rt.gone()
 		}
@@ -137,19 +139,25 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	}
 	started(cmd.Process.Pid)
 	go rt.read(stdout)
-	go rt.flusher()
 	if _, err := rt.call("initialize", map[string]any{
 		"clientInfo": map[string]any{"name": "outpost", "title": "Outpost", "version": pick(a.Version, "dev")},
 		// The granular approval policy that full access uses is behind this flag.
 		"capabilities": map[string]any{"experimentalApi": true, "requestAttestation": false}}, 60*time.Second); err != nil {
-		_ = rt.Close()
+		rt.abandon()
 		return nil, fmt.Errorf("Codex did not start: %w", err)
 	}
 	if err := rt.write(map[string]any{"method": "initialized"}); err != nil {
-		_ = rt.Close()
+		rt.abandon()
 		return nil, fmt.Errorf("Codex did not start: %w", err)
 	}
 	return rt, nil
+}
+
+// abandon ends a runtime whose events nobody will read: a catalog probe's, or one whose Open
+// failed.
+func (rt *runtime) abandon() {
+	rt.out.Stop()
+	_ = rt.Close()
 }
 
 // Open starts an app-server for a session and starts or resumes its thread.
@@ -158,8 +166,12 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	if err != nil {
 		return nil, err
 	}
+	// Until the service has been told which conversation this is, the process ending is not
+	// the last word: that comes after.
+	release := rt.out.Hold()
+	defer release()
 	fail := func(what string, err error) (session.Runtime, error) {
-		_ = rt.Close()
+		rt.abandon()
 		return nil, fmt.Errorf("Codex %s: %w", what, err)
 	}
 	policy := PolicyFor(s.Mode)
@@ -182,6 +194,15 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		}
 	}
 	res, err := rt.call(method, params, 90*time.Second)
+	if err != nil && method == "thread/resume" && strings.Contains(err.Error(), "no rollout found") {
+		// Codex names a thread when it is started but writes nothing down until its first
+		// turn, so a thread opened and never prompted is gone after a restart. Nothing was said
+		// in it; a new one takes its place, and the service is told the new id below.
+		delete(params, "threadId")
+		delete(params, "excludeTurns")
+		method = "thread/start"
+		res, err = rt.call(method, params, 90*time.Second)
+	}
 	if err != nil {
 		return fail("could not open the conversation", err)
 	}
@@ -201,7 +222,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	if opened.Model != "" {
 		meta.Model = &opened.Model
 	}
-	rt.send(meta)
+	rt.out.Send(meta)
 	return rt, nil
 }
 
@@ -230,24 +251,26 @@ type runtime struct {
 	a      *Adapter
 	cmd    *exec.Cmd
 	stderr tailBuffer
-	gone   func() // told when the process has exited
-	events chan session.AdapterEvent
+	gone   func()     // told when the process has exited
+	out    *feed.Feed // the only way events leave, and the only closer of the channel
 	done   chan struct{}
 
 	wmu   sync.Mutex // one line at a time on stdin
 	stdin io.WriteCloser
 
-	mu      sync.Mutex // the translator, the waiters, the held updates and the configuration
+	mu      sync.Mutex // the translator, the waiters and the configuration
 	tr      *Translator
 	conf    session.Session // mode, model and effort as last configured
 	waiters map[string]chan *Response
 	nextID  int
-	held    map[string]session.AdapterEvent
-	order   []string
 	closed  bool
+	exited  bool // the reader has seen the process end; no answer will come to a new call
+	// stopAsked: a stop came while turn/start was still unanswered, so there was no turn id to
+	// stop yet. StartTurn sends it as soon as the id is known.
+	stopAsked bool
 }
 
-func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.events }
+func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.out.Events() }
 
 func (rt *runtime) write(v any) error {
 	line, err := json.Marshal(v)
@@ -258,58 +281,6 @@ func (rt *runtime) write(v any) error {
 	defer rt.wmu.Unlock()
 	_, err = rt.stdin.Write(append(line, '\n'))
 	return err
-}
-
-// send delivers an event. Streaming text is a flood of small updates to one item, so those are
-// held and only the latest is sent, every 50 ms.
-func (rt *runtime) send(e session.AdapterEvent) {
-	rt.mu.Lock()
-	if e.Kind == session.EventItem && e.Item.Status == session.ItemRunning && bytes.Contains(e.Item.Body, []byte(`"streaming":true`)) {
-		if _, ok := rt.held[e.Item.Key]; !ok {
-			rt.order = append(rt.order, e.Item.Key)
-		}
-		rt.held[e.Item.Key] = e
-		rt.mu.Unlock()
-		return
-	}
-	if e.Kind == session.EventItem {
-		delete(rt.held, e.Item.Key)
-	}
-	out := append(rt.takeHeld(), e)
-	rt.mu.Unlock()
-	for _, ev := range out {
-		rt.events <- ev
-	}
-}
-
-func (rt *runtime) takeHeld() []session.AdapterEvent {
-	var out []session.AdapterEvent
-	for _, key := range rt.order {
-		if e, ok := rt.held[key]; ok {
-			out = append(out, e)
-			delete(rt.held, key)
-		}
-	}
-	rt.order = rt.order[:0]
-	return out
-}
-
-func (rt *runtime) flusher() {
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-rt.done:
-			return
-		case <-tick.C:
-			rt.mu.Lock()
-			out := rt.takeHeld()
-			rt.mu.Unlock()
-			for _, e := range out {
-				rt.events <- e
-			}
-		}
-	}
 }
 
 func (rt *runtime) read(stdout io.Reader) {
@@ -332,7 +303,7 @@ func (rt *runtime) read(stdout io.Reader) {
 				_ = rt.write(reply)
 			}
 			for _, e := range res.Events {
-				rt.send(e)
+				rt.out.Send(e)
 			}
 		}
 		if err != nil {
@@ -344,28 +315,34 @@ func (rt *runtime) read(stdout io.Reader) {
 		rt.gone()
 	}
 	rt.mu.Lock()
-	out := rt.takeHeld()
 	inTurn, closed := rt.tr.InTurn(), rt.closed
+	rt.exited = true
 	for id, w := range rt.waiters {
 		close(w)
 		delete(rt.waiters, id)
 	}
+	// Sub-agents still at work went with the process.
+	last := rt.tr.Gone()
 	rt.mu.Unlock()
 	exit := session.AdapterEvent{Kind: session.EventExit, Status: session.TurnInterrupted}
 	if inTurn && !closed && waitErr != nil {
+		// The process died here, on this machine, in the middle of a turn: a transport
+		// failure, not something the model's provider said.
 		exit.Status = session.TurnFailed
-		exit.Failure = &session.Failure{Class: "provider", Message: pick(rt.stderr.String(), "Codex stopped unexpectedly.")}
+		exit.Failure = &session.Failure{Class: "transport", Message: pick(rt.stderr.String(), "Codex stopped unexpectedly.")}
 	}
-	for _, e := range append(out, exit) {
-		rt.events <- e
-	}
+	// Never waits: the feed queues, and delivers the exit after everything before it.
+	rt.out.Finish(append(last, exit)...)
 	close(rt.done)
-	close(rt.events)
 }
 
 // call sends a request and waits for the app-server's answer.
 func (rt *runtime) call(method string, params any, timeout time.Duration) (*Response, error) {
 	rt.mu.Lock()
+	if rt.exited {
+		rt.mu.Unlock()
+		return nil, errors.New(pick(rt.stderr.String(), "the process exited"))
+	}
 	rt.nextID++
 	id := fmt.Sprintf("op-%d", rt.nextID)
 	ch := make(chan *Response, 1)
@@ -404,6 +381,7 @@ func input(in session.TurnInput) []map[string]any {
 func (rt *runtime) StartTurn(in session.TurnInput) error {
 	rt.mu.Lock()
 	thread, conf := rt.tr.ThreadID(), rt.conf
+	rt.tr.BeginStart()
 	rt.mu.Unlock()
 	policy := PolicyFor(conf.Mode)
 	params := map[string]any{"threadId": thread, "input": input(in), "approvalPolicy": policy.Approval, "sandboxPolicy": policy.sandboxPolicy(conf.Cwd)}
@@ -421,9 +399,47 @@ func (rt *runtime) StartTurn(in session.TurnInput) error {
 	if conf.Effort != nil && *conf.Effort != "" {
 		params["effort"] = *conf.Effort
 	}
-	_, err := rt.call("turn/start", params, 60*time.Second)
-	return err
+	res, err := rt.call("turn/start", params, 60*time.Second)
+	// turn/start answers with the turn's id before turn/started arrives. From here a stop or a
+	// steer can name the turn, and a stop that came while this was unanswered is sent now.
+	var started struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if err == nil {
+		_ = json.Unmarshal(res.Result, &started)
+	}
+	rt.mu.Lock()
+	rt.tr.Started(started.Turn.ID)
+	stop := rt.stopAsked && !rt.tr.Starting()
+	if stop {
+		rt.stopAsked = false
+	}
+	turn := rt.tr.TurnID()
+	rt.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if stop && turn != "" {
+		if _, err := rt.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, 30*time.Second); err != nil && rt.a.Logf != nil {
+			rt.a.Logf("codex: stopping a turn as it started: %v", err)
+		}
+	}
+	return nil
 }
+
+// TurnEndedError is what Steer returns when there is no turn to add the message to: it ended
+// before the message got there. The message was not delivered, and was not made into a turn of
+// its own; that is the caller's decision.
+type TurnEndedError struct{ Reason string }
+
+func (e *TurnEndedError) Error() string {
+	return "the turn had already ended, so the message was not added to it (" + e.Reason + ")"
+}
+
+// TurnEnded marks the error for a caller that cannot name this package's types.
+func (e *TurnEndedError) TurnEnded() bool { return true }
 
 // Steer adds a message to the turn in progress.
 func (rt *runtime) Steer(in session.TurnInput) error {
@@ -431,19 +447,29 @@ func (rt *runtime) Steer(in session.TurnInput) error {
 	thread, turn := rt.tr.ThreadID(), rt.tr.TurnID()
 	rt.mu.Unlock()
 	if turn == "" {
-		return rt.StartTurn(in)
+		return &TurnEndedError{Reason: "no turn is running"}
 	}
 	params := map[string]any{"threadId": thread, "expectedTurnId": turn, "input": input(in)}
 	if in.MessageID != "" {
 		params["clientUserMessageId"] = in.MessageID
 	}
 	_, err := rt.call("turn/steer", params, 60*time.Second)
+	if err != nil && (strings.Contains(err.Error(), "no active turn") || strings.Contains(strings.ToLower(err.Error()), "expected turn")) {
+		// Codex refused because the turn it was meant for is over (seen as "no active turn to
+		// steer"), or a newer one has taken its place.
+		return &TurnEndedError{Reason: err.Error()}
+	}
 	return err
 }
 
+// Interrupt stops the turn in progress. A stop that comes after turn/start was sent but before
+// it answered has no turn id to name yet; it is kept and sent the moment the id is known.
 func (rt *runtime) Interrupt() error {
 	rt.mu.Lock()
 	thread, turn := rt.tr.ThreadID(), rt.tr.TurnID()
+	if turn == "" && rt.tr.Starting() {
+		rt.stopAsked = true
+	}
 	rt.mu.Unlock()
 	if turn == "" {
 		return nil
@@ -507,6 +533,11 @@ func (rt *runtime) Close() error {
 			_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL)
 		}
 	}
-	<-rt.done
+	// Bounded even now: something outside the process group holding its output open must not
+	// keep the caller here. The reader still finishes the feed whenever the output ends.
+	select {
+	case <-rt.done:
+	case <-time.After(5 * time.Second):
+	}
 	return nil
 }

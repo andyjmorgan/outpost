@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,7 @@ type cliRig struct {
 	n     int
 }
 
-func newCLIRig(t *testing.T) *cliRig {
+func newCLIRig(t *testing.T, extra ...string) *cliRig {
 	t.Helper()
 	dir := t.TempDir()
 	fake, _ := filepath.Abs("testdata/fakecli")
@@ -33,7 +34,7 @@ func newCLIRig(t *testing.T) *cliRig {
 	}
 	t.Cleanup(func() { store.Close() })
 	log := filepath.Join(dir, "cli.log")
-	env := []string{"HOME=" + dir, "PATH=" + fake + ":/usr/bin:/bin", "FAKE_CODEX_LOG=" + log}
+	env := append([]string{"HOME=" + dir, "PATH=" + fake + ":/usr/bin:/bin", "FAKE_CODEX_LOG=" + log}, extra...)
 	a := &Adapter{Env: func() []string { return env }, Logf: t.Logf,
 		OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown shape from the stand-in: %s", where) }}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -294,5 +295,192 @@ func TestAForkThroughTheAppServer(t *testing.T) {
 	}
 	if src, _ := r.store.Session(r.ctx, "ses_src"); *src.NativeID != "thr-1" {
 		t.Fatalf("the source's thread changed to %s", *src.NativeID)
+	}
+}
+
+// drain reads a runtime's events until it closes them.
+func drain(t *testing.T, rt session.Runtime) []session.AdapterEvent {
+	t.Helper()
+	var out []session.AdapterEvent
+	timeout := time.After(15 * time.Second)
+	for {
+		select {
+		case e, ok := <-rt.Events():
+			if !ok {
+				return out
+			}
+			out = append(out, e)
+		case <-timeout:
+			t.Fatalf("the events never ended; %d so far", len(out))
+		}
+	}
+}
+
+// The app-server exits just after answering thread/start. Open still reports which thread it
+// opened, before the exit, and nothing sends on a closed channel.
+func TestAnExitRightAfterOpening(t *testing.T) {
+	for i := 0; i < 5; i++ {
+		r := newCLIRig(t, "FAKE_CODEX_EXIT_AFTER_OPEN=1")
+		rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk})
+		if err != nil {
+			continue // it may also be gone before it answers; that is a plain error
+		}
+		events := drain(t, rt)
+		var meta, exit int
+		for i, e := range events {
+			if e.Kind == session.EventMeta && e.NativeSessionID != nil {
+				meta = i + 1
+			}
+			if e.Kind == session.EventExit {
+				exit = i + 1
+			}
+		}
+		if meta == 0 || exit != len(events) {
+			t.Fatalf("the thread id at %d, the exit at %d of %d", meta, exit, len(events))
+		}
+		_ = rt.Close()
+	}
+}
+
+// More is said before thread/start is answered than a channel holds, and nobody reads events
+// until Open returns. Open still gets its answer, and Close still finishes.
+func TestOpenWithABacklog(t *testing.T) {
+	r := newCLIRig(t, "FAKE_CODEX_FLOOD=600")
+	start := time.Now()
+	rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("Open took %v", took)
+	}
+	closed := make(chan struct{})
+	go func() { _ = rt.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(15 * time.Second):
+		t.Fatal("Close did not finish")
+	}
+	if events := drain(t, rt); len(events) < 600 {
+		t.Fatalf("%d events", len(events))
+	}
+}
+
+// A stop that comes before Codex says the turn started is not lost: whether turn/start has
+// answered yet or not, the turn is interrupted as soon as its id is known.
+func TestAStopBeforeTheTurnStarted(t *testing.T) {
+	for _, whileAsking := range []bool{false, true} {
+		r := newCLIRig(t, "FAKE_CODEX_SLOW_START=1")
+		rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk})
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := make(chan error, 1)
+		go func() { started <- rt.StartTurn(session.TurnInput{Text: "hang"}) }()
+		if whileAsking {
+			for len(r.sent("turn/start")) == 0 {
+				time.Sleep(5 * time.Millisecond)
+			}
+		} else if err := <-started; err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.Interrupt(); err != nil {
+			t.Fatal(err)
+		}
+		if whileAsking {
+			if err := <-started; err != nil {
+				t.Fatal(err)
+			}
+		}
+		var ended *session.AdapterEvent
+		for e := range rt.Events() {
+			if e.Kind == session.EventTurnEnded {
+				ended = &e
+				break
+			}
+		}
+		if stops := r.sent("turn/interrupt"); len(stops) != 1 || stops[0]["turnId"] != "turn-1" {
+			t.Fatalf("while asking %v: interrupts sent %v", whileAsking, stops)
+		}
+		if ended == nil || ended.Status != session.TurnInterrupted {
+			t.Fatalf("while asking %v: the turn ended as %+v", whileAsking, ended)
+		}
+		_ = rt.Close()
+	}
+}
+
+// A message steered at a turn that has ended comes back as an error that says so. It is not
+// made into a turn of its own behind the caller's back.
+func TestASteerAfterTheTurnEnded(t *testing.T) {
+	r := newCLIRig(t)
+	rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	isEnded := func(err error) bool {
+		var ended interface{ TurnEnded() bool }
+		return errors.As(err, &ended) && ended.TurnEnded()
+	}
+	if err := rt.Steer(session.TurnInput{Text: "and another thing"}); !isEnded(err) {
+		t.Fatalf("a steer with no turn: %v", err)
+	}
+	if n := len(r.sent("turn/start")); n != 0 {
+		t.Fatalf("a steer became %d turns", n)
+	}
+	// Codex refuses one aimed at a turn that has just ended.
+	if err := rt.StartTurn(session.TurnInput{Text: "hang"}); err != nil {
+		t.Fatal(err)
+	}
+	for e := range rt.Events() {
+		if e.Kind == session.EventTurnStarted {
+			break
+		}
+	}
+	rt.(*runtime).mu.Lock()
+	rt.(*runtime).tr.turnID = "turn-gone"
+	rt.(*runtime).mu.Unlock()
+	if err := rt.Steer(session.TurnInput{Text: "late"}); !isEnded(err) || !strings.Contains(err.Error(), "no active turn to steer") {
+		t.Fatalf("a steer Codex refused: %v", err)
+	}
+}
+
+// A thread Codex named but never wrote down (opened, then never prompted) cannot be resumed
+// after a restart. A new one takes its place, and the session is told its id.
+func TestResumingAThreadThatWasNeverPrompted(t *testing.T) {
+	r := newCLIRig(t)
+	native := "unborn-1"
+	rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk, NativeID: &native})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	if len(r.sent("thread/resume")) != 1 || len(r.sent("thread/start")) != 1 {
+		t.Fatalf("resumes %v, starts %v", r.sent("thread/resume"), r.sent("thread/start"))
+	}
+	if start := r.sent("thread/start")[0]; start["threadId"] != nil || start["cwd"] != r.cwd || start["approvalPolicy"] != "untrusted" {
+		t.Fatalf("thread/start: %v", start)
+	}
+	if e := <-rt.Events(); e.Kind != session.EventMeta || e.NativeSessionID == nil || *e.NativeSessionID != "thr-1" {
+		t.Fatalf("first event: %+v", e)
+	}
+}
+
+// The process dying here in the middle of a turn is a transport failure, not the provider's.
+func TestTheProcessDyingMidTurn(t *testing.T) {
+	r := newCLIRig(t)
+	rt, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	if err := rt.StartTurn(session.TurnInput{Text: "die"}); err != nil {
+		t.Fatal(err)
+	}
+	events := drain(t, rt)
+	exit := events[len(events)-1]
+	if exit.Kind != session.EventExit || exit.Status != session.TurnFailed || exit.Failure == nil || exit.Failure.Class != "transport" ||
+		!strings.Contains(exit.Failure.Message, "lost its footing") {
+		t.Fatalf("the exit: %+v %+v", exit, exit.Failure)
 	}
 }

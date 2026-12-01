@@ -1,0 +1,190 @@
+package codex
+
+import (
+	"encoding/json"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
+)
+
+// form is an MCP form elicitation put as the contract's questions: one question per field, and
+// what is needed to turn the answers back into the object the tool server asked for.
+type form struct {
+	questions []session.Question
+	fields    map[string]field
+}
+
+// option is one choice of an enum given as {const, title}.
+type option struct {
+	Const string `json:"const"`
+	Title string `json:"title"`
+}
+
+type field struct {
+	kind   string            // string | number | integer | boolean | choice | multi
+	values map[string]string // for a choice: the label shown -> the value sent
+}
+
+// parseForm reads a flat MCP form schema: an object whose properties are strings, numbers,
+// booleans, single-choice enums and multi-choice arrays of enums. Anything else (a nested
+// object, a type it does not know) is not a form this client can draw, and false says so.
+func parseForm(raw json.RawMessage) (*form, bool) {
+	var schema struct {
+		Type       string                     `json:"type"`
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if json.Unmarshal(raw, &schema) != nil || (schema.Type != "" && schema.Type != "object") || schema.Properties == nil {
+		return nil, false
+	}
+	type prop struct {
+		Type        string   `json:"type"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Enum        []string `json:"enum"`
+		EnumNames   []string `json:"enumNames"`
+		OneOf       []option `json:"oneOf"`
+		AnyOf       []option `json:"anyOf"`
+		Items       *struct {
+			Type  string   `json:"type"`
+			Enum  []string `json:"enum"`
+			AnyOf []option `json:"anyOf"`
+			OneOf []option `json:"oneOf"`
+		} `json:"items"`
+	}
+	required := map[string]bool{}
+	for _, name := range schema.Required {
+		required[name] = true
+	}
+	// Properties are a JSON object, so their order is not kept: the required ones come first,
+	// then by name, so the same form always reads the same way.
+	names := make([]string, 0, len(schema.Properties))
+	for name := range schema.Properties {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if required[names[i]] != required[names[j]] {
+			return required[names[i]]
+		}
+		return names[i] < names[j]
+	})
+	fm := &form{fields: map[string]field{}, questions: []session.Question{}}
+	choices := func(enum, names []string, opts []option) map[string]string {
+		values := map[string]string{}
+		for i, v := range enum {
+			label := v
+			if i < len(names) && names[i] != "" {
+				label = names[i]
+			}
+			values[label] = v
+		}
+		for _, o := range opts {
+			values[pick(o.Title, o.Const)] = o.Const
+		}
+		return values
+	}
+	for _, name := range names {
+		var pr prop
+		if json.Unmarshal(schema.Properties[name], &pr) != nil {
+			return nil, false
+		}
+		q := session.Question{ID: name, Text: pick(pr.Description, pr.Title, name)}
+		if pr.Description != "" && pr.Title != "" {
+			q.Header = pr.Title
+		}
+		f := field{kind: pr.Type}
+		var order []string
+		switch {
+		case pr.Type == "string" && (len(pr.Enum) > 0 || len(pr.OneOf) > 0 || len(pr.AnyOf) > 0):
+			f.kind, f.values = "choice", choices(pr.Enum, pr.EnumNames, append(pr.OneOf, pr.AnyOf...))
+			order = labels(pr.Enum, pr.EnumNames, append(pr.OneOf, pr.AnyOf...))
+		case pr.Type == "array" && pr.Items != nil && (len(pr.Items.Enum) > 0 || len(pr.Items.AnyOf) > 0 || len(pr.Items.OneOf) > 0):
+			opts := append(pr.Items.AnyOf, pr.Items.OneOf...)
+			f.kind, f.values, q.Multi = "multi", choices(pr.Items.Enum, nil, opts), true
+			order = labels(pr.Items.Enum, nil, opts)
+		case pr.Type == "boolean":
+			f.values = map[string]string{"Yes": "true", "No": "false"}
+			order = []string{"Yes", "No"}
+		case pr.Type == "string", pr.Type == "number", pr.Type == "integer":
+			q.FreeText = true
+		default:
+			return nil, false
+		}
+		for _, label := range order {
+			q.Options = append(q.Options, session.QuestionOption{Label: label})
+		}
+		fm.fields[name] = f
+		fm.questions = append(fm.questions, q)
+	}
+	return fm, true
+}
+
+// labels lists a choice's labels in the order the schema gives them.
+func labels(enum, names []string, opts []option) []string {
+	var out []string
+	for i, v := range enum {
+		if i < len(names) && names[i] != "" {
+			v = names[i]
+		}
+		out = append(out, v)
+	}
+	for _, o := range opts {
+		out = append(out, pick(o.Title, o.Const))
+	}
+	return out
+}
+
+// content is the object sent back for the answers given. A field left unanswered, or given
+// something its type cannot hold, is left out, and the tool server says what is missing.
+func (fm *form) content(answers map[string][]string) map[string]any {
+	out := map[string]any{}
+	choose := func(f field, given string) (string, bool) {
+		if v, ok := f.values[given]; ok {
+			return v, true
+		}
+		for _, v := range f.values {
+			if v == given {
+				return v, true // the value itself, not its label
+			}
+		}
+		return "", false
+	}
+	for name, f := range fm.fields {
+		given := answers[name]
+		if len(given) == 0 {
+			continue
+		}
+		first := strings.TrimSpace(given[0])
+		switch f.kind {
+		case "string":
+			out[name] = given[0]
+		case "number":
+			if n, err := strconv.ParseFloat(first, 64); err == nil {
+				out[name] = n
+			}
+		case "integer":
+			if n, err := strconv.ParseInt(first, 10, 64); err == nil {
+				out[name] = n
+			}
+		case "boolean":
+			if v, ok := choose(f, first); ok {
+				out[name] = v == "true"
+			}
+		case "choice":
+			if v, ok := choose(f, first); ok {
+				out[name] = v
+			}
+		case "multi":
+			picked := []string{}
+			for _, g := range given {
+				if v, ok := choose(f, g); ok {
+					picked = append(picked, v)
+				}
+			}
+			out[name] = picked
+		}
+	}
+	return out
+}
