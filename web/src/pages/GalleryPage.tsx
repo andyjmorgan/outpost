@@ -271,18 +271,21 @@ const TURNS = [
   turn('failed', { class: 'unknown', message: '' }),
 ]
 
+// A stand-in for a tool server's own icon, as the host hands it over.
+const GEM = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2 4 8l3 12h10l3-12z" fill="#7c5cff"/></svg>')
+
 // A run that plays itself, so the tool icons can be watched arriving, shuffling, hopping and failing.
 const SCRIPT: [string, string, boolean?][] = [
-  ['command', 'npm run build'],
-  ['command', 'rg -n harness'],
+  ['command', 'python3 scripts/check.py'],
+  ['command', 'python3 -m pytest'],
   ['file_change', 'src/Conversation.tsx'],
-  ['tool', 'Read'],
-  ['tool', 'Read'],
-  ['command', 'ls -l /tmp/nope', true],
-  ['web_search', 'prefers-reduced-motion'],
-  ['web_search', 'lotto ball animation'],
-  ['web_search', 'WAAPI composite'],
-  ['web_search', 'spring easing'],
+  ['tool', 'mcp__obsidian__search_notes'],
+  ['tool', 'mcp__obsidian__read_note'],
+  ['command', 'python3 scripts/nope.py', true],
+  ['command', 'git status'],
+  ['command', 'git diff --stat'],
+  ['command', 'git log -1'],
+  ['command', 'gh pr checks'],
   ['file_change', 'src/ToolStack.tsx'],
 ]
 function LiveRun() {
@@ -302,7 +305,7 @@ function LiveRun() {
           ? { changes: [{ path: what, kind: 'update', diff: '' }] }
           : type === 'web_search'
             ? { query: what }
-            : { name: what, server: null, input: {}, output: '', isError: false }
+            : { name: what, server: what.split('__')[1] ?? null, icon: what.startsWith('mcp__') ? GEM : undefined, input: {}, output: '', isError: false }
     return { id: `live-${k}`, type, status, body, parentItemId: null, ordinal: k, turnId: 'live', startedAt: new Date(started + k * 1400).toISOString(), endedAt: status === 'running' ? null : new Date(started + (k + 1) * 1400).toISOString() } as Item
   })
   if (!items.length) return <div className="h-6" />

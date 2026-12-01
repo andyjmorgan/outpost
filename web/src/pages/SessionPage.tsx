@@ -15,7 +15,7 @@ import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
 import { WorktreePreparation } from '../session/WorktreePreparation'
-import { Conversation } from '../session/Conversation'
+import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
 import { ChangesPanel } from '../session/ChangesPanel'
 import { useGit } from '../session/git'
@@ -500,7 +500,7 @@ export function SessionPage() {
           <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
-          {working && !items.some((i) => i.status === 'running') && (
+          {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests)) && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
               <LoaderCircle className="size-3.5 animate-spin" />
               {session?.status === 'starting' ? 'Starting…' : 'Working…'}

@@ -101,7 +101,7 @@ type: 'user_message'   { text, images: Ref[], intent: 'start' | 'queued' | 'stee
     | 'command'        { command, cwd, exitCode, output, outputTruncated, background: boolean }
     | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete' | 'move', diff }[] }
     | 'web_search'     { query, results: { url, title }[] }
-    | 'tool'           { name, server: string | null, input, output, isError }   // anything else
+    | 'tool'           { name, server: string | null, input, output, isError, icon? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry
     | 'plan'           { steps: { text, status }[] }
     | 'subagent'       { title, agentType, prompt, result, childSessionId: string | null }
     | 'request'        { requestId }                                             // the card

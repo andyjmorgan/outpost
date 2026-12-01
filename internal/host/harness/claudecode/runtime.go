@@ -22,6 +22,7 @@ import (
 	"context"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -228,6 +229,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		out: feed.New(), waiters: map[string]chan *ControlResponse{}, done: make(chan struct{})}
 	rt.tr.OnUnknown = a.OnUnknown
 	rt.tr.OnRateLimit = a.OnRateLimit
+	rt.tr.Icons.Fetch = mcpicon.Fetch
 	cmd.Stderr = &rt.stderr
 	started := func(int) {}
 	if a.Spawn != nil {

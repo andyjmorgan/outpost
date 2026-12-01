@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -26,6 +27,8 @@ type Translator struct {
 	OnUnknown func(where string, raw json.RawMessage)
 	// OnRateLimit is given each rate_limit_event line (the account's limits, during a turn).
 	OnRateLimit func(raw json.RawMessage)
+	// Icons are the MCP servers' icons, passed on with their tool steps once Icons.Fetch is set.
+	Icons mcpicon.Servers
 
 	inTurn       bool
 	interrupting bool
@@ -836,6 +839,9 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent stri
 			server = parts[1]
 		}
 		tl.body = map[string]any{"name": name, "server": server, "input": in, "output": "", "isError": false}
+		if s, ok := server.(string); ok && t.Icons.Known(s) != "" {
+			tl.body["icon"] = t.Icons.Known(s)
+		}
 	}
 	t.tools[id] = tl
 	return tl.event(session.ItemRunning)
@@ -960,6 +966,15 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		tl.body["result"] = text
 	case "tool":
 		tl.body["output"], tl.body["isError"] = text, isError
+		var r struct {
+			Meta json.RawMessage `json:"_meta"`
+		}
+		_ = json.Unmarshal(structured, &r)
+		if server, _ := tl.body["server"].(string); r.Meta != nil {
+			if icon := t.Icons.Learn(server, r.Meta); icon != "" {
+				tl.body["icon"] = icon
+			}
+		}
 	}
 	return tl.event(status), true
 }

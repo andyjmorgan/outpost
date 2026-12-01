@@ -31,8 +31,8 @@ import {
   SquareTerminal,
   TriangleAlert,
   Wrench,
-  type LucideIcon,
 } from 'lucide-react'
+import { toolIcon, type IconComponent } from './toolIcons'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
@@ -354,7 +354,7 @@ function Step({
 }: {
   shape: string
   status: ItemStatus
-  icon: LucideIcon
+  icon: IconComponent
   label: string
   summary?: string
   mono?: boolean
@@ -493,7 +493,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       )
     case 'command':
       return (
-        <Step shape="command" status={item.status} icon={SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
+        <Step shape="command" status={item.status} icon={toolIcon(item)?.Icon ?? SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
           <Code>
             <span className="select-none text-faint-foreground">$ </span>
             {str(b.command)}
@@ -552,7 +552,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const input = b.input && typeof b.input === 'object' ? b.input : {}
       const hint = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description
       return (
-        <Step shape="tool" status={item.status} icon={Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
+        <Step shape="tool" status={item.status} icon={toolIcon(item)?.Icon ?? Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
           {Object.keys(input).length > 0 && <Code>{str(input)}</Code>}
           {str(b.output) ? <Code className={cn(b.isError && 'text-danger')}>{str(b.output)}</Code> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
         </Step>

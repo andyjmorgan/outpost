@@ -42,7 +42,9 @@ A user preference (`quiet`, default on). T3 hides the mechanics of a turn until 
   first; thinking, plans and approvals do not count). A new tool flies in and knocks the stack, a
   change of rank shuffles them like lotto balls, another call to a tool hops its icon, and a tool
   whose call failed turns red. That red replaces a "1 failed" count. A finished run in the history
-  sits still.
+  sits still. A command is drawn by its program (Python, Git, GitHub, Go, text search, packages,
+  containers, network; a terminal otherwise), and an MCP tool by its server's own icon when the
+  server sends one (Obsidian and Telegram do), else a wrench. Steps that look alike count together.
 - **A cheeky line beneath a working run** ("Hoarding GPUs…"): typed out, held 20 seconds, struck
   through and faded for the next; struck out when the run ends. The list is in
   web/src/session/phrases.ts. The `workPhrases` preference turns it off.

@@ -1,11 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FilePen, Globe, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { cn } from '../lib'
 import type { Item } from '../outpost/sessions'
 import { PHRASES } from './phrases'
-import { rankTools, type ToolKind } from './rankTools'
-
-const ICON: Record<ToolKind, LucideIcon> = { command: SquareTerminal, file_change: FilePen, web_search: Globe, tool: Wrench }
+import { rankTools } from './rankTools'
+import { toolIcon } from './toolIcons'
 
 /** How far apart the overlapping chips sit; a chip is 18px across. */
 const STEP = 11
@@ -15,7 +13,7 @@ const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-red
 
 const T = (x: number, y = 0, r = 0, sx = 1, sy = sx) => `translate(${x}px, ${y}px) rotate(${r}deg) scale(${sx}, ${sy})`
 
-type Seen = { order: ToolKind[]; counts: Map<ToolKind, number>; failed: Set<ToolKind>; at: Map<ToolKind, number> }
+type Seen = { order: string[]; counts: Map<string, number>; failed: Set<string>; at: Map<string, number> }
 
 /**
  * The three tools a run used most, as overlapping icons, most used in front. They move as the run
@@ -24,36 +22,36 @@ type Seen = { order: ToolKind[]; counts: Map<ToolKind, number>; failed: Set<Tool
  * on the first draw, so a finished run in the history sits still.
  */
 export function ToolStack({ items }: { items: Item[] }) {
-  const ranked = useMemo(() => rankTools(items), [items])
+  const ranked = useMemo(() => rankTools(items, (i) => toolIcon(i)?.key ?? null), [items])
   const box = useRef<HTMLSpanElement>(null)
-  const chips = useRef(new Map<ToolKind, HTMLSpanElement>())
+  const chips = useRef(new Map<string, HTMLSpanElement>())
   const seen = useRef<Seen | null>(null)
-  const key = ranked.map((t) => `${t.kind}:${t.count}:${t.failed ? 1 : 0}`).join(',')
+  const key = ranked.map((t) => `${t.key}:${t.count}:${t.failed ? 1 : 0}`).join(',')
 
   useLayoutEffect(() => {
     const right = box.current?.getBoundingClientRect().right ?? 0
     // Where each chip sits, measured from the stack's right edge so scrolling does not read as movement.
-    const at = new Map<ToolKind, number>()
+    const at = new Map<string, number>()
     for (const t of ranked) {
-      const el = chips.current.get(t.kind)
-      if (el) at.set(t.kind, el.getBoundingClientRect().left - right)
+      const el = chips.current.get(t.key)
+      if (el) at.set(t.key, el.getBoundingClientRect().left - right)
     }
     const prev = seen.current
-    seen.current = { order: ranked.map((t) => t.kind), counts: new Map(ranked.map((t) => [t.kind, t.count])), failed: new Set(ranked.filter((t) => t.failed).map((t) => t.kind)), at }
+    seen.current = { order: ranked.map((t) => t.key), counts: new Map(ranked.map((t) => [t.key, t.count])), failed: new Set(ranked.filter((t) => t.failed).map((t) => t.key)), at }
     if (!prev || still()) return
 
-    const order = ranked.map((t) => t.kind)
+    const order = ranked.map((t) => t.key)
     const entered = order.filter((k) => !prev.order.includes(k))
     const shuffled = order.some((k, i) => prev.order.includes(k) && prev.order.indexOf(k) !== i)
     const timers: number[] = []
     const restacks: (() => void)[] = []
 
     ranked.forEach((t, i) => {
-      const el = chips.current.get(t.kind)
+      const el = chips.current.get(t.key)
       if (!el) return
-      const was = prev.order.indexOf(t.kind)
-      const dx = (prev.at.get(t.kind) ?? 0) - (at.get(t.kind) ?? 0)
-      const newlyFailed = t.failed && !prev.failed.has(t.kind) && was >= 0
+      const was = prev.order.indexOf(t.key)
+      const dx = (prev.at.get(t.key) ?? 0) - (at.get(t.key) ?? 0)
+      const newlyFailed = t.failed && !prev.failed.has(t.key) && was >= 0
 
       if (was < 0) {
         // A new tool flies in from the right, overshoots into the stack, and settles.
@@ -118,7 +116,7 @@ export function ToolStack({ items }: { items: Item[] }) {
         el.animate([{ transform: T(0) }, { transform: T(-2) }, { transform: T(2) }, { transform: T(-2) }, { transform: T(0) }], { duration: 300 })
         return
       }
-      if (t.count > (prev.counts.get(t.kind) ?? 0)) {
+      if (t.count > (prev.counts.get(t.key) ?? 0)) {
         // Called again with no change of rank: a little hop.
         el.animate(
           [
@@ -145,15 +143,15 @@ export function ToolStack({ items }: { items: Item[] }) {
   return (
     <span ref={box} aria-hidden className="relative block h-[18px] shrink-0" style={{ width: CHIP + (ranked.length - 1) * STEP }}>
       {ranked.map((t, i) => {
-        const Icon = ICON[t.kind]
+        const Icon = toolIcon(t.item)?.Icon ?? (() => null)
         return (
           <span
-            key={t.kind}
+            key={t.key}
             ref={(el) => {
-              if (el) chips.current.set(t.kind, el)
-              else chips.current.delete(t.kind)
+              if (el) chips.current.set(t.key, el)
+              else chips.current.delete(t.key)
             }}
-            data-tool={t.kind}
+            data-tool={t.key}
             data-failed={t.failed || undefined}
             className={cn(
               'absolute top-0 grid size-[18px] place-items-center rounded-full border ring-2 ring-background transition-colors duration-200',
@@ -179,11 +177,17 @@ function nextPhrase() {
 
 const HOLD = 20_000
 
+// The line a turn is showing, so a run split by a message sent mid-turn carries it on instead
+// of starting another.
+const carried = new Map<string, { text: string; at: number }>()
+
 /**
  * A cheeky line under a working run: typed out, held for 20 seconds, struck through, faded, and
- * replaced. When the run ends the last one is struck out and goes. A finished run shows none.
+ * replaced. When the turn ends the last one is struck out and goes. When the run stops being the
+ * turn's latest (a message was sent into it) the line moves on to the next run unbroken. A
+ * finished run shows none.
  */
-export function WorkPhrase({ live }: { live: boolean }) {
+export function WorkPhrase({ live, turn = '', turnRunning }: { live: boolean; turn?: string; turnRunning: boolean }) {
   const [text, setText] = useState('')
   const [typing, setTyping] = useState(false)
   const [struck, setStruck] = useState(false)
@@ -194,6 +198,10 @@ export function WorkPhrase({ live }: { live: boolean }) {
     let stop = false
     const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
     const calm = still()
+    const show = (phrase: string) => {
+      shown.current = phrase
+      setText(phrase)
+    }
     const leave = async () => {
       setStruck(true)
       await wait(calm ? 0 : 700)
@@ -204,24 +212,36 @@ export function WorkPhrase({ live }: { live: boolean }) {
     const type = async (phrase: string) => {
       setStruck(false)
       setGone(false)
-      if (calm) {
-        shown.current = phrase
-        setText(phrase)
-        return
+      if (calm) show(phrase)
+      else {
+        setTyping(true)
+        for (let n = 1; n <= phrase.length && !stop; n++) {
+          show(phrase.slice(0, n))
+          await wait(30 + Math.random() * 45)
+        }
+        setTyping(false)
       }
-      setTyping(true)
-      for (let n = 1; n <= phrase.length && !stop; n++) {
-        shown.current = phrase.slice(0, n)
-        setText(shown.current)
-        await wait(30 + Math.random() * 45)
-      }
-      setTyping(false)
+      if (!stop) carried.set(turn, { text: phrase, at: Date.now() })
     }
     void (async () => {
       if (!live) {
+        // Handed on to a later run of the same turn: go quietly, the line lives on there.
+        if (turnRunning) {
+          if (!stop) show('')
+          return
+        }
+        carried.delete(turn)
         if (shown.current) await leave()
-        if (!stop) setText((shown.current = ''))
+        if (!stop) show('')
         return
+      }
+      const before = carried.get(turn)
+      if (!shown.current && before && Date.now() - before.at < HOLD) {
+        // Picked up from the run before: shown whole, for what is left of its time.
+        setStruck(false)
+        setGone(false)
+        show(before.text)
+        await wait(HOLD - (Date.now() - before.at))
       }
       while (!stop) {
         if (shown.current) await leave()
@@ -233,7 +253,7 @@ export function WorkPhrase({ live }: { live: boolean }) {
     return () => {
       stop = true
     }
-  }, [live])
+  }, [live, turn, turnRunning])
 
   if (!text) return null
   return (

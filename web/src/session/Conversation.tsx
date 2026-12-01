@@ -18,6 +18,18 @@ const isWork = (i: Item, requests: Map<string, Request>) =>
 
 type Block = { kind: 'item'; item: Item } | { kind: 'work'; items: Item[] }
 
+const turnRunning = (turn?: Turn) => turn?.status === 'running' || turn?.status === 'starting'
+
+/**
+ * Whether the conversation already ends in a folded run that says it is working, so the session
+ * needs no "Working…" line of its own under it.
+ */
+export function endsInLiveRun(items: Item[], turns: Map<string, Turn>, requests: Map<string, Request>): boolean {
+  const ids = new Set(items.map((i) => i.id))
+  const last = items.findLast((i) => !(i.parentItemId && ids.has(i.parentItemId)))
+  return !!last?.turnId && isWork(last, requests) && turnRunning(turns.get(last.turnId))
+}
+
 function clock(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s}s`
@@ -25,20 +37,21 @@ function clock(ms: number): string {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
-type WorkProps = { items: Item[]; quiet: boolean; ctx: Ctx }
+/** working: its turn is running and this is the turn's latest block. turnRunning: its turn is running. */
+type WorkProps = { items: Item[]; quiet: boolean; ctx: Ctx; working: boolean; turnRunning: boolean }
 
 // A run is regrouped on every update, so its list is new each time; it draws again only when a
 // step in it is a different object or reads something from ctx that changed.
 const sameWork = (a: WorkProps, b: WorkProps) =>
-  a.quiet === b.quiet && a.items.length === b.items.length && a.items.every((item, n) => sameRow({ item, ctx: a.ctx }, { item: b.items[n], ctx: b.ctx }))
+  a.quiet === b.quiet && a.working === b.working && a.turnRunning === b.turnRunning && a.items.length === b.items.length && a.items.every((item, n) => sameRow({ item, ctx: a.ctx }, { item: b.items[n], ctx: b.ctx }))
 
 /**
  * A run of steps. Quiet: one line, "Working for 1m 12s · 9 steps" or "Worked for 48s · 15 steps",
  * with its most used tools as icons at the end and, while it works, a cheeky line beneath.
  */
-const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
-  const doing = items.findLast((i) => i.status === 'running')
-  const live = doing !== undefined
+const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: WorkProps) {
+  // Working while a step runs, and between steps while the turn goes on with nothing after this run yet.
+  const live = working || items.some((i) => i.status === 'running')
   const phrases = usePreferences().workPhrases !== false
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -81,7 +94,7 @@ const Work = memo(function Work({ items, quiet, ctx }: WorkProps) {
         <ToolStack items={items} />
         <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
       </button>
-      {phrases && <WorkPhrase live={live} />}
+      {phrases && <WorkPhrase live={live} turn={items[0].turnId} turnRunning={turnRunning} />}
       {open && <div className="mt-1">{renderRows()}</div>}
     </div>
   )
@@ -160,9 +173,14 @@ export function Conversation({
         const id = turnOf(b)
         const turn = id ? turns.get(id) : undefined
         const closes = turnOf(blocks[n + 1]) !== id
+        const running = turnRunning(turn)
         return (
           <div key={b.kind === 'item' ? b.item.id : b.items[0].id} id={b.kind === 'item' ? 'item-' + b.item.id : undefined} className="space-y-3">
-            {b.kind === 'item' ? <ItemControl item={b.item} ctx={ctx} /> : <Work items={b.items} quiet={quiet} ctx={ctx} />}
+            {b.kind === 'item' ? (
+              <ItemControl item={b.item} ctx={ctx} />
+            ) : (
+              <Work items={b.items} quiet={quiet} ctx={ctx} working={running && closes} turnRunning={running} />
+            )}
             {turn && closes && <TurnNote turn={turn} />}
           </div>
         )

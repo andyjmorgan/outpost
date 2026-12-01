@@ -986,7 +986,7 @@ for (const engine of engines) {
     await confirmReturn.click()
     ok('returning and confirming explicitly accepts the elicitation', (await page.getByTestId('gallery-answer').innerText()).includes('"decision":"accept"'))
     // A folded run ends with its most used tools as icons; one whose call failed is red.
-    ok('a run shows its most used tools, a failed one in red', (await page.locator('[data-shape="work"] [data-tool="command"][data-failed]').count()) >= 1)
+    ok('a run shows its most used tools, a failed one in red', (await page.locator('[data-shape="work"] [data-tool="go"][data-failed]').count()) >= 1)
     await page.waitForFunction(() => (document.querySelector('[data-shape-part="work-phrase"]')?.textContent ?? '').endsWith('…'), null, { timeout: 10000 })
     ok('a working run types a cheeky line beneath itself', true)
     await page.locator('[data-shape-part="work-phrase"]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
