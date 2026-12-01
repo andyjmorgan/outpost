@@ -918,7 +918,7 @@ export function RequestControl({
             {r.questions.map((q) => (
               <div key={q.id}>
                 <dt className="text-muted-foreground">{q.text}</dt>
-                <dd className="text-[13px] font-semibold">{r.resolution?.answers?.[q.id]?.join(', ') || '—'}</dd>
+                <dd className="text-[13px] font-semibold">{own(r.resolution?.answers ?? {}, q.id)?.join(', ') || '—'}</dd>
               </div>
             ))}
           </dl>

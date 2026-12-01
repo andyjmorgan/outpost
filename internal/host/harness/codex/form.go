@@ -155,9 +155,14 @@ func (f field) defaults(raw json.RawMessage) []string {
 		}
 	case "integer":
 		// Written as it is read back: 2.0 or 2e0 is 2.
-		var n float64
-		if json.Unmarshal(raw, &n) == nil && n == math.Trunc(n) && math.Abs(n) < 1<<53 {
-			return []string{strconv.FormatInt(int64(n), 10)}
+		var n json.Number
+		if json.Unmarshal(raw, &n) == nil {
+			if i, err := n.Int64(); err == nil {
+				return []string{strconv.FormatInt(i, 10)}
+			}
+			if f, err := n.Float64(); err == nil && f == math.Trunc(f) && f >= -(1<<63) && f < 1<<63 {
+				return []string{strconv.FormatInt(int64(f), 10)}
+			}
 		}
 	case "boolean":
 		var b bool
