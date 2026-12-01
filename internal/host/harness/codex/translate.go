@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -22,6 +23,8 @@ type Translator struct {
 	OnUnknown func(where string, raw json.RawMessage)
 	// OnRateLimits is given the account's limits whenever the app-server reports them.
 	OnRateLimits func(raw json.RawMessage)
+	// Icons are the MCP servers' icons, passed on with their tool steps once Icons.Fetch is set.
+	Icons mcpicon.Servers
 
 	threadID string
 	turnID   string
@@ -701,6 +704,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		Result    *struct {
 			Content    []json.RawMessage `json:"content"`
 			Structured json.RawMessage   `json:"structuredContent"`
+			Meta       json.RawMessage   `json:"_meta"`
 		} `json:"result"`
 		Error *struct {
 			Message string `json:"message"`
@@ -843,7 +847,15 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		if completed && isError {
 			status = session.ItemFailed
 		}
-		return emit("tool", status, map[string]any{"name": name, "server": server, "input": input, "output": output, "isError": isError})
+		body := map[string]any{"name": name, "server": server, "input": input, "output": output, "isError": isError}
+		if it.Type == "mcpToolCall" {
+			icon := t.Icons.Known(it.Server)
+			if it.Result != nil && it.Result.Meta != nil {
+				icon = t.Icons.Learn(it.Server, it.Result.Meta)
+			}
+			mcpicon.Attach(body, icon)
+		}
+		return emit("tool", status, body)
 	case "webSearch":
 		return emit("web_search", done, map[string]any{"query": it.Query, "results": []any{}})
 	case "subAgentActivity":

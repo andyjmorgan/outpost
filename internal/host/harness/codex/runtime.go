@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -123,6 +124,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	rt := &runtime{a: a, cmd: cmd, stdin: stdin, tr: NewTranslator(), conf: s,
 		out: feed.New(), waiters: map[string]chan *Response{}, done: make(chan struct{})}
 	rt.tr.OnUnknown, rt.tr.OnRateLimits = a.OnUnknown, a.OnRateLimits
+	rt.tr.Icons.Fetch = mcpicon.Fetch
 	cmd.Stderr = &rt.stderr
 	started := func(int) {}
 	if a.Spawn != nil && s.ID != "" {

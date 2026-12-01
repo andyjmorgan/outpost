@@ -31,8 +31,8 @@ import {
   SquareTerminal,
   TriangleAlert,
   Wrench,
-  type LucideIcon,
 } from 'lucide-react'
+import { toolIcon, type IconComponent } from './toolIcons'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
@@ -58,6 +58,8 @@ export interface Ctx {
   fork?: (item: Item) => (() => void) | undefined
   /** The request held above the composer; where it was asked, it is only marked. */
   pinned?: string
+  /** Each tool server's icon in this conversation, for its steps that did not carry it. */
+  serverIcons?: Map<string, string>
   /** Whether a message is still waiting in a queued turn of its own. */
   queued?: (item: Item) => boolean
   /** Sends a queued message now (into the running turn), or takes it back. */
@@ -354,7 +356,7 @@ function Step({
 }: {
   shape: string
   status: ItemStatus
-  icon: LucideIcon
+  icon: IconComponent
   label: string
   summary?: string
   mono?: boolean
@@ -433,6 +435,10 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
   if (a.ctx === b.ctx) return true
   if (a.ctx.canSteer !== b.ctx.canSteer || a.ctx.onAnswer !== b.ctx.onAnswer || a.ctx.image !== b.ctx.image || a.ctx.loopback !== b.ctx.loopback) return false
   switch (a.item.type) {
+    case 'tool': {
+      const server = str(a.item.body?.server)
+      return a.ctx.serverIcons?.get(server) === b.ctx.serverIcons?.get(server)
+    }
     case 'request': {
       const id = str(a.item.body?.requestId)
       return a.ctx.request(id) === b.ctx.request(id) && (a.ctx.pinned === id) === (b.ctx.pinned === id)
@@ -493,7 +499,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       )
     case 'command':
       return (
-        <Step shape="command" status={item.status} icon={SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
+        <Step shape="command" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
           <Code>
             <span className="select-none text-faint-foreground">$ </span>
             {str(b.command)}
@@ -552,7 +558,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const input = b.input && typeof b.input === 'object' ? b.input : {}
       const hint = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description
       return (
-        <Step shape="tool" status={item.status} icon={Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
+        <Step shape="tool" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
           {Object.keys(input).length > 0 && <Code>{str(input)}</Code>}
           {str(b.output) ? <Code className={cn(b.isError && 'text-danger')}>{str(b.output)}</Code> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
         </Step>
