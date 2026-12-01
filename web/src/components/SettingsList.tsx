@@ -19,7 +19,7 @@ export function Row({
   return (
     <div className="px-4 py-2">
       <div className="flex min-h-6 items-center gap-4 text-[13px]">
-        <span className="shrink-0 text-muted-foreground">{label}</span>
+        <span className="max-w-[65%] shrink-0 text-muted-foreground">{label}</span>
         <div className="flex min-w-0 flex-1 justify-end">{children}</div>
       </div>
       {hint && (
@@ -70,5 +70,37 @@ export function Pick({
       </select>
       <ChevronsUpDown className="pointer-events-none absolute right-0 size-3.5 text-faint-foreground" />
     </span>
+  );
+}
+
+/** An on/off value for a settings row: the switch sits where a value would. */
+export function Switch({
+  label,
+  on,
+  onChange,
+}: {
+  label: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className={cn(
+        "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
+        on ? "bg-accent" : "bg-border-strong",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute top-0.5 size-3.5 rounded-full bg-card transition-all",
+          on ? "left-4" : "left-0.5",
+        )}
+      />
+    </button>
   );
 }

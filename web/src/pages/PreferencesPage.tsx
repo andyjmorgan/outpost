@@ -5,7 +5,7 @@ import { listReportedShapes, type ReportedShape } from '../outpost/shapes'
 import { FormSection } from '../components/FormField'
 import { JsonTree } from '../components/JsonTree'
 import { PageHeader } from '../components/PageHeader'
-import { Pick, Row } from '../components/SettingsList'
+import { Pick, Row, Switch } from '../components/SettingsList'
 import { savePreferences, usePreferences, type Preferences } from '../preferences'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { Connections } from './Connections'
@@ -24,20 +24,14 @@ const PALETTES = [
 const AGENTS: [NonNullable<Preferences['defaultHarness']>, string][] = [
   ['claude', 'Claude Code'],
   ['codex', 'Codex'],
-  ['lowest-usage', 'Lowest usage'],
+  ['lowest-usage', 'Most headroom'],
 ]
 
-function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boolean) => void; title: string; hint: string }) {
+function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boolean) => void; title: string; hint?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left">
-      <span className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', on ? 'bg-accent' : 'bg-border-strong')}>
-        <span className={cn('absolute top-0.5 size-4 rounded-full bg-card transition-all', on ? 'left-[18px]' : 'left-0.5')} />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-medium">{title}</span>
-        <span className="block text-xs text-muted-foreground">{hint}</span>
-      </span>
-    </button>
+    <Row label={title} hint={hint}>
+      <Switch label={title} on={on} onChange={onChange} />
+    </Row>
   )
 }
 
@@ -93,7 +87,7 @@ export function PreferencesPage() {
           <Row label="Permissions">
             <Pick label="Default permissions" value={prefs.defaultMode} onChange={(v) => save({ defaultMode: v as Preferences['defaultMode'] })} options={MODES} />
           </Row>
-          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Chooses the agent with the most room left across its subscription windows on the selected machine.'}>
+          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Picks whichever agent has the most headroom left on its plan.'}>
             <Pick label="Default agent" value={prefs.defaultHarness ?? 'claude'} onChange={(v) => save({ defaultHarness: v as Preferences['defaultHarness'] })} options={AGENTS} />
           </Row>
         </div>
@@ -101,7 +95,7 @@ export function PreferencesPage() {
       <FormSection title="Conversations">
         <div className={CARD}>
           <Toggle on={prefs.quiet !== false} onChange={(on) => save({ quiet: on })} title="Quiet mode" hint="One line for each stretch of work. Open it for the steps." />
-          <Toggle on={prefs.workPhrases !== false} onChange={(on) => save({ workPhrases: on })} title="Cheeky status lines" hint="A tongue-in-cheek line under the work while the agent runs, like “Hoarding GPUs…”." />
+          <Toggle on={prefs.workPhrases !== false} onChange={(on) => save({ workPhrases: on })} title="Spicy status messages" />
           <Row label="While the agent works" hint={prefs.followUp === 'queue' ? 'A message waits for the turn to end. Its menu can send it now or take it back.' : 'A message goes into the turn under way, read at the agent\'s next step.'}>
             <Pick label="Messages sent while the agent works" value={prefs.followUp === 'queue' ? 'queue' : 'steer'} onChange={(v) => save({ followUp: v as Preferences['followUp'] })} options={[['steer', 'Steer it in'], ['queue', 'Queue for after']]} />
           </Row>
