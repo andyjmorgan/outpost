@@ -1,6 +1,6 @@
 // Package gitops answers git.*, with the hardening Claude Code Desktop's host server applies: no
-// hooks, no credential helpers, no network transports, no fsmonitor, no prompts. Local
-// operations (status, diff, worktrees) still work.
+// hooks, no credential helpers, no network transports, no fsmonitor, no prompts. A worktree
+// explicitly based on a published branch fetches in a separate bare repository.
 package gitops
 
 import (
@@ -29,7 +29,7 @@ const (
 )
 
 var hardening = []string{
-	"core.hooksPath=" + os.DevNull, "credential.helper=", "protocol.allow=never",
+	"core.hooksPath=" + os.DevNull, "protocol.allow=never",
 	"core.fsmonitor=false", "help.autocorrect=0", "core.pager=cat",
 }
 
@@ -56,6 +56,10 @@ func (s *Service) git(ctx context.Context, dir string, timeout time.Duration, ar
 
 // gitWith runs git with extra configuration (key=value pairs) on top of the hardening.
 func (s *Service) gitWith(ctx context.Context, dir string, timeout time.Duration, config []string, args ...string) (int, string, string, error) {
+	return s.runGit(ctx, dir, timeout, append([]string{"credential.helper="}, config...), nil, args...)
+}
+
+func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration, config, extraEnv []string, args ...string) (int, string, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	full := make([]string, 0, (len(hardening)+len(config))*2+len(args))
@@ -70,6 +74,7 @@ func (s *Service) gitWith(ctx context.Context, dir string, timeout time.Duration
 		env = s.Env()
 	}
 	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C")
+	cmd.Env = append(cmd.Env, extraEnv...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
@@ -485,7 +490,13 @@ func (s *Service) Branches(c *rpc.Call, p *wire.GitCwdParams) (wire.GitBranchesR
 		}
 	}
 	_, current, _, _ := s.git(c.Ctx, root, Timeout, "branch", "--show-current")
-	return wire.GitBranchesResult{IsRepo: true, Branches: branches, Current: opt(strings.TrimSpace(current))}, nil
+	result := wire.GitBranchesResult{IsRepo: true, Branches: branches, Current: opt(strings.TrimSpace(current))}
+	if slices.Contains(branches, "main") {
+		if upstream, err := s.mainUpstream(c.Ctx, root); err == nil {
+			result.PublishedMain = opt(upstream.name)
+		}
+	}
+	return result, nil
 }
 
 // WorktreeCreate answers git.worktreeCreate. A git failure is success: false with its message.
@@ -514,18 +525,32 @@ func (s *Service) WorktreeCreate(c *rpc.Call, p *wire.GitWorktreeCreateParams) (
 	if p.TimeoutMS != nil && *p.TimeoutMS > 0 {
 		timeout = time.Duration(*p.TimeoutMS) * time.Millisecond
 	}
-	rc, _, errOut, err := s.git(c.Ctx, root, timeout, "worktree", "add", "-b", p.Branch, target, source)
+	return s.addWorktree(c.Ctx, root, p.Branch, target, source, allow, timeout)
+}
+
+func (s *Service) addWorktree(ctx context.Context, root, branch, target, source string, allowOutside bool, timeout time.Duration) (wire.GitWorktreeResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	base := source
+	if strings.HasPrefix(source, publishedPrefix) {
+		var err error
+		base, err = s.fetchPublished(ctx, root, strings.TrimPrefix(source, publishedPrefix), allowOutside)
+		if err != nil {
+			return wire.GitWorktreeResult{Error: opt(err.Error()), FetchFailed: wire.Ptr(true)}, nil
+		}
+	}
+	rc, _, msg, err := s.git(ctx, root, timeout, "worktree", "add", "-b", branch, "--", target, base)
 	if err != nil {
 		return wire.GitWorktreeResult{}, err
 	}
 	if rc != 0 {
-		return wire.GitWorktreeResult{Success: false, Error: opt(cut(errOut, 500))}, nil
+		return wire.GitWorktreeResult{Error: opt(cut(msg, 500))}, nil
 	}
 	real, err := filepath.EvalSymlinks(target)
 	if err != nil {
 		real = target
 	}
-	return wire.GitWorktreeResult{Success: true, Path: opt(real), Branch: opt(p.Branch), SourceBranch: opt(source)}, nil
+	return wire.GitWorktreeResult{Success: true, Path: opt(real), Branch: opt(branch), SourceBranch: opt(source)}, nil
 }
 
 // WorktreesDir is where a session's own worktree goes, under the repository's main folder.
@@ -567,17 +592,14 @@ func (s *Service) NewWorktree(ctx context.Context, folder, branch, from string) 
 	} else if strings.HasPrefix(from, "-") {
 		return "", "", fmt.Errorf("%q is not something to branch from", from)
 	}
-	rc, _, errOut, err := s.git(ctx, repo, 2*time.Minute, "worktree", "add", "-b", branch, path, from)
+	result, err := s.addWorktree(ctx, repo, branch, path, from, true, 2*time.Minute)
 	if err != nil {
 		return "", "", err
 	}
-	if rc != 0 {
-		return "", "", fmt.Errorf("git could not make the worktree: %s", cut(strings.TrimSpace(errOut), 300))
+	if !result.Success {
+		return "", "", fmt.Errorf("git could not make the worktree: %s", wire.Val(result.Error, "unknown error"))
 	}
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
-	return repo, path, nil
+	return repo, *result.Path, nil
 }
 
 // WorktreeRemove answers git.worktreeRemove. A git failure is success: false with its message.

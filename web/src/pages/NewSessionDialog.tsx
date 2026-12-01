@@ -163,6 +163,7 @@ export function NewSessionDialog({
     dir: string;
     root: string;
     current?: string;
+    publishedMain?: string;
     branches: string[];
   } | null>(null);
   const [useWorktree, setUseWorktree] = useState(false);
@@ -173,6 +174,11 @@ export function NewSessionDialog({
   );
   const [worktreeName, setWorktreeName] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  function chooseSource(value: string | null) {
+    setSource(value);
+    setFetchError(null);
+  }
   const [name, setName] = useState("");
   const [model, setModel] = useState("");
   // The models the chosen agent offers on the chosen machine; "failed" falls back to typing one.
@@ -238,6 +244,7 @@ export function NewSessionDialog({
     // Images already sent went to the machine that was chosen before.
     unattach(new Set(held.current.map((a) => a.id)));
     setRepo(null);
+    chooseSource(null);
     setUseWorktree(false);
     setRecent([]);
     setPath("");
@@ -360,7 +367,7 @@ export function NewSessionDialog({
         }>("git.info", { path: folder, allowOutsideHome: true });
         const root = git.mainWorktree ?? git.root;
         if (!git.isRepo || !root) throw new Error("not a repository");
-        const br = await conn.call<{ branches: string[]; current?: string }>(
+        const br = await conn.call<{ branches: string[]; current?: string; publishedMain?: string }>(
           "git.branches",
           { cwd: folder, allowOutsideHome: true },
         );
@@ -369,6 +376,7 @@ export function NewSessionDialog({
             dir: folder,
             root,
             current: br.current,
+            publishedMain: br.publishedMain,
             branches: br.branches ?? [],
           });
       } catch {
@@ -421,8 +429,11 @@ export function NewSessionDialog({
 
   const repoHere = repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? `claude/session-${short}`;
-  const sourceBranch =
-    source ?? repoHere?.current ?? repoHere?.branches[0] ?? "";
+  const localBranch = repoHere?.current || repoHere?.branches[0] || "";
+  const upstream = repoHere?.publishedMain;
+  const published = upstream ? `published ${upstream}` : null;
+  const sourceBranch = source ?? (localBranch === "main" && published ? published : localBranch);
+  const usePublished = !!published && sourceBranch === published;
   const worktreeOn = useWorktree && !!repoHere;
   const branchError = worktreeOn && !validBranch(branch);
   const cwd = worktreeOn ? worktreePath(repoHere!.root, branch) : folder;
@@ -442,19 +453,26 @@ export function NewSessionDialog({
     if (!canCreate || !conn || !hostId) return;
     setBusy(true);
     setError(null);
+    setFetchError(null);
     try {
       if (worktreeOn) {
-        const made = await conn.call<{ success: boolean; error?: string }>(
+        const made = await conn.call<{ success: boolean; error?: string; fetchFailed?: boolean }>(
           "git.worktreeCreate",
           {
             repo: repoHere!.root,
             branch,
             path: cwd,
             source: sourceBranch,
+            timeoutMs: 120000,
             allowOutsideHome: true,
           },
-          120000,
+          135000,
         );
+        if (made.fetchFailed) {
+          setFetchError(made.error || "The remote did not return a commit.");
+          setBusy(false);
+          return;
+        }
         if (!made.success)
           throw new Error(made.error || "git could not create the worktree.");
       }
@@ -550,7 +568,7 @@ export function NewSessionDialog({
             <DialogTitle>New session</DialogTitle>
           </DialogHeader>
           <DialogBody className="space-y-3 p-0">
-            <fieldset disabled={unresolved} className="contents">
+            <fieldset disabled={unresolved || busy} className="contents">
               {machines?.length === 0 && (
                 <div className="px-4 pt-3">
                   <Callout tone="info">
@@ -687,7 +705,10 @@ export function NewSessionDialog({
                       role="switch"
                       aria-label="Work in a new worktree"
                       aria-checked={useWorktree}
-                      onClick={() => setUseWorktree((v) => !v)}
+                      onClick={() => {
+                        setFetchError(null);
+                        setUseWorktree((v) => !v);
+                      }}
                       className={cn(
                         "relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full transition-colors",
                         useWorktree ? "bg-accent" : "bg-border-strong",
@@ -723,20 +744,26 @@ export function NewSessionDialog({
                         onChange={(e) => setWorktreeName(e.target.value)}
                       />
                     </Row>
-                    <Row label="From branch">
+                    <Row label="Start from" hint={usePublished ? "Fetch the latest published commit on Create." : "Use the commit on this machine."}>
                       <Pick
-                        label="From branch"
+                        label="Start from"
                         mono
                         value={sourceBranch}
-                        onChange={setSource}
-                        options={(repoHere.branches.length
-                          ? repoHere.branches
-                          : [sourceBranch]
-                        )
-                          .filter(Boolean)
-                          .map((b) => [b, b])}
+                        onChange={chooseSource}
+                        options={[
+                          ...(published && upstream ? [[published, `Latest published · ${upstream}`] as [string, string]] : []),
+                          ...repoHere.branches.map((b): [string, string] => [b, b === "main" ? "Local main" : b]),
+                        ]}
                       />
                     </Row>
+                    {fetchError && usePublished && (
+                      <div className="px-4 py-2" role="alert">
+                        <Callout tone="danger">
+                          <p className="font-medium break-words">Couldn’t fetch {upstream}</p>
+                          <p className="text-xs text-muted-foreground">{fetchError}</p>
+                        </Callout>
+                      </div>
+                    )}
                   </>
                 )}
                 <Row label="Model">
@@ -884,18 +911,21 @@ export function NewSessionDialog({
               recent={recent}
               onClose={() => setBrowsing(false)}
               onChoose={(p) => {
+                if (p !== folder) chooseSource(null);
                 setPath(p);
                 setBrowsing(false);
               }}
             />
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
+            {fetchError && worktreeOn && usePublished ? (
+              <Button variant="outline" onClick={() => chooseSource("main")}>Use local main</Button>
+            ) : (
+              <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+            )}
             <Button variant="primary" type="submit" disabled={!canCreate}>
               {busy && <Loader2 className="animate-spin" />}
-              Create
+              {fetchError && worktreeOn && usePublished ? "Retry fetch" : "Create"}
             </Button>
           </DialogFooter>
         </form>
