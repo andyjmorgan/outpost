@@ -618,7 +618,7 @@
     },
     {
       "name": "session.page",
-      "summary": "Older items: those with an ordinal below before (0 or absent: the newest), with the turns and requests they refer to. At most limit (default and most 200) items and about 1 MiB.",
+      "summary": "Older items: those with an ordinal below before (at least 1; the newest window comes from session.subscribe), with the turns and requests they refer to. At most limit (default and most 200) items and about 1 MiB.",
       "x-direction": "plane",
       "x-scope": "view",
       "paramStructure": "by-name",
@@ -2077,10 +2077,10 @@
         "type": "object",
         "properties": {
           "sessionId": { "type": "string" },
-          "before": { "type": "integer", "description": "An item ordinal; 0 or absent for the newest." },
+          "before": { "type": "integer", "minimum": 1, "description": "An item ordinal: the page holds items below it. 0 or absent is refused (422)." },
           "limit": { "type": "integer" }
         },
-        "required": ["sessionId"]
+        "required": ["sessionId", "before"]
       },
       "SessionRecentParams": {
         "type": "object",
@@ -2238,7 +2238,7 @@
           "status": { "type": "string", "description": "idle | starting | running | waiting | failed: of the latest turn." },
           "activeTurnId": { "type": ["string", "null"] },
           "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
-          "backgroundTasks": { "type": "array", "items": { "$ref": "#/components/schemas/SessionBackgroundTask" } },
+          "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "null or empty when there are none." },
           "lastError": { "oneOf": [{ "$ref": "#/components/schemas/SessionFailure" }, { "type": "null" }] },
           "contextUsage": { "oneOf": [{ "type": "object", "properties": { "used": { "type": "integer" }, "window": { "type": "integer" } }, "required": ["used", "window"] }, { "type": "null" }] },
           "external": { "type": "boolean", "description": "Other clients can drive it (Codex's shared daemon)." },
@@ -2299,7 +2299,7 @@
           "id": { "type": "string" },
           "text": { "type": "string" },
           "header": { "type": "string" },
-          "options": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "description": { "type": "string" } }, "required": ["label"] } },
+          "options": { "type": ["array", "null"], "items": { "type": "object", "properties": { "label": { "type": "string" }, "description": { "type": "string" } }, "required": ["label"] }, "description": "null for a free-text question without choices." },
           "multi": { "type": "boolean" },
           "freeText": { "type": "boolean" }
         },
@@ -2355,9 +2355,9 @@
         "properties": {
           "seq": { "type": "integer" },
           "session": { "$ref": "#/components/schemas/Session" },
-          "turns": { "type": "array", "items": { "$ref": "#/components/schemas/SessionTurn" } },
-          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SessionItem" } },
-          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequest" } },
+          "turns": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionTurn" }, "description": "null when there are none." },
+          "items": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionItem" }, "description": "null when there are none." },
+          "requests": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionRequest" }, "description": "null when there are none." },
           "hasMore": { "type": "boolean", "description": "Older items exist (session.page)." }
         },
         "required": ["seq", "session", "turns", "items", "requests", "hasMore"]
@@ -2365,9 +2365,9 @@
       "SessionPage": {
         "type": "object",
         "properties": {
-          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SessionItem" } },
-          "turns": { "type": "array", "items": { "$ref": "#/components/schemas/SessionTurn" } },
-          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequest" } },
+          "items": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionItem" }, "description": "null when there are none." },
+          "turns": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionTurn" }, "description": "null when there are none." },
+          "requests": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionRequest" }, "description": "null when there are none." },
           "hasMore": { "type": "boolean" }
         },
         "required": ["items", "turns", "requests", "hasMore"]
@@ -2454,7 +2454,7 @@
         "properties": {
           "sessionId": { "type": "string" },
           "text": { "type": "string" },
-          "images": { "type": "array", "items": { "type": "string" } },
+          "images": { "type": ["array", "null"], "items": { "type": "string" }, "description": "null when there are none." },
           "messageId": { "type": "string" }
         },
         "required": ["sessionId", "text", "images", "messageId"]

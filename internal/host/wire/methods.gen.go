@@ -133,7 +133,7 @@ const (
 	MethodSessionSubscribe = "session.subscribe"
 	// MethodSubscriptionCancel: End a subscription. Only the connection that opened it can; the answer is the same either way. Reachable by the Outpost MCP key.
 	MethodSubscriptionCancel = "subscription.cancel"
-	// MethodSessionPage: Older items: those with an ordinal below before (0 or absent: the newest), with the turns and requests they refer to. At most limit (default and most 200) items and about 1 MiB.
+	// MethodSessionPage: Older items: those with an ordinal below before (at least 1; the newest window comes from session.subscribe), with the turns and requests they refer to. At most limit (default and most 200) items and about 1 MiB.
 	MethodSessionPage = "session.page"
 	// MethodSessionRecent: The newest end of a session as a short account for a client that is not a browser: the session, what it waits on, and the last limit things said (default 10, at most 50) with a line per step since. Never tells a login link. Reachable by the Outpost MCP key.
 	MethodSessionRecent = "session.recent"
