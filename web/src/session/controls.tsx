@@ -33,6 +33,8 @@ import {
   Wrench,
 } from 'lucide-react'
 import { toolIcon, type IconComponent } from './toolIcons'
+import { gitActivity } from './gitActivity'
+import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
@@ -64,6 +66,8 @@ export interface Ctx {
   queued?: (item: Item) => boolean
   /** Sends a queued message now (into the running turn), or takes it back. */
   onQueued?: (messageId: string, op: 'message.send_now' | 'message.remove') => void
+  /** Opens a commit a git step made, in the changes panel. */
+  onCommit?: (sha: string, subject?: string, cwd?: string) => void
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2))
@@ -433,7 +437,7 @@ function linesChanged(changes: { diff: string }[]) {
 export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }): boolean {
   if (a.item !== b.item) return false
   if (a.ctx === b.ctx) return true
-  if (a.ctx.canSteer !== b.ctx.canSteer || a.ctx.onAnswer !== b.ctx.onAnswer || a.ctx.image !== b.ctx.image || a.ctx.loopback !== b.ctx.loopback) return false
+  if (a.ctx.canSteer !== b.ctx.canSteer || a.ctx.onAnswer !== b.ctx.onAnswer || a.ctx.image !== b.ctx.image || a.ctx.loopback !== b.ctx.loopback || a.ctx.onCommit !== b.ctx.onCommit) return false
   switch (a.item.type) {
     case 'tool': {
       const server = str(a.item.body?.server)
@@ -497,7 +501,9 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
           {str(b.text).trim() ? <div className="whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{str(b.text)}</div> : null}
         </Step>
       )
-    case 'command':
+    case 'command': {
+      const git = gitActivity(str(b.command), str(b.output), item.status)
+      if (git) return <GitCards activities={git} status={item.status} command={str(b.command)} output={str(b.output)} truncated={!!b.outputTruncated} cwd={b.cwd ? str(b.cwd) : undefined} onCommit={ctx.onCommit} />
       return (
         <Step shape="command" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
           <Code>
@@ -513,6 +519,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
           )}
         </Step>
       )
+    }
     case 'file_change': {
       const changes: { path: string; kind: string; diff: string }[] = Array.isArray(b.changes) ? b.changes : []
       const { added, removed } = linesChanged(changes)

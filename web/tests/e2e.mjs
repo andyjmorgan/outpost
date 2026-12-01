@@ -682,6 +682,51 @@ for (const engine of engines) {
     ok('folding the pane keeps its shell and what it showed', (await paneTerm.getByText('/worktrees/e2e-' + engine).count()) > 0)
     await shot('side-pane-terminal')
 
+    // Git activity: a git step gets a card of its own. A commit opens in the changes panel; a
+    // failure says git's error line, with the whole output behind a tap.
+    const tree = join(repo, '.claude/worktrees', 'e2e-' + engine)
+    // Its turns give it a name of its own, so it is found again by its address.
+    const worktreeSession = page.url()
+    const runGit = async (line, card, agent = 'Claude') => {
+      await page.getByPlaceholder(`Message ${agent}…`).fill('$ ' + line)
+      await page.keyboard.press('Enter')
+      const allow = page.getByRole('button', { name: 'Allow', exact: true })
+      await card.or(allow).first().waitFor()
+      if (await allow.isVisible()) await allow.click()
+      await card.waitFor()
+      await page.locator('[data-session-status="idle"]').waitFor()
+    }
+    // A finished card: the running one is drawn before the approval is asked for.
+    const committed = page.locator('[data-shape="command"][data-status="completed"] [data-git="commit"]').last()
+    await runGit('git add -A && git -c user.name=t -c user.email=t@example.invalid commit -m "Explain the second line"', committed)
+    const sha = execFileSync('git', ['-C', tree, 'rev-parse', '--short=7', 'HEAD']).toString().trim()
+    const commitCard = (await committed.innerText()).replace(/\s+/g, ' ')
+    ok('a commit is a card with its SHA, subject and size', commitCard.includes(sha) && commitCard.includes('Explain the second line') && /2 files \+2 −0/.test(commitCard), commitCard)
+    await committed.getByRole('button', { name: 'Command and output' }).click()
+    ok('a commit card keeps its command a tap away', (await committed.locator('pre').innerText()).includes('commit -m "Explain the second line"'))
+    await committed.getByRole('button', { name: /^Commit / }).click()
+    const commitPanel = page.getByRole('dialog')
+    await commitPanel.getByText('Commit ' + sha).waitFor()
+    await commitPanel.getByRole('button', { name: /README\.md/ }).click()
+    await commitPanel.getByText('+and a second line').waitFor()
+    ok('tapping a commit opens what it changed', (await commitPanel.innerText()).includes('notes.txt') && (await commitPanel.innerText()).includes('Explain the second line'))
+    await commitPanel.getByRole('button', { name: 'Close' }).click()
+    const refused = page.locator('[data-shape="command"][data-status="failed"] [data-git="switch"]').last()
+    await runGit('git checkout no-such-branch', refused)
+    ok('a failed git step says git\'s error line', (await refused.innerText()).includes("pathspec 'no-such-branch' did not match"))
+    await refused.getByRole('button').click()
+    ok('the whole output is a tap away', (await refused.locator('pre').innerText()).includes('error: pathspec'))
+    // Quiet mode folds git steps with the rest of the run.
+    await quiet(true)
+    await page.reload()
+    await page.locator('[data-shape="work"]').last().waitFor()
+    ok('quiet mode folds git cards into the run', (await page.locator('[data-git]').count()) === 0)
+    await page.locator('[data-shape="work"] > button').last().click()
+    await page.locator('[data-git="switch"]').waitFor()
+    ok('opening the run shows its git card', (await page.locator('[data-git]').count()) === 1)
+    await quiet(false)
+    await shot('5c-git')
+
     // Reload: the key survives, and the session is rejoined.
     await page.reload()
     await page.getByPlaceholder('Message Claude…').waitFor()
@@ -780,6 +825,10 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     const sent = readFileSync(join(home, 'codex.log'), 'utf8').split('\n').filter((l) => l.includes('localImage')).pop() ?? ''
     ok('the image reached the agent with the next turn\'s settings', sent.includes('/.cache/outpost/attachments/') && sent.includes('"effort": "high"') && sent.includes('dangerFullAccess'), sent.slice(0, 200))
+    // Codex runs its commands through `bash -lc`; a git step is still a card.
+    const notRepo = page.locator('[data-shape="command"][data-status="failed"] [data-git="commit"]').last()
+    await runGit('git commit -m "Nothing here"', notRepo, 'Codex')
+    ok('a Codex git step that failed is a card with git\'s error line', /Commit failed[\s\S]*not a git repository/.test(await notRepo.innerText()), await notRepo.innerText())
     await shot('5d-codex')
 
     // Fork from a reply: a dialog with a name already in it, then the new session, which holds
@@ -847,7 +896,7 @@ for (const engine of engines) {
 
     // A session can be renamed, marked complete and reopened, and deleted.
     const menu = (item) => page.getByRole('button', { name: 'Session menu' }).click().then(() => page.getByRole('menuitem', { name: item }).click())
-    await page.locator('main').getByText('e2e-' + engine, { exact: true }).locator('visible=true').first().click()
+    await page.goto(worktreeSession)
     await page.getByPlaceholder('Message Claude…').waitFor()
     await menu('Rename')
     await page.getByLabel('Session name').fill('Tidy the worktree ' + engine)

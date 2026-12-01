@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { ChevronRight, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import type { HostConnection } from '../outpost/connection'
 import { cn } from '../lib'
 import { Diff } from './controls'
-import { fileDiff, type GitState } from './git'
+import { commitChanges, commitFileDiff, fileDiff, type ChangedFile, type CommitChanges, type GitState } from './git'
 
 const MARK: Record<string, { letter: string; tone: string; word: string }> = {
   added: { letter: 'A', tone: 'text-success', word: 'Added' },
@@ -15,23 +15,25 @@ const MARK: Record<string, { letter: string; tone: string; word: string }> = {
   modified: { letter: 'M', tone: 'text-warning', word: 'Modified' },
 }
 
-function FileRow({ conn, cwd, file, version, shown = true }: { conn: HostConnection; cwd: string; file: GitState['files'][number]; version: GitState; shown?: boolean }) {
+function FileRow({ file, load, version, shown = true }: { file: ChangedFile; load: () => Promise<string>; version: unknown; shown?: boolean }) {
   const [open, setOpen] = useState(false)
   const [diff, setDiff] = useState<string | null>(null)
+  const loader = useRef(load)
+  loader.current = load
   // Read on opening, and again whenever the folder is read again (it may have moved); what is
   // shown stays until the new diff arrives.
   useEffect(() => {
     // Out of sight (another tab, a folded pane) nothing is read; it is read again on coming back.
     if (!open || !shown) return
     let live = true
-    fileDiff(conn, cwd, file.path).then(
+    loader.current().then(
       (d) => live && setDiff(d),
       (e: Error) => live && setDiff(e.message),
     )
     return () => {
       live = false
     }
-  }, [open, conn, cwd, file.path, version, shown])
+  }, [open, file.path, version, shown])
   const mark = MARK[file.kind] ?? MARK.modified
   const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/') + 1) : ''
   return (
@@ -70,14 +72,25 @@ export function ChangesList({ conn, cwd, git, shown, onShown }: { conn: HostConn
   return (
     <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       {git.files.map((f) => (
-        <FileRow key={f.path} conn={conn} cwd={cwd} file={f} version={git} shown={shown} />
+        <FileRow key={f.path} file={f} load={() => fileDiff(conn, cwd, f.path)} version={git} shown={shown} />
       ))}
     </ul>
   )
 }
 
-/** What has changed in the session's folder since the last commit, file by file. */
-export function ChangesPanel({ conn, cwd, git, onClose }: { conn: HostConnection; cwd: string; git: GitState; onClose: () => void }) {
+const Size = ({ files, additions, deletions }: { files: number; additions: number; deletions: number }) => (
+  <span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground">
+    {files} {files === 1 ? 'file' : 'files'}
+    {(additions > 0 || deletions > 0) && (
+      <>
+        {' '}
+        <span className="text-success">+{additions}</span> <span className="text-danger">−{deletions}</span>
+      </>
+    )}
+  </span>
+)
+
+function Panel({ title, sub, onClose, children }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
@@ -88,25 +101,83 @@ export function ChangesPanel({ conn, cwd, git, onClose }: { conn: HostConnection
           className="fixed inset-0 z-[60] flex flex-col bg-card shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-2xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
         >
           <div className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
-            <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
-              Changes
-              <span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground">
-                {git.files.length} {git.files.length === 1 ? 'file' : 'files'}
-                {(git.additions > 0 || git.deletions > 0) && (
-                  <>
-                    {' '}
-                    <span className="text-success">+{git.additions}</span> <span className="text-danger">−{git.deletions}</span>
-                  </>
-                )}
-              </span>
-            </DialogPrimitive.Title>
+            <div className="min-w-0">
+              <DialogPrimitive.Title className="truncate text-sm font-semibold">{title}</DialogPrimitive.Title>
+              {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}
+            </div>
             <Button variant="ghost" size="iconSm" aria-label="Close" onClick={onClose}>
               <X />
             </Button>
           </div>
-          <ChangesList conn={conn} cwd={cwd} git={git} />
+          {children}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  )
+}
+
+/** What one commit changed, read from the machine when the panel opens. */
+function CommitPanel({ conn, cwd, sha, subject, onClose }: { conn: HostConnection; cwd: string; sha: string; subject?: string; onClose: () => void }) {
+  const [changes, setChanges] = useState<CommitChanges | string | null>(null)
+  useEffect(() => {
+    let live = true
+    commitChanges(conn, cwd, sha).then(
+      (c) => live && setChanges(c),
+      () => live && setChanges('This commit isn’t in the session’s repository.'),
+    )
+    return () => {
+      live = false
+    }
+  }, [conn, cwd, sha])
+  const ready = changes !== null && typeof changes === 'object'
+  return (
+    <Panel
+      title={
+        <>
+          Commit <span className="font-mono">{sha.slice(0, 7)}</span>
+          {ready && <Size files={changes.files.length} additions={changes.additions} deletions={changes.deletions} />}
+        </>
+      }
+      sub={subject}
+      onClose={onClose}
+    >
+      {changes === null ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">Reading…</p>
+      ) : typeof changes === 'string' ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">{changes}</p>
+      ) : changes.files.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">This commit changed no files.</p>
+      ) : (
+        <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+          {changes.files.map((f) => (
+            <FileRow
+              key={f.path}
+              file={f}
+              version={changes}
+              load={() => {
+                if (changes.diffs?.has(f.path)) return Promise.resolve(changes.diffs.get(f.path)!)
+                // Read alone, a renamed file loses what it was renamed from and would read as new.
+                return f.oldPath ? Promise.resolve(`Renamed from ${f.oldPath}. The commit is too long to show what changed in it.`) : commitFileDiff(conn, cwd, sha, f.path)
+              }}
+            />
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
+/**
+ * What has changed in the session's folder since the last commit, file by file; or, given a
+ * commit, what that commit changed.
+ */
+export function ChangesPanel(props: { conn: HostConnection; cwd: string; onClose: () => void } & ({ git: GitState; commit?: undefined } | { commit: { sha: string; subject?: string }; git?: undefined })) {
+  const { conn, cwd, onClose } = props
+  if (props.commit) return <CommitPanel conn={conn} cwd={cwd} sha={props.commit.sha} subject={props.commit.subject} onClose={onClose} />
+  const git = props.git
+  return (
+    <Panel title={<>Changes<Size files={git.files.length} additions={git.additions} deletions={git.deletions} /></>} onClose={onClose}>
+      <ChangesList conn={conn} cwd={cwd} git={git} />
+    </Panel>
   )
 }

@@ -131,7 +131,10 @@ export function SessionPage() {
       setOpeningProfile(false)
     }
   }
-  const [changes, setChanges] = useState(false)
+  // The changes panel: what is uncommitted (true), or one commit a git step made.
+  // A commit is read where its command ran, when the agent said so.
+  const [changes, setChanges] = useState<boolean | { sha: string; subject?: string; cwd?: string }>(false)
+  const openCommit = useCallback((sha: string, subject?: string, cwd?: string) => setChanges({ sha, subject, cwd }), [])
   const [files, setFiles] = useState(false)
   // Showing the Changes tab reads the folder again: the terminal may have changed it.
   const [gitNonce, setGitNonce] = useState(0)
@@ -545,7 +548,7 @@ export function SessionPage() {
               </Link>
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests)) && (
@@ -698,7 +701,9 @@ export function SessionPage() {
           }
         />
       )}
-      {!desktop && changes && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
+      {!desktop && changes === true && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
+      {/* A commit a git step made opens over either layout. */}
+      {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
       {profile && <AgentProfileDialog profile={profile} machines={[{ id: hostId, name: (host.status === 'ready' && host.info.host.hostname) || hostId }]}
         onClose={() => setProfile(null)} onSave={async (draft) => {

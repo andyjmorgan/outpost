@@ -25,6 +25,9 @@ const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: tru
 let n = 0
 const item = (type: string, status: ItemStatus, body: unknown, parentItemId: string | null = null): Item => ({ id: `g${n++}`, type, status, body, parentItemId })
 
+const git = (status: ItemStatus, command: string, output: string) =>
+  item('command', status, { command, description: '', background: false, output, outputTruncated: false, exitCode: status === 'failed' ? 1 : status === 'completed' ? 0 : null })
+
 const DIFF = `@@ -12,7 +12,9 @@
  func (s *Service) Close() error {
 -	return s.store.Close()
@@ -100,6 +103,29 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
       item('command', 'declined', { command: 'rm -rf build', description: '', background: false, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'running', { command: 'npm run dev', description: 'Start the dev server', background: true, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'completed', { command: 'cat big.log', description: '', background: false, output: '…\nline 99998\nline 99999\nline 100000', outputTruncated: true, exitCode: 0 }),
+    ],
+  },
+  {
+    title: 'Git activity',
+    note: 'command, when it is git alone: commit (tap for its changes), push, pull, switch, merge, rebase, stash and tag; forced, rejected, conflicted and failed.',
+    items: [
+      git('running', 'git commit -m "Show git activity cards"', ''),
+      git('completed', 'git add -A && git commit -m "Show git activity cards" && git push', '[main 9f1e3b2] Show git activity cards\n 3 files changed, 42 insertions(+), 7 deletions(-)\nTo github.com:acme/outpost.git\n   2cab0a4..9f1e3b2  main -> main'),
+      git('completed', 'git commit --amend --no-edit', '[fix/rows c0ffee1] Fix stale session rows on reconnect after the host restarts\n Date: Tue Dec 1 09:12:44 2026 +0000\n 1 file changed, 3 insertions(+), 1 deletion(-)'),
+      git('completed', 'git push -u origin HEAD', "To github.com:acme/outpost.git\n * [new branch]      HEAD -> feature/git-cards\nbranch 'feature/git-cards' set up to track 'origin/feature/git-cards'."),
+      git('completed', 'git push --force-with-lease', 'To github.com:acme/outpost.git\n + 2cab0a4...77ab912 main -> main (forced update)'),
+      git('failed', 'git push origin main', "Exit code 1\nTo github.com:acme/outpost.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:acme/outpost.git'\nhint: Updates were rejected because the remote contains work that you do\nhint: not have locally."),
+      git('completed', 'git pull origin main', 'From github.com:acme/outpost\n * branch            main       -> FETCH_HEAD\nUpdating 2cab0a4..9f1e3b2\nFast-forward\n web/src/session/git.ts | 12 +++++++-----\n 6 files changed, 120 insertions(+), 33 deletions(-)'),
+      git('completed', 'git pull', 'Already up to date.'),
+      git('completed', 'git switch -c feature/git-cards', "Switched to a new branch 'feature/git-cards'"),
+      git('completed', 'git merge feature/git-cards', 'Updating 2cab0a4..9f1e3b2\nFast-forward\n 5 files changed, 88 insertions(+), 12 deletions(-)'),
+      git('failed', 'git merge feature/git-cards', 'Exit code 1\nAuto-merging web/src/session/controls.tsx\nCONFLICT (content): Merge conflict in web/src/session/controls.tsx\nCONFLICT (content): Merge conflict in web/src/session/git.ts\nAutomatic merge failed; fix conflicts and then commit the result.'),
+      git('completed', 'git rebase origin/main', 'Successfully rebased and updated refs/heads/feature/git-cards.'),
+      git('completed', 'git stash', 'Saved working directory and index state WIP on main: 2cab0a4 Embed README diagrams'),
+      git('completed', 'git stash pop', 'On branch main\n\tmodified:   web/src/session/git.ts\nDropped refs/stash@{0} (4b100543652379806a5a2c58da7b0465227fb932)'),
+      git('completed', 'git tag v0.42.0 9f1e3b2', ''),
+      git('failed', 'git commit -m "Nothing here"', 'Exit code 1\nOn branch main\nnothing to commit, working tree clean'),
+      git('failed', 'git checkout main', 'Exit code 1\nerror: Your local changes to the following files would be overwritten by checkout:\n\tweb/src/session/git.ts\nPlease commit your changes or stash them before you switch branches.\nAborting'),
     ],
   },
   {
@@ -392,6 +418,7 @@ function Section({ title, note, children }: { title: string; note: string; child
 export function GalleryPage() {
   const [last, setLast] = useState('')
   const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
+  const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, onCommit: (sha) => setLast(`commit: ${sha}`) }))
   return (
     <>
       <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
@@ -414,7 +441,7 @@ export function GalleryPage() {
           <Section key={s.title} title={s.title} note={s.note}>
             {s.items.map((i) => (
               <div key={i.id} data-item-id={i.id}>
-                <ItemControl item={i} ctx={noCtx} />
+                <ItemControl item={i} ctx={commitCtx} />
               </div>
             ))}
           </Section>
