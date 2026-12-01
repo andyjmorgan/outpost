@@ -23,7 +23,7 @@ export function Row({
         <div className="flex min-w-0 flex-1 justify-end">{children}</div>
       </div>
       {hint && (
-        <p className="mt-0.5 break-all text-right text-[11.5px] leading-4 text-faint-foreground">
+        <p className="mt-0.5 text-left text-[11.5px] [overflow-wrap:anywhere] leading-4 text-faint-foreground">
           {hint}
         </p>
       )}
