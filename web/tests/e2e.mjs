@@ -656,7 +656,7 @@ for (const engine of engines) {
     // The same again with Codex: one contract, a different agent underneath.
     const saved = () => page.waitForResponse((r) => r.url().endsWith('/api/v1/preferences') && r.request().method() === 'PUT')
     await page.getByRole('link', { name: 'Preferences' }).click()
-    await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Lowest usage' })])
+    await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()

@@ -19,7 +19,7 @@ export function Row({
   return (
     <div className="px-4 py-2">
       <div className="flex min-h-6 items-center gap-4 text-[13px]">
-        <span className="shrink-0 text-muted-foreground">{label}</span>
+        <span className="max-w-[65%] shrink-0 text-muted-foreground">{label}</span>
         <div className="flex min-w-0 flex-1 justify-end">{children}</div>
       </div>
       {hint && (

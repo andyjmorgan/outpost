@@ -24,10 +24,10 @@ const PALETTES = [
 const AGENTS: [NonNullable<Preferences['defaultHarness']>, string][] = [
   ['claude', 'Claude Code'],
   ['codex', 'Codex'],
-  ['lowest-usage', 'Lowest usage'],
+  ['lowest-usage', 'Most headroom'],
 ]
 
-function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boolean) => void; title: string; hint: string }) {
+function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boolean) => void; title: string; hint?: string }) {
   return (
     <Row label={title} hint={hint}>
       <Switch label={title} on={on} onChange={onChange} />
@@ -87,7 +87,7 @@ export function PreferencesPage() {
           <Row label="Permissions">
             <Pick label="Default permissions" value={prefs.defaultMode} onChange={(v) => save({ defaultMode: v as Preferences['defaultMode'] })} options={MODES} />
           </Row>
-          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Chooses the agent with the most room left across its subscription windows on the selected machine.'}>
+          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Picks whichever agent has the most headroom left on its plan.'}>
             <Pick label="Default agent" value={prefs.defaultHarness ?? 'claude'} onChange={(v) => save({ defaultHarness: v as Preferences['defaultHarness'] })} options={AGENTS} />
           </Row>
         </div>
@@ -95,7 +95,7 @@ export function PreferencesPage() {
       <FormSection title="Conversations">
         <div className={CARD}>
           <Toggle on={prefs.quiet !== false} onChange={(on) => save({ quiet: on })} title="Quiet mode" hint="One line for each stretch of work. Open it for the steps." />
-          <Toggle on={prefs.workPhrases !== false} onChange={(on) => save({ workPhrases: on })} title="Cheeky status lines" hint="A tongue-in-cheek line under the work while the agent runs, like “Hoarding GPUs…”." />
+          <Toggle on={prefs.workPhrases !== false} onChange={(on) => save({ workPhrases: on })} title="Spicy status messages" />
           <Row label="While the agent works" hint={prefs.followUp === 'queue' ? 'A message waits for the turn to end. Its menu can send it now or take it back.' : 'A message goes into the turn under way, read at the agent\'s next step.'}>
             <Pick label="Messages sent while the agent works" value={prefs.followUp === 'queue' ? 'queue' : 'steer'} onChange={(v) => save({ followUp: v as Preferences['followUp'] })} options={[['steer', 'Steer it in'], ['queue', 'Queue for after']]} />
           </Row>
