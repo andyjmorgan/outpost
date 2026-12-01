@@ -82,6 +82,30 @@ const tilde = (path: string, home: string) =>
     ? "~" + path.slice(home.length)
     : path;
 
+// The folder last chosen on each machine, kept in this browser only so the server never learns
+// a machine's paths. It is the folder picked, never the worktree made inside it.
+const LAST_FOLDER_KEY = "outpost-last-folder";
+function lastFolder(hostId: string): string | undefined {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_FOLDER_KEY) ?? "{}");
+    const p = all?.[hostId];
+    return typeof p === "string" && p.startsWith("/") ? p : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function rememberFolder(hostId: string, path: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_FOLDER_KEY) ?? "{}") ?? {};
+    localStorage.setItem(
+      LAST_FOLDER_KEY,
+      JSON.stringify({ ...all, [hostId]: path }),
+    );
+  } catch {
+    // A private window or a full store: not worth stopping for.
+  }
+}
+
 interface MachineRow extends RelayHost {
   label: string;
 }
@@ -175,7 +199,7 @@ export function NewSessionDialog({
         const info = await conn.call<HostInfo>("host.info");
         if (!live) return;
         setLink({ hostId, conn, info });
-        setPath(info.host.home ?? "/");
+        setPath(lastFolder(hostId) ?? info.host.home ?? "/");
         const { sessions } = await conn.call<{
           sessions: { cwd?: string; updatedAt?: string }[];
         }>("claude.sessions.list");
@@ -317,6 +341,7 @@ export function NewSessionDialog({
         prompt: first || undefined,
         messageId: first ? "msg_" + crypto.randomUUID() : undefined,
       });
+      rememberFolder(hostId, folder);
       // Remember the agent's model for next time; a failure to save is not worth stopping for.
       const chosen = model.trim();
       const remembered = getPreferences().defaultModel ?? {};
