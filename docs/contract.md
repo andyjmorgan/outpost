@@ -355,6 +355,12 @@ publishes the new session folder and records the first turn together.
   a session already in that mode needs only `steer`: its owner chose the mode.
 - `images` (on `session.start` and `turn.send`) are paths on the machine that the agent reads, so a
   non-empty list needs the `files` scope.
+- `session.start` checks `cwd` before recording anything: it must be an absolute path to a directory
+  that exists. A worktree start checks the repository folder it branches from. Outside home is
+  allowed (as `files.*` with `allowOutsideHome: true`), but the agent's own state directory is
+  refused like the files methods refuse it. A refusal is `invalid` (422), or `forbidden`
+  (403) for the state directory, with `data.reason` one of `folderMissing`, `notAFolder`,
+  `folderUnreadable` or `protected`, and a message a client can show as it is.
 
 ### Forking
 

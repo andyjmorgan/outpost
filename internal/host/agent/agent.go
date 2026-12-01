@@ -149,7 +149,7 @@ func New(opts Options) *Agent {
 	// No legacy registry: Outpost never adopts another product's session state.
 	a.Sessions = registry.Open(stateDir, claudeHome, "")
 	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
-	a.startSessions(opts)
+	a.startSessions(opts, f)
 	// A client can ask for a CLI to be updated; host.info then reports the new version.
 	(&tools.Service{Env: opts.Env, Registry: os.Getenv("OUTPOST_TOOLS_REGISTRY"), Refresh: func(tool, version string) {
 		a.toolsMu.Lock()
@@ -167,7 +167,7 @@ func New(opts Options) *Agent {
 
 // startSessions opens the session store and serves the session contract. The record lives in
 // the state directory; without one (tests) it goes in a temporary directory.
-func (a *Agent) startSessions(opts Options) {
+func (a *Agent) startSessions(opts Options, f fence.Fence) {
 	dir := opts.StateDir
 	if dir == "" {
 		tmp, err := os.MkdirTemp("", "outpost-sessions-")
@@ -240,6 +240,7 @@ func (a *Agent) startSessions(opts Options) {
 	}
 	svc.HomeMachine = opts.DeviceID
 	svc.MCPURL = opts.MCPURL
+	svc.Folder = session.FolderCheck(&f)
 	registerDefinitions(a.Router, dir, opts.StablePromptURL, opts.Home, svc)
 	if a.git != nil {
 		svc.Worktree = a.git.NewWorktree

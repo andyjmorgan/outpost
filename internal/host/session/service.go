@@ -18,6 +18,8 @@ type Error struct {
 	Message string
 	// Resolution is set on a conflict over a request someone else already answered.
 	Resolution *Resolution
+	// Reason says more precisely what was wrong, for a client that acts on it (data.reason).
+	Reason string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -48,6 +50,9 @@ type Service struct {
 	Prepare            prepareWorktree
 	DiscardPreparation func(context.Context, string, string, string) error
 	setupWorkers       sync.WaitGroup
+	// Folder checks a new session's folder and returns it cleaned (FolderCheck). Nil takes
+	// the folder as given.
+	Folder func(path string) (string, error)
 
 	// lane serialises commit-then-publish, so subscribers see events in commit order.
 	lane sync.Mutex
@@ -479,6 +484,15 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	}
 	if !strings.HasPrefix(a.Cwd, "/") {
 		return 0, errf("invalid", "a session needs an absolute folder")
+	}
+	// Checked here, not left to the agent: a session in a folder that is not there would be
+	// created and then fail at once. A worktree's folder is the repository it branches from.
+	if s.Folder != nil {
+		cwd, err := s.Folder(a.Cwd)
+		if err != nil {
+			return 0, err
+		}
+		a.Cwd = cwd
 	}
 	if a.Mode == "" {
 		a.Mode = ModeFullAccess

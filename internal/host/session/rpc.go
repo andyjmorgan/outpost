@@ -221,6 +221,8 @@ func WireError(err error) error {
 	out := &wire.Error{Code: code, Message: e.Message}
 	if e.Resolution != nil {
 		out.Data = map[string]any{"resolution": e.Resolution}
+	} else if e.Reason != "" {
+		out.Data = map[string]any{"reason": e.Reason}
 	}
 	return out
 }

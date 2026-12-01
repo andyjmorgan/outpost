@@ -3,7 +3,7 @@
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
@@ -293,6 +293,17 @@ for (const engine of engines) {
       await page.getByRole('button', { name: 'Use this folder' }).click()
       await page.getByRole('button', { name: 'Folder', exact: true }).filter({ hasText: '/' + name }).waitFor()
     }
+    // A folder that is gone by the time Create is pressed is refused by the machine, and the
+    // dialog keeps what was typed.
+    const gone = 'gone-' + engine
+    mkdirSync(join(home, gone))
+    await pick(gone)
+    rmdirSync(join(home, gone))
+    await page.getByLabel('First prompt').fill('keep me')
+    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByText(`The folder ${join(home, gone)} does not exist on this machine.`).waitFor()
+    ok('a folder that does not exist is refused with the reason, and the input is kept',
+      (await page.getByRole('heading', { name: 'New session' }).isVisible()) && (await page.getByLabel('First prompt').inputValue()) === 'keep me')
     await pick('work')
     ok('full access is the default permission mode', (await page.getByLabel('Permissions').inputValue()) === 'full-access')
     await page.getByLabel('Permissions').selectOption('ask')
