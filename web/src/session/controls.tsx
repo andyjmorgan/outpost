@@ -820,6 +820,10 @@ function WaitingMarker({ request: r }: { request: Request }) {
 const KEY_HINT =
   'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
 
+/** What a question's state holds for an id: never something every object inherits (a form field
+ *  may be called toString). */
+const own = <T,>(state: Record<string, T>, id: string): T | undefined => (Object.hasOwn(state, id) ? state[id] : undefined)
+
 /** Whether a keypress belongs to something being typed in or to a layer open over the page. */
 const typing = (e: KeyboardEvent) => {
   const t = e.target instanceof HTMLElement ? e.target : null
@@ -936,8 +940,8 @@ export function RequestControl({
   const qs = r.questions
   const tabbed = isQuestion && qs.length > 1
   const valueOf = (q: Question, p = picked, t = typed): string[] => {
-    const text = (t[q.id] ?? '').trim()
-    return q.multi ? [...(p[q.id] ?? []), ...(text ? [text] : [])] : text ? [text] : (p[q.id] ?? [])
+    const text = (own(t, q.id) ?? '').trim()
+    return q.multi ? [...(own(p, q.id) ?? []), ...(text ? [text] : [])] : text ? [text] : (own(p, q.id) ?? [])
   }
   // A form field's answer, or undefined to leave it out. A field is either choices or typed (the
   // adapter never mixes them). Once filled in, by its default or by hand, an empty value is still
@@ -945,16 +949,16 @@ export function RequestControl({
   const formAnswer = (q: Question, p = picked, t = typed, by = touched): string[] | undefined => {
     const set = by.has(q.id) || q.default !== undefined
     if (!q.freeText) {
-      const v = p[q.id] ?? []
+      const v = own(p, q.id) ?? []
       return v.length || (q.multi && (set || !q.optional)) ? v : undefined
     }
-    const raw = t[q.id] ?? ''
+    const raw = own(t, q.id) ?? ''
     if (q.input) return raw.trim() ? [raw.trim()] : undefined
     return raw !== '' || set ? [raw] : undefined
   }
   // A typed answer that must be a number and is not one would be dropped by the machine.
   const misfit = (q: Question) => {
-    const text = (typed[q.id] ?? '').trim()
+    const text = (own(typed, q.id) ?? '').trim()
     if (!q.input || !text) return false
     if (q.input === 'integer') return !/^[+-]?\d+$/.test(text) || BigInt(text) > 2n ** 63n - 1n || BigInt(text) < -(2n ** 63n)
     return !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text) || !Number.isFinite(Number(text))
@@ -979,7 +983,7 @@ export function RequestControl({
   }
   const choose = (q: Question, label: string) => {
     touch(q)
-    const had = picked[q.id] ?? []
+    const had = own(picked, q.id) ?? []
     if (q.multi) return setPicked({ ...picked, [q.id]: had.includes(label) ? had.filter((l) => l !== label) : [...had, label] })
     // In a form a second press takes the pick back, so a field that is not required can be left empty.
     const p = { ...picked, [q.id]: isForm && had.includes(label) ? [] : [label] }
@@ -1118,7 +1122,7 @@ export function RequestControl({
           </legend>
           <div className="flex flex-col gap-1.5">
             {(q.options ?? []).map((o, n) => {
-              const on = picked[q.id]?.includes(o.label) ?? false
+              const on = own(picked, q.id)?.includes(o.label) ?? false
               return (
                 <button
                   key={o.label}
@@ -1161,7 +1165,7 @@ export function RequestControl({
                   inputMode={q.input === 'integer' ? 'numeric' : q.input === 'number' ? 'decimal' : undefined}
                   placeholder={q.options?.length ? 'Other: type your own answer' : q.input ? 'Type a number' : 'Type an answer'}
                   disabled={!canSteer || sent}
-                  value={typed[q.id] ?? ''}
+                  value={own(typed, q.id) ?? ''}
                   onChange={(e) => {
                     touch(q)
                     setTyped({ ...typed, [q.id]: e.target.value })

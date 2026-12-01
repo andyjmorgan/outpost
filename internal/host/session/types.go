@@ -235,8 +235,8 @@ type Question struct {
 	// not require). Without it every question needs an answer.
 	Optional bool `json:"optional,omitempty"`
 	// Default is the answer filled in before the person changes it: option labels, or the
-	// text of a free-text answer.
-	Default []string `json:"default,omitempty"`
+	// text of a free-text answer. Nil is no default; empty is a default of none chosen.
+	Default []string `json:"default,omitzero"`
 	// Input says what a free-text answer must be: "number" or "integer". Empty is any text.
 	Input string `json:"input,omitempty"`
 }

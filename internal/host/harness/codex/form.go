@@ -174,7 +174,7 @@ func (f field) defaults(raw json.RawMessage) []string {
 	case "multi":
 		var list []string
 		if json.Unmarshal(raw, &list) == nil {
-			var out []string
+			out := []string{} // a default of none chosen is still a default
 			for _, s := range list {
 				if l, ok := label(s); ok {
 					out = append(out, l)

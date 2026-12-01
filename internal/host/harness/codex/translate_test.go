@@ -475,7 +475,8 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 			"regions":{"type":"array","items":{"type":"string","enum":["eu-west","us-east"]},"default":["us-east","nowhere"]},
 			"weight":{"type":"number"},
 			"tier":{"type":"string","oneOf":[{"const":"c1","title":"Small"},{"const":"c2","title":"Large"}],"default":"c9"},
-			"note":{"type":"string","default":"first cut"}}}}}`))
+			"note":{"type":"string","default":"first cut"},
+			"zones":{"type":"array","items":{"type":"string","enum":["a","b"]},"default":[]}}}}}`))
 	q := res.Events[0].Request
 	got := map[string]session.Question{}
 	var order []string
@@ -483,7 +484,7 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 		got[x.ID] = x
 		order = append(order, x.ID)
 	}
-	if strings.Join(order, ",") != "environment,replicas,note,notify,regions,tier,weight" {
+	if strings.Join(order, ",") != "environment,replicas,note,notify,regions,tier,weight,zones" {
 		t.Fatalf("the order: %v", order)
 	}
 	for id, want := range map[string]struct {
@@ -498,11 +499,19 @@ func TestAnMCPFormSaysWhatIsRequiredAndWhatItStartsAs(t *testing.T) {
 		"weight":      {true, "", "number"},
 		"tier":        {true, "", ""}, // a default that is none of its choices is dropped
 		"note":        {true, "first cut", ""},
+		"zones":       {true, "", ""},
 	} {
 		x := got[id]
 		if x.Optional != want.optional || strings.Join(x.Default, ",") != want.def || x.Input != want.input {
 			t.Errorf("%s: optional %v default %q input %q", id, x.Optional, x.Default, x.Input)
 		}
+	}
+	// A default of none chosen is said, and no default is not.
+	if zones, _ := json.Marshal(got["zones"]); !strings.Contains(string(zones), `"default":[]`) {
+		t.Errorf("a default of none chosen: %s", zones)
+	}
+	if weight, _ := json.Marshal(got["weight"]); strings.Contains(string(weight), `"default"`) {
+		t.Errorf("no default: %s", weight)
 	}
 	// What a client sends for the form as it was first shown.
 	reply, _ := tr.Answer(q.Key, session.Answer{Decision: "accept", Answers: map[string][]string{
