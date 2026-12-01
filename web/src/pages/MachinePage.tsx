@@ -21,7 +21,7 @@ const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
 
 const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
 
-export function BackLink({ to, children }: { to: string; children: string }) {
+function BackLink({ to, children }: { to: string; children: string }) {
   return (
     <Link to={to} className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground">
       <ChevronLeft className="size-3.5" /> {children}

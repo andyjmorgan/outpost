@@ -43,8 +43,7 @@ import { cn, webUrl } from '../lib'
 import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
-export const ITEM_TYPES = ['user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'link'] as const
-export const REQUEST_KINDS = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan'] as const
+const REQUEST_KINDS = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan'] as const
 
 export interface Ctx {
   /** Items nested under another (a sub-agent's own steps). */

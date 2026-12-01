@@ -14,7 +14,7 @@ import { FileView } from "../session/FileView";
 // room; in a desktop session's side pane it is drawn in place. The tree itself is Fabric's.
 
 /** The machine's folders as the tree reads them: one listing per folder, cached, again on force. */
-export function useHostFs(conn: HostConnection | undefined) {
+function useHostFs(conn: HostConnection | undefined) {
   const [dirs, setDirs] = useState<Record<string, DirNode>>({});
   const asked = useRef(new Set<string>());
   const owner = useRef(conn);

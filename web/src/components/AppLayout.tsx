@@ -26,7 +26,6 @@ import { SidebarUsage } from './SidebarUsage'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
 
-export const REPO = 'https://github.com/andyjmorgan/outpost'
 
 type NavItem = { name: string; href: string; icon: typeof Server; color: string }
 

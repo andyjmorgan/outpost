@@ -43,8 +43,8 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   }
 }
 
-export const kvGet = <T>(key: string) => tx<T | undefined>('readonly', (s) => s.get(key))
-export const kvSet = (key: string, value: unknown) => tx('readwrite', (s) => s.put(value, key))
+const kvGet = <T>(key: string) => tx<T | undefined>('readonly', (s) => s.get(key))
+const kvSet = (key: string, value: unknown) => tx('readwrite', (s) => s.put(value, key))
 
 export interface Identity extends StaticKey {
   storage: 'webcrypto-non-extractable' | 'raw-fallback'

@@ -4,18 +4,18 @@ import { RpcError, type HostConnection } from '../outpost/connection'
 /** How much history the charts show and the hook keeps. */
 export const WINDOW_MS = 5 * 60 * 1000
 /** How often the machine is asked to sample. */
-export const INTERVAL_SECONDS = 3
+const INTERVAL_SECONDS = 3
 
 const METHOD_NOT_FOUND = -32601
 
-export interface Disk {
+interface Disk {
   mount: string
   fs: string
   total: number
   used: number
 }
 
-export interface Proc {
+interface Proc {
   pid: number
   name: string
   user: string
@@ -70,7 +70,7 @@ const clampPct = (v: number) => Math.max(0, Math.min(100, v))
 // Bridges, container pairs and tunnels carry traffic a physical interface already counted.
 const VIRTUAL = /^(lo|veth|docker|br-|virbr|bridge|cni|flannel|cali|kube|lxc|lxd|tap|tun|vnet|utun|awdl|llw|anpi|gif|stf|tailscale|wg|zt)/
 
-export function toReading(raw: any): Reading {
+function toReading(raw: any): Reading {
   const cpu = raw?.cpu ?? {}
   const mem = raw?.memory ?? {}
   const idle = num(cpu.idle)

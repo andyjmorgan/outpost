@@ -9,7 +9,7 @@ import { getPreferences } from '../preferences'
 export type Harness = 'claude' | 'codex'
 export type Mode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
 export type SessionStatus = 'idle' | 'starting' | 'running' | 'waiting' | 'failed'
-export type TurnStatus = 'queued' | 'starting' | 'running' | 'waiting' | 'completed' | 'interrupted' | 'failed'
+type TurnStatus = 'queued' | 'starting' | 'running' | 'waiting' | 'completed' | 'interrupted' | 'failed'
 export type ItemStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined'
 
 export interface Failure {
@@ -104,7 +104,7 @@ export interface Item {
   body: any
 }
 
-export interface RequestOption {
+interface RequestOption {
   decision: 'accept' | 'accept_session' | 'decline' | 'cancel' | string
   label: string
   warning?: string
@@ -169,7 +169,7 @@ export interface MCPSignIn {
   callback: boolean
 }
 
-export interface Usage {
+interface Usage {
   input: number
   output: number
   cacheRead: number
