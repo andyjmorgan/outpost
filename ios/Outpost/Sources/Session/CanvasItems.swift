@@ -18,55 +18,35 @@ struct CanvasItemView: View {
         case "user_message": UserMessageView(item: item, model: model)
         case "assistant_message": AssistantMessageView(item: item, model: model)
         case "reasoning":
-            StepRow(item: item, icon: .brain, label: item.status == "running" ? "Thinking" : "Thought",
-                    summary: item.text("text").map(firstLine) ?? "", mono: false, open: $open, showsLabel: false) {
-                if let text = item.text("text"), !text.isEmpty { ProseText(text: text) }
+            let text = item.text("text") ?? ""
+            StepRow(item: item, icon: .icon(.brain), label: item.status == "running" ? "Thinking" : "Thought",
+                    summary: StepText.firstLine(text), mono: false, open: $open, showsLabel: false,
+                    hasDetail: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                ProseText(text: text)
             }
         case "command":
             let output = item.text("output") ?? ""
             if let git = GitActivity.read(command: item.text("command") ?? "", output: output, status: item.status.rawValue) {
                 GitCards(item: item, activities: git, open: $open, onCommit: model.opensCommits ? { model.commit = $0 } : nil)
             } else {
-                StepRow(item: item, icon: commandIcon(item.text("command") ?? ""), label: "Ran",
-                        summary: item.text("command") ?? "", mono: true, open: $open) {
-                    CodeBlock(text: item.text("command") ?? "")
-                    if !output.isEmpty { CodeBlock(text: output) } else if item.status != "running" {
-                        Text("No output.").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                    }
-                }
+                CommandStepView(item: item, open: $open)
             }
         case "file_change":
-            StepRow(item: item, icon: .filePen, label: "Edited", summary: changedPaths, mono: true, open: $open) {
-                if case .array(let changes)? = item.body["changes"] {
-                    ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
-                        if let diff = change["diff"]?.stringValue, !diff.isEmpty {
-                            DiffView(path: change["path"]?.stringValue, diff: diff)
-                        } else {
-                            CodeBlock(text: change["path"]?.stringValue ?? "")
-                        }
-                    }
-                }
-            }
+            FileChangeStepView(item: item, open: $open)
         case "web_search":
-            StepRow(item: item, icon: .globe, label: "Searched", summary: item.text("query") ?? "", mono: false, open: $open) {
-                if case .array(let results)? = item.body["results"] {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(results.enumerated()), id: \.offset) { _, result in
-                            SearchResultRow(title: result["title"]?.stringValue, url: result["url"]?.stringValue)
-                        }
+            let results: [JSONValue] = if case .array(let a)? = item.body["results"] { a } else { [] }
+            StepRow(item: item, icon: .icon(.globe), label: "Searched", summary: item.text("query") ?? "", mono: false, open: $open,
+                    hasDetail: !results.isEmpty) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(results.enumerated()), id: \.offset) { _, result in
+                        SearchResultRow(title: result["title"]?.stringValue, url: result["url"]?.stringValue)
                     }
                 }
             }
         case "tool":
-            StepRow(item: item, icon: .wrench, label: toolLabel(item.text("name")),
-                    summary: toolSummary(item.body["input"]), mono: true, open: $open) {
-                if let input = item.body["input"] { JSONOrText(value: input) }
-                if let output = item.body["output"], output != .null { JSONOrText(value: output) }
-            }
+            ToolStepView(item: item, serverIcons: serverIcons, open: $open)
         case "plan":
-            StepRow(item: item, icon: .listChecks, label: "Plan", summary: "", mono: false, open: $open, startsOpen: true) {
-                ProseText(text: item.text("text") ?? compactJSON(item.body))
-            }
+            PlanStepView(item: item, open: $open)
         case "request":
             RequestItemView(item: item, model: model)
         case "notice":
@@ -76,30 +56,165 @@ struct CanvasItemView: View {
         case "subagent":
             SubagentCard(item: item, children: model.view.state.items.filter { $0.parentItemId == item.id },
                          task: model.session?.backgroundTasks.first { $0.itemId == item.id }, model: model)
+        case "unknown":
+            let sample = StepText.shown(item.body["sample"])
+            UnknownView(what: StepText.unknownWhat(where: item.text("where") ?? "", count: item.body["count"]),
+                        text: PrettyJSON.reindent(sample) ?? sample)
         default:
-            UnknownView(what: "item type \"\(item.type)\"", value: item.body)
+            UnknownView(what: "item type \"\(item.type)\"", text: Self.whole(item))
         }
     }
 
-    private var changedPaths: String {
-        guard case .array(let changes)? = item.body["changes"] else { return "" }
-        return changes.compactMap { $0["path"]?.stringValue }.joined(separator: ", ")
+    private var serverIcons: [String: String] {
+        guard item.type == "tool", item.text("server") != nil, ToolIcons.picture(item) == nil else { return [:] }
+        return ToolIcons.serverIcons(model.view.state.items)
     }
 
-    private func firstLine(_ s: String) -> String {
-        s.split(separator: "\n").first.map(String.init) ?? s
+    static func whole(_ item: SessionItem) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        guard let data = try? encoder.encode(item) else { return "" }
+        let text = String(decoding: data, as: UTF8.self)
+        return PrettyJSON.reindent(text) ?? text
     }
+}
 
-    private func commandIcon(_ command: String) -> OPIcon {
-        let program = command.split(separator: " ").first.map(String.init) ?? ""
-        switch program {
-        case "git": return .git
-        case "gh": return .github
-        case "go": return .go
-        case "python", "python3", "pip", "pip3": return .python
-        default: return .squareTerminal
+struct CommandStepView: View {
+    let item: SessionItem
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let command = item.text("command") ?? ""
+        let output = item.text("output") ?? ""
+        StepRow(item: item, icon: StepGlyph.of(item) ?? .icon(.squareTerminal),
+                label: item.body["background"] == .bool(true) ? "Background command" : "Command",
+                summary: StepText.firstLine(command), mono: true, open: $open,
+                copies: [("Copy command", command)] + (output.isEmpty ? [] : [("Copy output", TerminalText.clean(output))])) {
+            CodeBlock(text: command, prompt: true, copyLabel: "Copy command")
+            if let description = item.text("description"), !description.isEmpty {
+                Text(verbatim: description).opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
+            if !output.isEmpty {
+                CodeBlock(text: TerminalText.clean(output), copyLabel: "Copy output", shares: true)
+            } else if item.status != "running" {
+                NoOutput()
+            }
+            if let line = StepText.exitLine(exitCode: item.body["exitCode"]?.intValue,
+                                            truncated: item.body["outputTruncated"] == .bool(true)) {
+                Text(line).opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
         }
     }
+}
+
+struct FileChangeStepView: View {
+    let item: SessionItem
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let step = FileChangeStep(item.body)
+        let status = item.status.rawValue
+        StepRow(item: item, icon: .icon(.filePen), label: step.label, summary: step.summary, mono: true, open: $open,
+                hasDetail: step.hasDetail(status: status),
+                copies: step.changes.count == 1 ? [("Copy path", step.changes[0].path)] : []) {
+            if step.showsChanges(status: status) {
+                ForEach(Array(step.changes.enumerated()), id: \.offset) { _, change in
+                    if step.changes.count > 1 {
+                        (Text(change.label).font(Font(OPFont.footnoteStrong.uiFont())).foregroundColor(c.mutedForeground)
+                         + Text(verbatim: "  " + change.path).foregroundColor(c.foreground))
+                            .opFont(.mono).lineLimit(1).truncationMode(.middle)
+                    }
+                    if !change.diff.isEmpty {
+                        StepDiff(text: change.diff.hasSuffix("\n") ? String(change.diff.dropLast()) : change.diff)
+                    } else if status == "completed" {
+                        Text("No diff was recorded.").opFont(.footnote).foregroundStyle(c.faintForeground)
+                    }
+                }
+            }
+            if let error = step.error {
+                Text(verbatim: error).opFont(.footnote).foregroundStyle(c.danger).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+struct ToolStepView: View {
+    let item: SessionItem
+    let serverIcons: [String: String]
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let input = item.body["input"] ?? .null
+        let hasInput = if case .object(let o) = input { !o.isEmpty } else { false }
+        let inputText = hasInput ? PrettyJSON.print(input) : ""
+        let output = StepText.shown(item.body["output"])
+        StepRow(item: item, icon: StepGlyph.of(item, serverIcons: serverIcons) ?? .icon(.wrench),
+                label: StepText.toolLabel(name: item.text("name") ?? "", server: item.text("server")),
+                summary: StepText.toolHint(input), mono: true, open: $open,
+                hasDetail: hasInput || !output.isEmpty || item.status != "running",
+                copies: (hasInput ? [("Copy input", inputText)] : []) + (output.isEmpty ? [] : [("Copy output", output)])) {
+            if hasInput { CodeBlock(text: inputText, copyLabel: "Copy input") }
+            if !output.isEmpty {
+                CodeBlock(text: output, tint: item.body["isError"] == .bool(true) ? c.danger : nil, copyLabel: "Copy output", shares: true)
+            } else if item.status != "running" {
+                NoOutput()
+            }
+        }
+    }
+}
+
+struct PlanStepView: View {
+    let item: SessionItem
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let steps = PlanStep.steps(item.body)
+        StepRow(item: item, icon: .icon(.listChecks), label: "Plan", summary: PlanStep.summary(steps), mono: false, open: $open,
+                startsOpen: true) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                    HStack(alignment: .top, spacing: 8) {
+                        mark(step.state).view(size: 14).frame(width: 16, height: 16)
+                            .foregroundStyle(step.state == .done ? c.success : step.state == .inProgress ? c.accent : c.faintForeground)
+                            .padding(.top, 2)
+                            .animation(.easeInOut(duration: 0.2), value: step.state)
+                        Text(verbatim: step.text).opFont(.body)
+                            .foregroundStyle(step.state == .done ? c.mutedForeground : c.foreground)
+                            .strikethrough(step.state == .done, color: c.borderStrong)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(word(step.state)), \(step.text)")
+                }
+            }
+        }
+    }
+
+    private func mark(_ state: PlanStep.State) -> OPIcon {
+        switch state {
+        case .done: .check
+        case .inProgress: .circleDot
+        case .toDo: .circleDashed
+        }
+    }
+
+    private func word(_ state: PlanStep.State) -> String {
+        switch state {
+        case .done: "Done"
+        case .inProgress: "In progress"
+        case .toDo: "To do"
+        }
+    }
+}
+
+struct NoOutput: View {
+    @Environment(\.op) private var c
+
+    var body: some View { Text("No output.").opFont(.footnote).foregroundStyle(c.faintForeground) }
 }
 
 func compactJSON(_ value: JSONValue) -> String {
@@ -182,7 +297,14 @@ struct UserMessageView: View {
 struct AssistantMessageView: View {
     let item: SessionItem
     let model: SessionScreenModel
+    @State private var selecting = false
     @Environment(\.op) private var c
+
+    private var plain: String {
+        let text = item.text("text") ?? ""
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)).map { String($0.characters) } ?? text
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -199,8 +321,50 @@ struct AssistantMessageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text("text") }
+            Button("Copy as plain text", systemImage: "doc.plaintext") { UIPasteboard.general.string = plain }
             ShareLink(item: item.text("text") ?? "")
+            Button("Select Text", systemImage: "selection.pin.in.out") { selecting = true }
         }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: plain) }
+    }
+}
+
+/// The whole reply in one selectable view: SwiftUI can't select across the reply's separate blocks.
+struct SelectTextSheet: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.op) private var c
+
+    var body: some View {
+        NavigationStack {
+            SelectableText(text: text, color: UIColor(c.foreground))
+                .background(c.background)
+                .navigationTitle("Select Text")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct SelectableText: UIViewRepresentable {
+    let text: String
+    let color: UIColor
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.backgroundColor = .clear
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
+        view.adjustsFontForContentSizeCategory = true
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        view.font = OPFont.prose.uiFont(for: view.traitCollection)
+        view.textColor = color
+        if view.text != text { view.text = text }
     }
 }
 
@@ -215,37 +379,42 @@ struct ProseText: View {
 /// A step is a row, not a card: icon, label, one-line summary, state, and a chevron when there is detail.
 struct StepRow<Detail: View>: View {
     let item: SessionItem
-    let icon: OPIcon
+    let icon: StepGlyph
     let label: String
     let summary: String
     let mono: Bool
     @Binding var open: Set<String>
     var startsOpen = false
     var showsLabel = true
+    var hasDetail = true
+    var copies: [(String, String)] = []
     @ViewBuilder var detail: Detail
     @Environment(\.op) private var c
 
     var body: some View {
         let failed = item.status == "failed"
-        let expanded = open.contains(item.id) != startsOpen
+        let expanded = hasDetail && open.contains(item.id) != startsOpen
         VStack(alignment: .leading, spacing: 0) {
             Button {
+                guard hasDetail else { return }
                 withAnimation(.easeInOut(duration: 0.15)) {
                     if open.contains(item.id) { open.remove(item.id) } else { open.insert(item.id) }
                 }
             } label: {
                 HStack(spacing: 8) {
-                    icon.view(size: 14).foregroundStyle(failed ? c.danger : c.faintForeground)
+                    StepGlyphView(glyph: icon, size: 14, tint: failed && icon.tints ? c.danger : c.faintForeground)
                     if showsLabel {
                         Text(label).opFont(.footnoteMedium).foregroundStyle(failed ? c.danger : c.foreground)
                             .lineLimit(1).layoutPriority(1)
                     }
-                    Text(summary).opFont(mono ? .monoCode : .footnote).foregroundStyle(c.mutedForeground)
+                    Text(verbatim: summary).opFont(mono ? .monoCode : .footnote).foregroundStyle(c.mutedForeground)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                     StateWord(status: item.status.rawValue)
-                    OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    if hasDetail {
+                        OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                    }
                 }
                 .padding(.vertical, 4)
                 .padding(.horizontal, 6)
@@ -254,8 +423,14 @@ struct StepRow<Detail: View>: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, -6)
+            .contextMenu {
+                ForEach(Array(copies.enumerated()), id: \.offset) { _, copy in
+                    Button(copy.0, systemImage: "doc.on.doc") { UIPasteboard.general.string = copy.1 }
+                }
+            }
             .accessibilityLabel([label, summary, StateWord.word(item.status.rawValue)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
-            .accessibilityValue(expanded ? "expanded" : "collapsed")
+            .accessibilityValue(hasDetail ? (expanded ? "expanded" : "collapsed") : "")
+            .accessibilityRemoveTraits(hasDetail ? [] : .isButton)
             if expanded {
                 VStack(alignment: .leading, spacing: 6) { detail }
                     .padding(.leading, 12)
@@ -305,11 +480,16 @@ struct StateWord: View {
 
 struct CodeBlock: View {
     let text: String
+    var prompt = false
+    var tint: Color?
+    var copyLabel = "Copy"
+    var shares = false
     @Environment(\.op) private var c
 
     var body: some View {
         ScrollView(.vertical) {
-            Text(verbatim: text).opFont(.monoCode).foregroundStyle(c.codeForeground)
+            (prompt ? Text("$ ").foregroundColor(c.faintForeground) + Text(verbatim: text) : Text(verbatim: text))
+                .opFont(.monoCode).foregroundStyle(tint ?? c.codeForeground)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 8).padding(.horizontal, 10)
@@ -317,7 +497,55 @@ struct CodeBlock: View {
         .frame(maxHeight: 320)
         .fixedSize(horizontal: false, vertical: true)
         .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
-        .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text } }
+        .contextMenu {
+            Button(copyLabel, systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+            if shares { ShareLink(item: text) }
+        }
+    }
+}
+
+/// A unified diff, line by line: added and removed lines tinted, hunk headers in blue, long lines wrapped.
+struct StepDiff: View {
+    let text: String
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    let (fg, bg) = colours(line)
+                    Text(verbatim: line.isEmpty ? " " : String(line))
+                        .opFont(.monoCode).foregroundStyle(fg)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .background(bg)
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .frame(maxHeight: 320)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+        .clipShape(RoundedRectangle(cornerRadius: OPRadius.sm))
+        .contextMenu { Button("Copy diff", systemImage: "doc.on.doc") { UIPasteboard.general.string = text } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Diff")
+        .accessibilityValue(lines.map(spoken).joined(separator: "\n"))
+    }
+
+    private func colours(_ line: Substring) -> (Color, Color) {
+        if line.hasPrefix("@@") { return (c.info, .clear) }
+        if line.hasPrefix("+") { return (c.successStrong, c.success.opacity(0.1)) }
+        if line.hasPrefix("-") { return (c.dangerStrong, c.danger.opacity(0.1)) }
+        return (c.codeForeground, .clear)
+    }
+
+    private func spoken(_ line: Substring) -> String {
+        if line.hasPrefix("@@") { return "hunk " + line }
+        if line.hasPrefix("+") { return "added " + line.dropFirst() }
+        if line.hasPrefix("-") { return "removed " + line.dropFirst() }
+        return "context " + line
     }
 }
 
@@ -326,9 +554,19 @@ struct NoticeView: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        Text(verbatim: item.text("text") ?? item.text("message") ?? "")
-            .opFont(.footnote).foregroundStyle(item.text("tone") == "danger" ? c.danger : c.mutedForeground)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let text = (item.text("text") ?? item.text("message") ?? "").replacingOccurrences(of: "\n", with: " ")
+        let tone = NoticeTone.of(item.body)
+        let level = item.text("level")
+        let icon: OPIcon? = level == "warning" ? .triangleAlert : level == "info" ? .info : nil
+        HStack(alignment: .top, spacing: 8) {
+            if let icon { icon.view(size: 14).frame(width: 16, height: 16) }
+            Text(verbatim: text).opFont(.footnote).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(tone == .danger ? c.danger : tone == .warning ? c.warning : c.mutedForeground)
+        .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((tone == .danger ? "Error: " : level == "warning" ? "Warning: " : level == "info" ? "Information: " : "") + text)
     }
 }
 
@@ -337,30 +575,74 @@ struct CompactionView: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        let label = switch item.status {
-        case "running": "Compacting the conversation"
-        case "completed": "Earlier turns summarised"
-        default: "The conversation was not compacted"
-        }
-        HStack(spacing: 8) {
+        let sizes = item.status == "completed" ? StepText.compactionSizes(before: item.body["before"], after: item.body["after"]) : nil
+        HStack(spacing: 12) {
             Rectangle().fill(c.border).frame(height: 1)
-            Text(label).opFont(.footnote).foregroundStyle(c.faintForeground).fixedSize()
+            OPIcon.scissors.view(size: 14)
+            Group {
+                switch item.status {
+                case "running":
+                    HStack(spacing: 8) {
+                        Text("Compacting the conversation")
+                        OPPulseDots(dot: 4, color: c.faintForeground)
+                    }
+                case "completed":
+                    if let sizes {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { Text("Earlier turns summarised"); Text(sizes).opFont(.mono) }
+                            VStack(spacing: 0) { Text("Earlier turns summarised"); Text(sizes).opFont(.mono) }
+                        }
+                    } else {
+                        Text("Earlier turns summarised")
+                    }
+                default:
+                    Text("The conversation was not compacted")
+                }
+            }
+            .lineLimit(1)
+            .fixedSize()
             Rectangle().fill(c.border).frame(height: 1)
         }
+        .opFont(.footnote)
+        .foregroundStyle(c.faintForeground)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.status == "running" ? "Compacting the conversation, working"
+                            : item.status == "completed" ? "Earlier turns summarised" + (sizes.map { ", " + $0.dropFirst(2) } ?? "")
+                            : "The conversation was not compacted")
     }
 }
 
 /// What a newer host sends that this build can't draw: shown as data, never a crash.
 struct UnknownView: View {
     let what: String
-    let value: JSONValue
+    let text: String
+    @State private var expanded = false
     @Environment(\.op) private var c
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("This app can’t show \(what) yet.").opFont(.footnote).foregroundStyle(c.mutedForeground)
-            if let tree = OrderedJSON.parse(compactJSON(value)) { OPJsonTree(value: tree) }
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    OPIcon.chevronRight.view(size: 10).foregroundStyle(c.faintForeground)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    Text(verbatim: "Outpost does not know how to show this yet (\(what)).")
+                        .opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "expanded" : "collapsed")
+            if expanded {
+                CodeBlock(text: text)
+                    .padding([.horizontal, .bottom], 12)
+                    .transition(.opacity)
+            }
         }
+        .overlay(RoundedRectangle(cornerRadius: OPRadius.lg).strokeBorder(c.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
     }
 }
 
@@ -884,23 +1166,6 @@ extension Array where Element == String {
     mutating func toggle(_ value: String) {
         if let i = firstIndex(of: value) { remove(at: i) } else { append(value) }
     }
-}
-
-/// MCP tools arrive as mcp__<server>__<tool> and read as "server · tool".
-func toolLabel(_ name: String?) -> String {
-    guard let name else { return "Tool" }
-    let parts = name.components(separatedBy: "__")
-    if parts.count >= 3, parts[0] == "mcp" { return parts[1] + " · " + parts[2...].joined(separator: "__") }
-    return name
-}
-
-/// A tool row's summary is the input's most telling field; raw JSON only when it has none of them.
-func toolSummary(_ input: JSONValue?) -> String {
-    guard let input else { return "" }
-    for key in ["file_path", "path", "pattern", "url", "query", "description"] {
-        if let value = input[key]?.stringValue, !value.isEmpty { return value }
-    }
-    return compactJSON(input)
 }
 
 /// A unified diff in git's colours: additions green, removals red, hunk headers blue.
