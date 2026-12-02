@@ -48,6 +48,7 @@ Usage:
   outpost-host enrol      sign this machine in (device code) and register it
   outpost-host install    run the agent as a user service (systemd --user / launchd)
   outpost-host run        run the agent in the foreground
+  outpost-host config     set local options on the running host (--wire-log=true or --wire-log=false)
   outpost-host browsers   list the browsers this machine trusts; "browsers forget <id>" ends one
   outpost-host status     enrolment, service, connection and update state
   outpost-host update     install the newest release now and restart the service (--check: only look; --rollback: go back; --force: even while a session waits on you)
@@ -75,6 +76,8 @@ func main() {
 		err = cmdEnrol(args)
 	case "run":
 		err = cmdRun(args)
+	case "config":
+		err = cmdConfig(args)
 	case "install":
 		err = cmdInstall(args)
 	case "uninstall":
@@ -269,6 +272,29 @@ func stablePromptURL(target string) (string, error) {
 	u.Path = prefix + "/api/v1/agents/stable-prompt"
 	u.RawPath, u.RawQuery, u.Fragment = "", "", ""
 	return u.String(), nil
+}
+
+func cmdConfig(args []string) error {
+	fs := flag.NewFlagSet("config", flag.ContinueOnError)
+	enabled := fs.Bool("wire-log", false, "save raw session CLI messages on this machine")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NFlag() == 0 || fs.NArg() != 0 {
+		return errors.New("usage: outpost-host config --wire-log=true|false")
+	}
+	dir, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	if err := config.SetWireLog(dir, *enabled); err != nil {
+		return err
+	}
+	fmt.Printf("Saved wireLog=%t in %s\n", *enabled, filepath.Join(dir, config.SettingsFile))
+	return nil
 }
 
 func cmdRun(args []string) error {

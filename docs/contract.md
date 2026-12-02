@@ -462,8 +462,10 @@ to it) and `raw`. Each connection keeps up to 512 messages or 4 MiB per open ses
 A frame over 4 MiB includes the number of bytes `omitted` from its end. Leaving the session sends
 `close`. Disconnecting also releases the capture. Shape telemetry has its own preference.
 
-The host can also write a local wire journal with `outpost-host run --wire-log`.
-This captures the full CLI lines for each session independently of browser connections.
+The host can also write a local wire journal. `outpost-host config --wire-log=true` or
+`--wire-log=false` updates `wireLog` in the machine's `config.json`. The host reads it at
+startup and checks for edits every second. Capture applies to new CLI lines for all sessions
+independently of browser connections. If the key is absent, the host uses its startup setting.
 The host writes only to its protected `wire-logs` directory. Each JSONL row contains
 `at`, `sessionId`, `direction` and `raw`. If a line contains invalid UTF-8, `rawBase64`
 preserves its original bytes. Outpost never uploads the journal. [Host setup and retention](../README.md#capture-cli-messages-on-your-machine)

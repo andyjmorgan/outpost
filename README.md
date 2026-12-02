@@ -84,9 +84,17 @@ Open [the local Outpost app](http://127.0.0.1:8080). This loopback setup skips O
 
 ## Capture CLI messages on your machine
 
-To troubleshoot Claude Code or Codex, start the host with `outpost-host run --wire-log`. For an installed service, run `OUTPOST_WIRE_LOG=1 outpost-host install` on that machine. To turn capture off again, run `OUTPOST_WIRE_LOG=0 outpost-host install`. Installing restarts the service.
+Run `outpost-host config --wire-log=true` on the machine running Claude Code or Codex to start capture. Run `outpost-host config --wire-log=false` to stop. The running host picks up the setting within about a second, including for sessions already open. The setting persists across restarts.
 
-Capture is off by default. Once enabled, the host records both directions from session startup, including while your browser is closed. Each session gets a private daily file at `~/.config/outpost-host/wire-logs/YYYY-MM-DD.<session-id>.jsonl` (under `OUTPOST_CONFIG_DIR` if set). Each line contains a UTC timestamp, the session ID, the direction (`in` from the CLI or `out` to it), and the raw message. Outpost keeps the files on this machine and clears files older than the seven most recent UTC dates while the host is running.
+You can also edit `~/.config/outpost-host/config.json` directly. If you set `OUTPOST_CONFIG_DIR`, use that directory for both the command and the host. With `XDG_CONFIG_HOME`, the default directory is `$XDG_CONFIG_HOME/outpost-host`.
+
+```json
+{ "wireLog": true }
+```
+
+The file takes precedence over the startup setting. Remove the key or file to use the startup setting again (`outpost-host run --wire-log` or `OUTPOST_WIRE_LOG=1`, otherwise off).
+
+Capture records new messages in both directions, including while your browser is closed. Each session gets a private daily file at `wire-logs/YYYY-MM-DD.<session-id>.jsonl` in the same directory. Each line contains a UTC timestamp, the session ID, the direction (`in` from the CLI or `out` to it), and the raw message. Outpost keeps the files on this machine and clears files older than the seven most recent UTC dates while the host is running.
 
 ## Explore the project
 
