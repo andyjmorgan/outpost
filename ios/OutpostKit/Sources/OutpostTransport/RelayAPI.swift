@@ -97,6 +97,12 @@ public actor RelayAPI {
         return try JSONDecoder().decode(List.self, from: try await request("GET", "api/v1/shapes")).shapes ?? []
     }
 
+    /// Passes a machine's recorded outlines (field names and types, never values) to the server.
+    public func reportShapes(agentVersion: String?, shapes: [RecordedShape]) async throws {
+        struct Body: Encodable { let agentVersion: String?; let shapes: [RecordedShape] }
+        _ = try await request("POST", "api/v1/shapes", body: try JSONEncoder().encode(Body(agentVersion: agentVersion, shapes: shapes)))
+    }
+
     /// Removes a machine from the account and drops its socket. The machine must be enrolled again to come back.
     public func removeDevice(_ hostId: String) async throws {
         let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId

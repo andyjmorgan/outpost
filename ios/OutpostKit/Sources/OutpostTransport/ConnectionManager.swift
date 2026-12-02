@@ -62,6 +62,12 @@ public actor ConnectionManager {
     private let open: @Sendable (OpenRequest) async throws -> HostConnection
     private let sleep: @Sendable (Duration) async throws -> Void
     private var onTrusted: (@Sendable (String, HostConnection) async -> Void)?
+    private var onConnected: (@Sendable (String, HostConnection) async -> Void)?
+
+    /// Called each time a new connection to a machine is made.
+    public func whenConnected(_ handler: @escaping @Sendable (String, HostConnection) async -> Void) {
+        onConnected = handler
+    }
 
     /// Called once each time a machine accepts this device's sign-in and is pinned.
     public func whenTrusted(_ handler: @escaping @Sendable (String, HostConnection) async -> Void) {
@@ -166,7 +172,9 @@ public actor ConnectionManager {
         if let pin, pin.hostKey != keyHex { throw ChannelClosed(.known(.hostKeyChanged)) }
         if pin != nil {
             do {
-                return try await openWithTicket(hostId, hostKey, .kk)
+                let conn = try await openWithTicket(hostId, hostKey, .kk)
+                if let onConnected { Task { await onConnected(hostId, conn) } }
+                return conn
             } catch let closed as ChannelClosed where closed.reason == .known(.unknownClient) {}
         }
         let token = try await identityToken()
@@ -184,6 +192,7 @@ public actor ConnectionManager {
             pairedAt: pin?.pairedAt ?? ISO8601DateFormatter().string(from: Date())
         ))
         if let onTrusted { Task { await onTrusted(hostId, conn) } }
+        if let onConnected { Task { await onConnected(hostId, conn) } }
         return conn
     }
 

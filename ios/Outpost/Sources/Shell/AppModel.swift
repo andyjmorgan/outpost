@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OutpostModel
 import OutpostTransport
+import OutpostWire
 import SwiftUI
 
 /// App-wide state: the transport, the Activity store and the needs-you signals. One per app, not per window.
@@ -27,6 +28,7 @@ final class AppModel {
         activity.renamed = machineNames
         usage.names = machineNames
         let preferences = preferences
+        let relay = transport.relay
         Task {
             // A machine that has just trusted this phone gets the account's MCP setting, as the web carries it over.
             await transport.manager.whenTrusted { _, conn in
@@ -36,6 +38,22 @@ final class AppModel {
                                fullAccess: preferences.mcpFullAccess, revision: preferences.mcpRevision)
                 }
                 _ = try? await MCPAccess.apply(want, on: conn)
+            }
+            let reported = ShapeReports()
+            await transport.manager.whenConnected { hostId, conn in
+                guard await reported.claim(hostId) else { return }
+                guard await preferences.refresh(), await MainActor.run(body: { preferences.shapeTelemetry }) else {
+                    await reported.release(hostId)
+                    return
+                }
+                do {
+                    let shapes = try await conn.call(HostMethods.shapesList).shapes
+                    guard !shapes.isEmpty else { return }
+                    let version = try? await conn.call(HostMethods.hostInfo).host?.agentVersion
+                    try await relay.reportShapes(agentVersion: version, shapes: shapes)
+                } catch {
+                    await reported.release(hostId)
+                }
             }
         }
     }
@@ -97,4 +115,11 @@ final class AppModel {
         }
         seenStates = next
     }
+}
+
+/// Each machine's outlines go to the server once per launch; a failed attempt is tried again on the next connection.
+private actor ShapeReports {
+    private var sent: Set<String> = []
+    func claim(_ hostId: String) -> Bool { sent.insert(hostId).inserted }
+    func release(_ hostId: String) { sent.remove(hostId) }
 }
