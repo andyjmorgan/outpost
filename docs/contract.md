@@ -95,7 +95,7 @@ The encrypted host method `agents.setWake { sessionId, at }` requires steer acce
 
 Each named chat also has one independent scheduled assignment. The encrypted `agents.getSchedule { sessionId }` and `agents.setSchedule { sessionId, schedule?, cancel?, revision? }` methods require steer access. The result contains `schedule` (null when absent), `revision`, and the deadlines `nextAt` and `wakeAt` when present. Supplying the revision on an edit detects changes from another client. The empty revision represents an empty schedule.
 
-Use `kind: "once"` with an RFC3339 `at` or `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. Both accept optional assignment text in `task`. The host stores the definition. For daily delivery it registers a new opaque timer with the server, then commits the new local token and queued turn together. The server retries unacknowledged timers. A late daily timer queues one catch-up turn.
+Use `kind: "once"` with an RFC3339 `at` or `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "interval"`, supply an RFC3339 first run in `at` and a positive integer in `hours`. New first runs must be in the future. Intervals count elapsed hours from that instant across clock changes and downtime. All three kinds accept optional assignment text in `task`. The host stores the definition. For recurring delivery it registers a new opaque timer with the server, then commits the new local token and queued turn together. The server retries unacknowledged timers. A late recurring timer queues one catch-up turn.
 
 ### Session
 

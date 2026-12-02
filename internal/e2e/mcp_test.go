@@ -320,6 +320,27 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if cleared := manage("cancel", nil, &saved.Revision); cleared.Schedule != nil || cleared.NextAt != nil {
 		t.Fatalf("cancel kept the schedule: %+v", cleared)
 	}
+	first := time.Now().UTC().Add(time.Second)
+	interval := &mcpserver.Schedule{Kind: "interval", At: first.Format(time.RFC3339Nano), Hours: 5, Task: "Check progress."}
+	confirmed := manage("set", interval, nil)
+	if confirmed.Schedule == nil || *confirmed.Schedule != *interval || confirmed.NextAt == nil || !confirmed.NextAt.Equal(first) {
+		t.Fatalf("interval not confirmed: %+v", confirmed)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		current := manage("get", nil, nil)
+		if current.NextAt != nil && current.NextAt.Equal(first.Add(5*time.Hour)) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("first run did not rearm the interval: %+v", current)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	interval.Task = "Check the latest changes."
+	if edited := manage("set", interval, &confirmed.Revision); edited.NextAt == nil || !edited.NextAt.Equal(first.Add(5*time.Hour)) {
+		t.Fatalf("editing the assignment moved its next run: %+v", edited)
+	}
 	once := &mcpserver.Schedule{Kind: "once", At: time.Now().Add(time.Second).Format(time.RFC3339Nano), Task: "Write today's ship report."}
 	manage("set", once, nil)
 	deadline = time.Now().Add(5 * time.Second)
