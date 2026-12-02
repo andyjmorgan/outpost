@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import OutpostModel
 import OutpostTransport
@@ -18,6 +19,8 @@ final class AppModel {
     @ObservationIgnored private let namesStore = MachineNames()
     @ObservationIgnored private var seenStates: [String: String] = [:]
     @ObservationIgnored private var toasted: Set<String> = []
+    @ObservationIgnored private let network = NWPathMonitor()
+    @ObservationIgnored private var networkWasDown = false
 
     init(transport: Transport) {
         self.transport = transport
@@ -27,6 +30,16 @@ final class AppModel {
         machineNames = namesStore.all
         activity.renamed = machineNames
         usage.names = machineNames
+        let manager = transport.manager
+        network.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor in
+                guard let self else { return }
+                if up, self.networkWasDown { await manager.wake() }
+                self.networkWasDown = !up
+            }
+        }
+        network.start(queue: .global(qos: .utility))
         let preferences = preferences
         let relay = transport.relay
         Task {
@@ -68,6 +81,7 @@ final class AppModel {
     var toasts: ToastCenter { transport.toasts }
 
     func resume() {
+        Task { await transport.manager.wake() }
         activity.resume()
         usage.start()
         Task { await preferences.refresh() }
