@@ -143,8 +143,22 @@ private struct SessionContent: View {
                                 .frame(maxWidth: .infinity).padding(.vertical, OPSpace.block)
                         }
                     }
-                    ForEach(model.view.state.items, id: \.id) { item in
-                        CanvasItemView(item: item, model: model, open: $open).id(item.id)
+                    let conversation = Conversation(items: model.view.state.items, requests: model.view.state.requests)
+                    ForEach(Array(conversation.blocks.enumerated()), id: \.element.id) { index, block in
+                        VStack(alignment: .leading, spacing: 12) {
+                            switch block {
+                            case .item(let item):
+                                CanvasItemView(item: item, model: model, open: $open)
+                            case .work(let items):
+                                let turn = model.view.state.turns[block.turnId]
+                                let working = ["running", "starting"].contains(turn?.status ?? "") && conversation.closesTurn(at: index)
+                                RunLine(items: items, working: working, model: model, open: $open)
+                            }
+                            if conversation.closesTurn(at: index), let turn = model.view.state.turns[block.turnId] {
+                                TurnNote(turn: turn)
+                            }
+                        }
+                        .id(block.id)
                     }
                     Color.clear.frame(height: 1).id("end")
                 }

@@ -13,6 +13,10 @@ struct CanvasGallery: View {
         ScrollView {
             if let model {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    Text("run · folded").opFont(.overline).foregroundStyle(c.faintForeground)
+                    RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: model, open: $open)
+                    Text("run · working").opFont(.overline).foregroundStyle(c.faintForeground)
+                    RunLine(items: [Self.items[5]], working: true, model: model, open: $open)
                     ForEach(Self.items, id: \.id) { item in
                         Text(item.type + (item.status == "completed" ? "" : " · \(item.status)"))
                             .opFont(.overline).foregroundStyle(c.faintForeground)
