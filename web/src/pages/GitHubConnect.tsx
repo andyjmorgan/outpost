@@ -75,7 +75,7 @@ export function GitHubConnect() {
             onClick={() => (status.connected ? setConfirming(true) : void connect())}
             className={cn(
               'grid size-8 cursor-pointer place-items-center rounded-lg border border-border transition-colors hover:bg-elevated disabled:opacity-50',
-              status.connected ? 'text-muted-foreground hover:text-danger' : 'text-accent',
+              status.connected ? 'text-warning' : 'text-accent',
             )}
           >
             {status.connected ? <Unplug className="size-4" /> : <Plug className="size-4" />}
