@@ -12,6 +12,8 @@ extension RelayAPI: RelayClient {}
 public protocol HostConnection: AnyObject, Sendable {
     var hostId: String { get }
     func call(_ method: String, _ params: JSONValue?, timeout: Duration) async throws -> JSONValue
+    func notifications(_ method: String) async -> AsyncStream<JSONValue>
+    func notify(_ method: String, _ params: JSONValue?) async
     func close() async
     func waitForClose() async -> CloseReason
     var closeReason: CloseReason? { get async }

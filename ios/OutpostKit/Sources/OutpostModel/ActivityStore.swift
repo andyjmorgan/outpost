@@ -1,0 +1,225 @@
+import Foundation
+import Observation
+import OutpostTransport
+
+/// What the Activity store needs from the transport. `ConnectionManager` in the app.
+public protocol ActivityBackend: Sendable {
+    func fetchHosts() async throws -> [RelayHost]
+    func connect(_ hostId: String) async throws -> HostConnection
+}
+
+extension ConnectionManager: ActivityBackend {}
+
+public struct ActivityRow: Identifiable, Equatable, Sendable {
+    public var hostId: String
+    public var machine: String
+    /// Kept after its machine's connection dropped, because its worktree is still being prepared.
+    public var stale: Bool
+    public var session: Session
+    public var title: String
+    public var folder: String
+
+    /// Session ids are unique per machine only.
+    public var id: String { "\(hostId)/\(session.id)" }
+}
+
+public struct ActivityHost: Equatable, Sendable {
+    public var hostId: String
+    public var machine: String
+    public var manageAgents: Bool
+    public var deleteAgents: Bool
+    public var manageSchedules: Bool
+    public var terminal: Bool
+}
+
+public struct MachineCounts: Equatable, Sendable {
+    public var total: Int
+    public var online: Int
+    public var unreachable: Int
+}
+
+/// Every session on every online machine. A port of web/src/session/activity.ts.
+@MainActor @Observable
+public final class ActivityStore {
+    public private(set) var loaded = false
+    public private(set) var rows: [ActivityRow] = []
+    public private(set) var machines: MachineCounts?
+    public private(set) var hosts: [ActivityHost] = []
+
+    @ObservationIgnored private let backend: ActivityBackend
+    @ObservationIgnored private var byHost: [String: [ActivityRow]] = [:]
+    @ObservationIgnored private var hostInfo: [String: ActivityHost] = [:]
+    @ObservationIgnored private var watches: [String: Watch] = [:]
+    @ObservationIgnored private var failed: Set<String> = []
+    @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private let pollEvery: Duration
+
+    /// Each attempt is its own token, so a slow attempt that finishes after it was replaced leaves the newer one alone.
+    @MainActor private final class Watch {
+        let token = UUID()
+        var feed: SessionsFeed?
+        var closeTask: Task<Void, Never>?
+    }
+
+    public init(backend: ActivityBackend, pollEvery: Duration = .seconds(5)) {
+        self.backend = backend
+        self.pollEvery = pollEvery
+    }
+
+    /// Polls the machine list while the app is active; the per-machine feeds keep running either way.
+    public func resume() {
+        guard poll == nil else { return }
+        let every = pollEvery
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.load()
+                try? await Task.sleep(for: every)
+            }
+        }
+    }
+
+    public func pause() {
+        poll?.cancel()
+        poll = nil
+    }
+
+    public func load() async {
+        let hosts: [RelayHost]
+        do {
+            hosts = try await backend.fetchHosts()
+        } catch {
+            loaded = true
+            return
+        }
+        let online = hosts.filter(\.online)
+        let onlineIds = Set(online.map(\.hostId))
+        for hostId in watches.keys where !onlineIds.contains(hostId) {
+            stopWatching(hostId)
+            disconnected(hostId, forget: false)
+        }
+        let listed = Set(hosts.map(\.hostId))
+        byHost = byHost.filter { listed.contains($0.key) }
+        failed = failed.filter { onlineIds.contains($0) }
+        let started = online.filter { watches[$0.hostId] == nil }.map { host in
+            let watch = Watch()
+            watches[host.hostId] = watch
+            return Task { await self.watch(host, watch) }
+        }
+        for attempt in started { await attempt.value }
+        hostInfo = hostInfo.filter { watches[$0.key] != nil }
+        machines = MachineCounts(total: hosts.count, online: online.count, unreachable: failed.count)
+        loaded = true
+        publish()
+    }
+
+    private func watch(_ host: RelayHost, _ watch: Watch) async {
+        let hostId = host.hostId
+        do {
+            let conn = try await backend.connect(hostId)
+            let info = try await conn.call(HostMethods.hostInfo)
+            guard watches[hostId] === watch else { return }
+            let scopes = Set(info.scopes)
+            let capabilities = Set(info.host?.capabilities ?? [])
+            let machine = info.host?.hostname ?? host.name ?? "Unnamed machine"
+            let home = info.host?.home
+            hostInfo[hostId] = ActivityHost(
+                hostId: hostId, machine: machine,
+                manageAgents: scopes.contains("admin") && capabilities.contains("agents.saveProfile"),
+                deleteAgents: scopes.contains("admin") && capabilities.contains("agents.delete"),
+                manageSchedules: scopes.contains("steer") && capabilities.contains("agents.getSchedule"),
+                terminal: scopes.contains("terminal")
+            )
+            failed.remove(hostId)
+            let feed = SessionsFeed(source: HostSessionsSource(conn), onChange: { [weak self] sessions in
+                guard let self, self.watches[hostId] === watch else { return }
+                self.byHost[hostId] = sessions.map { Self.row(hostId, machine, home, $0) }
+                self.publish()
+            }, onFail: { [weak self] _ in
+                guard let self, self.watches[hostId] === watch else { return }
+                self.failed.insert(hostId)
+                self.stopWatching(hostId)
+                self.disconnected(hostId, forget: true)
+            })
+            watch.feed = feed
+            watch.closeTask = Task { [weak self] in
+                let reason = await conn.waitForClose()
+                guard let self, self.watches[hostId] === watch else { return }
+                self.stopWatching(hostId)
+                self.disconnected(hostId, forget: reason.isFinal || reason == .known(.revoked))
+            }
+            await feed.start()
+        } catch {
+            guard watches[hostId] === watch else { return }
+            failed.insert(hostId)
+            stopWatching(hostId)
+            let reason = (error as? ChannelClosed)?.reason
+            disconnected(hostId, forget: reason.map { $0.isFinal || $0 == .known(.revoked) } ?? false)
+        }
+    }
+
+    private func stopWatching(_ hostId: String) {
+        guard let watch = watches.removeValue(forKey: hostId) else { return }
+        watch.feed?.stop()
+        watch.closeTask?.cancel()
+    }
+
+    /// A dropped machine's rows go at once, except sessions still preparing a worktree, kept as stale.
+    private func disconnected(_ hostId: String, forget: Bool) {
+        byHost[hostId] = forget ? [] : (byHost[hostId] ?? []).filter { $0.session.preparation != nil }.map {
+            var row = $0
+            row.stale = true
+            return row
+        }
+        publish()
+    }
+
+    private func publish() {
+        rows = byHost.values.flatMap { $0 }.sorted(by: Self.order)
+        hosts = hostInfo.values.sorted { $0.hostId < $1.hostId }
+    }
+
+    static func order(_ a: ActivityRow, _ b: ActivityRow) -> Bool {
+        if a.session.activityRank != b.session.activityRank { return a.session.activityRank < b.session.activityRank }
+        let da = Timestamp.parse(a.session.updatedAt), db = Timestamp.parse(b.session.updatedAt)
+        if da != db { return (da ?? .distantPast) > (db ?? .distantPast) }
+        return a.id < b.id
+    }
+
+    static func row(_ hostId: String, _ machine: String, _ home: String?, _ session: Session) -> ActivityRow {
+        ActivityRow(hostId: hostId, machine: machine, stale: false, session: session,
+                    title: session.displayTitle, folder: folder(session.cwd, home: home))
+    }
+
+    /// `cwd` with the machine's home shown as `~`.
+    static func folder(_ cwd: String, home: String?) -> String {
+        guard let home, !home.isEmpty else { return cwd }
+        if cwd == home { return "~" }
+        if cwd.hasPrefix(home + "/") { return "~" + cwd.dropFirst(home.count) }
+        return cwd
+    }
+}
+
+/// RFC 3339 timestamps with up to nanosecond fractions, as the host writes them.
+public enum Timestamp {
+    public static func parse(_ text: String) -> Date? {
+        var s = text
+        // ISO8601DateFormatter reads at most millisecond fractions; trim the rest.
+        if let dot = s.firstIndex(of: "."), let end = s[dot...].firstIndex(where: { !$0.isNumber && $0 != "." }) {
+            let fraction = s[s.index(after: dot)..<end]
+            if fraction.count > 3 { s.replaceSubrange(s.index(after: dot)..<end, with: fraction.prefix(3)) }
+        }
+        return withFraction.date(from: s) ?? plain.date(from: s)
+    }
+
+    nonisolated(unsafe) private static let withFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    nonisolated(unsafe) private static let plain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+}

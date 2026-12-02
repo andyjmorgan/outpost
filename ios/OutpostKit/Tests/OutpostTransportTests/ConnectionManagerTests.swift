@@ -18,6 +18,10 @@ final class FakeConnection: HostConnection, @unchecked Sendable {
         return try answer(method)
     }
 
+    func notifications(_ method: String) async -> AsyncStream<JSONValue> { AsyncStream { $0.finish() } }
+
+    func notify(_ method: String, _ params: JSONValue?) async {}
+
     func close() async { end(.known(.localClose)) }
 
     func waitForClose() async -> CloseReason {
