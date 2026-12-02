@@ -14,6 +14,9 @@ import (
 // so a client knows it may ask for details unasked without starting a dormant harness.
 const InspectIfRunningCapability = "session.inspect.ifRunning"
 
+// SubagentControlCapability advertises commands addressed to a stored child card.
+const SubagentControlCapability = "session.subagent.control"
+
 // The scopes (peer.ScopeTerminal and peer.ScopeFiles) a command's arguments can need beyond
 // the steer scope that reaches it.
 const (

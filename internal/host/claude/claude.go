@@ -52,6 +52,13 @@ func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodClaudeSessionsHostList, rpc.Typed(s.HostList), false)
 	r.Handle(wire.MethodClaudeSessionsImport, rpc.Typed(s.Import), false)
 	r.Handle(wire.MethodClaudeSessionsHistory, rpc.Typed(s.History), false)
+	r.Handle(wire.MethodClaudeSessionsAgentHistory, rpc.Typed(func(_ *rpc.Call, p *wire.ClaudeAgentHistoryParams) (wire.ClaudeHistoryResult, error) {
+		limit := wire.Val(p.Limit, registry.HistoryLimit)
+		if limit < 1 {
+			return wire.ClaudeHistoryResult{}, wire.Errorf(wire.CodeBadParams, "limit must be a positive integer")
+		}
+		return s.Registry.AgentHistory(p.SessionID, p.AgentID, int(min(limit, registry.HistoryMax)), wire.Val(p.Before, ""))
+	}), false)
 	r.Handle(wire.MethodClaudeSessionsRemove, rpc.Typed(s.Remove), false)
 }
 

@@ -569,3 +569,20 @@ func TestHistoryCacheKeepsWithinItsBudget(t *testing.T) {
 		t.Fatalf("kept %q after removing the transcript", got)
 	}
 }
+
+func TestAgentHistoryOnlyPagesTheSelectedChild(t *testing.T) {
+	c := newCachedSession(t, "parent", own("parent-message", 1))
+	c.write(c.agent("a"), sub("a1", 2), sub("a2", 3))
+	c.write(c.agent("b"), sub("b1", 4))
+	page, err := c.r.AgentHistory(c.id, "a", 1, "")
+	if err != nil || !page.Truncated || len(page.Messages) != 1 || page.Messages[0].UUID != "a2" {
+		t.Fatalf("latest child page: %+v, %v", page, err)
+	}
+	page, err = c.r.AgentHistory(c.id, "a", 1, "a2")
+	if err != nil || page.Truncated || len(page.Messages) != 1 || page.Messages[0].UUID != "a1" {
+		t.Fatalf("first child page: %+v, %v", page, err)
+	}
+	if _, err := c.r.AgentHistory(c.id, "../b", 1, ""); err == nil {
+		t.Fatal("accepted a path as a child id")
+	}
+}

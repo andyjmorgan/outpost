@@ -688,6 +688,16 @@ type ClaudeHistoryParams struct {
 	SessionID string `json:"sessionId"`
 }
 
+type ClaudeAgentHistoryParams struct {
+	AgentID string `json:"agentId"`
+	// A message's uuid: the page is the limit messages just before it in the session's history.
+	// Absent or empty: the newest messages. 404 when no message has it.
+	Before *string `json:"before,omitempty"`
+	// Default 200, at most 1000.
+	Limit     *int64 `json:"limit,omitempty"`
+	SessionID string `json:"sessionId"`
+}
+
 type ClaudeHistoryResult struct {
 	Messages  []ClaudeHistoryMessage `json:"messages"`
 	SessionID string                 `json:"sessionId"`
@@ -1200,15 +1210,19 @@ type Command struct {
 	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
 	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
 	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
-	// via? } (409 when already answered, with data.resolution). task.stop { taskId }. A named
-	// agent's session refuses rename, archive and delete; one preparing a worktree accepts only
-	// worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+	// via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
+	// images? } and subagent.stop { itemId } target a Codex child card belonging to this
+	// session. A send steers its active turn or starts another in the same child. task.stop {
+	// taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
+	// one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
+	// archive or delete once setup has stopped.
 	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
 	// session.start, session.rename, session.configure, session.archive, session.delete,
 	// session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
-	// message.send_now, message.remove, request.answer or task.stop. Anything else is 422.
+	// message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
+	// task.stop. Anything else is 422.
 	Op string `json:"op"`
 	// The session acted on; absent only for session.start, which names its session in args.
 	SessionID *string `json:"sessionId,omitempty"`

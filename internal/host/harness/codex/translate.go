@@ -60,11 +60,32 @@ type agent struct {
 	// background: the turn that started it has ended while it still works. The session service
 	// leaves such a card running when it settles that turn; the sub-agent's own turn ending is
 	// what finishes it.
-	background bool
+	direct                       *bool
+	idleAt                       string
+	background                   bool
+	activeTurn, role             string
+	idle                         bool
+	turns, tools                 map[string]bool
+	previousTurns, previousTools int
+	unknownTotals                bool
 }
 
 func (a *agent) event() session.AdapterEvent {
 	b := map[string]any{"title": a.title, "agentType": a.model, "prompt": a.prompt, "result": a.result, "childSessionId": strings.TrimPrefix(a.key, "agent:")}
+	if !a.unknownTotals {
+		b["turnCount"] = a.previousTurns + len(a.turns)
+		b["toolCount"] = a.previousTools + len(a.tools)
+	}
+	if a.role != "" {
+		b["role"] = a.role
+	}
+	if a.direct != nil {
+		b["canAcceptDirectInput"] = *a.direct
+	}
+	if a.idle && a.status == session.ItemRunning {
+		b["activity"] = "idle"
+		b["idleAt"] = a.idleAt
+	}
 	if a.model != "" {
 		b["model"] = a.model
 	}
@@ -240,11 +261,20 @@ func (t *Translator) Frame(raw []byte) (res Result) {
 
 func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEvent) {
 	var p struct {
-		ThreadID   string          `json:"threadId"`
-		TurnID     string          `json:"turnId"`
-		ItemID     string          `json:"itemId"`
-		Delta      string          `json:"delta"`
-		Item       json.RawMessage `json:"item"`
+		ThreadID string          `json:"threadId"`
+		TurnID   string          `json:"turnId"`
+		ItemID   string          `json:"itemId"`
+		Delta    string          `json:"delta"`
+		Item     json.RawMessage `json:"item"`
+		Status   struct {
+			Type string `json:"type"`
+		} `json:"status"`
+		Thread struct {
+			ID     string `json:"id"`
+			Parent string `json:"parentThreadId"`
+			Role   string `json:"agentRole"`
+			Direct *bool  `json:"canAcceptDirectInput"`
+		} `json:"thread"`
 		ThreadName string          `json:"threadName"`
 		ToModel    string          `json:"toModel"`
 		RequestID  json.RawMessage `json:"requestId"`
@@ -266,6 +296,26 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		RateLimits json.RawMessage `json:"rateLimits"`
 	}
 	_ = json.Unmarshal(f.Params, &p)
+	if f.Method == "serverRequest/resolved" {
+		// Answered, by us or by another client on the same thread. If it is still open here,
+		// someone else did.
+		key := "req:" + strings.Trim(string(p.RequestID), `"`)
+		if _, open := t.requests[key]; open {
+			delete(t.requests, key)
+			return []session.AdapterEvent{{Kind: session.EventRequestClosed, RequestKey: key, Outcome: "resolved"}}
+		}
+		return nil
+	}
+
+	if f.Method == "thread/started" && p.Thread.Parent == t.threadID && p.Thread.ID != "" && t.threadID != "" {
+		ag := t.agents[p.Thread.ID]
+		if ag == nil {
+			ag = &agent{key: "agent:" + p.Thread.ID, title: "Sub-agent", status: session.ItemRunning}
+			t.agents[p.Thread.ID] = ag
+		}
+		ag.role, ag.direct = p.Thread.Role, p.Thread.Direct
+		return []session.AdapterEvent{ag.event()}
+	}
 	if p.ThreadID != "" && t.threadID != "" && p.ThreadID != t.threadID {
 		// Another thread on the same process: a sub-agent's. What it does is shown inside its
 		// card; its turns are not this session's turns.
@@ -276,11 +326,41 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		var ev session.AdapterEvent
 		ok := false
 		switch f.Method {
+		case "thread/status/changed":
+			if ag.status == session.ItemRunning && ag.activeTurn == "" {
+				if !ag.idle && p.Status.Type == "idle" {
+					ag.idleAt = time.Now().UTC().Format(time.RFC3339Nano)
+				}
+				ag.idle = p.Status.Type == "idle"
+				return []session.AdapterEvent{ag.event()}
+			}
+			return nil
 		case "turn/started":
+			if p.Turn != nil && p.Turn.ID != "" {
+				if ag.turns == nil {
+					ag.turns = map[string]bool{}
+				}
+				if ag.turns[p.Turn.ID] {
+					return nil
+				}
+				ag.turns[p.Turn.ID] = true
+				ag.activeTurn = p.Turn.ID
+			}
+			ag.idle = false
 			// The sub-agent is working: for the first time, or again after being spoken to.
 			ag.status = session.ItemRunning
 			return []session.AdapterEvent{ag.event()}
 		case "turn/completed":
+			if p.Turn != nil && p.Turn.ID != "" {
+				if ag.turns == nil {
+					ag.turns = map[string]bool{}
+				}
+				ag.turns[p.Turn.ID] = true
+				if ag.activeTurn != "" && ag.activeTurn != p.Turn.ID {
+					return []session.AdapterEvent{ag.event()}
+				}
+			}
+			ag.activeTurn, ag.idle = "", false
 			ag.status, ag.background = session.ItemCompleted, false
 			if p.Turn != nil && p.Turn.Status == "interrupted" {
 				ag.status = session.ItemInterrupted
@@ -305,6 +385,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 				Content []struct {
 					Type string `json:"type"`
 					Text string `json:"text"`
+					Path string `json:"path"`
 				} `json:"content"`
 			}
 			if json.Unmarshal(p.Item, &told) == nil && told.Type == "userMessage" {
@@ -313,12 +394,16 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 				}
 				defer func() { out = t.adriftIf(out) }()
 				var text []string
+				images := []string{}
 				for _, c := range told.Content {
+					if c.Type == "localImage" && c.Path != "" {
+						images = append(images, c.Path)
+					}
 					if c.Type == "text" && c.Text != "" {
 						text = append(text, c.Text)
 					}
 				}
-				body, _ := json.Marshal(map[string]any{"text": strings.Join(text, "\n"), "images": []string{}, "intent": "agent"})
+				body, _ := json.Marshal(map[string]any{"text": strings.Join(text, "\n"), "images": images, "intent": "agent"})
 				return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: told.ID, ParentKey: ag.key, Type: "user_message", Status: session.ItemCompleted, Body: body}}}
 			}
 			if ev, ok = t.item(p.Item, f.Method == "item/completed"); ok && ev.Item.Type == "assistant_message" && f.Method == "item/completed" {
@@ -343,7 +428,19 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			return t.adriftIf(nil)
 		}
 		ev.Item.ParentKey = ag.key
-		return t.adriftIf([]session.AdapterEvent{ev})
+		if f.Method == "item/started" || f.Method == "item/completed" {
+			switch ev.Item.Type {
+			case "command", "file_change", "tool", "web_search":
+				if ag.tools == nil {
+					ag.tools = map[string]bool{}
+				}
+				if !ag.tools[ev.Item.Key] {
+					ag.tools[ev.Item.Key] = true
+					out = append(out, ag.event())
+				}
+			}
+		}
+		return t.adriftIf(append(out, ev))
 	}
 	switch f.Method {
 	case "turn/started":
@@ -443,14 +540,6 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		}
 	case "thread/compacted":
 		return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: fmt.Sprintf("compact:%s:%d", p.TurnID, len(t.text)), Type: "compaction", Status: session.ItemCompleted, Body: json.RawMessage(`{}`)}}}
-	case "serverRequest/resolved":
-		// Answered, by us or by another client on the same thread. If it is still open here,
-		// someone else did.
-		key := "req:" + strings.Trim(string(p.RequestID), `"`)
-		if _, open := t.requests[key]; open {
-			delete(t.requests, key)
-			return []session.AdapterEvent{{Kind: session.EventRequestClosed, RequestKey: key, Outcome: "resolved"}}
-		}
 	case "account/rateLimits/updated":
 		if len(p.RateLimits) > 0 {
 			t.limits = append(json.RawMessage(nil), p.RateLimits...)
@@ -878,6 +967,9 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 			ag = &agent{key: "agent:" + it.AgentThreadID, title: agentTitle(it.AgentPath), status: session.ItemRunning}
 			t.agents[it.AgentThreadID] = ag
 		}
+		if it.AgentPath != "" {
+			ag.title = agentTitle(it.AgentPath)
+		}
 		ag.model = cmp.Or(it.Model, ag.model)
 		switch it.Kind {
 		case "completed":
@@ -977,6 +1069,12 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 	key := "req:" + strings.Trim(string(f.ID), `"`)
 	p := &pending{id: append(json.RawMessage(nil), f.ID...), method: f.Method}
 	open := &session.RequestOpen{Key: key, Answer: session.AnswerLive}
+	var source struct{ ThreadID string }
+	if json.Unmarshal(f.Params, &source) == nil {
+		if ag := t.agents[source.ThreadID]; ag != nil {
+			open.ParentKey = ag.key
+		}
+	}
 	detail := map[string]any{}
 	deny := []session.Option{{Decision: "decline", Label: "Deny"}, {Decision: "cancel", Label: "Deny and stop"}}
 	switch f.Method {

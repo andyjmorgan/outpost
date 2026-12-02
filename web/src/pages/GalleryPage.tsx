@@ -10,6 +10,9 @@ import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import type { Answer, BackgroundTask, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
 import { Agents } from '../session/Agents'
+import { AgentNavigation, type AgentSelection } from '../session/SubagentCard'
+import { SubagentCanvas } from '../session/SubagentCanvas'
+import { sessionWork } from '../session/sessionWork'
 import { Conversation } from '../session/Conversation'
 import { toolIcon } from '../session/toolIcons'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
@@ -383,6 +386,8 @@ function Beside({ onStop }: { onStop: (id: string) => void }) {
   const [started] = useState(() => new Date(Date.now() - 134_000).toISOString())
   const [build, setBuild] = useState<Item>({ id: 'g-build', type: 'command', status: 'running', parentItemId: null, body: { command: 'docker build -t outpost .', description: '', background: true, output: '', outputTruncated: false, exitCode: null } })
   const [tasks, setTasks] = useState<BackgroundTask[]>([
+    { id: 'agent1', kind: 'subagent', title: 'Fetch Irish weather', itemId: SUBAGENTS[0].parent.id, startedAt: started, tools: 9, lastTool: 'Grep' },
+    { id: 'agent2', kind: 'subagent', title: 'Trace agent updates', agentType: 'general-purpose', startedAt: started, tools: 12, lastTool: 'Bash' },
     { id: 'bg1', kind: 'command', title: 'npm run dev', itemId: DEV_CARD, startedAt: started, output: 'VITE ready in 412 ms · http://localhost:5173/' },
     { id: 'bg2', kind: 'command', title: 'docker build -t outpost .', itemId: 'g-build', startedAt: started, output: 'ERROR: no space left on device' },
   ])
@@ -390,16 +395,18 @@ function Beside({ onStop }: { onStop: (id: string) => void }) {
     <div className="space-y-2">
       <div className="relative h-11 rounded-lg border border-dashed border-border">
         <Agents
-          items={[
+          work={sessionWork([
             SUBAGENTS[0].parent,
             ...SUBAGENTS[0].kids,
             SUBAGENTS[1].parent,
             { ...SUBAGENTS[2].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:02:10Z' },
             build,
-          ]}
-          tasks={tasks}
+          ], tasks)}
           canSteer
-          onStop={onStop}
+          onStop={(id) => {
+            onStop(id)
+            if (id === 'agent2') setTasks((list) => list.filter((task) => task.id !== id))
+          }}
           ctx={{ ...noCtx, children: (id) => (id === SUBAGENTS[0].parent.id ? SUBAGENTS[0].kids : []) }}
         />
       </div>
@@ -430,11 +437,12 @@ function Section({ title, note, children }: { title: string; note: string; child
 }
 
 export function GalleryPage() {
+  const [selected,setSelected] = useState<AgentSelection | null>(null)
   const [last, setLast] = useState('')
   const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
   const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, onCommit: (sha) => setLast(`commit: ${sha}`) }))
   return (
-    <>
+    <AgentNavigation.Provider value={{open:setSelected,selected:selected?.item.id}}>
       <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
       <div className="space-y-10 pb-16">
         <Section title="Named agents" note="Try a permanent chat, edit an agent, or change its wake schedule. Changes last until you leave the gallery.">
@@ -553,7 +561,8 @@ export function GalleryPage() {
           </Section>
         ))}
       </div>
-    </>
+      {selected && <SubagentCanvas key={selected.item.id} selection={selected} ctx={noCtx} onClose={()=>{setSelected(null);selected.back?.()}}/>}
+    </AgentNavigation.Provider>
   )
 }
 

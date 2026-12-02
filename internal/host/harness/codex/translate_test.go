@@ -642,3 +642,29 @@ func TestACompactionShowsWhileItRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestChildTotalsCountDistinctTurnsAndTools(t *testing.T) {
+	tr := NewTranslator()
+	tr.SetThread("parent")
+	tr.Frame([]byte(`{"method":"item/started","params":{"threadId":"parent","item":{"type":"subAgentActivity","kind":"started","agentThreadId":"child","agentPath":"/root/explore","id":"spawn"}}}`))
+	for _, f := range []string{
+		`{"method":"turn/started","params":{"threadId":"child","turn":{"id":"a"}}}`,
+		`{"method":"turn/started","params":{"threadId":"child","turn":{"id":"a"}}}`,
+		`{"method":"item/started","params":{"threadId":"child","item":{"type":"commandExecution","id":"cmd","command":"ls"}}}`,
+		`{"method":"item/completed","params":{"threadId":"child","item":{"type":"commandExecution","id":"cmd","command":"ls"}}}`,
+		`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"a","status":"completed"}}}`,
+		`{"method":"turn/started","params":{"threadId":"child","turn":{"id":"b"}}}`,
+		`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"a","status":"completed"}}}`,
+	} {
+		tr.Frame([]byte(f))
+	}
+	ag := tr.agents["child"]
+	if ag.activeTurn != "b" || ag.status != session.ItemRunning {
+		t.Fatalf("late completion settled the new turn: %+v", ag)
+	}
+	frame := tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"b","status":"completed"}}}`))
+	card := body(t, frame.Events[0].Item.Body)
+	if card["toolCount"] != float64(1) || card["turnCount"] != float64(2) {
+		t.Fatalf("final counts: %v", card)
+	}
+}

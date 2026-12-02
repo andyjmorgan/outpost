@@ -33,8 +33,9 @@ const (
 // source is one transcript file of a session: its own, or a sub-agent's (parent is the Agent
 // tool_use that spawned it; its sidechain entries are kept and tagged with it).
 type source struct {
-	path   string
-	parent string
+	standaloneAgent bool // read just this agent, including its sidechain messages
+	path            string
+	parent          string
 }
 
 // entry is one message in a transcript's index: where its line is, when it sorts and its uuid.
@@ -53,7 +54,7 @@ func (s source) message(line []byte, off int64) *wire.ClaudeHistoryMessage {
 	if !ok {
 		return nil
 	}
-	msg := message(v, s.parent != "")
+	msg := message(v, s.standaloneAgent || s.parent != "")
 	if msg == nil {
 		return nil
 	}
@@ -179,8 +180,11 @@ type sessionIndex struct {
 // prompt late, with the time it was typed), sorts with the one before it. Ties keep the session's
 // own messages first, then the sub-agents' files by name. Lines appended to a file therefore
 // never move the messages already in it.
-func (s *sessionIndex) refresh(path string) bool {
-	listed := append([]source{{path: path}}, subagentSources(path)...)
+func (s *sessionIndex) refresh(src source) bool {
+	listed := []source{src}
+	if !src.standaloneAgent {
+		listed = append(listed, subagentSources(src.path)...)
+	}
 	files := make(map[string]*fileIndex, len(listed))
 	sources := make([]source, 0, len(listed))
 	changed := false
@@ -280,15 +284,16 @@ type historyCache struct {
 // from its old end to fit the 1 MiB budget: filled newest first, and never short of its newest
 // message. It reads the transcripts whole; a Registry keeps their index between calls.
 func TranscriptHistory(path string, limit int, before string) ([]wire.ClaudeHistoryMessage, bool, error) {
-	return new(historyCache).page(path, limit, before)
+	return new(historyCache).page(source{path: path}, limit, before)
 }
 
 // page is TranscriptHistory from the cached index, brought up to the files first: the answer is
 // the one a cache that never saw the session gives.
-func (c *historyCache) page(path string, limit int, before string) ([]wire.ClaudeHistoryMessage, bool, error) {
+func (c *historyCache) page(src source, limit int, before string) ([]wire.ClaudeHistoryMessage, bool, error) {
+	path := src.path
 	s := c.session(path)
 	s.mu.Lock()
-	ok := s.refresh(path)
+	ok := s.refresh(src)
 	var lines []line
 	var err error
 	if ok {

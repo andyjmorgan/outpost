@@ -129,7 +129,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 		return nil, err
 	}
 	rt := &runtime{a: a, cmd: cmd, stdin: stdin, tr: NewTranslator(), conf: s,
-		out: feed.New(), waiters: map[string]chan *Response{}, done: make(chan struct{})}
+		out: feed.New(), checkTerminals: make(chan struct{}, 1), waiters: map[string]chan *Response{}, done: make(chan struct{})}
 	rt.tr.OnUnknown, rt.tr.OnRateLimits = a.OnUnknown, a.OnRateLimits
 	rt.tr.Icons.Fetch = mcpicon.Fetch
 	cmd.Stderr = &rt.stderr
@@ -235,6 +235,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		meta.Model = &opened.Model
 	}
 	rt.out.Send(meta)
+	go rt.watchTerminals(opened.Thread.ID)
 	return rt, nil
 }
 
@@ -279,7 +280,9 @@ type runtime struct {
 	exited  bool // the reader has seen the process end; no answer will come to a new call
 	// stopAsked: a stop came while turn/start was still unanswered, so there was no turn id to
 	// stop yet. StartTurn sends it as soon as the id is known.
-	stopAsked bool
+	stopAsked      bool
+	terminals      []session.BackgroundTask
+	checkTerminals chan struct{}
 }
 
 func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.out.Events() }
@@ -322,6 +325,9 @@ func (rt *runtime) read(stdout io.Reader) {
 			}
 			for _, e := range res.Events {
 				rt.out.Send(e)
+				if (e.Item != nil && e.Item.ParentKey == "" && e.Item.Type == "command") || e.Kind == session.EventTurnEnded {
+					rt.refreshTerminals()
+				}
 			}
 		}
 		if err != nil {
@@ -553,8 +559,91 @@ func (rt *runtime) Configure(c session.Config) error {
 	return nil
 }
 
-func (rt *runtime) StopTask(string) error {
-	return errors.New("Codex has no background tasks to stop")
+// ChildCommand only accepts the native child identity from a session-owned, stored card.
+func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnInput) error {
+	var card struct {
+		ChildSessionID, Title, Prompt, Result, Model, Role string
+		ToolCount, TurnCount                               *int
+		CanAcceptDirectInput                               *bool
+	}
+	if err := json.Unmarshal(item.Body, &card); err != nil {
+		return err
+	}
+	child := card.ChildSessionID
+	rt.mu.Lock()
+	if child == "" || child == rt.tr.ThreadID() || item.NativeID == nil || *item.NativeID != "agent:"+child {
+		rt.mu.Unlock()
+		return errors.New("invalid child thread")
+	}
+	ag := rt.tr.agents[child]
+	restore := ag == nil
+	if restore {
+		if op == "subagent.stop" {
+			rt.mu.Unlock()
+			return errors.New("this child has no active turn")
+		}
+		ag = &agent{key: *item.NativeID, title: card.Title, prompt: card.Prompt, result: card.Result, model: card.Model, role: card.Role, status: item.Status, direct: card.CanAcceptDirectInput}
+		if card.ToolCount != nil && card.TurnCount != nil {
+			ag.previousTools, ag.previousTurns = *card.ToolCount, *card.TurnCount
+		} else {
+			ag.unknownTotals = true
+		}
+		rt.tr.agents[child] = ag
+	}
+	rt.mu.Unlock()
+	if restore {
+		reply, err := rt.call("thread/resume", map[string]any{"threadId": child, "excludeTurns": true}, 60*time.Second)
+		if err != nil {
+			rt.mu.Lock()
+			delete(rt.tr.agents, child)
+			rt.mu.Unlock()
+			return err
+		}
+		var resumed struct {
+			Thread struct{ CanAcceptDirectInput *bool }
+		}
+		if json.Unmarshal(reply.Result, &resumed) == nil && resumed.Thread.CanAcceptDirectInput != nil {
+			rt.mu.Lock()
+			ag.direct = resumed.Thread.CanAcceptDirectInput
+			rt.mu.Unlock()
+		}
+	}
+	rt.mu.Lock()
+	turn, status, idle, direct := ag.activeTurn, ag.status, ag.idle, ag.direct
+	rt.mu.Unlock()
+	params := map[string]any{"threadId": child}
+	method := "turn/start"
+	if op == "subagent.stop" {
+		if turn == "" {
+			return errors.New("this child has no active turn")
+		}
+		params["turnId"] = turn
+		method = "turn/interrupt"
+	} else {
+		if direct != nil && !*direct {
+			return errors.New("Codex does not accept direct input for this child")
+		}
+		params["input"] = input(in)
+		params["clientUserMessageId"] = in.MessageID
+		if turn != "" {
+			method = "turn/steer"
+			params["expectedTurnId"] = turn
+		} else if status == session.ItemRunning && !idle {
+			return errors.New("the child's active turn is not available yet")
+		}
+	}
+	res, err := rt.call(method, params, 60*time.Second)
+	if err == nil && method == "turn/start" {
+		var start struct{ Turn struct{ ID string } }
+		if json.Unmarshal(res.Result, &start) == nil && start.Turn.ID != "" {
+			rt.mu.Lock()
+			if !ag.turns[start.Turn.ID] {
+				ag.activeTurn = start.Turn.ID
+			}
+			rt.mu.Unlock()
+		}
+	}
+	return err
 }
 
 // Close ends the app-server and everything it started.

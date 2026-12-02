@@ -33,7 +33,7 @@ import {
 } from 'lucide-react'
 import { toolIcon, type IconComponent } from './toolIcons'
 import { gitActivity } from './gitActivity'
-import { SubagentHeader } from './SubagentHeader'
+import { SubagentCard } from './SubagentCard'
 import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
@@ -656,7 +656,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       )
     }
     case 'subagent':
-      return <Subagent item={item} ctx={ctx} />
+      return <SubagentCard item={item} steps={ctx.children(item.id)} />
     case 'request': {
       const req = ctx.request(str(b.requestId))
       // The request itself arrives in its own event; until it has, there is nothing to draw.
@@ -780,41 +780,6 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
       )}
       {state === 'done' && <p className="mt-2 flex items-center gap-1.5 text-xs text-success"><Check className="size-3.5" /> Signed in on the machine.</p>}
       {state !== 'idle' && state !== 'sending' && state !== 'done' && <p className="mt-1.5 text-xs text-danger">{state}</p>}
-    </div>
-  )
-}
-
-function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
-  const b = item.body ?? {}
-  const kids = ctx.children(item.id)
-  const [open, setOpen] = useState(false)
-  // A sub-agent is a canvas of what it did, and nothing else. There is no "result": it can be
-  // spoken to again, and whatever it said first would then be wrong.
-  const has = !!b.prompt || kids.length > 0
-  const now = [...kids].reverse().find((k) => k.status === 'running')
-  const line = item.status === 'running' && now ? describe(now) : ''
-  return (
-    <div data-shape="subagent" data-status={item.status} className="rounded-[9px] border border-border-strong bg-card text-[13px]">
-      <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('block w-full px-3.5 py-3 text-left', has && 'cursor-pointer')}>
-        <SubagentHeader item={item} activity={line} expanded={has ? open : undefined} />
-      </button>
-      {has && open && (
-        <div className="space-y-2 border-t border-border px-3 py-2.5">
-          {/* What it was asked, as the first message of its conversation (Codex sends that message itself). */}
-          {b.prompt && !kids.some((k) => k.type === 'user_message') && (
-            <div className="flex justify-end">
-              <UserBubble>{str(b.prompt)}</UserBubble>
-            </div>
-          )}
-          {kids.length > 0 && (
-            <div className="space-y-1.5">
-              {kids.map((k) => (
-                <ItemControl key={k.id} item={k} ctx={ctx} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   )
 }

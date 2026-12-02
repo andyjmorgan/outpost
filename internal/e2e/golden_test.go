@@ -289,6 +289,7 @@ func TestWireGolden(t *testing.T) {
 	// Who the client is talking to, and its access.
 	g.call(c, "trusted", wire.MethodAuthToken, map[string]string{"idToken": "ignored"})
 	g.call(c, "full", wire.MethodHostInfo, nil)
+	g.call(c, "empty child transcript", wire.MethodClaudeSessionsAgentHistory, map[string]string{"sessionId": "golden-session", "agentId": "golden-child"})
 	g.call(c, "none", wire.MethodGrantsList, nil)
 	g.call(c, "no MCP service", wire.MethodMcpSet, map[string]any{"enabled": true, "steer": false})
 
