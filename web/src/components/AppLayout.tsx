@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, Bot, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Sun, X } from 'lucide-react'
 import { Logo } from './Logo'
@@ -18,8 +19,8 @@ import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { useActivity, type ActivityRow } from '../session/activity'
 import { useSessionPeek } from './SessionPeek'
-import { openShell, patchWindow, terminalPath, useTerminals, type Shell } from '../terminal/store'
-import { useTmux } from '../terminal/tmux'
+import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
+import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { SessionIcon } from './HarnessIcon'
 import { SidebarUsage } from './SidebarUsage'
@@ -77,7 +78,7 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
         data-state={r.session.status}
         className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
       >
-        <SessionIcon session={r.session} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('bg-transparent', RING[st.tone])} />
+        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'} working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', RING[st.tone])} />
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}
@@ -85,57 +86,54 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
   )
 }
 
-/** Below the agents on a desktop: the tmux sessions on your machines, and any shell left open. */
-function Terminals({ collapsed }: { collapsed: boolean }) {
-  const tmux = useTmux()
+/** One entry per machine with open shells or discoverable tmux sessions. */
+function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[] }) {
   const windows = useTerminals()
   const navigate = useNavigate()
-  const path = decodeURIComponent(useLocation().pathname)
-  const attach = (name: string): NonNullable<Shell['command']> => ['tmux', 'attach-session', '-t', name]
-  const rows = [
-    ...tmux.map((t) => ({ key: t.hostId + '\ntmux\n' + t.name, hostId: t.hostId, machine: t.machine, title: t.name, command: attach(t.name) as Shell['command'], shellId: '' })),
-    // Shells that are not a listed tmux session: plain ones, and a tmux session that has since gone.
-    ...windows.flatMap((w) =>
-      w.shells
-        .filter((s) => !tmux.some((t) => t.hostId === w.hostId && attach(t.name).join(' ') === s.command?.join(' ')))
-        .map((s) => ({ key: s.id, hostId: w.hostId, machine: w.machine, title: s.title, command: s.command, shellId: s.id })),
-    ),
-  ]
-  if (rows.length === 0) return null
+  const { pathname } = useLocation()
+  const [hint, setHint] = useState<HTMLButtonElement | null>(null)
+  const machines = new Map(windows.map((w) => [w.hostId, w.machine]))
+  for (const t of tmux) machines.set(t.hostId, t.machine)
+  if (!machines.size) return null
+  const anchor = collapsed && hint?.isConnected ? hint.getBoundingClientRect() : null
   return (
-    <div data-terminals className="hidden pt-3 md:block">
-      {collapsed ? <div aria-hidden className="mx-2 mb-2 border-t border-border" /> : <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-faint-foreground">tmux</p>}
-      <div className="space-y-px">
-        {rows.map((r) => {
-          const win = windows.find((w) => w.hostId === r.hostId)
-          const shell = win?.shells.find((s) => (r.shellId ? s.id === r.shellId : s.command?.join(' ') === r.command?.join(' ')))
-          const showing = !!win && !!shell && win.active === shell.id && (win.mode === 'docked' ? path === decodeURIComponent(terminalPath(r.hostId)) : !win.hidden)
-          return (
-            <button
-              key={r.key}
-              type="button"
-              title={`${r.title} · ${r.machine}`}
-              onClick={() => {
-                if (shell) patchWindow(r.hostId, { active: shell.id, hidden: false })
-                const to = shell ? (win?.mode === 'docked' ? terminalPath(r.hostId) : undefined) : openShell(r.hostId, r.machine, { title: r.title, command: r.command })
-                if (to) navigate(to)
-              }}
-              className={cn(SUB, 'w-full', collapsed && 'justify-center px-0', showing ? 'bg-elevated text-foreground' : SUB_REST)}
-            >
-              <span className={cn('grid size-6 shrink-0 place-items-center rounded-md', shell ? 'bg-accent/10 text-accent' : 'bg-elevated text-muted-foreground')}>
-                <SquareTerminal className="size-3" />
-              </span>
-              {!collapsed && (
-                <>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">{r.title}</span>
-                  <span className="max-w-[45%] shrink-0 truncate text-[11px] text-faint-foreground">{r.machine}</span>
-                </>
-              )}
-            </button>
-          )
-        })}
-      </div>
-    </div>
+    <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 py-2 md:block', collapsed && 'md:px-2')}>
+      {!collapsed && <h2 className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-faint-foreground">Terminals</h2>}
+      {[...machines].sort((a, b) => a[1].localeCompare(b[1])).map(([hostId, machine]) => {
+        const win = windows.find((w) => w.hostId === hostId)
+        const showing = win && (win.mode === 'docked' ? pathname === terminalPath(hostId) : !win.hidden)
+        return (
+          <button key={hostId} type="button" aria-label={machine} aria-current={showing ? 'true' : undefined}
+            className={cn(SUB, 'w-full', collapsed && 'justify-center px-0', showing ? 'bg-elevated text-foreground' : SUB_REST)}
+            onPointerEnter={(e) => { if (collapsed && e.pointerType !== 'touch') setHint(e.currentTarget) }}
+            onPointerLeave={() => setHint(null)}
+            onFocus={(e) => { if (collapsed) setHint(e.currentTarget) }}
+            onBlur={() => setHint(null)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setHint(null) }}
+            onClick={() => {
+              setHint(null)
+              if (win) {
+                patchWindow(hostId, { hidden: false })
+                if (win.mode === 'docked') navigate(terminalPath(hostId))
+              } else {
+                const session = tmux.find((t) => t.hostId === hostId)
+                if (session) {
+                  const to = openShell(hostId, machine, tmuxShell(session.name))
+                  if (to) navigate(to)
+                }
+              }
+            }}>
+            <SquareTerminal className={cn('size-6 shrink-0', win && 'text-accent')} />
+            {!collapsed && <span className="truncate">{machine}</span>}
+          </button>
+        )
+      })}
+      {anchor && anchor.width > 0 && createPortal(
+        <div role="tooltip" className="pointer-events-none fixed z-[70] max-w-xs -translate-y-1/2 break-words rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground shadow-sm"
+          style={{ left: anchor.right + 8, top: anchor.top + anchor.height / 2 }}>
+          {hint?.getAttribute('aria-label')}
+        </div>, document.body)}
+    </nav>
   )
 }
 
@@ -198,6 +196,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   const [open, setOpen] = useState(false)
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
   const [collapsed, toggleCollapsed] = useCollapsed()
+  const tmux = useTmux()
   const theme = useTheme()
   useKeyboardViewport()
   // Below md the sidebar is a drawer moved off screen when closed: it must then be out of the tab
@@ -247,7 +246,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
               onClick={() => setOpen(false)}
               title={collapsed ? ACTIVITY.name : undefined}
               aria-label={ACTIVITY.name}
-              className={({ isActive }) => cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0', isActive || (fill && collapsed && !pathname.startsWith('/agents/')) ? 'bg-elevated text-foreground' : ROW_REST)}
+              className={({ isActive }) => cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0', isActive || (collapsed && pathname.includes('/sessions/')) ? 'bg-elevated text-foreground' : ROW_REST)}
             >
               <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
               <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
@@ -256,14 +255,14 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           </div>
           <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           {collapsed && <div aria-hidden className="mx-2 !my-3 hidden border-t border-border md:block" />}
-          <NavLink to="/agents" onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
+          <NavLink to="/agents" end onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
             className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}>
-            <Bot className="size-4 shrink-0 text-accent" />
+            <Bot className="size-5 shrink-0 text-accent" />
             <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
           </NavLink>
           <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />
-          <Terminals collapsed={collapsed} />
         </nav>
+        <Terminals collapsed={collapsed} tmux={tmux} />
         <SidebarUsage collapsed={collapsed} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
           {FOOTER.map((item) => (
@@ -348,7 +347,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 md:space-y-6 md:p-6 lg:p-8">{children}</div>
           </main>
         )}
-        <FloatingTerminals />
+        <FloatingTerminals tmux={tmux} />
         </div>
       </div>
     </div>

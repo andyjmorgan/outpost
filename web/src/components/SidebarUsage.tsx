@@ -3,12 +3,19 @@ import { cn } from '../lib'
 import { resetsIn } from '../session/Limits'
 import { useAccounts, type Account } from '../session/usage'
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { HarnessIcon } from './HarnessIcon'
+import { HarnessGlyph } from './HarnessIcon'
 
 // Your limits, where they are always in view: a meter per limit in the open sidebar, and one
 // wheel per account, showing its tightest limit, when the sidebar is a rail.
 
 const NAME = { claude: 'Claude Code', codex: 'Codex' }
+
+function UsageIcon({ harness, px }: { harness: Account['harness']; px: number }) {
+  return <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className="shrink-0">
+    <HarnessGlyph harness={harness} px={px} />
+  </span>
+}
+
 const clamp = (p: number) => Math.max(0, Math.min(100, p))
 const bar = (p: number) => (p >= 90 ? 'bg-danger' : p >= 75 ? 'bg-warning' : 'bg-accent')
 const ink = (p: number) => (p >= 90 ? 'text-danger' : p >= 75 ? 'text-warning' : 'text-accent')
@@ -60,7 +67,7 @@ function UsageDialog({ accounts, now, onClose }: { accounts: Account[]; now: num
             {accounts.map((a) => (
               <section key={a.key} aria-label={`${NAME[a.harness]} usage`} data-testid="usage-detail">
                 <div className="mb-2.5 flex items-center gap-2.5">
-                  <HarnessIcon harness={a.harness} size="xs" />
+                  <UsageIcon harness={a.harness} px={28} />
                   <p className="min-w-0 flex-1 truncate text-sm font-semibold">{NAME[a.harness]}</p>
                   <p className="shrink-0 truncate text-xs text-muted-foreground">{[a.usage.plan, several(a) ? a.machines.join(', ') : ''].filter(Boolean).join(' · ')}</p>
                 </div>
@@ -113,14 +120,14 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
         {accounts.map((a) => (
           <div key={a.key} className="flex flex-col items-center gap-1">
             <Wheel account={a} now={now} />
-            <HarnessIcon harness={a.harness} size="sm" className="!size-4 !bg-transparent" />
+            <UsageIcon harness={a.harness} px={16} />
           </div>
         ))}
       </div>
       <div className={cn('space-y-2.5', collapsed && 'md:hidden')}>
         {accounts.map((a) => (
           <div key={a.key} data-testid="usage-card" className="flex gap-2.5 px-1">
-            <HarnessIcon harness={a.harness} size="sm" className="mt-0.5" />
+            <UsageIcon harness={a.harness} px={24} />
             <ul className="min-w-0 flex-1 space-y-1.5" title={[a.usage.plan, several(a) ? a.machines.join(', ') : ''].filter(Boolean).join(' · ') || undefined}>
               {a.usage.limits.map((l) => {
                 const p = clamp(l.usedPercent)

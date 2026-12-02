@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Square, SquareTerminal, Users } from 'lucide-react'
 import type { BackgroundTask, Item } from '../outpost/sessions'
 import { cn } from '../lib'
+import { Button } from '../ui/components/button'
 import { type Ctx } from './controls'
 import { SubagentCard, taskCard } from './SubagentCard'
 import { revealItem } from './Conversation'
@@ -109,16 +110,17 @@ export function Agents({
   }
 
   const stopButton = (t: BackgroundTask) => (
-    <button
-      type="button"
+    <Button
+      variant="secondary"
+      size="iconSm"
       aria-label={`Stop ${taskTitle(t)}`}
       title="Stop"
       disabled={!canSteer}
       onClick={() => onStop(t.id)}
-      className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg bg-danger/15 text-danger hover:bg-danger/25 disabled:opacity-50"
+      className="shrink-0"
     >
-      <Square className="size-3.5 fill-current" />
-    </button>
+      <Square className="fill-current" />
+    </Button>
   )
 
   const openAgent = () => {
@@ -237,7 +239,7 @@ export function Agents({
           there were) and background tasks. Each half opens the panel on its own tab. */}
       <div
         data-testid="agents-pill"
-        className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-full border border-border bg-card text-[11px] font-medium shadow-lg"
+        className={cn('absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-full border bg-card text-[11px] font-medium shadow-lg', failure ? 'border-danger' : 'border-border')}
       >
         {totalAgents > 0 && (
           <button
@@ -255,7 +257,7 @@ export function Agents({
             type="button"
             aria-label={`${taskTitle(failure.task)} failed`}
             onClick={() => setOpen(failure.task.kind === 'subagent' ? 'agents' : 'jobs')}
-            className="flex max-w-56 cursor-pointer items-center gap-1.5 bg-danger/10 px-2.5 text-danger hover:bg-danger/15"
+            className="flex max-w-56 cursor-pointer items-center gap-1.5 px-2.5 text-danger hover:text-danger-strong"
           >
             {failure.task.kind === 'subagent' ? (
               <Users className="size-3.5 shrink-0" />

@@ -678,7 +678,7 @@ function SessionPage() {
           <div
             data-open={open || undefined}
             ref={box}
-            className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15"
+            className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 has-[textarea:focus-visible]:border-faint-foreground"
           >
             <textarea
               rows={1}
@@ -711,7 +711,7 @@ function SessionPage() {
               )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
-                <Button variant="danger" size="iconSm" className="order-4 mr-1 border-transparent bg-danger/15 hover:bg-danger/25" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
+                <Button variant="secondary" size="iconSm" className="order-4 mr-1" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
                   <Square className="fill-current" />
                 </Button>
               )}
