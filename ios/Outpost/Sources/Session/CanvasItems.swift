@@ -423,11 +423,7 @@ struct StepRow<Detail: View>: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, -6)
-            .contextMenu {
-                ForEach(Array(copies.enumerated()), id: \.offset) { _, copy in
-                    Button(copy.0, systemImage: "doc.on.doc") { UIPasteboard.general.string = copy.1 }
-                }
-            }
+            .modifier(CopyMenu(copies: copies))
             .accessibilityLabel([label, summary, StateWord.word(item.status.rawValue)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityValue(hasDetail ? (expanded ? "expanded" : "collapsed") : "")
             .accessibilityRemoveTraits(hasDetail ? [] : .isButton)
@@ -439,6 +435,22 @@ struct StepRow<Detail: View>: View {
                     .padding(.leading, 6)
                     .padding(.bottom, 6)
                     .transition(.opacity)
+            }
+        }
+    }
+}
+
+private struct CopyMenu: ViewModifier {
+    let copies: [(String, String)]
+
+    func body(content: Content) -> some View {
+        if copies.isEmpty {
+            content
+        } else {
+            content.contextMenu {
+                ForEach(Array(copies.enumerated()), id: \.offset) { _, copy in
+                    Button(copy.0, systemImage: "doc.on.doc") { UIPasteboard.general.string = copy.1 }
+                }
             }
         }
     }
