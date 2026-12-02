@@ -111,6 +111,16 @@ struct UserMessageView: View {
     let model: SessionScreenModel
     @Environment(\.op) private var c
 
+    private var canManageQueued: Bool {
+        model.canSteer && model.followUp == "queue" && model.view.state.turns[item.turnId]?.status == "queued"
+    }
+
+    @ViewBuilder private var queuedActions: some View {
+        let busy = model.queuedBusy.contains(item.id)
+        Button("Send now") { Task { await model.sendNow(item.id) } }.disabled(busy)
+        Button("Remove", role: .destructive) { Task { await model.removeQueued(item.id) } }.disabled(busy)
+    }
+
     var body: some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
         VStack(alignment: .trailing, spacing: 4) {
@@ -125,17 +135,33 @@ struct UserMessageView: View {
                 .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.85 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .contextMenu {
+                    if canManageQueued { queuedActions }
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text("text") }
                     ShareLink(item: item.text("text") ?? "")
                 }
             HStack(spacing: 8) {
                 if queued { Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground) }
+                if canManageQueued {
+                    Menu { queuedActions } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 11)).foregroundStyle(c.faintForeground)
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle().inset(by: -14))
+                    }
+                    .menuActionDismissBehavior(.automatic)
+                    .accessibilityLabel("Queued message actions")
+                }
                 MessageMeta(item: item, model: model, fork: false)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("You said: \(item.text("text") ?? "")")
+        .accessibilityLabel(queued ? "Queued message: \(item.text("text") ?? "")" : "You said: \(item.text("text") ?? "")")
+        .accessibilityActions {
+            if canManageQueued {
+                Button("Send now") { Task { await model.sendNow(item.id) } }
+                Button("Remove") { Task { await model.removeQueued(item.id) } }
+            }
+        }
     }
 }
 

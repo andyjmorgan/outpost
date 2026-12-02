@@ -25,6 +25,9 @@ final class SessionScreenModel {
     private(set) var attachments: [Attachment] = []
     private(set) var models: [CatalogModel] = []
     private(set) var home: String?
+    /// The account's `followUp`: "queue" waits for the turn to end, anything else steers into it.
+    var followUp = "steer"
+    private(set) var queuedBusy: Set<String> = []
     private(set) var hostname: String?
     private(set) var answering: Set<String> = []
     var error: String?
@@ -140,7 +143,8 @@ final class SessionScreenModel {
         sending = true
         defer { sending = false }
         do {
-            _ = try await commands.send(text, messageId: ids.1, images: images, commandId: ids.0)
+            _ = try await commands.send(text, messageId: ids.1, images: images,
+                                        delivery: followUp == "queue" ? .queue : .steer, commandId: ids.0)
             failedSend = nil
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
             attachments.removeAll { a in sent.contains { $0.id == a.id } }
@@ -239,6 +243,24 @@ final class SessionScreenModel {
             self.error = Self.describe(error)
             return false
         }
+    }
+
+    // MARK: Queued messages
+
+    func sendNow(_ messageId: String) async {
+        await queuedCommand(messageId) { try await $0.sendNow(messageId) }
+    }
+
+    func removeQueued(_ messageId: String) async {
+        await queuedCommand(messageId) { try await $0.remove(messageId) }
+    }
+
+    /// Disabled until the machine answers, so a double tap can't send it twice.
+    private func queuedCommand(_ id: String, _ run: (SessionCommands) async throws -> Int) async {
+        guard !queuedBusy.contains(id) else { return }
+        queuedBusy.insert(id)
+        defer { queuedBusy.remove(id) }
+        do { _ = try await run(commands) } catch { self.error = Self.describe(error) }
     }
 
     // MARK: Worktree setup
