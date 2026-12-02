@@ -256,7 +256,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           </div>
           <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           {collapsed && <div aria-hidden className="mx-2 !my-3 hidden border-t border-border md:block" />}
-          <NavLink to="/agents" onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
+          <NavLink to="/agents" end onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
             className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}>
             <Bot className="size-5 shrink-0 text-accent" />
             <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
