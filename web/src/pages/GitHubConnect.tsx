@@ -65,11 +65,7 @@ export function GitHubConnect() {
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
         <Row
           label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>}
-          hint={
-            status.connected
-              ? `Connected as ${status.login}. New session can start from a repository and branch; the machine clones it into ~/outpost/repos.`
-              : 'Start sessions from a repository and branch. Outpost keeps the sign-in; your machines ask it when they clone.'
-          }
+          hint={status.connected ? `Connected as ${status.login}` : undefined}
         >
           {status.connected ? (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void disconnect()}>

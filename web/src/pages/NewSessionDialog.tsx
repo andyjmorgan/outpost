@@ -721,18 +721,16 @@ export function NewSessionDialog({
                       label="Work in"
                       value={origin}
                       onChange={(v) => setOrigin(v as "folder" | "github")}
-                      options={[["folder", "A folder on this machine"], ["github", "A GitHub repository"]]}
+                      options={[["folder", "Folder"], ["github", "GitHub"]]}
                     />
                   </Row>
                 )}
                 {fromGitHub && !gh?.connected && (
                   <div className="px-4 py-2">
                     <Callout tone="info">
-                      Connect GitHub under{" "}
                       <a className="underline" href="/preferences" onClick={(e) => { e.preventDefault(); onClose(); navigate("/preferences"); }}>
-                        Preferences → Integrations
-                      </a>{" "}
-                      to start from a repository.
+                        Connect GitHub
+                      </a>
                     </Callout>
                   </div>
                 )}
@@ -744,10 +742,8 @@ export function NewSessionDialog({
                         label="New branch"
                         hint={
                           branchError ? (
-                            <span className="text-danger">That is not a branch name git would take.</span>
-                          ) : (
-                            `Starts in ${cwd ? tilde(cwd, home) : "—"}`
-                          )
+                            <span className="text-danger">Not a valid branch name.</span>
+                          ) : undefined
                         }
                       >
                         <input

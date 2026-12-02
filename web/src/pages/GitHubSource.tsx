@@ -89,7 +89,7 @@ export function GitHubSource({
         <div className="space-y-1.5 px-4 py-2">
           <input
             aria-label="Search repositories"
-            placeholder="Search, or owner/name"
+            placeholder="Search"
             className="w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs outline-none placeholder:text-faint-foreground"
             spellCheck={false}
             autoCapitalize="off"
@@ -100,9 +100,9 @@ export function GitHubSource({
           {listError ? (
             <p className="text-xs text-danger">{listError}</p>
           ) : repos === null ? (
-            <p className="text-xs text-muted-foreground">Loading repositories…</p>
+            <p className="text-xs text-muted-foreground">Loading…</p>
           ) : repos.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No repositories found.</p>
+            <p className="text-xs text-muted-foreground">None found</p>
           ) : (
             <ul role="listbox" aria-label="Repositories" className="max-h-56 overflow-y-auto rounded-md border border-border">
               {repos.map((r) => (
@@ -132,7 +132,7 @@ export function GitHubSource({
       {value.repo && (
         <Row
           label="Branch"
-          hint={branchError ? <span className="text-danger">{branchError}</span> : "Fetched from GitHub on Create."}
+          hint={branchError ? <span className="text-danger">{branchError}</span> : undefined}
         >
           {list ? (
             <Pick
