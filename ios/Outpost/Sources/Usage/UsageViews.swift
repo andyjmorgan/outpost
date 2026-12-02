@@ -120,7 +120,7 @@ struct UsageSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: { OPIcon.x.view(size: 14) }
+                    Button { dismiss() } label: { OPIcon.x.view(size: 14).foregroundStyle(c.mutedForeground) }
                         .opStyle(.ghost, size: .icon)
                         .accessibilityLabel("Close")
                         .keyboardShortcut(.cancelAction)

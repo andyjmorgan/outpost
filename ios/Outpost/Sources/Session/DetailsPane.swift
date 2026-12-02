@@ -41,7 +41,7 @@ struct DetailsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.tint(c.accent)
+                    OPCloseButton()
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {

@@ -342,7 +342,7 @@ struct SelectTextSheet: View {
                 .background(c.background)
                 .navigationTitle("Select Text")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { OPCloseButton() } }
         }
         .presentationDetents([.medium, .large])
     }

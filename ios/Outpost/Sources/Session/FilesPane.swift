@@ -17,7 +17,7 @@ struct FilesSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }.tint(c.accent)
+                        OPCloseButton()
                     }
                 }
                 .navigationDestination(for: FileRef.self) { ref in

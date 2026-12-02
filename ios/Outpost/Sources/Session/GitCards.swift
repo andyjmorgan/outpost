@@ -328,7 +328,7 @@ struct CommitSheet: View {
                     .accessibilityElement(children: .combine)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.tint(c.accent)
+                    OPCloseButton()
                 }
             }
         }
