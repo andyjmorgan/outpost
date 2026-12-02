@@ -69,13 +69,11 @@ func (s *Service) Folders(ctx context.Context, limit int) ([]FolderUse, error) {
 }
 
 func (s *Service) registerFolders(r *rpc.Router) {
-	r.Handle(wire.MethodSessionsFolders, rpc.Typed(func(c *rpc.Call, p *struct {
-		Limit int `json:"limit"`
-	}) (any, error) {
-		folders, err := s.Folders(c.Ctx, p.Limit)
+	r.Handle(wire.MethodSessionsFolders, rpc.Typed(func(c *rpc.Call, p *wire.SessionsFoldersParams) (any, error) {
+		folders, err := s.Folders(c.Ctx, int(wire.Val(p.Limit, 0)))
 		if err != nil {
 			return nil, WireError(err)
 		}
-		return map[string]any{"folders": folders}, nil
+		return wire.SessionsFoldersResult{Folders: wire.Each(folders, FolderUse.wire)}, nil
 	}), false)
 }

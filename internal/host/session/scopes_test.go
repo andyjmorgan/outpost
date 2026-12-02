@@ -32,7 +32,7 @@ func (r *rig) commandAs(scopes []string, cmd Command) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return res.(map[string]int64)["seq"], nil
+	return res.(wire.CommandResult).Seq, nil
 }
 
 func forbidden(t *testing.T, what string, err error) {
@@ -131,7 +131,7 @@ func TestOnlyItsOwnConnectionCancelsASubscription(t *testing.T) {
 	mine, theirs := channel.NewMux(nowhere{}), channel.NewMux(nowhere{})
 	defer mine.Close()
 	defer theirs.Close()
-	sub := call(mine, wire.MethodSessionsWatch, nil).(map[string]any)["sub"].(string)
+	sub := call(mine, wire.MethodSessionsWatch, nil).(wire.SessionsWatchResult).Sub
 	if open() != 1 {
 		t.Fatalf("%d subscriptions open", open())
 	}
