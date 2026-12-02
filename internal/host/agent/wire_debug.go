@@ -155,11 +155,11 @@ func (d *wireDebug) register(r *rpc.Router) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		switch p.Action {
-		case wire.Close:
+		case wire.ActionClose:
 			d.drop(k)
-		case wire.Open, wire.Prime:
-			d.open(k, p.Action == wire.Prime)
-		case wire.Read:
+		case wire.ActionOpen, wire.ActionPrime:
+			d.open(k, p.Action == wire.ActionPrime)
+		case wire.ActionRead:
 			return d.captures[k].page(wire.Val(p.After, 0)).wire(), nil
 		default:
 			return nil, wire.Errorf(wire.CodeBadParams, "invalid debug action")

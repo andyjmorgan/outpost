@@ -10,9 +10,9 @@ import "github.com/andyjmorgan/outpost/internal/host/wire"
 // Wire is the session as the contract sends it.
 func (s *Session) Wire() wire.Session {
 	return wire.Session{
-		Preparation: s.Preparation.wire(), ID: s.ID, Agent: s.Agent.wire(), Harness: s.Harness, NativeID: s.NativeID,
+		Preparation: s.Preparation.wire(), ID: s.ID, Agent: s.Agent.wire(), Harness: wire.Harness(s.Harness), NativeID: s.NativeID,
 		Title: s.Title, TitleBy: wire.Opt(s.TitleBy), Cwd: s.Cwd, Git: s.Git.wire(), Model: s.Model, Effort: s.Effort,
-		Mode: s.Mode, Plan: s.Plan, Status: s.Status, ActiveTurnID: s.ActiveTurnID, PendingRequest: s.PendingRequest.wire(),
+		Mode: wire.SessionMode(s.Mode), Plan: s.Plan, Status: wire.SessionStatus(s.Status), ActiveTurnID: s.ActiveTurnID, PendingRequest: s.PendingRequest.wire(),
 		BackgroundTasks: wire.Each(s.BackgroundTasks, BackgroundTask.wire), LastError: s.LastError.wire(),
 		ContextUsage: s.ContextUsage.wire(), External: s.External, CreatedAt: wire.Time(s.CreatedAt),
 		UpdatedAt: wire.Time(s.UpdatedAt), ArchivedAt: wire.TimePtr(s.ArchivedAt), ForkedFrom: s.ForkedFrom.wire(),
@@ -24,7 +24,7 @@ func (p *Preparation) wire() *wire.SessionPreparation {
 		return nil
 	}
 	return &wire.SessionPreparation{
-		Phase: p.Phase, Operation: wire.Opt(p.Operation), Done: wire.Opt(p.Done), Total: wire.Opt(p.Total),
+		Phase: wire.PreparationPhase(p.Phase), Operation: wire.Opt(p.Operation), Done: wire.Opt(p.Done), Total: wire.Opt(p.Total),
 		Commit: wire.Opt(p.Commit), Key: p.Key, Attempt: p.Attempt, Branch: p.Branch, From: p.From,
 		StartedAt: wire.Time(p.StartedAt), ReportedAt: wire.Time(p.ReportedAt), Error: wire.Opt(p.Error),
 		FetchFailed: wire.Opt(p.FetchFailed),
@@ -49,7 +49,7 @@ func (p *PendingRef) wire() *wire.PendingRequest {
 	if p == nil {
 		return nil
 	}
-	return &wire.PendingRequest{ID: p.ID, Kind: p.Kind, CreatedAt: wire.Time(p.CreatedAt)}
+	return &wire.PendingRequest{ID: p.ID, Kind: wire.RequestKind(p.Kind), CreatedAt: wire.Time(p.CreatedAt)}
 }
 
 func (t BackgroundTask) wire() wire.SessionBackgroundTask {
@@ -86,7 +86,7 @@ func (f *ForkedFrom) wire() *wire.SessionForkedFrom {
 
 func (t *Turn) wire() wire.SessionTurn {
 	return wire.SessionTurn{
-		ID: t.ID, SessionID: t.SessionID, Ordinal: int64(t.Ordinal), Status: t.Status, Trigger: t.Trigger,
+		ID: t.ID, SessionID: t.SessionID, Ordinal: int64(t.Ordinal), Status: wire.TurnStatus(t.Status), Trigger: t.Trigger,
 		NativeID: t.NativeID, ContinuationOf: t.ContinuationOf, StartedAt: wire.Time(t.StartedAt),
 		EndedAt: wire.TimePtr(t.EndedAt), Usage: t.Usage.wire(), Failure: t.Failure.wire(),
 	}
@@ -102,16 +102,16 @@ func (u *Usage) wire() *wire.SessionUsage {
 func (i *Item) wire() wire.SessionItem {
 	return wire.SessionItem{
 		ID: i.ID, SessionID: i.SessionID, TurnID: i.TurnID, ParentItemID: i.ParentItemID, Ordinal: int64(i.Ordinal),
-		Type: i.Type, Status: i.Status, StartedAt: wire.Time(i.StartedAt), EndedAt: wire.TimePtr(i.EndedAt),
+		Type: i.Type, Status: wire.ItemStatus(i.Status), StartedAt: wire.Time(i.StartedAt), EndedAt: wire.TimePtr(i.EndedAt),
 		NativeID: i.NativeID, Body: i.Body,
 	}
 }
 
 func (r *Request) wire() wire.SessionRequest {
 	return wire.SessionRequest{
-		ID: r.ID, SessionID: r.SessionID, TurnID: r.TurnID, ItemID: r.ItemID, Kind: r.Kind, Status: r.Status,
+		ID: r.ID, SessionID: r.SessionID, TurnID: r.TurnID, ItemID: r.ItemID, Kind: wire.RequestKind(r.Kind), Status: wire.RequestStatus(r.Status),
 		Title: r.Title, Detail: r.Detail, Options: wire.Each(r.Options, Option.wire), Questions: wire.Each(r.Questions, Question.wire),
-		Answer: r.Answer, Resolution: r.Resolution.wire(), CreatedAt: wire.Time(r.CreatedAt),
+		Answer: wire.AnswerBy(r.Answer), Resolution: r.Resolution.wire(), CreatedAt: wire.Time(r.CreatedAt),
 	}
 }
 
@@ -178,8 +178,8 @@ func (r *RecentRequest) wire() *wire.SessionRecentRequest {
 		return nil
 	}
 	return &wire.SessionRecentRequest{
-		ID: r.ID, Kind: r.Kind, Title: r.Title, Tool: wire.Opt(r.Tool), Command: wire.Opt(r.Command), Paths: r.Paths,
-		Plan: wire.Opt(r.Plan), Detail: wire.Opt(r.Detail), AnswerBy: wire.Opt(r.AnswerBy), Options: wire.Each(r.Options, Option.wire),
+		ID: r.ID, Kind: wire.RequestKind(r.Kind), Title: r.Title, Tool: wire.Opt(r.Tool), Command: wire.Opt(r.Command), Paths: r.Paths,
+		Plan: wire.Opt(r.Plan), Detail: wire.Opt(r.Detail), AnswerBy: wire.Opt(wire.AnswerBy(r.AnswerBy)), Options: wire.Each(r.Options, Option.wire),
 		Questions: wire.Each(r.Questions, Question.wire), CreatedAt: wire.Time(r.CreatedAt),
 	}
 }

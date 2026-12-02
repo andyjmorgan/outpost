@@ -226,7 +226,7 @@ const options = {
     { decision: 'cancel', label: 'Deny and stop' },
   ],
 }
-const req = (kind: string, title: string, detail: unknown, more: Partial<Request> = {}): Request => ({
+const req = (kind: Request['kind'], title: string, detail: unknown, more: Partial<Request> = {}): Request => ({
   id: `r${n++}`,
   kind,
   title,

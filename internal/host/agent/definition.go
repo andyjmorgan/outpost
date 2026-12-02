@@ -80,7 +80,7 @@ func profileFromWire(p *wire.AgentProfile) *profileRequest {
 	return &profileRequest{
 		definitionRequest: definitionRequest{ID: wire.Val(p.ID, ""), Prompt: p.Prompt},
 		AgentSettings: session.AgentSettings{Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""),
-			Harness: wire.Val(p.Harness, ""), Revision: wire.Val(p.Revision, ""), Mode: wire.Val(p.Mode, ""), Plan: p.Plan, Model: p.Model},
+			Harness: string(wire.Val(p.Harness, "")), Revision: wire.Val(p.Revision, ""), Mode: string(wire.Val(p.Mode, "")), Plan: p.Plan, Model: p.Model},
 		RequestKey: wire.Val(p.RequestKey, ""),
 	}
 }
@@ -256,7 +256,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			if sess != nil {
 				_, prompt, _ := strings.Cut(doc, promptDivider)
 				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL,
-					Harness: &sess.Harness, Revision: &sess.Agent.Revision, Mode: wire.Opt(sess.Mode), Plan: &sess.Plan, Model: sess.Model}, nil
+					Harness: wire.Ptr(wire.Harness(sess.Harness)), Revision: &sess.Agent.Revision, Mode: wire.Opt(wire.SessionMode(sess.Mode)), Plan: &sess.Plan, Model: sess.Model}, nil
 			}
 		}
 		data, err := os.ReadFile(path)
