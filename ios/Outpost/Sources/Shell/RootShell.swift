@@ -24,6 +24,7 @@ struct RootShell: View {
             }
             .environment(\.layoutIsRegular, regular)
             .environment(navigation)
+            .sheet(isPresented: $navigation.usageOpen) { LiveUsageSheet(store: app.usage) }
             .overlay(alignment: .top) {
                 OPToastOverlay(center: app.toasts)
                     .padding(.top, geometry.safeAreaInsets.top + OPSize.bar

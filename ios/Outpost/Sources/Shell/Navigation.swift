@@ -38,6 +38,7 @@ final class AppNavigation {
     var selection: Destination = .activity
     var paths: [Destination: [Route]] = [:]
     var drawerOpen = false
+    var usageOpen = false
 
     var path: [Route] {
         get { paths[selection] ?? [] }

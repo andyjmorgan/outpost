@@ -22,7 +22,6 @@ struct NavigationContent: View {
     let inDrawer: Bool
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var usageOpen = false
 
     private var sessions: [ActivityRow] {
         Array(app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }.prefix(10))
@@ -60,11 +59,13 @@ struct NavigationContent: View {
             .accessibilityLabel("Main")
 
             if let accounts = app.usage.accounts, !accounts.isEmpty {
-                UsageNavItem(accounts: accounts) { usageOpen = true }
+                UsageNavItem(accounts: accounts) {
+                    if inDrawer { close() }
+                    navigation.usageOpen = true
+                }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
-                    .sheet(isPresented: $usageOpen) { LiveUsageSheet(store: app.usage) }
             }
 
             VStack(spacing: 1) {
