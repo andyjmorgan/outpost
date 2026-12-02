@@ -103,7 +103,7 @@ private struct SessionContent: View {
         let linked = Set(subagents.map(\.id))
         return (model.session?.backgroundTasks ?? []).filter { task in task.itemId.map { !linked.contains($0) } ?? true }
     }
-    @FocusState private var composerFocused: Bool
+    @State private var composerFocused = false
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 

@@ -1,6 +1,5 @@
 import OutpostModel
 import OutpostTransport
-import PhotosUI
 import SwiftUI
 
 /// The bar under the conversation: staged images, the session's status line, then the box with Attach,
@@ -8,16 +7,16 @@ import SwiftUI
 /// the full width and the buttons drop to a row of their own.
 struct ComposerBar: View {
     let model: SessionScreenModel
-    var focused: FocusState<Bool>.Binding
+    @Binding var focused: Bool
     @Binding var panel: Bool
     @Binding var choosingPhotos: Bool
     let onSend: () -> Void
-    @State private var picking: [PhotosPickerItem] = []
+    @State private var source: ImageSource?
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
     /// One line until the field is selected; then the text gets the full top row and the buttons a row below.
-    private var open: Bool { focused.wrappedValue }
+    private var open: Bool { focused }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -28,28 +27,22 @@ struct ComposerBar: View {
         .padding(.horizontal, regular ? 32 : 16)
         .padding(.top, 6)
         // The home-indicator inset already gives the spec's max(8, inset); the 8 is only for the keyboard.
-        .padding(.bottom, focused.wrappedValue ? 8 : 0)
+        .padding(.bottom, focused ? 8 : 0)
         .background(c.background.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
-        .photosPicker(isPresented: $choosingPhotos, selection: $picking, maxSelectionCount: 10, matching: .images)
+        .imagePickers($source) { data, type in await model.attach(data, type: type) }
         .sheet(isPresented: $panel) {
-            ComposerPanel(model: model) {
+            ComposerPanel(model: model) { chosen in
                 panel = false
                 // The picker can't present until the panel has gone.
-                Task { try? await Task.sleep(for: .milliseconds(350)); choosingPhotos = true }
+                Task { try? await Task.sleep(for: .milliseconds(350)); source = chosen }
             }
         }
         .task(id: model.session?.harness) { await model.loadModels() }
-        .onChange(of: picking) { _, items in
-            guard !items.isEmpty else { return }
-            picking = []
-            for item in items {
-                Task {
-                    guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-                    await model.attach(data, type: item.supportedContentTypes.first)
-                }
-            }
+        .onChange(of: choosingPhotos) { _, choosing in
+            if choosing, source == nil { source = .photos }
         }
+        .onChange(of: source) { _, source in choosingPhotos = source != nil }
     }
 
     // MARK: Box
@@ -78,32 +71,15 @@ struct ComposerBar: View {
     }
 
     private var field: some View {
-        TextField("", text: Bindable(model).draft,
-                  prompt: Text(model.placeholder).foregroundStyle(c.faintForeground), axis: .vertical)
-            .lineLimit(open ? 1...8 : 1...1)
-            .opFont(.prose)
-            .foregroundStyle(c.foreground)
-            .tint(c.accent)
-            .focused(focused)
-            .disabled(!model.canSteer || model.session == nil)
-            .submitLabel(.return)
-            .onKeyPress(.return, phases: .down) { press in
-                // A hardware Return sends and Shift-Return is a newline; the soft keyboard's Return is a newline.
-                if press.modifiers.contains(.shift) {
-                    model.draft += "\n"
-                } else {
-                    send()
-                }
-                return .handled
-            }
-            .onKeyPress(.escape) {
-                focused.wrappedValue = false
-                return .handled
-            }
+        PromptField(text: Bindable(model).draft, focused: $focused, placeholder: model.placeholder,
+                    lines: open ? 1...8 : 1...1, enabled: model.canSteer && model.session != nil,
+                    submit: .onReturn(send), onEscape: { focused = false },
+                    onImages: model.canAttach ? { images in
+                        for (data, type) in images { Task { await model.attach(data, type: type) } }
+                    } : nil)
             .padding(.vertical, 4).padding(.horizontal, 6)
             .frame(minHeight: 28, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(model.placeholder)
     }
 
     @ViewBuilder private var trailing: some View {
@@ -189,6 +165,7 @@ struct ComposerBar: View {
                     .frame(width: 44, height: 44)
                     .clipShape(RoundedRectangle(cornerRadius: OPRadius.sm))
                     .opBorder(a.error != nil ? c.danger : c.border, radius: OPRadius.sm)
+                    .failureReason(a.error)
                     .overlay(alignment: .topTrailing) {
                         Button { model.removeAttachment(a.id) } label: {
                             OPIcon.symbol("xmark").view(size: 8).foregroundStyle(c.foreground)
@@ -321,27 +298,29 @@ enum PermissionMode: CaseIterable {
 /// and holds from the next turn.
 struct ComposerPanel: View {
     let model: SessionScreenModel
-    let addImage: () -> Void
+    let addImage: (ImageSource) -> Void
     @State private var height: CGFloat = 320
     @Environment(\.op) private var c
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
         HStack(alignment: .center, spacing: 16) {
-            Button(action: addImage) {
-                VStack(spacing: 6) {
-                    Image(systemName: "photo.on.rectangle").font(.system(size: 18))
-                    Text("Photos").opFont(.footnote)
+            let settings = model.session?.agent == nil
+            (settings ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
+                ForEach(ImageSource.available) { source in
+                    Button { addImage(source) } label: {
+                        Image(systemName: source.symbol).font(.system(size: 15))
+                            .foregroundStyle(model.canAttach ? c.foreground : c.faintForeground)
+                            .frame(width: 40, height: 40)
+                            .opBorder(c.border, radius: OPRadius.md)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!model.canAttach)
+                    .accessibilityLabel(source.label)
                 }
-                .foregroundStyle(model.canAttach ? c.foreground : c.faintForeground)
-                .frame(width: 88, height: 88)
-                .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
-                .opBorder(c.border, radius: OPRadius.md)
             }
-            .buttonStyle(.plain)
-            .disabled(!model.canAttach)
-            .accessibilityLabel("Add an image")
-            .frame(maxWidth: model.session?.agent == nil ? 104 : .infinity)
+            .frame(maxWidth: settings ? nil : .infinity, alignment: .leading)
             if model.session?.agent == nil, let s = model.session {
                 SettingsRows(model: model, session: s)
             }

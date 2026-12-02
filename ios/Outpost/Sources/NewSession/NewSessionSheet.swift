@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 struct NewSessionSheet: View {
@@ -7,9 +6,9 @@ struct NewSessionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
     @State private var discard = false
-    @State private var photos: [PhotosPickerItem] = []
+    @State private var source: ImageSource?
     @State private var path = NavigationPath()
-    @FocusState private var promptFocused: Bool
+    @State private var promptFocused = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -65,16 +64,7 @@ struct NewSessionSheet: View {
             guard !Task.isCancelled else { return }
             await model.readRepo()
         }
-        .onChange(of: photos) { _, items in
-            guard !items.isEmpty else { return }
-            photos = []
-            for item in items {
-                Task {
-                    guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-                    await model.attach(data, type: item.supportedContentTypes.first)
-                }
-            }
-        }
+        .imagePickers($source, maxCount: 6) { data, type in await model.attach(data, type: type) }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -352,33 +342,36 @@ struct NewSessionSheet: View {
                 .accessibilityLabel("Attached images")
             }
             HStack(alignment: .top, spacing: 8) {
-                TextField("", text: $model.prompt, prompt: Text("First prompt").foregroundStyle(c.faintForeground), axis: .vertical)
-                    .lineLimit(3...)
-                    .opFont(.footnote).foregroundStyle(c.foreground)
-                    .focused($promptFocused)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
-                    .accessibilityLabel("First prompt")
-                    .toolbar {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            if promptFocused {
-                                PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .images) {
-                                    Image(systemName: "photo.badge.plus")
-                                }
-                                .disabled(!model.canAttach)
-                                .accessibilityLabel("Attach an image")
-                                Spacer()
-                                Button("Done") { promptFocused = false }
-                            }
+                PromptField(text: $model.prompt, focused: $promptFocused, placeholder: "First prompt", font: .footnote,
+                            lines: nil, submit: .onCommandReturn { if model.canCreate { create() } },
+                            onImages: model.canAttach ? { images in
+                                for (data, type) in images { Task { await model.attach(data, type: type) } }
+                            } : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                VStack(spacing: 12) {
+                    Menu {
+                        ForEach(ImageSource.available) { s in
+                            Button { source = s } label: { Label(s.label, systemImage: s.symbol) }
                         }
+                    } label: {
+                        Image(systemName: "photo.badge.plus").font(.system(size: 13)).foregroundStyle(c.mutedForeground)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle().inset(by: -10))
                     }
-                PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .images) {
-                    Image(systemName: "photo.badge.plus").font(.system(size: 13)).foregroundStyle(c.mutedForeground)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle().inset(by: -10))
+                    .disabled(!model.canAttach)
+                    .opacity(model.canAttach ? 1 : 0.5)
+                    .accessibilityLabel("Attach an image")
+                    if promptFocused {
+                        Button { promptFocused = false } label: {
+                            Image(systemName: "keyboard.chevron.compact.down").font(.system(size: 13))
+                                .foregroundStyle(c.mutedForeground)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle().inset(by: -10))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Hide keyboard")
+                    }
                 }
-                .disabled(!model.canAttach)
-                .opacity(model.canAttach ? 1 : 0.5)
-                .accessibilityLabel("Attach an image")
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(minHeight: 96, maxHeight: .infinity, alignment: .top)
@@ -407,6 +400,7 @@ struct NewSessionSheet: View {
         .opBorder(failed ? c.danger : c.border, radius: OPRadius.sm)
         .opacity(failed ? 0.4 : uploading ? 0.5 : 1)
         .overlay { if uploading { ProgressView().controlSize(.mini) } }
+        .failureReason(attachment.error)
         .overlay(alignment: .topTrailing) {
             Button { model.remove(attachment.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(c.mutedForeground)
