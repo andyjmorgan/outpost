@@ -103,3 +103,37 @@ public struct RunSummary: Equatable, Sendable {
         return "\(m / 60)h \(m % 60)m"
     }
 }
+
+/// The replies a session can be forked from: web/src/outpost/sessions.ts forkPoints.
+public enum ForkPoints {
+    public static func of(_ state: SessionState) -> Set<String> {
+        guard let session = state.session else { return [] }
+        var lastReply: [String: String] = [:]
+        for item in state.items where item.type == "assistant_message" && item.parentItemId == nil && item.status == "completed"
+            && !(item.body["text"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lastReply[item.turnId] = item.id
+        }
+        var points: Set<String> = []
+        let ended: Set<String> = ["completed", "interrupted", "failed"]
+        if session.harness == "codex" {
+            for (turnId, itemId) in lastReply {
+                if let turn = state.turns[turnId], ended.contains(turn.status), turn.nativeId != nil { points.insert(itemId) }
+            }
+        }
+        if ["idle", "failed"].contains(session.status),
+           let newest = state.turns.values.filter({ $0.status != "queued" }).max(by: { $0.ordinal < $1.ordinal }),
+           ended.contains(newest.status), let itemId = lastReply[newest.id] {
+            points.insert(itemId)
+        }
+        return points
+    }
+
+    /// "<title> (fork)", then "(fork 2)", "(fork 3)"…
+    public static func name(for title: String) -> String {
+        if let match = title.wholeMatch(of: /(.*) \(fork(?: (\d+))?\)/) {
+            let n = match.2.flatMap { Int($0) } ?? 1
+            return "\(match.1) (fork \(n + 1))"
+        }
+        return "\(title) (fork)"
+    }
+}

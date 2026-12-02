@@ -16,7 +16,7 @@ struct CanvasItemView: View {
     var body: some View {
         switch item.type {
         case "user_message": UserMessageView(item: item, model: model)
-        case "assistant_message": AssistantMessageView(item: item)
+        case "assistant_message": AssistantMessageView(item: item, model: model)
         case "reasoning":
             StepRow(item: item, icon: .brain, label: item.status == "running" ? "Thinking" : "Thought",
                     summary: item.text("text").map(firstLine) ?? "", mono: false, open: $open, showsLabel: false) {
@@ -125,8 +125,9 @@ struct UserMessageView: View {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text("text") }
                     ShareLink(item: item.text("text") ?? "")
                 }
-            if queued {
-                Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground)
+            HStack(spacing: 8) {
+                if queued { Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground) }
+                MessageMeta(item: item, model: model, fork: false)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -137,6 +138,7 @@ struct UserMessageView: View {
 
 struct AssistantMessageView: View {
     let item: SessionItem
+    let model: SessionScreenModel
     @Environment(\.op) private var c
 
     var body: some View {
@@ -146,6 +148,9 @@ struct AssistantMessageView: View {
                 RoundedRectangle(cornerRadius: 1).fill(c.accent).frame(width: 6, height: 14).pulsing()
             } else if item.status == "interrupted" {
                 Text("Stopped before it finished.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
+            if item.status != "running" {
+                MessageMeta(item: item, model: model, fork: ForkPoints.of(model.view.state).contains(item.id))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -436,8 +441,10 @@ struct RequestCard: View {
     let model: SessionScreenModel
     let pinned: Bool
     var pendingCount = 1
+    var preview = false
     @State private var picked: [String: [String]] = [:]
     @State private var typed: [String: String] = [:]
+    @State private var tab = 0
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -486,8 +493,18 @@ struct RequestCard: View {
             if request.kind == "tool", let input = request.detail["input"], request.detail["command"] == nil {
                 CodeBlock(text: compactJSON(input)).padding(.top, 12)
             }
-            ForEach(request.questions, id: \.id) { question in
-                questionBlock(question, sent: sent).padding(.top, 12)
+            if wizard {
+                wizardTabs.padding(.top, 12)
+                if tab < request.questions.count {
+                    questionBlock(request.questions[tab], sent: sent).padding(.top, 12)
+                        .id(request.questions[tab].id)
+                } else {
+                    review.padding(.top, 12)
+                }
+            } else {
+                ForEach(request.questions, id: \.id) { question in
+                    questionBlock(question, sent: sent).padding(.top, 12)
+                }
             }
             if let blocked = request.detail["blockedPath"]?.stringValue {
                 Text("Needs access to \(blocked)").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 8)
@@ -498,6 +515,85 @@ struct RequestCard: View {
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
         .accessibilityElement(children: .contain)
+    }
+
+    private var wizard: Bool { request.questions.count >= 2 }
+
+    private var canAct: Bool { model.canSteer || preview }
+
+    private func answer(_ decision: String, _ answers: [String: [String]]?) {
+        guard !preview else { return }
+        Task { await model.answer(request, decision: decision, answers: answers) }
+    }
+
+    private func next() {
+        withAnimation(.easeInOut(duration: 0.15)) { tab = min(tab + 1, request.questions.count) }
+    }
+
+    /// One tab per question, named by its header or Q1, Q2…, then Submit; a tick marks an answered one.
+    private var wizardTabs: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(Array(request.questions.enumerated()), id: \.element.id) { index, q in
+                        tabButton(q.header?.isEmpty == false ? q.header! : "Q\(index + 1)", index: index,
+                                  answered: !(answers[q.id] ?? []).isEmpty)
+                    }
+                    tabButton("Submit", index: request.questions.count, answered: false)
+                }
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: tab) { _, t in withAnimation { proxy.scrollTo(t, anchor: .center) } }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+        .padding(.horizontal, -4)
+    }
+
+    private func tabButton(_ title: String, index: Int, answered: Bool) -> some View {
+        let selected = tab == index
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) { tab = index }
+        } label: {
+            HStack(spacing: 4) {
+                if answered { OPIcon.check.view(size: 12).foregroundStyle(c.success).accessibilityLabel("Answered") }
+                Text(title).opFont(.footnoteStrong).lineLimit(1)
+                    .foregroundStyle(selected ? c.foreground : c.mutedForeground)
+            }
+            .padding(.vertical, 8).padding(.horizontal, 12)
+            .overlay(alignment: .bottom) { if selected { Rectangle().fill(c.accent).frame(height: 2) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(index)
+        .accessibilityAddTraits(selected ? [.isSelected, .isHeader] : [])
+    }
+
+    /// The Submit tab: each question with its answer, tap to change it.
+    private var review: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(request.questions.enumerated()), id: \.element.id) { index, q in
+                let value = answers[q.id] ?? []
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { tab = index }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(q.text).opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        if value.isEmpty {
+                            Text("Not answered").opFont(.footnote).italic().foregroundStyle(c.mutedForeground)
+                        } else {
+                            Text(value.joined(separator: ", ")).opFont(.footnoteStrong).foregroundStyle(c.foreground)
+                        }
+                    }
+                    .padding(.vertical, 6).padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, -8)
+                .accessibilityLabel("\(q.text): \(value.isEmpty ? "not answered" : value.joined(separator: ", "))")
+                .accessibilityHint("Change this answer")
+            }
+        }
     }
 
     private var answers: [String: [String]] {
@@ -513,7 +609,7 @@ struct RequestCard: View {
             Text("This can only be answered on the machine.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                if !model.canSteer {
+                if !canAct {
                     Text("This device can only view this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                 }
                 ViewThatFits(in: .horizontal) {
@@ -528,20 +624,22 @@ struct RequestCard: View {
     }
 
     @ViewBuilder private func optionButtons(sent: Bool, stacked: Bool) -> some View {
-        ForEach(request.options.reversed(), id: \.decision) { option in
+        ForEach(request.options.reversed().filter { !wizard || $0.decision != "accept" || tab == request.questions.count },
+                id: \.decision) { option in
             let isAccept = option.decision == "accept"
             let blocked = isAccept && !request.questions.isEmpty && !QuestionAnswer.complete(request.questions, answers)
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                Task { await model.answer(request, decision: option.decision, answers: isAccept ? answers : nil) }
+                answer(option.decision, isAccept ? answers : nil)
             } label: {
-                Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop" : option.label)
+                Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop"
+                     : wizard && isAccept ? "Submit answers" : option.label)
                     .lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
                     .frame(maxWidth: stacked ? .infinity : nil)
             }
             .opStyle(isAccept || option.decision == "accept_session" ? .accentOutline
                      : option.decision == "cancel" ? .dangerOutline : .outline, size: .small)
-            .disabled(sent || !model.canSteer || blocked)
+            .disabled(sent || !canAct || blocked)
             .accessibilityHint(option.warning ?? "")
             .keyboardShortcut(pinned && isAccept ? KeyboardShortcut("y", modifiers: []) : nil)
         }
@@ -549,14 +647,13 @@ struct RequestCard: View {
 
     @ViewBuilder private func questionBlock(_ q: SessionQuestion, sent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let header = q.header, request.questions.count == 1 {
-                    Text(header).opFont(.caption2).fontWeight(.semibold).foregroundStyle(c.mutedForeground)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.sm))
-                }
-                Text(q.text).opFont(.footnoteMedium).foregroundStyle(c.foreground)
+            if let header = q.header, !header.isEmpty, !wizard {
+                Text(header).opFont(.caption2).fontWeight(.semibold).foregroundStyle(c.mutedForeground)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             }
+            Text(q.text).opFont(.footnoteMedium).foregroundStyle(c.foreground)
+                .fixedSize(horizontal: false, vertical: true)
             if q.multi { Text("Choose any that apply.").opFont(.footnote).foregroundStyle(c.mutedForeground) }
             VStack(spacing: 6) {
                 ForEach(q.options, id: \.label) { option in
@@ -570,7 +667,9 @@ struct RequestCard: View {
                             typed[q.id] = ""
                             // A lone single-select answers on tap, as the web does: the fastest path on a phone.
                             if request.questions.count == 1 {
-                                Task { await model.answer(request, decision: "accept", answers: answers) }
+                                answer("accept", answers)
+                            } else {
+                                next()
                             }
                         }
                     } label: {
@@ -594,7 +693,7 @@ struct RequestCard: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(sent || !model.canSteer)
+                    .disabled(sent || !canAct)
                     .accessibilityValue(on ? "selected" : "not selected")
                 }
             }
@@ -606,12 +705,21 @@ struct RequestCard: View {
                 .opField()
                 .submitLabel(request.questions.count == 1 ? .send : .next)
                 .onSubmit {
-                    if request.questions.count == 1, !(answers[q.id] ?? []).isEmpty {
-                        Task { await model.answer(request, decision: "accept", answers: answers) }
+                    guard !(answers[q.id] ?? []).isEmpty else { return }
+                    if wizard { next() } else {
+                        answer("accept", answers)
                     }
                 }
                 .accessibilityLabel("Your own answer: \(q.text)")
-                .disabled(sent || !model.canSteer)
+                .disabled(sent || !canAct)
+            }
+            if wizard && (q.multi || q.freeText) {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button("Next") { next() }
+                        .opStyle(.outline, size: .small)
+                        .disabled((answers[q.id] ?? []).isEmpty)
+                }
             }
         }
     }
@@ -741,5 +849,70 @@ struct Favicon: View {
         .frame(width: 14, height: 14)
         .clipShape(RoundedRectangle(cornerRadius: 3))
         .accessibilityHidden(true)
+    }
+}
+
+/// Under a message: its time, Copy, and Fork from here when the reply offers it.
+struct MessageMeta: View {
+    let item: SessionItem
+    let model: SessionScreenModel
+    let fork: Bool
+    var preview = false
+    @State private var copied = false
+    @State private var naming = false
+    @State private var name = ""
+    @State private var forking = false
+    @Environment(\.op) private var c
+    @Environment(AppNavigation.self) private var navigation: AppNavigation?
+
+    private var time: Date? { Timestamp.parse(item.type == "assistant_message" ? (item.endedAt ?? item.startedAt) : item.startedAt) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let time {
+                Text(time, format: .dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits))
+                    .opFont(.monoTiny).foregroundStyle(c.faintForeground)
+                    .accessibilityLabel(time.formatted(date: .complete, time: .shortened))
+            }
+            glyph(copied ? .check : .symbol("doc.on.doc"), tint: copied ? c.success : c.faintForeground,
+                  label: copied ? "Copied" : "Copy the message") {
+                UIPasteboard.general.string = item.text("text") ?? ""
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                UIAccessibility.post(notification: .announcement, argument: "Copied")
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            }
+            if fork && (model.canSteer || preview) {
+                glyph(.symbol("arrow.triangle.branch"), tint: c.faintForeground, label: "Fork from here") {
+                    name = ForkPoints.name(for: model.session?.displayTitle ?? "Session")
+                    naming = true
+                }
+            }
+        }
+        .alert("Fork session", isPresented: $naming) {
+            TextField("Session name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Fork") { if !preview { Task { await startFork() } } }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || forking)
+        }
+    }
+
+    private func glyph(_ icon: OPIcon, tint: Color, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            icon.view(size: 12).foregroundStyle(tint)
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle().inset(by: -14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func startFork() async {
+        forking = true
+        defer { forking = false }
+        let id = "ses_" + UUID().uuidString.lowercased()
+        if await model.fork(newSessionId: id, fromItemId: item.id, title: name.trimmingCharacters(in: .whitespaces)) {
+            navigation?.open(hostId: model.hostId, session: id, agent: false)
+        }
     }
 }

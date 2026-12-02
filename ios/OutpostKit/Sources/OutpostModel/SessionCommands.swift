@@ -45,6 +45,11 @@ public struct SessionCommands: Sendable {
         try await run("session.delete", [:])
     }
 
+    /// The new session's id is minted here so a retried fork cannot make two.
+    public func fork(newSessionId: String, fromItemId: String, title: String) async throws -> Int {
+        try await run("session.fork", ["sessionId": .string(newSessionId), "fromItemId": .string(fromItemId), "title": .string(title)])
+    }
+
     public func rename(_ title: String) async throws -> Int {
         try await run("session.rename", ["title": .string(title)])
     }

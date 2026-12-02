@@ -23,6 +23,7 @@ struct RootShell: View {
                 }
             }
             .environment(\.layoutIsRegular, regular)
+            .environment(navigation)
             .overlay(alignment: .top) {
                 OPToastOverlay(center: app.toasts)
                     .padding(.top, geometry.safeAreaInsets.top + OPSize.bar

@@ -131,6 +131,17 @@ final class SessionScreenModel {
         }
     }
 
+    /// A failure shows as a toast and leaves the dialog's caller where it was.
+    func fork(newSessionId: String, fromItemId: String, title: String) async -> Bool {
+        do {
+            _ = try await commands.fork(newSessionId: newSessionId, fromItemId: fromItemId, title: title)
+            return true
+        } catch {
+            self.error = Self.describe(error)
+            return false
+        }
+    }
+
     func older() async { await view.older() }
 
     static func describe(_ error: Error) -> String {

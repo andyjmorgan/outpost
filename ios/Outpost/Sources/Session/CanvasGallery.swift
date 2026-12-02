@@ -24,9 +24,13 @@ struct CanvasGallery: View {
                             .opFont(.overline).foregroundStyle(c.faintForeground)
                         CanvasItemView(item: item, model: model, open: $open)
                     }
+                    Text("message meta · reply, with fork").opFont(.overline).foregroundStyle(c.faintForeground)
+                    MessageMeta(item: Self.items[2], model: model, fork: true, preview: true)
+                    Text("message meta · your message").opFont(.overline).foregroundStyle(c.faintForeground)
+                    HStack { Spacer(); MessageMeta(item: Self.items[0], model: model, fork: false, preview: true) }
                     ForEach(Self.pending, id: \.id) { request in
                         Text("request · \(request.kind)").opFont(.overline).foregroundStyle(c.faintForeground)
-                        RequestCard(request: request, model: model, pinned: false)
+                        RequestCard(request: request, model: model, pinned: false, preview: true)
                     }
                     Text("request · pinned elsewhere").opFont(.overline).foregroundStyle(c.faintForeground)
                     WaitingMarker(request: Self.pending[0])
@@ -73,8 +77,16 @@ struct CanvasGallery: View {
              "multi": false, "freeText": true],
         ]),
         request("r5", "question", "Codex has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
-            ["id": "q0", "text": "Which platforms?", "options": [["label": "iPhone"], ["label": "iPad"], ["label": "Mac"]], "multi": true, "freeText": false],
-            ["id": "q1", "text": "Anything else?", "options": [], "multi": false, "freeText": true, "optional": true],
+            ["id": "q0", "text": "Which platform first?", "header": "Platform",
+             "options": [["label": "iPhone"], ["label": "iPad"], ["label": "Mac"]], "multi": false, "freeText": false],
+            ["id": "q1", "text": "Which theme?", "header": "Theme", "options": [["label": "Outpost"], ["label": "Boring"]], "multi": false, "freeText": false],
+            ["id": "q2", "text": "Anything else?", "options": [], "multi": false, "freeText": true],
+        ]),
+        request("r5b", "question", "Claude has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+            ["id": "q0", "text": "Which database?", "header": "Database",
+             "options": [["label": "Postgres"], ["label": "SQLite"]], "multi": false, "freeText": true],
+            ["id": "q1", "text": "Which platforms should ship?", "header": "Platforms",
+             "options": [["label": "iPhone"], ["label": "iPad"], ["label": "Mac"]], "multi": true, "freeText": true],
         ]),
         request("r6", "plan", "Approve the plan", detail: ["plan": "1. Port the record layer\n2. Add the **KK** handshake\n3. Run the vectors"],
                 options: [("decline", "Keep planning"), ("accept", "Approve")]),

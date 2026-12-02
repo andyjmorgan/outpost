@@ -58,6 +58,18 @@ struct SessionCommandsTests {
         #expect(conn.commands.last?["args"]?["delivery"] == "steer")
     }
 
+    @Test func forkNamesTheNewSessionAndTheReply() async throws {
+        let conn = CommandRecorder()
+        _ = try await SessionCommands(sessionId: "s") { conn }.fork(newSessionId: "ses_new", fromItemId: "item_9", title: "Port (fork)")
+        #expect(conn.commands.last?["op"] == "session.fork")
+        #expect(conn.commands.last?["args"] == ["sessionId": "ses_new", "fromItemId": "item_9", "title": "Port (fork)"])
+    }
+
+    @Test(arguments: [("Port", "Port (fork)"), ("Port (fork)", "Port (fork 2)"), ("Port (fork 2)", "Port (fork 3)"), ("A (forked)", "A (forked) (fork)")])
+    func forkNames(_ title: String, _ expected: String) {
+        #expect(ForkPoints.name(for: title) == expected)
+    }
+
     @Test func deleteSendsEmptyArgs() async throws {
         let conn = CommandRecorder()
         _ = try await SessionCommands(sessionId: "s") { conn }.delete()
