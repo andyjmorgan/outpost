@@ -143,7 +143,7 @@ struct ActivityRowView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
         .accessibilityAction(named: "Stop") { if canStop { stop() } }
-        .accessibilityAction(named: archived ? "Reopen" : "Mark complete") { if canArchive { archive() } }
+        .accessibilityAction(named: archived ? "Reopen" : "Mark complete") { if canArchive && !canStop { archive() } }
     }
 
     private var accessibilityText: String {
@@ -251,13 +251,10 @@ struct ActivityRowView: View {
     }
 
     private var swipeActions: [SwipeAction] {
-        var actions: [SwipeAction] = []
-        if canStop { actions.append(SwipeAction(id: "stop", title: "Stop", icon: .symbol("stop.circle"), tint: { $0.danger }, perform: stop)) }
-        if canArchive {
-            actions.append(SwipeAction(id: "archive", title: archived ? "Reopen" : "Complete",
-                                       icon: archived ? .rotateCcw : .circleCheck, tint: { $0.accent }, perform: archive))
-        }
-        return actions
+        if canStop { return [SwipeAction(id: "stop", title: "Stop", icon: .symbol("stop.circle"), tint: { $0.danger }, perform: stop)] }
+        guard canArchive else { return [] }
+        return [SwipeAction(id: "archive", title: archived ? "Reopen" : "Complete",
+                            icon: archived ? .rotateCcw : .circleCheck, tint: { $0.accent }, perform: archive)]
     }
 
     private func stop() {
