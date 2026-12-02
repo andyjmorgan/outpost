@@ -49,6 +49,17 @@ git('commit', '-q', '-m', 'first')
 const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
 const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+// A private tmux fixture keeps terminal navigation independent of the runner's sessions.
+const tmuxBin = join(home, 'tmux-bin')
+mkdirSync(tmuxBin)
+writeFileSync(join(tmuxBin, 'tmux'), `#!/bin/sh
+case "$1" in
+  list-sessions) printf '1\\t0\\t1\\t1\\tbuild\\n1\\t0\\t1\\t1\\tlogs\\n' ;;
+  attach-session) echo "Attached to $3"; exec /bin/sh ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+env.PATH = tmuxBin + ':' + env.PATH
 // The slow-checkout scenario uses real Git with a delay at the checkout boundary.
 const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
@@ -1317,12 +1328,33 @@ for (const engine of engines) {
     await term.getByText('outpost-42').first().waitFor({ timeout: 15000 })
     ok('a terminal on the machine runs commands', true)
     ok('it opens docked at its own address', (await term.getAttribute('data-mode')) === 'docked' && new URL(page.url()).pathname.startsWith('/terminals/'))
+    const terminalNav = page.getByRole('navigation', { name: 'Terminals' })
+    const machineEntry = terminalNav.getByRole('button')
+    const machineName = await machineEntry.getAttribute('aria-label')
+    const logsTab = term.getByRole('tab', { name: 'logs', exact: true })
+    await logsTab.waitFor()
+    ok('one machine entry groups the shell and both tmux sessions', await machineEntry.count() === 1 && await term.getByRole('tab').count() === 3)
+    await logsTab.click()
+    await term.getByText('Attached to logs', { exact: true }).first().waitFor()
+    ok('selecting a tmux tab attaches just that session', await logsTab.getAttribute('aria-selected') === 'true' && !(await term.getByRole('button', { name: 'Close build' }).count()))
+    await term.getByRole('tab', { name: 'shell', exact: true }).click()
     await term.getByRole('button', { name: 'Minimize' }).click()
     await page.getByRole('heading', { name: 'Activity' }).waitFor()
     ok('minimised, it floats over the agents', (await term.getAttribute('data-mode')) === 'floating' && (await term.isVisible()) && (await term.getByText('outpost-42').count()) > 0)
     await term.getByRole('button', { name: 'Hide' }).click()
-    ok('hidden, it is listed in the sidebar', !(await term.isVisible()) && (await page.locator('[data-terminals]').getByTitle(/^shell · /).count()) > 0)
-    await page.locator('[data-terminals]').getByTitle(/^shell · /).first().click()
+    ok('a hidden terminal stays under its machine in the sidebar', !(await term.isVisible()) && await machineEntry.isVisible())
+    await page.getByRole('button', { name: 'Collapse navigation' }).click()
+    await machineEntry.hover()
+    const terminalHint = page.getByRole('tooltip').filter({ hasText: machineName })
+    await terminalHint.waitFor()
+    ok('hovering a collapsed terminal identifies its machine', await terminalHint.innerText() === machineName)
+    await page.mouse.move(0, 0)
+    await terminalHint.waitFor({ state: 'hidden' })
+    await machineEntry.focus()
+    await terminalHint.waitFor()
+    await machineEntry.click()
+    await terminalHint.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Expand navigation' }).click()
     await term.getByRole('button', { name: 'Maximize' }).click()
     await page.waitForURL(/\/terminals\//)
     await term.getByText('outpost-42').first().waitFor()
@@ -1330,8 +1362,12 @@ for (const engine of engines) {
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('heading', { name: 'Activity' }).waitFor()
     ok('a docked terminal steps aside for another page', !(await term.isVisible()))
-    await page.locator('[data-terminals]').getByTitle(/^shell · /).first().click()
+    await machineEntry.click()
     await term.getByText('outpost-42').first().waitFor()
+    await term.getByRole('button', { name: 'Close the terminal' }).click()
+    await machineEntry.click()
+    await term.getByRole('tab', { name: 'build', exact: true }).waitFor()
+    ok('a machine with only tmux sessions opens directly to their tabs', await term.getByRole('tab').count() === 2 && await term.getByRole('tab', { selected: true }).count() === 1)
     await term.getByRole('button', { name: 'Close the terminal' }).click()
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/^Agent /).last().click()
