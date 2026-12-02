@@ -57,6 +57,25 @@ final class SessionPanes {
         }
     }
 
+    func commit(cwd: String, sha: String) async -> CommitChanges? {
+        guard let conn = try? await channel(),
+              let result = try? await conn.call(HostMethods.gitDiff, GitDiffParams(cwd: cwd, maxBytes: PatchText.maxBytes, head: sha,
+                                                                                   stat: true, allowOutsideHome: true)),
+              result.isRepo else { return nil }
+        return CommitChanges(result)
+    }
+
+    func commitDiff(cwd: String, sha: String, path: String) async -> String {
+        do {
+            let conn = try await channel()
+            let result = try await conn.call(HostMethods.gitDiff, GitDiffParams(cwd: cwd, path: path, maxBytes: PatchText.maxBytes,
+                                                                                head: sha, allowOutsideHome: true))
+            return CommitDiff.file(result)
+        } catch {
+            return SessionScreenModel.describe(error)
+        }
+    }
+
     func read(_ path: String) async -> FileText {
         do {
             let conn = try await channel()

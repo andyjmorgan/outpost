@@ -158,6 +158,13 @@ private struct SessionContent: View {
         .sheet(item: $pane) { which in
             if let panes, let session = model.session { paneSheet(which, panes: panes, session: session) }
         }
+        .sheet(item: $model.commit) { commit in
+            if let panes, let session = model.session {
+                let cwd = commit.cwd ?? session.cwd
+                CommitSheet(commit: commit, load: { await panes.commit(cwd: cwd, sha: commit.sha) },
+                            fileDiff: { await panes.commitDiff(cwd: cwd, sha: commit.sha, path: $0) })
+            }
+        }
         .onChange(of: app.preferences.followUp, initial: true) { _, value in model.followUp = value }
         .onChange(of: app.preferences.workPhrases, initial: true) { _, value in model.workPhrases = value }
         .navigationTitle(title)

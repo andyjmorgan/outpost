@@ -33,6 +33,7 @@ final class SessionScreenModel {
     private(set) var capabilities: Set<String> = []
     private(set) var answering: Set<String> = []
     var error: String?
+    var commit: CommitRef?
 
     @ObservationIgnored private let manager: ConnectionManager
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
@@ -71,6 +72,10 @@ final class SessionScreenModel {
     }
 
     var session: Session? { view.state.session }
+
+    var opensCommits: Bool {
+        if case .ready = connection { session != nil } else { false }
+    }
 
     var working: Bool { ["running", "starting"].contains(session?.status ?? "") }
 
