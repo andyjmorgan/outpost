@@ -83,8 +83,9 @@ struct AgentEditorSheet: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") { model.dirty ? (discard = true) : dismiss() }
+            Button { model.dirty ? (discard = true) : dismiss() } label: { OPIcon.x.view(size: 14).foregroundStyle(c.mutedForeground) }
                 .disabled(model.busy)
+                .accessibilityLabel("Cancel")
                 .keyboardShortcut(.cancelAction)
         }
         if model.deletable {
@@ -99,9 +100,8 @@ struct AgentEditorSheet: View {
             if model.saving {
                 ProgressView().controlSize(.small).accessibilityLabel("Saving…")
             } else {
-                Button(model.confirmLabel) { save() }
-                    .fontWeight(.semibold)
-                    .tint(c.accent)
+                Button { save() } label: { OPIcon.check.view(size: 15).foregroundStyle(model.valid ? c.accent : c.faintForeground) }
+                    .accessibilityLabel(model.confirmLabel)
                     .disabled(!model.valid || model.busy)
                     .keyboardShortcut(.return, modifiers: .command)
             }

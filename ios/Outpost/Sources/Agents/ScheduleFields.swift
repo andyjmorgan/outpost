@@ -315,7 +315,7 @@ struct ScheduleMonthSheet: View {
                 .navigationTitle("Choose a date")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { OPIcon.x.view(size: 14).foregroundStyle(c.mutedForeground) }.accessibilityLabel("Cancel") }
                 }
         }
         .presentationDetents([.medium])

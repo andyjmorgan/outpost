@@ -156,6 +156,7 @@ enum AgentDeletion {
 
 struct AgentRowView: View {
     let item: AgentListItem
+    @State private var swiping = false
     var opening = false
     var locked = false
     var onOpen: () -> Void = {}
@@ -168,7 +169,7 @@ struct AgentRowView: View {
         HStack(spacing: 0) {
             Button(action: onOpen) {
                 HStack(spacing: 12) {
-                    OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL), size: .inline,
+                    OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL), size: .row,
                                   working: item.live, count: item.background)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(item.name).opFont(.bodyStrong).foregroundStyle(c.foreground)
@@ -194,28 +195,29 @@ struct AgentRowView: View {
             .accessibilityLabel([item.name, item.job, item.machine, Harness(item.harness).displayName, item.status]
                 .filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityHint("Opens chat")
-            if item.canEdit {
-                Button(action: onEdit) {
-                    if opening { ProgressView().controlSize(.mini) } else { Text("Edit") }
-                }
-                .opStyle(.outline, size: .small)
-                .disabled(locked)
-                .padding(.trailing, 12)
-                .accessibilityLabel(opening ? "Opening…" : "Edit \(item.name)")
-            }
+            if opening { ProgressView().controlSize(.mini).padding(.trailing, 16) }
         }
+        .swipeActions(swipes, swiping: $swiping)
         .contextMenu {
             if item.canEdit {
                 Button("Edit", systemImage: "pencil", action: onEdit).disabled(locked)
             }
             if item.deletable {
-                Button("Delete agent", systemImage: "trash", role: .destructive, action: onDelete)
+                Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
             }
         }
         .accessibilityActions {
             if item.canEdit { Button("Edit", action: onEdit) }
-            if item.deletable { Button("Delete agent", action: onDelete) }
+            if item.deletable { Button("Delete", action: onDelete) }
         }
+    }
+}
+
+extension AgentRowView {
+    fileprivate var swipes: [SwipeAction] {
+        var actions: [SwipeAction] = []
+        if item.canEdit, !locked { actions.append(SwipeAction(id: "edit", title: "Edit", icon: .symbol("pencil"), tint: { $0.accent }, perform: onEdit)) }
+        return actions
     }
 }
 

@@ -79,18 +79,18 @@ struct NewSessionSheet: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") { model.hasDraft ? (discard = true) : dismiss() }
+            Button { model.hasDraft ? (discard = true) : dismiss() } label: { OPIcon.x.view(size: 14).foregroundStyle(c.mutedForeground) }
                 .disabled(model.busy)
+                .accessibilityLabel("Cancel")
                 .keyboardShortcut(.cancelAction)
         }
         ToolbarItem(placement: .confirmationAction) {
             if model.busy {
                 ProgressView().controlSize(.small)
             } else {
-                Button("Create") { create() }
-                    .fontWeight(.semibold)
-                    .tint(c.accent)
+                Button { create() } label: { OPIcon.check.view(size: 15).foregroundStyle(model.canCreate ? c.accent : c.faintForeground) }
                     .disabled(!model.canCreate)
+                    .accessibilityLabel("Create")
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }

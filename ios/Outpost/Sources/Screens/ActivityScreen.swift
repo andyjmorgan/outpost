@@ -406,7 +406,7 @@ private struct SwipeActions: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func swipeActions(_ actions: [SwipeAction], swiping: Binding<Bool>) -> some View {
         modifier(SwipeActions(actions: actions, swiping: swiping))
     }

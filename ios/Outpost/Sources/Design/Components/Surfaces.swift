@@ -274,7 +274,7 @@ enum Harness: String, Sendable {
 }
 
 enum OPMarkSize {
-    case inline, sm, xs, md, lg
+    case inline, sm, xs, md, lg, row
 
     var frame: CGSize {
         switch self {
@@ -283,6 +283,7 @@ enum OPMarkSize {
         case .xs: CGSize(width: 28, height: 28)
         case .md: CGSize(width: 36, height: 36)
         case .lg: CGSize(width: 40, height: 40)
+        case .row: CGSize(width: 44, height: 44)
         }
     }
 
@@ -292,6 +293,7 @@ enum OPMarkSize {
         case .sm: 12
         case .xs: 14
         case .lg: 24
+        case .row: 40
         }
     }
 
@@ -300,7 +302,7 @@ enum OPMarkSize {
         case .inline: 0
         case .sm: 4
         case .xs: 6
-        case .md, .lg: 8
+        case .md, .lg, .row: 8
         }
     }
 }
@@ -346,15 +348,17 @@ struct OPAgentIcon: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: OPRadius.xs).fill(c.accent)
+            RoundedRectangle(cornerRadius: side * 0.24).fill(c.accent.opacity(0.16))
             if let image {
-                Image(uiImage: image).resizable().scaledToFit()
+                Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
+                    .foregroundStyle(c.accentStrong)
+                    .padding(side * 0.18)
             } else {
                 initial
             }
         }
         .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: OPRadius.xs))
+        .overlay(RoundedRectangle(cornerRadius: side * 0.24).strokeBorder(c.accent, lineWidth: 1))
         .task(id: url) {
             guard let url, url.scheme == "https" else { image = nil; return }
             image = await AgentIcons.shared.image(url)
@@ -365,8 +369,8 @@ struct OPAgentIcon: View {
 
     private var initial: some View {
         Text(name.trimmingCharacters(in: .whitespaces).first.map(String.init) ?? "")
-            .font(.custom(OPFont.Face.sansSemiBold, fixedSize: (side * 0.68).rounded()))
-            .foregroundStyle(c.onAccent)
+            .font(.custom(OPFont.Face.sansSemiBold, fixedSize: (side * 0.5).rounded()))
+            .foregroundStyle(c.accentStrong)
     }
 }
 

@@ -31,8 +31,7 @@ struct FolderPicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Use") { onChoose(chosen) }
-                    .fontWeight(.semibold).tint(c.accent)
+                Button { onChoose(chosen) } label: { OPIcon.check.view(size: 15).foregroundStyle(chosen.hasPrefix("/") ? c.accent : c.faintForeground) }
                     .disabled(!chosen.hasPrefix("/"))
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel("Use this folder")
