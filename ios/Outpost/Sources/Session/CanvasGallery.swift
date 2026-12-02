@@ -9,6 +9,7 @@ struct CanvasGallery: View {
     @State private var open: Set<String> = []
     @State private var showsJump = false
     @State private var showsAgents = false
+    @State private var forking = false
     @State private var commit: CommitRef?
     @Environment(\.op) private var c
 
@@ -37,9 +38,9 @@ struct CanvasGallery: View {
                         }
                     }
                     Text("message meta · reply, with fork").opFont(.overline).foregroundStyle(c.faintForeground)
-                    MessageMeta(item: Self.items[2], model: model, fork: true, preview: true)
+                    MessageMeta(item: Self.items[2], model: model, onFork: { forking = true })
                     Text("message meta · your message").opFont(.overline).foregroundStyle(c.faintForeground)
-                    HStack { Spacer(); MessageMeta(item: Self.items[0], model: model, fork: false, preview: true) }
+                    HStack { Spacer(); MessageMeta(item: Self.items[0], model: model) }
                     ForEach(Self.pending, id: \.id) { request in
                         Text("request · \(request.kind)").opFont(.overline).foregroundStyle(c.faintForeground)
                         RequestCard(request: request, model: model, pinned: false, preview: true)
@@ -48,6 +49,7 @@ struct CanvasGallery: View {
                     WaitingMarker(request: Self.pending[0])
                     Text("request · resolved").opFont(.overline).foregroundStyle(c.faintForeground)
                     ForEach(Self.resolved, id: \.id) { ResolvedRequest(request: $0, model: model, preview: true) }
+                    RequestsAndAgentsGallery(model: model)
                     ForEach(Self.subagents, id: \.id) { agent in
                         Text("subagent · \(agent.status)\(agent.body["activity"]?.stringValue.map { " · " + $0 } ?? "")")
                             .opFont(.overline).foregroundStyle(c.faintForeground)
@@ -57,13 +59,13 @@ struct CanvasGallery: View {
                     Text("agents pill · opens the sheet").opFont(.overline).foregroundStyle(c.faintForeground)
                     HStack {
                         Spacer()
-                        AgentsPill(subagents: Self.subagents, tasks: Self.independentTasks) { showsAgents = true }
+                        AgentsPill(work: Self.work) { _ in showsAgents = true }
                         Spacer()
                     }
                     Text("agents pill · one background task").opFont(.overline).foregroundStyle(c.faintForeground)
                     HStack {
                         Spacer()
-                        AgentsPill(subagents: [], tasks: [Self.independentTasks[0]]) { showsAgents = true }
+                        AgentsPill(work: SessionWork(items: [], background: [Self.independentTasks[0]])) { _ in showsAgents = true }
                         Spacer()
                     }
                     Text("context ring · 40, 70 and 92 percent").opFont(.overline).foregroundStyle(c.faintForeground)
@@ -88,12 +90,12 @@ struct CanvasGallery: View {
                     Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
                 }
                 .padding(16)
+                .sheet(isPresented: $forking) { ForkSheet(item: Self.items[2], model: model, preview: true) }
                 .sheet(item: $commit) { ref in
                     CommitSheet(commit: ref, load: { Self.commitChanges }, fileDiff: SessionPanesGallery.diff)
                 }
                 .sheet(isPresented: $showsAgents) {
-                    AgentsSheet(subagents: Self.subagents, tasks: Self.tasks,
-                                childrenOf: Self.children(of:), model: model, preview: true)
+                    AgentsSheet(work: Self.work, childrenOf: Self.children(of:), model: model, preview: true)
                 }
             }
         }
@@ -299,9 +301,11 @@ struct CanvasGallery: View {
     }
 
     static let tasks: [SessionBackgroundTask] = [
-        SessionBackgroundTask(id: "task_a1", kind: "agent", title: "Audit nonce handling", itemId: "a1",
+        SessionBackgroundTask(id: "task_a1", kind: "subagent", title: "Audit nonce handling", itemId: "a1",
                               startedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-77))),
     ] + independentTasks
+
+    static let work = SessionWork(items: subagents, background: tasks)
 
     static let independentTasks: [SessionBackgroundTask] = [
         SessionBackgroundTask(id: "task_c1", kind: "command", title: "npm run dev -- --port 5173",
@@ -602,5 +606,103 @@ private struct ScriptedRun: View {
                     guard (try? await Task.sleep(for: .seconds(25))) != nil else { return }
                 }
             }
+    }
+}
+
+private struct RequestsAndAgentsGallery: View {
+    let model: SessionScreenModel
+    @State private var shownAt = Date()
+    @Environment(\.op) private var c
+
+    private typealias G = CanvasGallery
+
+    private static let pending: [(String, SessionRequest)] = [
+        ("tool · MCP, server · tool", G.request("x1", "tool", "Use create_issue", detail: [
+            "tool": "mcp__github__create_issue", "input": ["owner": "acme", "repo": "outpost", "title": "Relay drops idle sockets"]],
+            options: [("accept", "Allow"), ("accept_session", "Allow for this session"), ("decline", "Deny"), ("cancel", "Deny and stop")])),
+        ("file change · long paths keep the file name", G.request("x2", "file_change", "Change 2 files", detail: [
+            "paths": ["/Users/someone/src/outpost/internal/host/harness/claudecode/translate.go",
+                      "/Users/someone/src/outpost/ios/Outpost/Sources/Session/CanvasItems.swift"]])),
+        ("elicitation · link opened, Done enabled", G.request("x3", "elicitation", "Linear needs your input", detail: [
+            "message": "Sign in to Linear to continue.", "server": "Linear", "url": "https://linear.app/oauth/authorize?client_id=outpost"],
+            options: [("accept", "I’m done, continue"), ("decline", "Decline"), ("cancel", "Cancel")])),
+        ("elicitation · not a web link, Done stays off", G.request("x4", "elicitation", "A tool server needs something", detail: [
+            "message": "Finish in the desktop app.", "url": "linear://authorize"], options: [("accept", "Done"), ("decline", "Cancel")])),
+        ("form · several fields, one column", G.request("x5", "elicitation", "Deploys needs something", detail: [
+            "message": "Where should this deploy go?", "server": "Deploys"],
+            options: [("accept", "Submit"), ("decline", "Decline"), ("cancel", "Cancel")], questions: [
+                ["id": "env", "text": "Environment", "options": [["label": "staging"], ["label": "production"]],
+                 "multi": false, "freeText": false, "default": ["staging"]],
+                ["id": "replicas", "text": "How many replicas?", "options": [], "multi": false, "freeText": true, "input": "integer"],
+                ["id": "regions", "text": "Regions", "options": [["label": "us-east-1"], ["label": "eu-west-1"]],
+                 "multi": true, "freeText": false, "optional": true],
+                ["id": "note", "text": "Release note", "options": [], "multi": false, "freeText": true, "optional": true],
+            ])),
+        ("form · one choice, picks without sending", G.request("x6", "elicitation", "Deploys needs something", detail: [
+            "message": "Roll back if the health check fails?"],
+            options: [("accept", "Submit"), ("decline", "Decline"), ("cancel", "Cancel")], questions: [
+                ["id": "rollback", "text": "Roll back automatically", "options": [["label": "Yes"], ["label": "No"]],
+                 "multi": false, "freeText": false],
+            ])),
+        ("form · can't be shown", G.request("x7", "elicitation", "Deploys needs something", detail: [
+            "message": "Describe the rollout.", "schema": ["type": "object", "properties": ["steps": ["type": "array", "items": ["type": "object"]]]]],
+            options: [("decline", "Decline"), ("cancel", "Cancel")])),
+    ]
+
+    private static let resolved: [SessionRequest] = [
+        G.request("y1", "elicitation", "Deploys needs something", detail: ["message": "Where should this deploy go?"],
+                  options: [("accept", "Submit"), ("decline", "Decline"), ("cancel", "Cancel")], questions: [
+                      ["id": "env", "text": "Environment", "options": [["label": "staging"], ["label": "production"]], "multi": false, "freeText": false],
+                      ["id": "replicas", "text": "How many replicas?", "options": [], "multi": false, "freeText": true],
+                  ], status: "resolved", resolution: G.resolution("accept", answers: ["env": ["staging"], "replicas": ["3"]])),
+        G.request("y2", "elicitation", "Deploys needs something", options: [("accept", "Submit"), ("decline", "Decline")],
+                  status: "resolved", resolution: G.resolution("decline")),
+        G.request("y3", "elicitation", "Linear needs your input", detail: ["url": "https://linear.app/oauth/authorize"],
+                  options: [("accept", "I’m done, continue"), ("decline", "Decline")], status: "resolved", resolution: G.resolution("accept")),
+    ]
+
+    private static let failedCommand = SessionItem(id: "x-cmd", sessionId: "gallery", turnId: "t", ordinal: 0, type: "command",
+                                                   status: .failed, startedAt: "2026-12-01T00:00:00Z", body: ["command": "npm test"])
+
+    private static let taskOnly = SessionBackgroundTask(id: "task_x1", kind: "subagent", title: "Map the relay callers",
+                                                        startedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-95)),
+                                                        agentType: "Explore", tools: 7, lastTool: "Grep")
+
+    private func work(at: Date) -> SessionWork {
+        SessionWork(items: G.subagents + [Self.failedCommand], background: [G.independentTasks[0], Self.taskOnly], recent: [
+            EndedTask(task: SessionBackgroundTask(id: "task_x2", kind: "command", title: "npm test -- --watch=false",
+                                                  itemId: "x-cmd", output: "Tests: 2 failed, 41 passed"), at: at),
+            EndedTask(task: SessionBackgroundTask(id: "task_x3", kind: "command", title: "go vet ./...",
+                                                  output: "ok"), at: at.addingTimeInterval(-20)),
+            EndedTask(task: SessionBackgroundTask(id: "task_x4", kind: "subagent", title: "Summarise the changelog",
+                                                  startedAt: ISO8601DateFormatter().string(from: at.addingTimeInterval(-80)),
+                                                  agentType: "general-purpose", tools: 4), at: at.addingTimeInterval(-5)),
+        ])
+    }
+
+    var body: some View {
+        ForEach(Self.pending, id: \.1.id) { label, request in
+            Text("request · \(label)").opFont(.overline).foregroundStyle(c.faintForeground)
+            RequestCard(request: request, model: model, pinned: false, preview: true)
+        }
+        .onAppear { model.markOpened("x3") }
+        Text("request · resolved forms and links").opFont(.overline).foregroundStyle(c.faintForeground)
+        ForEach(Self.resolved, id: \.id) { ResolvedRequest(request: $0, model: model, preview: true) }
+        Text("subagent · task only, no card in the conversation").opFont(.overline).foregroundStyle(c.faintForeground)
+        SubagentCard(item: SessionWork.card(Self.taskOnly), children: [], task: Self.taskOnly, model: model, preview: true)
+        Text("agents pill · a task failed, eight seconds; tap to replay").opFont(.overline).foregroundStyle(c.faintForeground)
+        HStack {
+            Spacer()
+            AgentsPill(work: work(at: shownAt)) { _ in shownAt = .now }
+            Spacer()
+        }
+        Text("agents · sub-agents, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
+        AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, inline: true)
+            .frame(height: 420)
+            .opBorder(c.border, radius: OPRadius.md)
+        Text("agents · background tasks, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
+        AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, inline: true, tab: 1)
+            .frame(height: 300)
+            .opBorder(c.border, radius: OPRadius.md)
     }
 }
