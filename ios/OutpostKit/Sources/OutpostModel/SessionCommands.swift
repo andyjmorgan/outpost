@@ -1,0 +1,88 @@
+import Foundation
+import OutpostTransport
+
+/// Commands on one session. Each keeps its id until the machine answers, so resending after a dropped
+/// connection is the same command, never a second one.
+public struct SessionCommands: Sendable {
+    public let sessionId: String
+    let connection: @Sendable () async throws -> HostConnection
+
+    public init(sessionId: String, connection: @escaping @Sendable () async throws -> HostConnection) {
+        self.sessionId = sessionId
+        self.connection = connection
+    }
+
+    public enum Delivery: String, Sendable { case steer, queue }
+
+    /// A message: a new turn when idle, else steered or queued per `delivery`.
+    public func send(_ text: String, messageId: String = SessionCommands.mint("msg"), images: [String] = [],
+                     delivery: Delivery = .steer) async throws -> Int {
+        try await run("turn.send", [
+            "messageId": .string(messageId), "text": .string(text),
+            "images": .array(images.map(JSONValue.string)), "delivery": .string(delivery.rawValue),
+        ])
+    }
+
+    public func interrupt() async throws -> Int {
+        try await run("turn.interrupt", [:])
+    }
+
+    /// `answers` goes with `accept` whenever the request has questions, form elicitations included
+    /// (the web leaves them out for Codex forms).
+    public func answer(_ request: SessionRequest, decision: String, answers: [String: [String]]? = nil) async throws -> Int {
+        var args: [String: JSONValue] = ["requestId": .string(request.id), "decision": .string(decision)]
+        if decision == "accept", !request.questions.isEmpty, let answers {
+            args["answers"] = .object(answers.mapValues { .array($0.map(JSONValue.string)) })
+        }
+        return try await run("request.answer", args)
+    }
+
+    public func rename(_ title: String) async throws -> Int {
+        try await run("session.rename", ["title": .string(title)])
+    }
+
+    public func sendNow(_ messageId: String) async throws -> Int {
+        try await run("message.send_now", ["messageId": .string(messageId)])
+    }
+
+    public func remove(_ messageId: String) async throws -> Int {
+        try await run("message.remove", ["messageId": .string(messageId)])
+    }
+
+    /// Resends with the same id across a dropped channel, up to three times; a refusal from the machine is final.
+    func run(_ op: String, _ args: [String: JSONValue]) async throws -> Int {
+        let command = Command(id: UUID().uuidString.lowercased(), sessionId: sessionId, op: op, args: .object(args))
+        var lastError: Error = ChannelClosed(.known(.closed))
+        for _ in 0..<3 {
+            do {
+                let conn = try await connection()
+                return try await conn.call(HostMethods.command, command).seq
+            } catch let error as ChannelClosed {
+                lastError = error
+                if error.reason.isFinal { throw error }
+            } catch is CallTimedOut {
+                lastError = CallTimedOut(method: "command")
+            }
+        }
+        throw lastError
+    }
+
+    public static func mint(_ prefix: String) -> String {
+        "\(prefix)_\(UUID().uuidString.lowercased())"
+    }
+}
+
+/// What a question's answer is: picked labels then typed text when multi; else the typed text if any, or the pick.
+public enum QuestionAnswer {
+    public static func values(_ question: SessionQuestion, picked: [String], typed: String) -> [String] {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if question.multi { return picked + (text.isEmpty ? [] : [text]) }
+        if !text.isEmpty { return [text] }
+        return picked.first.map { [$0] } ?? []
+    }
+
+    /// Accept is enabled only when every question that needs an answer has one.
+    public static func complete(_ questions: [SessionQuestion], _ answers: [String: [String]]) -> Bool {
+        questions.allSatisfy { $0.optional == true || !(answers[$0.id] ?? []).isEmpty }
+    }
+}

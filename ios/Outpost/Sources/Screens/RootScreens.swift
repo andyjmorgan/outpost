@@ -303,20 +303,3 @@ struct PreferencesScreen: View {
     }
 }
 
-// MARK: - Session (slice 5)
-
-struct SessionScreen: View {
-    let app: AppModel
-    let hostId: String
-    let sessionId: String
-
-    var body: some View {
-        let row = app.activity.rows.first { $0.hostId == hostId && $0.session.id == sessionId }
-        PageScroll {
-            if let row { SessionRowView(row: row) }
-            OPCallout { Text("The session screen comes in slice 5.") }
-        }
-        .navigationTitle(row?.title ?? "Session")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}

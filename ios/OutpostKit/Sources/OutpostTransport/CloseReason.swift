@@ -96,4 +96,5 @@ public struct RpcError: Error, Equatable, Sendable {
 
 public struct CallTimedOut: Error, Equatable, Sendable {
     public let method: String
+    public init(method: String) { self.method = method }
 }
