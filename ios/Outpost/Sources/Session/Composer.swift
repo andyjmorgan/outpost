@@ -329,11 +329,6 @@ struct ComposerPanel: View {
                 SettingsRows(model: model, session: s)
             }
         }
-            if model.session?.agent == nil, let s = model.session {
-                Text(PermissionMode.of(s).hint).opFont(.caption).foregroundStyle(c.faintForeground)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)
@@ -390,6 +385,8 @@ private struct SettingsRows: View {
                     }
                 }
             }
+            Text(mode.hint).opFont(.caption).foregroundStyle(c.faintForeground).lineLimit(1)
+                .padding(.leading, 28).padding(.top, -6)
         }
     }
 
