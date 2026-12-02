@@ -46,6 +46,7 @@ final class NewSessionModel {
     private(set) var info: HostHelloParams?
     private(set) var linkError: String?
     private(set) var connected = false
+    @ObservationIgnored private var watch: Task<Void, Never>?
     private(set) var recents: [String] = []
 
     private(set) var preferencesLoaded = false
@@ -131,6 +132,17 @@ final class NewSessionModel {
                 folder = last.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? result.host?.home ?? "/"
             }
             connected = true
+            watch?.cancel()
+            watch = Task { [weak self] in
+                let reason = await conn.waitForClose()
+                guard let self, !Task.isCancelled, hostId == self.hostId else { return }
+                self.connected = false
+                self.linkError = reason.message
+                guard !reason.isFinal else { return }
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, hostId == self.hostId else { return }
+                await self.connect()
+            }
         } catch {
             guard hostId == self.hostId else { return }
             linkError = SessionScreenModel.describe(error)
@@ -146,6 +158,7 @@ final class NewSessionModel {
     }
 
     private func machineChanged() {
+        watch?.cancel()
         info = nil
         connected = false
         folder = ""
