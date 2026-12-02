@@ -3,6 +3,7 @@
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
 import { Diagram } from './Diagram'
+import { CodeBlock } from './CodeBlock'
 import { parseDiff } from './diff'
 import { Children, createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
@@ -161,7 +162,7 @@ const Drawing = memo(function Drawing({ source }: { source: string }) {
       <button type="button" onClick={() => setBig(true)} aria-label="Open the drawing" className="block w-full cursor-zoom-in rounded-md border border-border bg-card p-3">
         <img src={url} alt="A drawing in the reply" decoding="sync" className="mx-auto max-h-96 max-w-full" />
       </button>
-      {showSource && <pre>{source}</pre>}
+      {showSource && <CodeBlock language="svg" source={source} />}
       <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
         {showSource ? 'Hide source' : 'Source'}
       </button>
@@ -179,22 +180,24 @@ const Drawing = memo(function Drawing({ source }: { source: string }) {
 // drawing is then kept as it is, not thrown away and made again each time the page re-renders.
 const OpenFrom = createContext(Infinity)
 
-function Fenced({ children, node, ...rest }: { children?: ReactNode; node?: { position?: { end: { offset?: number } } } }) {
+function Fenced({ children, node }: { children?: ReactNode; node?: { position?: { end: { offset?: number } } } }) {
   const unfinished = (node?.position?.end.offset ?? 0) >= useContext(OpenFrom)
   const code = Children.toArray(children)[0] as { props?: { className?: string; children?: unknown } } | undefined
-  const lang = code?.props?.className ?? ''
-  const source = String(code?.props?.children ?? '')
-  if (unfinished && (lang.includes('language-mermaid') || lang.includes('language-svg')))
+  const language = code?.props?.className?.replace(/^language-/, '') ?? ''
+  // Markdown adds one newline for the HTML block. Keep all whitespace in the snippet itself.
+  const source = String(code?.props?.children ?? '').replace(/\n$/, '')
+  const kind = language.toLowerCase()
+  if (unfinished && (kind === 'mermaid' || kind === 'svg'))
     return (
       <div data-shape-part="drawing-pending" className="my-2 flex items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
         <LoaderCircle className="size-3.5 animate-spin" /> Drawing…
       </div>
     )
   // A fenced block marked as mermaid is drawn as the diagram it describes.
-  if (lang.includes('language-mermaid')) return <Diagram source={source} />
+  if (kind === 'mermaid') return <Diagram source={source} />
   // An SVG written straight into the reply is drawn too, as a picture.
-  if (lang.includes('language-svg') && /<svg[\s>][\s\S]*<\/svg>/i.test(source)) return <Drawing source={source} />
-  return <pre {...rest}>{children}</pre>
+  if (kind === 'svg' && /<svg[\s>][\s\S]*<\/svg>/i.test(source)) return <Drawing source={source} />
+  return <CodeBlock language={language} source={source} unfinished={unfinished} />
 }
 
 // A Markdown link can itself contain code. Only linkify code outside an existing link.

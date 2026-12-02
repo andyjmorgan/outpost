@@ -6,6 +6,7 @@
 import { memo, useEffect, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { usePalette, useTheme } from '../theme'
+import { CodeBlock } from './CodeBlock'
 
 type Result = { status: 'ready'; svg: string } | { status: 'error'; message: string }
 
@@ -172,7 +173,7 @@ export const Diagram = memo(function Diagram({ source }: { source: string }) {
         <button type="button" onClick={() => setBig(true)} aria-label="Open the diagram" className="block w-full cursor-zoom-in overflow-x-auto rounded-md border border-border bg-card p-3 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: state.svg }} />
       )}
       {state.status === 'loading' && <div className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">Drawing the diagram…</div>}
-      {(showSource || state.status === 'error') && <pre>{text}</pre>}
+      {(showSource || state.status === 'error') && <CodeBlock language="mermaid" source={source} />}
       {state.status === 'error' && (
         <p className="mt-1 text-xs text-danger" role="alert">
           The diagram did not draw: {state.message}
