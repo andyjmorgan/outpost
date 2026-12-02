@@ -242,12 +242,14 @@ private struct SessionContent: View {
                 if let branch = model.session?.git?.branch {
                     HStack(spacing: 4) {
                         OPIcon.gitBranch.view(size: 12)
-                        Text(branch).opFont(.monoSmall).lineLimit(1)
+                        Text(branch).opFont(.monoMicro).lineLimit(1)
                     }
-                    .foregroundStyle(c.info)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(c.info.opacity(0.15), in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                    .foregroundStyle(c.mutedForeground)
+                    .padding(.horizontal, 4).frame(height: 18)
+                    .opBorder(c.border, radius: 4)
+                    .accessibilityLabel("Branch \(branch)")
                 }
+                changesChip
                 Spacer(minLength: 0)
                 connectionPill
             }
@@ -268,10 +270,37 @@ private struct SessionContent: View {
             HStack(spacing: 6) {
                 if case .ready = model.connection {} else { connectionDot }
                 Text(place).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+                changesChip
             }
         }
-        .frame(maxWidth: 240)
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: 260)
+    }
+
+    /// Uncommitted changes in the session's folder; opens Changes.
+    @ViewBuilder private var changesChip: some View {
+        if let git = panes?.git, git.isRepo, !git.files.isEmpty {
+            let count = git.files.count
+            Button { pane = .changes } label: {
+                HStack(spacing: 4) {
+                    OPIcon.filePen.view(size: 10).foregroundStyle(c.mutedForeground)
+                    Text("\(count)").foregroundStyle(c.mutedForeground)
+                    if git.additions > 0 || git.deletions > 0 {
+                        Text("+\(git.additions)").foregroundStyle(c.success)
+                        Text("\u{2212}\(git.deletions)").foregroundStyle(c.danger)
+                    }
+                }
+                .opFont(.monoMicro)
+                .lineLimit(1)
+                .padding(.horizontal, 4).frame(height: 18)
+                .opBorder(c.border, radius: 4)
+                .contentShape(Rectangle().inset(by: -12))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .hoverEffect(.highlight)
+            .accessibilityLabel("\(count) changed \(count == 1 ? "file" : "files"), \(git.additions) additions, \(git.deletions) deletions")
+            .accessibilityHint("Shows changes")
+        }
     }
 
     @ViewBuilder private var connectionDot: some View {
