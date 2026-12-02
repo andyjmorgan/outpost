@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { GitBranch } from 'lucide-react'
+import { GitHubIcon } from '../components/GitHubIcon'
 import { FormSection } from '../components/FormField'
 import { Row } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
 import { connectGitHub, disconnectGitHub, githubStatus, type GitHubStatus } from '../outpost/github'
 
-// GitHub, on Preferences: connect the account to this server's GitHub OAuth app so a session
+// Integrations, on Preferences. GitHub: connect the account to this server's GitHub OAuth app so a session
 // can start from a repository and branch. The server keeps the sign-in; machines ask it for
 // the token when they clone.
 
@@ -61,14 +61,14 @@ export function GitHubConnect() {
   }
 
   return (
-    <FormSection title="GitHub">
+    <FormSection title="Integrations">
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
         <Row
-          label={status.connected ? `Connected as ${status.login}` : 'Start sessions from GitHub'}
+          label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>}
           hint={
             status.connected
-              ? 'New session can start from a repository and branch. The machine clones it into ~/outpost/repos.'
-              : 'Pick a repository and branch in New session. Outpost keeps the sign-in; your machines ask it when they clone.'
+              ? `Connected as ${status.login}. New session can start from a repository and branch; the machine clones it into ~/outpost/repos.`
+              : 'Start sessions from a repository and branch. Outpost keeps the sign-in; your machines ask it when they clone.'
           }
         >
           {status.connected ? (
@@ -77,7 +77,7 @@ export function GitHubConnect() {
             </Button>
           ) : (
             <Button variant="primary" size="sm" disabled={busy} onClick={() => void connect()}>
-              <GitBranch /> Connect
+              <GitHubIcon /> Connect
             </Button>
           )}
         </Row>

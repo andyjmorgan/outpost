@@ -173,7 +173,7 @@ func (s *Service) ensureClone(ctx context.Context, repo, dir, key string, auth [
 		case strings.Contains(msg, "not found") || strings.Contains(msg, "Repository not found"):
 			return fmt.Errorf("GitHub did not find %s, or the connected account cannot read it", repo)
 		case strings.Contains(msg, "denied") || strings.Contains(msg, "Authentication failed"):
-			return errors.New("GitHub refused the sign-in. Connect GitHub again in Preferences")
+			return errors.New("GitHub refused the sign-in. Connect GitHub again under Preferences → Integrations")
 		default:
 			return fmt.Errorf("Git could not clone %s. Check the machine's connection", repo)
 		}

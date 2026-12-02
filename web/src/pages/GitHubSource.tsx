@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Lock } from "lucide-react";
 import { Pick, Row } from "../components/SettingsList";
+import { GitHubIcon } from "../components/GitHubIcon";
 import { githubBranches, githubRepos, type GitHubRepo } from "../outpost/github";
 
 // A GitHub repository and branch to start a session from, for the New session dialog. The
@@ -72,7 +73,7 @@ export function GitHubSource({
 
   return (
     <>
-      <Row label="Repository">
+      <Row label={<><GitHubIcon className="size-3.5 text-foreground" />Repository</>}>
         <button
           type="button"
           aria-label="Repository"

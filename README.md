@@ -20,7 +20,7 @@ Start a change in its own Git worktree, close the tab and come back when the age
 
 ## Start a session from GitHub
 
-Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → GitHub**. Then in **New session**, set **Work in** to **A GitHub repository**, pick the repository and branch, and name the new branch. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.
+Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → Integrations**. Then in **New session**, set **Work in** to **A GitHub repository**, pick the repository and branch, and name the new branch. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.
 
 Unlike session content, the GitHub sign-in is held by the Outpost server. The server lists your repositories and branches with it. A machine asks the server for the token over its control socket only when it clones or fetches. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and revokes the grant on GitHub.
 

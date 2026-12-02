@@ -32,7 +32,7 @@ async function json<T>(res: Response): Promise<T> {
 
 export const githubStatus = () => api('/api/v1/github', { cache: 'no-store' }).then((r) => json<GitHubStatus>(r))
 
-/** Starts a connection: goes to GitHub, which comes back to Preferences. */
+/** Starts a connection: goes to GitHub, which comes back to Preferences → Integrations. */
 export async function connectGitHub(): Promise<void> {
   const { url } = await api('/api/v1/github/authorize', { method: 'POST' }).then((r) => json<{ url: string }>(r))
   window.location.assign(url)

@@ -367,7 +367,7 @@ func (s *Server) githubAccount(w http.ResponseWriter, r *http.Request) (*GitHubA
 
 func (s *Server) githubFailed(w http.ResponseWriter, err error) {
 	if errors.Is(err, errGitHubUnauthorized) {
-		http.Error(w, "GitHub refused the saved sign-in. Connect GitHub again in Preferences.", http.StatusConflict)
+		http.Error(w, "GitHub refused the saved sign-in. Connect GitHub again under Preferences → Integrations.", http.StatusConflict)
 		return
 	}
 	s.logf("github: %v", err)
@@ -506,7 +506,7 @@ func (s *Server) githubToken(h *hostConn, msg *wire.Message) {
 	case err != nil:
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not read the GitHub connection")))
 	case a == nil:
-		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not connected. Connect it in Preferences.")))
+		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not connected. Connect it under Preferences → Integrations.")))
 	default:
 		res, _ := wire.NewResult(msg.ID, wire.GithubTokenResult{Token: a.Token, Login: a.Login})
 		h.reply(res)

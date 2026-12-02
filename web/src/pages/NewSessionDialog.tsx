@@ -728,9 +728,9 @@ export function NewSessionDialog({
                 {fromGitHub && !gh?.connected && (
                   <div className="px-4 py-2">
                     <Callout tone="info">
-                      Connect GitHub in{" "}
+                      Connect GitHub under{" "}
                       <a className="underline" href="/preferences" onClick={(e) => { e.preventDefault(); onClose(); navigate("/preferences"); }}>
-                        Preferences
+                        Preferences → Integrations
                       </a>{" "}
                       to start from a repository.
                     </Callout>
