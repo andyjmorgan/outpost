@@ -33,6 +33,21 @@ public struct RelayStatusError: Error, Equatable, Sendable {
 }
 
 /// Typed relay REST calls. Adds the bearer; never retries.
+/// Field names and value types only, never a value.
+public struct ReportedShape: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let `where`: String
+    public let shape: JSONValue
+    public let count: Int?
+
+    public init(id: String, where: String, shape: JSONValue, count: Int? = nil) {
+        self.id = id
+        self.where = `where`
+        self.shape = shape
+        self.count = count
+    }
+}
+
 public actor RelayAPI {
     public let server: URL
     private let accessToken: @Sendable () async throws -> String
@@ -74,6 +89,12 @@ public actor RelayAPI {
     public func savePreferences(_ patch: [String: JSONValue]) async throws -> [String: JSONValue] {
         let data = try await request("PUT", "api/v1/preferences", body: try JSONEncoder().encode(patch))
         return try JSONDecoder().decode([String: JSONValue].self, from: data)
+    }
+
+    /// The outlines of messages a machine could not show that this account has reported.
+    public func reportedShapes() async throws -> [ReportedShape] {
+        struct List: Decodable { let shapes: [ReportedShape]? }
+        return try JSONDecoder().decode(List.self, from: try await request("GET", "api/v1/shapes")).shapes ?? []
     }
 
     /// Removes a machine from the account and drops its socket. The machine must be enrolled again to come back.
