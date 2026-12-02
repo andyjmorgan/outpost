@@ -603,6 +603,15 @@ func cmdUpdate(args []string) error {
 		return nil
 	}
 	if !newer {
+		// This binary may be newer than the service still running: an update installed it and
+		// is holding the restart back until nothing needs you.
+		if st, err := update.LoadState(dir); err == nil && st.Current != "" && update.Newer(st.Current, version) && !*check {
+			fmt.Printf("Up to date, but the service still runs %s.\n", st.Current)
+			if err := restartAllowed(dir, *noRestart, *force); err != nil {
+				return err
+			}
+			return restartService(*noRestart, "this binary")
+		}
 		fmt.Println("Up to date.")
 		return nil
 	}
@@ -619,6 +628,10 @@ func cmdUpdate(args []string) error {
 		return err
 	}
 	fmt.Printf("Installed %s at %s (the previous binary is kept at %s).\n", rel.Version, bin, update.PrevPath(bin))
+	// Something may have started waiting on you during the download.
+	if err := restartAllowed(dir, *noRestart, *force); err != nil {
+		return fmt.Errorf("%w. The running service restarts into %s by itself, at a check once nothing needs you", err, rel.Version)
+	}
 	return restartService(*noRestart, "the new binary")
 }
 
