@@ -321,11 +321,12 @@ struct OPFormSection<Content: View>: View {
 
 /// A sheet's close control: a muted x, never a word.
 struct OPCloseButton: View {
+    var action: (@MainActor () -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
 
     var body: some View {
-        Button { dismiss() } label: { OPIcon.x.view(size: 14).foregroundStyle(c.mutedForeground) }
+        Button { if let action { action() } else { dismiss() } } label: { OPIcon.x.view(size: 14).foregroundStyle(c.mutedForeground) }
             .accessibilityLabel("Close")
             .keyboardShortcut(.cancelAction)
     }

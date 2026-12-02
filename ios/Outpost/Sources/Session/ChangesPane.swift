@@ -5,39 +5,49 @@ import SwiftUI
 struct ChangesSheet: View {
     let panes: SessionPanes
     let cwd: String
-    @Environment(\.dismiss) private var dismiss
+    var inline = false
     @Environment(\.op) private var c
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let git = panes.git {
-                    ScrollView {
-                        ChangesList(changes: git, stamp: panes.gitStamp, diff: { await panes.diff(cwd: cwd, path: $0) },
-                                    read: git.root.map { root in { await panes.read(PathText.join(root, $0)) } })
+        if inline {
+            list
+        } else {
+            NavigationStack {
+                list
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .principal) {
+                            HStack(spacing: 8) {
+                                Text("Changes").opFont(.bodyStrong).foregroundStyle(c.foreground)
+                                if let git = panes.git {
+                                    ChangeSize(files: git.files.count, additions: git.additions, deletions: git.deletions)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            OPCloseButton()
+                        }
                     }
-                    .refreshable { panes.refreshGit(cwd: cwd, after: .zero) }
-                } else {
-                    Text("Reading…").opFont(.body).foregroundStyle(c.mutedForeground)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
             }
-            .background(c.background)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 8) {
-                        Text("Changes").opFont(.bodyStrong).foregroundStyle(c.foreground)
-                        if let git = panes.git { ChangeSize(files: git.files.count, additions: git.additions, deletions: git.deletions) }
-                    }
-                    .accessibilityElement(children: .combine)
+            .onAppear { panes.refreshGit(cwd: cwd, after: .zero) }
+        }
+    }
+
+    private var list: some View {
+        Group {
+            if let git = panes.git {
+                ScrollView {
+                    ChangesList(changes: git, stamp: panes.gitStamp, diff: { await panes.diff(cwd: cwd, path: $0) },
+                                read: git.root.map { root in { await panes.read(PathText.join(root, $0)) } })
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    OPCloseButton()
-                }
+                .refreshable { panes.refreshGit(cwd: cwd, after: .zero) }
+            } else {
+                Text("Reading…").opFont(.body).foregroundStyle(c.mutedForeground)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onAppear { panes.refreshGit(cwd: cwd, after: .zero) }
+        .background(c.background)
     }
 }
 

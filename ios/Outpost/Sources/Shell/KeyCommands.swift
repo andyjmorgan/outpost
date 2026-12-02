@@ -26,6 +26,8 @@ struct SessionKeys {
     var changes: (@MainActor () -> Void)?
     var files: (@MainActor () -> Void)?
     var agents: (@MainActor () -> Void)?
+    var inspector: (@MainActor () -> Void)?
+    var inspectorOpen = false
 }
 
 extension FocusedValues {
@@ -59,6 +61,8 @@ struct OutpostCommands: Commands {
                 item("Changes", session?.changes).keyboardShortcut("2", modifiers: [.command, .option])
                 item("Files", session?.files).keyboardShortcut("3", modifiers: [.command, .option])
                 item("Agents", session?.agents).keyboardShortcut("4", modifiers: [.command, .option])
+                item(session?.inspectorOpen == true ? "Hide Inspector" : "Show Inspector", session?.inspector)
+                    .keyboardShortcut("i", modifiers: [.command, .control])
             }
             Section {
                 item("Back", shell?.back).keyboardShortcut("[", modifiers: .command)
