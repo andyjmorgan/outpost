@@ -206,7 +206,7 @@ struct AccountMenu: View {
                 appearance = scheme == .dark ? "light" : "dark"
             }
             if !app.dev, let auth {
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { auth.signOut() }
+                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { Task { await auth.signOut() } }
             }
         } label: {
             Text(app.dev ? "LS" : Self.initials(auth?.name))

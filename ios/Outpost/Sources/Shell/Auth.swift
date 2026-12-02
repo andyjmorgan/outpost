@@ -110,7 +110,12 @@ final class Auth {
 
     // MARK: Sign-in
 
-    func signIn() async {
+    enum Provider: String, CaseIterable, Identifiable {
+        case google, github, microsoft, apple
+        var id: String { rawValue }
+    }
+
+    func signIn(with provider: Provider) async {
         guard let config, let authorize = config.authorizationEndpoint, let clientId = config.clientId,
               var url = URLComponents(string: authorize) else { return }
         signingIn = true
@@ -129,6 +134,7 @@ final class Auth {
             .init(name: "code_challenge", value: challenge),
             .init(name: "code_challenge_method", value: "S256"),
             .init(name: "response_mode", value: "query"),
+            .init(name: "kc_idp_hint", value: provider.rawValue),
         ]
         guard let authorizeURL = url.url else { return }
         do {
@@ -151,13 +157,21 @@ final class Auth {
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
         } catch {
-            signInError = "Sign-in didn't finish. Try again."
+            signInError = "Sign-in did not complete. Try again."
         }
     }
 
-    func signOut() {
+    func signOut() async {
+        let idToken = tokens?.id
         save(nil)
         state = .signedOut
+        guard let endpoint = config?.endSessionEndpoint, var url = URLComponents(string: endpoint) else { return }
+        url.queryItems = [
+            .init(name: "client_id", value: config?.clientId),
+            .init(name: "post_logout_redirect_uri", value: "\(Self.scheme):/"),
+        ] + (idToken.map { [.init(name: "id_token_hint", value: $0)] } ?? [])
+        guard let logoutURL = url.url else { return }
+        _ = try? await presenter.authenticate(logoutURL, scheme: Self.scheme)
     }
 
     // MARK: Plumbing

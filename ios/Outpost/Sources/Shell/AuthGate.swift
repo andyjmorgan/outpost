@@ -32,7 +32,7 @@ struct AuthGate: View {
     }
 }
 
-/// One button: the provider's own page in the system browser sheet does the rest.
+/// The web's sign-in: one button per identity provider, each going straight to that provider.
 struct LoginScreen: View {
     let auth: Auth
     @Environment(\.op) private var c
@@ -40,28 +40,57 @@ struct LoginScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image("BrandMark").resizable().scaledToFit().frame(width: 64, height: 64)
-            Text("Welcome back").opFont(.title2).foregroundStyle(c.foreground).padding(.top, 24)
-            Text("Sign in to reach your machines").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
-            Button {
-                Task { await auth.signIn() }
-            } label: {
-                HStack(spacing: 6) {
-                    if auth.signingIn { ProgressView().controlSize(.mini).tint(c.accent) }
-                    Text("Sign in")
+            VStack(spacing: 0) {
+                Image("BrandMark").resizable().scaledToFit().frame(width: 64, height: 64)
+                Text("Welcome back").opFont(.title2).foregroundStyle(c.foreground).padding(.top, 24)
+                Text("Sign in to reach your machines").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
+                HStack(spacing: 16) {
+                    ForEach(Auth.Provider.allCases) { provider in
+                        Button { Task { await auth.signIn(with: provider) } } label: {
+                            provider.glyph.foregroundStyle(c.foreground)
+                                .frame(width: 48, height: 48)
+                                .contentShape(Rectangle())
+                                .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Sign in with \(provider.name)")
+                    }
                 }
-                .frame(minWidth: 120)
-            }
-            .opStyle(.accentOutline, size: .regular)
-            .disabled(auth.signingIn)
-            .padding(.top, 28)
-            if let error = auth.signInError {
-                Text(error).opFont(.caption).foregroundStyle(c.danger).padding(.top, 10)
+                .padding(.top, 24)
+                .disabled(auth.signingIn)
+                .opacity(auth.signingIn ? 0.5 : 1)
+                if let error = auth.signInError {
+                    Text(error).opFont(.caption).foregroundStyle(c.danger).multilineTextAlignment(.center).padding(.top, 12)
+                }
             }
             Spacer()
+            Text("Built with questionable decisions and caffeine").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 16)
         }
-        .padding(.horizontal, 32)
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(c.background)
+    }
+}
+
+private extension Auth.Provider {
+    var name: String {
+        switch self {
+        case .google: "Google"
+        case .github: "GitHub"
+        case .microsoft: "Microsoft"
+        case .apple: "Apple"
+        }
+    }
+
+    var glyph: some View {
+        let asset = switch self {
+        case .google: "ProviderGoogle"
+        case .github: "ProviderGitHub"
+        case .microsoft: "ProviderMicrosoft"
+        case .apple: "ProviderApple"
+        }
+        return Image(asset).resizable().scaledToFit().frame(width: 24, height: 24)
     }
 }
