@@ -57,7 +57,7 @@ final class MCPAccess {
             hosts: { try await manager.fetchHosts() },
             apply: { hostId, want in
                 try await queue.run(hostId) {
-                    try await Self.apply(want, on: try await manager.connect(hostId))
+                    try await Self.within(.seconds(20)) { try await Self.apply(want, on: try await manager.connect(hostId)) }
                 }
             }))
     }
@@ -128,6 +128,19 @@ final class MCPAccess {
         if let status = error as? RelayStatusError, !status.body.isEmpty { return status.body }
         if error is CallTimedOut { return "Timed out" }
         return error.localizedDescription
+    }
+
+    /// A machine that never answers must not hold its row on Checking, nor the queue behind it.
+    nonisolated static func within<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await work() }
+            group.addTask {
+                try await Task.sleep(for: limit)
+                throw CallTimedOut(method: "mcp")
+            }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
     }
 
     /// Off is always sent, so it is ordered after another device's change under way. Turning on always goes to

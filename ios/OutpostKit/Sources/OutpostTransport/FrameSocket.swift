@@ -31,7 +31,9 @@ final class URLSessionFrameSocket: FrameSocket, @unchecked Sendable {
     }()
 
     init(url: URL) {
-        task = Self.session.webSocketTask(with: url)
+        var request = URLRequest(url: url)
+        request.setValue("ios", forHTTPHeaderField: "X-Outpost-Client")
+        task = Self.session.webSocketTask(with: request)
         task.maximumMessageSize = 1_048_576
         task.resume()
     }
