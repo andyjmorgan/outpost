@@ -1088,6 +1088,12 @@ export interface ToolVersion {
 export interface McpSetting {
     enabled: boolean;
     /**
+     * With steer: the MCP key also holds the terminal scope, so it may start sessions in
+     * full-access mode and move sessions into it. A machine that predates it ignores it and
+     * grants view and steer only.
+     */
+    fullAccess?: boolean;
+    /**
      * Assigned by the server on each change; a machine refuses one older than the last it took.
      */
     revision?: number;
@@ -1137,6 +1143,10 @@ export interface McpState {
      */
     configured: boolean;
     enabled:    boolean;
+    /**
+     * The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+     */
+    fullAccess?: boolean;
     /**
      * The last setting revision the machine took.
      */

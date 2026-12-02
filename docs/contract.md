@@ -712,7 +712,8 @@ Preferences {
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
   mcp: boolean                                                   // default: false; the Outpost MCP setting, docs/mcp.md
   mcpSteer: boolean                                              // default: false
-  mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
+  mcpFullAccess: boolean                                         // default: false; needs mcp and mcpSteer (422 without), cleared when either goes off
+  mcpRevision?: number                                           // set by the server on each change to mcp, mcpSteer or mcpFullAccess
 }
 ```
 

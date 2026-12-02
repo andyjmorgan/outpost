@@ -5,9 +5,39 @@
 `agent_create`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
 
 Access is one setting on the account, under **Preferences → Outpost MCP**: **Allow MCP** (off by default)
-and **Allow steering** (off means read-only). It covers all the account's machines, including ones
-enrolled later. Nothing asks for approval: with MCP off every tool answers with a plain error saying
-so, and with steering off each acting tool answers that MCP is read-only.
+and **Allow steering** (off means read-only), and under **Danger zone** a third, **Allow full access**
+(off by default; it needs steering, and turning steering or MCP off turns it off). It covers all the
+account's machines, including ones enrolled later. Nothing asks for approval: with MCP off every tool
+answers with a plain error saying so, and with steering off each acting tool answers that MCP is
+read-only.
+
+| Level | Key scopes | The MCP client can |
+|---|---|---|
+| Allow MCP | `view` | List and read sessions (summaries), list folders and machines. |
+| + Allow steering | `view`, `steer` | Also read sessions in full, start sessions in `ask`, `accept-edits` or `auto`, send, answer, stop and complete them, and create, wake and schedule named agents. |
+| + Allow full access | `view`, `steer`, `terminal` | Also start sessions in `full-access`, which run commands and edit files without asking. |
+
+### Full access
+
+A session in full access runs any command the agent decides on, so a key that may start one has as
+much as a shell on the machine: anyone holding the account's MCP key, not only the MCP service's
+tools, can have a session run what they like. That is why it is a separate, opt-in grant, shown as a
+danger zone and confirmed when turned on.
+
+The machine checks it as the `terminal` scope: `session.start`, `session.configure` into full
+access, `session.fork` of a full-access session and a worktree's setup for one all need it. The MCP
+key gets `terminal` only with this setting on. It still reaches nothing else that `terminal` covers
+for a browser: on top of its scopes the host holds a delegated key to `GrantMethods`, so it cannot
+open a terminal, spawn a process or run a raw CLI (`terminal.open`, `process.*`, `claude.spawn`,
+`codex.attach`), and it still has no `files` or `admin`. The MCP service exposes no terminal tools,
+and of its tools only `session_start` can ask for full access; there is no tool that changes a
+session's mode.
+
+With the setting off, `session_start` with `permissions: "full-access"` answers that full access is
+not allowed and where to turn it on. With it on in Preferences but not yet on a machine (offline when
+it changed, or an Outpost from before it), the machine refuses and the tool says so; Preferences
+shows each machine that has not taken it. A machine from before the setting ignores the extra field
+in `mcp.set` and keeps granting `view` and `steer` only.
 
 `folders_list` is where sessions have worked on each machine, newest first. The MCP key cannot browse
 a machine's files, so this is how a client finds a folder; any full path can still be given.
@@ -38,7 +68,7 @@ Steering answer one or send a message.
 | `agent_wake { machine, session, at?, cancel? }` | Set the next wake for a named agent at an RFC3339 timestamp, or pass `cancel: true` to remove it. Returns the accepted time. |
 | `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and any temporary wake. |
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
-| `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. With `branch` the machine makes the session a worktree of its own on a new branch. |
+| `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. `full-access` needs **Allow full access**. With `branch` the machine makes the session a worktree of its own on a new branch. |
 
 A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://outpost-mcp.andrewmorgan.ai/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in, which gives it the account's one MCP key.
 
@@ -84,8 +114,8 @@ the same way on every machine:
   key, and the relay and control plane never supply one, so neither can get a key of its own
   trusted. A server that lied about the stored setting could at most have a browser turn the
   account's own MCP key on or off; the setting and each machine's state show on Preferences.
-- **Narrow.** The key may carry `view`, and `steer` with steering on, never `files`, `terminal` or
-  `admin`, and on top of its scopes the host checks each method against `GrantMethods`, including
+- **Narrow.** The key may carry `view`, `steer` with steering on, and `terminal` with full access
+  on (see Full access), never `files` or `admin`, and on top of its scopes the host checks each method against `GrantMethods`, including
   `agents.create` for steer access: no files, git, processes or metrics, and not a session's full
   history, which holds the login links a CLI opened and what its commands printed. The key cannot
   call `grants.list` or `mcp.set`, so it cannot widen itself.
@@ -123,8 +153,8 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 
 | Call | Does |
 |---|---|
-| `mcp.set { enabled, steer, revision }` | Turn the owner's MCP key on (fetching it from the machine's MCP service), re-scope it, or forget it. Answers the machine's state. |
-| `grants.list` | The delegated keys, and `mcp { enabled, steer, revision, clientId, configured }`. |
+| `mcp.set { enabled, steer, fullAccess?, revision }` | Turn the owner's MCP key on (fetching it from the machine's MCP service), re-scope it, or forget it. `fullAccess` with `steer` adds `terminal`. Answers the machine's state. |
+| `grants.list` | The delegated keys, and `mcp { enabled, steer, fullAccess, revision, clientId, configured }`. A machine from before full access leaves `fullAccess` out. |
 
 ## Configuration
 

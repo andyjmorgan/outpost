@@ -127,7 +127,7 @@ const (
 	MethodHostInfo = "host.info"
 	// MethodGrantsList: The delegated keys the machine honours (only the Outpost MCP key) and the MCP setting. Only an owner's browser with admin, never a delegated key.
 	MethodGrantsList = "grants.list"
-	// MethodMcpSet: Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
+	// MethodMcpSet: Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
 	MethodMcpSet = "mcp.set"
 	// MethodSessionsWatch: Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
 	MethodSessionsWatch = "sessions.watch"
