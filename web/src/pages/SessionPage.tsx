@@ -20,7 +20,7 @@ import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
 import { AgentNavigation, taskCard, type AgentSelection } from '../session/SubagentCard'
 import { SubagentCanvas } from '../session/SubagentCanvas'
-import { sessionWork } from '../session/sessionWork'
+import { useSessionWork } from '../session/sessionWork'
 import { ChangesList, ChangesPanel } from '../session/ChangesPanel'
 import { SidePane, useSidePane, type PaneTab } from '../session/SidePane'
 import { useWireCapture, WireDebug } from '../session/WireDebug'
@@ -127,6 +127,11 @@ function SessionPage() {
   const [gitNonce, setGitNonce] = useState(0)
   // Read again whenever the session moves: a turn ending, a step finishing.
   const git = useGit(session?.preparation ? undefined : conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}:${gitNonce}`)
+  const workspace = {
+    machine: machine?.hostname || hostId,
+    branch: git ? git.branch : session?.git?.branch,
+    repository: git?.isRepo === false ? undefined : git?.mainWorktree || session?.git?.repo || git?.root,
+  }
   const [sheet, setSheet] = useState(false)
   // On a desktop the details, changes, files and agents sit in a pane of their own, as long as
   // it fits beside the conversation; otherwise they open as sheets, as on a phone.
@@ -386,7 +391,7 @@ function SessionPage() {
   const ctxWindow = session?.contextUsage?.window
   const usage = useMemo(() => lastContext(sessionId, ctxUsed !== undefined && ctxWindow !== undefined ? { used: ctxUsed, window: ctxWindow } : null), [sessionId, ctxUsed, ctxWindow])
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
-  const work = useMemo(() => sessionWork(items, session?.backgroundTasks ?? []), [items, session?.backgroundTasks])
+  const work = useSessionWork(items, session?.backgroundTasks ?? undefined)
   const setup = useLingeringSetup(session?.preparation)
 
   // Until the worktree exists there is nothing to message, browse or diff: the setup card holds the canvas.
@@ -460,10 +465,10 @@ function SessionPage() {
               <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
                 <span className="min-w-0 truncate">{(session.agent ? [session.agent.job, machine?.hostname] : [machine?.hostname, tilde(session.cwd, home)]).filter(Boolean).join(' · ')}</span>
                 {/* Where the work is, and how much of it is uncommitted. */}
-                {(git?.branch || session.git?.branch) && (
+                {workspace.branch && (
                   <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
                     {git?.worktree ? <FolderGit2 className="size-3 shrink-0" /> : <GitBranch className="size-3 shrink-0" />}
-                    <span className="truncate">{git?.branch || session.git?.branch}</span>
+                    <span className="truncate">{workspace.branch}</span>
                   </span>
                 )}
                 {git?.isRepo && git.files.length > 0 && (
@@ -717,15 +722,15 @@ function SessionPage() {
           pane={side}
           active={wide}
           onFits={setPaneFits}
-          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
-          badges={{ changes: git?.files.length || undefined, agents: (work.working + work.tasks.length) || work.agentCount || undefined }}
+          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
+          badges={{ changes: git?.files.length || undefined, agents: work.working || work.agentCount || undefined, jobs: work.tasks.length || undefined }}
           render={(tab, shown) =>
-            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
+            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
-            : desktop && child ? child : <Agents inline work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
+            : tab === 'agents' && desktop && child ? child : <Agents panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
           }
         />
       )}
@@ -739,7 +744,7 @@ function SessionPage() {
       {/* A commit a git step made opens over either layout. */}
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
-      {!desktop && sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
+      {!desktop && sheet && session && <SessionSheet conn={conn} session={session} workspace={workspace} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>
