@@ -868,7 +868,7 @@ for (const engine of engines) {
     const debugSession = page.url()
     await quiet(true)
     await page.goto(base + '/activity')
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
     await pick('work')
     await page.getByLabel('First prompt').fill('Review the agent cards')
