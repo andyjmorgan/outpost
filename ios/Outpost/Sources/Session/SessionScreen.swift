@@ -36,6 +36,7 @@ private struct SessionContent: View {
     @Bindable var model: SessionScreenModel
     @State private var open: Set<String> = []
     @State private var pinnedToBottom = true
+    @State private var sent = 0
     @State private var showsJump = false
     @State private var renaming = false
     @State private var newTitle = ""
@@ -125,6 +126,9 @@ private struct SessionContent: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.session?.preparation == nil)
+        .onChange(of: model.session?.status) { _, status in
+            if status == "failed" { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+        }
         .onChange(of: model.session?.preparation == nil) { was, cleared in
             if cleared, !was { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         }
@@ -141,7 +145,7 @@ private struct SessionContent: View {
                         .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .offset(y: 6)))
                 }
-                ComposerBar(model: model, focused: $composerFocused) { pinnedToBottom = true }
+                ComposerBar(model: model, focused: $composerFocused) { pinnedToBottom = true; sent += 1 }
             }
             .animation(OPMotion.pinnedIn, value: model.pinnedRequest?.id)
             .background(c.background)
@@ -393,6 +397,19 @@ private struct SessionContent: View {
                         }
                         .id(block.id)
                     }
+                    if model.working, model.view.state.items.last?.type == "user_message" {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.mini)
+                            Text(model.session?.status == "starting" ? "Starting…" : "Working…")
+                                .opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        }
+                        .padding(.vertical, 4)
+                        .transition(.opacity)
+                    }
+                    if model.session?.status == "failed", let error = model.session?.lastError,
+                       model.view.state.turns[model.view.state.items.last?.turnId ?? ""]?.status != "failed" {
+                        FailureNote(failure: error)
+                    }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, regular ? 32 : 16)
@@ -404,6 +421,7 @@ private struct SessionContent: View {
             // while scrolled up, nothing moves under the reader.
             .defaultScrollAnchor(pinnedToBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
+            .onChange(of: sent) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             .onTapGesture { composerFocused = false }
             // Content can grow under the reader (a diagram drawing, an image loading): only an upward move unpins.
             .onScrollGeometryChange(for: ScrollSpot.self) { g in

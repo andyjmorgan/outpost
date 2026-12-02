@@ -1,5 +1,6 @@
 import OutpostModel
 import OutpostTransport
+import OutpostWire
 import SwiftUI
 
 /// Quiet mode: a run of steps folded to one line, "Working for 1m 12s  9 steps"; tap to see the steps.
@@ -128,12 +129,58 @@ struct TurnNote: View {
             Text("Queued. It starts when the current turn ends.").opFont(.footnote).foregroundStyle(c.faintForeground)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case "failed":
-            OPCallout(tone: .danger) {
-                Text(turn.failure?.message ?? "This turn failed.")
-            }
+            FailureNote(failure: turn.failure ?? SessionFailure(class: "unknown", message: ""))
         default:
             EmptyView()
         }
+    }
+}
+
+struct FailureNote: View {
+    let failure: SessionFailure
+    @Environment(\.op) private var c
+
+    private var title: String {
+        switch failure.class {
+        case "usage_limit": "You have reached your usage limit"
+        case "provider": "The provider returned an error"
+        case "transport": "The connection to the provider failed"
+        case "permission": "Not permitted"
+        default: "The turn failed"
+        }
+    }
+
+    private var reset: String? {
+        guard let at = failure.resetAt, let date = ISO8601DateFormatter.flexible(at) else { return nil }
+        return "Resets " + date.formatted(.dateTime.weekday(.abbreviated).hour().minute()) + "."
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            OPIcon.alertTriangle.view(size: 13).foregroundStyle(c.danger)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).opFont(.footnoteStrong).foregroundStyle(c.foreground)
+                if !failure.message.isEmpty {
+                    Text(failure.message).opFont(.caption).foregroundStyle(c.mutedForeground).textSelection(.enabled)
+                }
+                if let reset { Text(reset).opFont(.caption).foregroundStyle(c.mutedForeground) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .overlay(alignment: .leading) { Rectangle().fill(c.danger).frame(width: 2) }
+        .opBorder(c.border, radius: OPRadius.md)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private extension ISO8601DateFormatter {
+    static func flexible(_ text: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: text) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: text)
     }
 }
 

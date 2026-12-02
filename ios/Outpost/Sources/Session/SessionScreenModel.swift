@@ -95,7 +95,7 @@ final class SessionScreenModel {
     var placeholder: String {
         guard case .ready = connection else { return "Waiting for the machine…" }
         if !canSteer { return "This device can only view this session" }
-        if working { return "Steer the agent…" }
+        if working { return followUp == "queue" ? "Add to the queue…" : "Steer the agent…" }
         if session?.agent != nil, let title = session?.title { return "Message \(title)…" }
         return session?.harness == "codex" ? "Message Codex…" : "Message Claude…"
     }
