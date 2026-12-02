@@ -16,10 +16,6 @@ import (
 //
 // Neither tells a login link a CLI opened: that is for the person, in their own browser. Both
 // choose what they tell item by item, so a new kind of item stays out until someone decides.
-const (
-	MethodSessionRecent = "session.recent"
-	MethodSessionRead   = "session.read"
-)
 
 const (
 	recentDefault = 10

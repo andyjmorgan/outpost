@@ -13,11 +13,6 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-const (
-	MethodModelsList = "models.list"
-	MethodUsageRead  = "usage.read"
-)
-
 // Why a harness has no limits to show.
 const (
 	ReasonUnsupported = "unsupported" // the account has none (an API key, say)
@@ -264,14 +259,14 @@ func (s *Service) Register(r *rpc.Router) {
 	type params struct {
 		Harness string `json:"harness"`
 	}
-	r.Handle(MethodModelsList, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
+	r.Handle(wire.MethodModelsList, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
 		res, err := s.Models(c.Ctx, p.Harness)
 		if err != nil {
 			return nil, wireErr(err)
 		}
 		return res, nil
 	}), false)
-	r.Handle(MethodUsageRead, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
+	r.Handle(wire.MethodUsageRead, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
 		res, err := s.Usage(c.Ctx, p.Harness)
 		if err != nil {
 			return nil, wireErr(err)

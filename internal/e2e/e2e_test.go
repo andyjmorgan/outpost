@@ -77,7 +77,7 @@ func start(t *testing.T) *rig {
 	c := conn.New(conn.Config{Wake: a.Sessions2.DeliverWake, PingEvery: 200 * time.Millisecond, URL: ws + "/api/v1/hosts/connect", DeviceID: "host-e2e", Peers: table, Hello: a.SafeHello,
 		Backoff: []time.Duration{50 * time.Millisecond}, Logf: t.Logf,
 		Announce: func(notify func(string, any) error) {
-			_ = notify(peer.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
+			_ = notify(wire.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
 		}})
 	a.Sessions2.ChangeWake = c.ChangeWake
 	a.Sessions2.CanWake = func(id string) bool {
@@ -129,7 +129,7 @@ func (r *rig) signIn() noiseKey {
 	c, err := r.dial(key, "IK")
 	must(r.t, err)
 	defer c.Close()
-	must(r.t, c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
+	must(r.t, c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
 	return key
 }
 
@@ -165,9 +165,9 @@ func TestNamedAgentDefinitionOnTheHomeMachine(t *testing.T) {
 	must(t, err)
 	id := wire.NewUUID()
 	for _, private := range []string{"Watch the current release.", "  " + canary + "\n\n  Keep this indentation.\n"} {
-		must(t, c.Call(r.ctx, "agents.saveDefinition", map[string]string{"id": id, "prompt": private}, nil))
+		must(t, c.Call(r.ctx, wire.MethodAgentsSaveDefinition, map[string]string{"id": id, "prompt": private}, nil))
 		var saved struct{ Prompt string }
-		must(t, c.Call(r.ctx, "agents.readDefinition", map[string]string{"id": id}, &saved))
+		must(t, c.Call(r.ctx, wire.MethodAgentsReadDefinition, map[string]string{"id": id}, &saved))
 		if saved.Prompt != private {
 			t.Fatal("editable prompt changed on the round trip")
 		}
@@ -179,13 +179,13 @@ func TestNamedAgentDefinitionOnTheHomeMachine(t *testing.T) {
 	}
 	fields := map[string]string{"id": id, "name": "Navi", "job": "Release coordinator", "harness": "codex", "prompt": canary}
 	var agentSession session.Session
-	must(t, c.Call(r.ctx, "agents.saveProfile", fields, &agentSession))
+	must(t, c.Call(r.ctx, wire.MethodAgentsSaveProfile, fields, &agentSession))
 	if agentSession.ID != id || agentSession.Agent == nil || agentSession.Agent.Revision == "" {
 		t.Fatal("profile is missing its permanent chat")
 	}
 	fields["revision"] = "stale"
 	fields["name"] = "Outdated"
-	if err := c.Call(r.ctx, "agents.saveProfile", fields, nil); code(err) != wire.CodeConflict {
+	if err := c.Call(r.ctx, wire.MethodAgentsSaveProfile, fields, nil); code(err) != wire.CodeConflict {
 		t.Fatalf("stale profile edit: %v", err)
 	}
 	if r.srv.Stats.CanaryHits.Load() != 0 {
@@ -205,7 +205,7 @@ func TestSignInThenDriveAClaudeSession(t *testing.T) {
 		Scopes []string
 		Host   wire.HostHelloParams
 	}
-	must(t, c.Call(r.ctx, peer.MethodHostInfo, nil, &info))
+	must(t, c.Call(r.ctx, wire.MethodHostInfo, nil, &info))
 	if info.HostID != r.hostID || len(info.Scopes) != len(peer.AllScopes) || info.Host.Home != r.home {
 		t.Fatalf("host.info: %+v", info)
 	}
@@ -277,7 +277,7 @@ func TestOnlyTheOwnersBrowsersAreTrusted(t *testing.T) {
 	for name, token := range refused {
 		c, err := r.dial(key, "IK")
 		must(t, err)
-		err = c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": token}, nil)
+		err = c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": token}, nil)
 		if code(err) != peer.CodeForbidden && reason(err) != sc.ReasonNotTrusted {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -290,7 +290,7 @@ func TestOnlyTheOwnersBrowsersAreTrusted(t *testing.T) {
 	// The owner's token for this key: trusted at once, and remembered.
 	c, err = r.dial(key, "IK")
 	must(t, err)
-	must(t, c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
+	must(t, c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
 	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, nil, nil))
 	c.Close()
 	c, err = r.dial(key, "KK")
@@ -305,7 +305,7 @@ func TestOnlyTheOwnersBrowsersAreTrusted(t *testing.T) {
 	c, err = r.dial(limited, "KK")
 	must(t, err)
 	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, nil, nil))
-	for _, method := range []string{"agents.saveProfile", "agents.readDefinition", "agents.saveDefinition"} {
+	for _, method := range []string{wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition, wire.MethodAgentsSaveDefinition} {
 		if err := c.Call(r.ctx, method, map[string]string{"id": "navi"}, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("%s with only the view scope: %v", method, err)
 		}
@@ -325,7 +325,7 @@ func TestAnUnenrolledMachineTrustsNobody(t *testing.T) {
 	key, _ := sc.GenerateKeypair()
 	c, err := r.dial(key, "IK")
 	must(t, err)
-	if err := c.Call(r.ctx, peer.MethodAuthToken, map[string]string{"idToken": tokenFor("", key)}, nil); err == nil {
+	if err := c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": tokenFor("", key)}, nil); err == nil {
 		t.Fatal("a machine with no owner trusted a browser")
 	}
 }
@@ -347,17 +347,17 @@ func TestWrongKeysAndTamperingAreRefused(t *testing.T) {
 
 	c, err := r.dial(key, "KK", func(o *client.Options) { o.Tamper = "flip-c2h:1" })
 	must(t, err)
-	if err := c.Call(r.ctx, peer.MethodHostInfo, nil, nil); reason(err) != sc.ReasonDecryptFailed {
+	if err := c.Call(r.ctx, wire.MethodHostInfo, nil, nil); reason(err) != sc.ReasonDecryptFailed {
 		t.Fatalf("bit flip towards the host: %v", err)
 	}
 	c, err = r.dial(key, "KK", func(o *client.Options) { o.Tamper = "flip-h2c:1" })
 	must(t, err)
-	if err := c.Call(r.ctx, peer.MethodHostInfo, nil, nil); err == nil || !strings.Contains(err.Error(), "decrypt") {
+	if err := c.Call(r.ctx, wire.MethodHostInfo, nil, nil); err == nil || !strings.Contains(err.Error(), "decrypt") {
 		t.Fatalf("bit flip towards the client: %v", err)
 	}
 	c, err = r.dial(key, "KK", func(o *client.Options) { o.Tamper = "replay-c2h:1" })
 	must(t, err)
-	_ = c.Call(r.ctx, peer.MethodHostInfo, nil, nil)
+	_ = c.Call(r.ctx, wire.MethodHostInfo, nil, nil)
 	select {
 	case <-c.Done():
 	case <-r.ctx.Done():
@@ -370,7 +370,7 @@ func TestWrongKeysAndTamperingAreRefused(t *testing.T) {
 	// Forgetting a browser on the host closes its live channel and its stored key stops working.
 	c, err = r.dial(key, "KK")
 	must(t, err)
-	must(t, c.Call(r.ctx, peer.MethodHostInfo, nil, nil))
+	must(t, c.Call(r.ctx, wire.MethodHostInfo, nil, nil))
 	must(t, r.table.Revoke(sc.ClientID(key.Public)))
 	<-c.Done()
 	if reason(c.Err()) != sc.ReasonRevoked {
@@ -401,7 +401,7 @@ func TestTheControlPlaneCannotCallTheHost(t *testing.T) {
 	if hello.Hostname != "" || hello.User != "" || hello.Home != "" || len(hello.Capabilities) != 0 {
 		t.Fatalf("host.hello names the machine or its user: %+v", hello)
 	}
-	for _, method := range []string{wire.MethodClaudeSessionsList, wire.MethodProcessSpawn, wire.MethodTerminalOpen, wire.MethodFilesRead, peer.MethodHostInfo} {
+	for _, method := range []string{wire.MethodClaudeSessionsList, wire.MethodProcessSpawn, wire.MethodTerminalOpen, wire.MethodFilesRead, wire.MethodHostInfo} {
 		if err := host.Call(ctx, method, map[string]any{"path": "/etc/passwd", "argv": []string{"id"}}, nil); code(err) != wire.CodeMethodNotFound {
 			t.Fatalf("the control plane called %s: %v", method, err)
 		}
@@ -423,13 +423,13 @@ func TestTheSessionContractThroughTheRelay(t *testing.T) {
 		Seq      int64
 		Sessions []session.Session
 	}
-	must(t, c.Call(r.ctx, session.MethodSessionsWatch, nil, &watch))
+	must(t, c.Call(r.ctx, wire.MethodSessionsWatch, nil, &watch))
 	if len(watch.Sessions) != 0 || watch.Sub == "" {
 		t.Fatalf("watch on a new machine: %+v", watch)
 	}
 	command := func(conn *client.Conn, id, sessionID, op string, args any) error {
 		raw, _ := json.Marshal(args)
-		return conn.Call(r.ctx, session.MethodCommand, session.Command{ID: id, SessionID: sessionID, Op: op, Args: raw}, nil)
+		return conn.Call(r.ctx, wire.MethodCommand, session.Command{ID: id, SessionID: sessionID, Op: op, Args: raw}, nil)
 	}
 	sid := "ses_e2e_1"
 	start := map[string]any{"sessionId": sid, "harness": "claude", "cwd": filepath.Join(r.home, "work"), "mode": session.ModeAsk, "prompt": canary}
@@ -456,7 +456,7 @@ func TestTheSessionContractThroughTheRelay(t *testing.T) {
 	// The list of sessions updates by itself until this one is waiting on an approval.
 	var row session.Session
 	for row.Status != session.StatusWaiting {
-		for _, e := range next(c, session.NotifySessionsEvents) {
+		for _, e := range next(c, wire.MethodSessionsEvents) {
 			_ = json.Unmarshal(e.Entity, &row)
 		}
 	}
@@ -473,7 +473,7 @@ func TestTheSessionContractThroughTheRelay(t *testing.T) {
 		Mode     string
 		Snapshot session.Snapshot
 	}
-	must(t, c2.Call(r.ctx, session.MethodSessionSubscribe, map[string]any{"sessionId": sid}, &sub))
+	must(t, c2.Call(r.ctx, wire.MethodSessionSubscribe, map[string]any{"sessionId": sid}, &sub))
 	if sub.Mode != "snapshot" || sub.Snapshot.Session.Status != session.StatusWaiting || len(sub.Snapshot.Requests) != 1 || len(sub.Snapshot.Items) < 3 {
 		t.Fatalf("the second device's snapshot: mode %s, %d items, %d requests", sub.Mode, len(sub.Snapshot.Items), len(sub.Snapshot.Requests))
 	}
@@ -488,7 +488,7 @@ func TestTheSessionContractThroughTheRelay(t *testing.T) {
 	// The second device sees the rest of the turn live.
 	done := false
 	for !done {
-		for _, e := range next(c2, session.NotifySessionEvents) {
+		for _, e := range next(c2, wire.MethodSessionEvents) {
 			if e.Seq <= sub.Snapshot.Seq {
 				t.Fatalf("an event the snapshot already covered was sent again: %d", e.Seq)
 			}
@@ -506,7 +506,7 @@ func TestTheSessionContractThroughTheRelay(t *testing.T) {
 	must(t, err)
 	c3, err := r.dial(viewer, "KK")
 	must(t, err)
-	must(t, c3.Call(r.ctx, session.MethodSessionSubscribe, map[string]any{"sessionId": sid}, nil))
+	must(t, c3.Call(r.ctx, wire.MethodSessionSubscribe, map[string]any{"sessionId": sid}, nil))
 	if err := command(c3, "viewer-1", sid, "turn.send", map[string]any{"text": "hello"}); code(err) != peer.CodeForbidden {
 		t.Fatalf("a view-only key sent a message: %v", err)
 	}

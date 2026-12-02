@@ -141,7 +141,7 @@ func (c *capture) page(after int64) debugPage {
 }
 
 func (d *wireDebug) register(r *rpc.Router) {
-	r.Handle("session.debug", rpc.Typed(func(call *rpc.Call, p *struct {
+	r.Handle(wire.MethodSessionDebug, rpc.Typed(func(call *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 		Action    string `json:"action"`
 		After     int64  `json:"after"`

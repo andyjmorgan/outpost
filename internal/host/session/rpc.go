@@ -10,23 +10,9 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// The client API (docs/contract.md, section 5), served to a client over its encrypted channel.
-const (
-	MethodSessionsWatch      = "sessions.watch"
-	MethodSessionSubscribe   = "session.subscribe"
-	MethodSessionPage        = "session.page"
-	MethodCommand            = "command"
-	MethodSubscriptionCancel = "subscription.cancel"
-	MethodSessionInspect     = "session.inspect"
-	// InspectIfRunningCapability is advertised by hosts whose session.inspect honours ifRunning,
-	// so a client knows it may ask for details unasked without starting a dormant harness.
-	InspectIfRunningCapability = "session.inspect.ifRunning"
-
-	// Notifications to a client.
-	NotifySessionsEvents     = "sessions.events"     // {sub, events}: changes to the list of sessions
-	NotifySessionEvents      = "session.events"      // {sub, events}: changes inside one session
-	NotifySubscriptionClosed = "subscription.closed" // {sub, reason}: resubscribe from the last sequence
-)
+// InspectIfRunningCapability is advertised by hosts whose session.inspect honours ifRunning,
+// so a client knows it may ask for details unasked without starting a dormant harness.
+const InspectIfRunningCapability = "session.inspect.ifRunning"
 
 // The scopes (peer.ScopeTerminal and peer.ScopeFiles) a command's arguments can need beyond
 // the steer scope that reaches it.
@@ -54,7 +40,7 @@ func (s *Service) Register(r *rpc.Router) {
 	s.registerFolders(r)
 	subs := &subscriptions{subs: map[string]subscription{}}
 	if s.Prepare != nil {
-		r.Handle("session.worktreeDraft", rpc.Typed(func(c *rpc.Call, p *struct {
+		r.Handle(wire.MethodSessionWorktreeDraft, rpc.Typed(func(c *rpc.Call, p *struct {
 			SessionID string `json:"sessionId"`
 		}) (any, error) {
 			d, err := s.setupDraft(c.Ctx, p.SessionID)
@@ -99,13 +85,13 @@ func (s *Service) Register(r *rpc.Router) {
 					}
 				}
 				if sub.Lost() {
-					_ = mux.Notify(NotifySubscriptionClosed, map[string]any{"sub": id, "reason": "resume_required"})
+					_ = mux.Notify(wire.MethodSubscriptionClosed, map[string]any{"sub": id, "reason": "resume_required"})
 				}
 			}()
 		})
 	}
 
-	r.Handle(MethodSessionsWatch, func(c *rpc.Call) (any, error) {
+	r.Handle(wire.MethodSessionsWatch, func(c *rpc.Call) (any, error) {
 		sub, seq, sessions, err := s.Watch(c.Ctx)
 		if err != nil {
 			return nil, WireError(err)
@@ -114,11 +100,11 @@ func (s *Service) Register(r *rpc.Router) {
 			sessions = []*Session{}
 		}
 		id := newID("sub")
-		follow(c, id, NotifySessionsEvents, sub)
+		follow(c, id, wire.MethodSessionsEvents, sub)
 		return map[string]any{"sub": id, "seq": seq, "sessions": sessions}, nil
 	}, false)
 
-	r.Handle(MethodSessionSubscribe, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodSessionSubscribe, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 		After     int64  `json:"after"`
 	}) (any, error) {
@@ -127,7 +113,7 @@ func (s *Service) Register(r *rpc.Router) {
 			return nil, WireError(err)
 		}
 		id := newID("sub")
-		follow(c, id, NotifySessionEvents, sub)
+		follow(c, id, wire.MethodSessionEvents, sub)
 		if snap != nil {
 			return map[string]any{"sub": id, "mode": "snapshot", "snapshot": snap}, nil
 		}
@@ -137,7 +123,7 @@ func (s *Service) Register(r *rpc.Router) {
 		return map[string]any{"sub": id, "mode": "replay", "events": events}, nil
 	}), false)
 
-	r.Handle(MethodSubscriptionCancel, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodSubscriptionCancel, rpc.Typed(func(c *rpc.Call, p *struct {
 		Sub string `json:"sub"`
 	}) (any, error) {
 		// Only the connection that opened a subscription may end it: another client that came
@@ -152,7 +138,7 @@ func (s *Service) Register(r *rpc.Router) {
 		return struct{}{}, nil
 	}), false)
 
-	r.Handle(MethodSessionPage, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodSessionPage, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 		Before    int    `json:"before"`
 		Limit     int    `json:"limit"`
@@ -161,7 +147,7 @@ func (s *Service) Register(r *rpc.Router) {
 		return page, WireError(err)
 	}), false)
 
-	for method, full := range map[string]bool{MethodSessionRecent: false, MethodSessionRead: true} {
+	for method, full := range map[string]bool{wire.MethodSessionRecent: false, wire.MethodSessionRead: true} {
 		r.Handle(method, rpc.Typed(func(c *rpc.Call, p *struct {
 			SessionID string `json:"sessionId"`
 			Limit     int    `json:"limit"`
@@ -171,7 +157,7 @@ func (s *Service) Register(r *rpc.Router) {
 		}), false)
 	}
 
-	r.Handle(MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 		// Start nothing to answer: a harness not running is reported from the store (Dormant).
 		IfRunning bool `json:"ifRunning"`
@@ -180,7 +166,7 @@ func (s *Service) Register(r *rpc.Router) {
 		return d, WireError(err)
 	}), false)
 
-	r.Handle(MethodSessionMCPSignIn, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodSessionMcpSignIn, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 		Server    string `json:"server"`
 	}) (any, error) {
@@ -188,14 +174,14 @@ func (s *Service) Register(r *rpc.Router) {
 		return in, WireError(err)
 	}), false)
 
-	r.Handle(MethodSessionMCPReconnect, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodSessionMcpReconnect, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 		Server    string `json:"server"`
 	}) (any, error) {
 		return struct{}{}, WireError(s.ReconnectMCP(c.Ctx, p.SessionID, p.Server))
 	}), false)
 
-	r.Handle(MethodCommand, rpc.Typed(func(c *rpc.Call, cmd *Command) (any, error) {
+	r.Handle(wire.MethodCommand, rpc.Typed(func(c *rpc.Call, cmd *Command) (any, error) {
 		// The command scope is steer, which covers talking to sessions. Running commands unasked
 		// and reading files by path are what the terminal and files scopes are for.
 		may := Allowed{FullAccess: c.Caller.Has(ScopeTerminal), Paths: c.Caller.Has(ScopeFiles)}

@@ -45,7 +45,7 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 	stranger, _ := sc.GenerateKeypair()
 	set := func(enabled, steer bool) (peer.MCPState, error) {
 		var out peer.MCPState
-		err := b.Call(r.ctx, peer.MethodMCPSet, peer.MCPSetting{Enabled: enabled, Steer: steer}, &out)
+		err := b.Call(r.ctx, wire.MethodMcpSet, peer.MCPSetting{Enabled: enabled, Steer: steer}, &out)
 		return out, err
 	}
 	// No MCP service configured: nothing to fetch a key from.
@@ -68,19 +68,19 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 	s, err := r.dial(svc, "KK")
 	must(t, err)
 	var info struct{ Scopes []string }
-	must(t, s.Call(r.ctx, peer.MethodHostInfo, nil, &info))
+	must(t, s.Call(r.ctx, wire.MethodHostInfo, nil, &info))
 	if !slices.Equal(info.Scopes, []string{peer.ScopeView}) {
 		t.Fatalf("read-only scopes: %v", info.Scopes)
 	}
-	must(t, s.Call(r.ctx, "sessions.watch", nil, nil))
+	must(t, s.Call(r.ctx, wire.MethodSessionsWatch, nil, nil))
 	// It reaches sessions, not the machine's files or git, and cannot steer read-only.
-	for _, m := range []string{wire.MethodFilesRead, wire.MethodFilesPull, wire.MethodFilesList, wire.MethodGitDiff, wire.MethodProcessList, "session.subscribe", "session.page", "command"} {
+	for _, m := range []string{wire.MethodFilesRead, wire.MethodFilesPull, wire.MethodFilesList, wire.MethodGitDiff, wire.MethodProcessList, wire.MethodSessionSubscribe, wire.MethodSessionPage, wire.MethodCommand} {
 		if err := s.Call(r.ctx, m, map[string]any{"path": "work"}, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("the MCP key reached %s: %v", m, err)
 		}
 	}
 	// It cannot read or change its own access.
-	for _, m := range []string{peer.MethodGrantsList, peer.MethodMCPSet} {
+	for _, m := range []string{wire.MethodGrantsList, wire.MethodMcpSet} {
 		if err := s.Call(r.ctx, m, peer.MCPSetting{Enabled: true, Steer: true}, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("the MCP key called %s: %v", m, err)
 		}
@@ -89,7 +89,7 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 		Grants []peer.Record
 		MCP    peer.MCPState
 	}
-	must(t, b.Call(r.ctx, peer.MethodGrantsList, nil, &list))
+	must(t, b.Call(r.ctx, wire.MethodGrantsList, nil, &list))
 	if len(list.Grants) != 1 || list.Grants[0].Name != peer.MCPName || !list.MCP.Enabled || list.MCP.Steer {
 		t.Fatalf("grants.list: %+v", list)
 	}
@@ -104,14 +104,14 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 	}
 	s, err = r.dial(svc, "KK")
 	must(t, err)
-	must(t, s.Call(r.ctx, peer.MethodHostInfo, nil, &info))
+	must(t, s.Call(r.ctx, wire.MethodHostInfo, nil, &info))
 	if !slices.Equal(info.Scopes, []string{peer.ScopeView, peer.ScopeSteer}) {
 		t.Fatalf("steer scopes: %v", info.Scopes)
 	}
 	// Applying the same setting again (as each browser does) leaves the open channel be.
 	_, err = set(true, true)
 	must(t, err)
-	must(t, s.Call(r.ctx, "sessions.watch", nil, nil))
+	must(t, s.Call(r.ctx, wire.MethodSessionsWatch, nil, nil))
 	// Still never the terminal: a raw CLI is a shell.
 	if err := s.Call(r.ctx, wire.MethodClaudeSpawn, wire.ClaudeSpawnParams{Cwd: "work"}, nil); code(err) != peer.CodeForbidden {
 		t.Fatalf("the MCP key spawned a CLI: %v", err)

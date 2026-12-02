@@ -142,7 +142,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 		mu.Lock()
 		defer mu.Unlock()
 		doc := base + promptDivider + p.Prompt
-		if c.Method == "agents.create" {
+		if c.Method == wire.MethodAgentsCreate {
 			existing, saved, err := svc.ReadAgent(c.Ctx, p.ID)
 			if err != nil {
 				return nil, err
@@ -184,9 +184,9 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 		// If the device stops here, startup restores AGENT.md from this revision.
 		return result, os.Rename(tmp, path)
 	}
-	router.Handle("agents.saveDefinition", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, false) }), false)
+	router.Handle(wire.MethodAgentsSaveDefinition, rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, false) }), false)
 	if svc != nil {
-		router.Handle("agents.create", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) {
+		router.Handle(wire.MethodAgentsCreate, rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) {
 			if p.Mode != "" || p.Model != nil || p.Plan != nil {
 				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
 			}
@@ -200,8 +200,8 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			p.ID = fmt.Sprintf("agent_%x", sha256.Sum256([]byte(c.Caller.ClientID+"\x00"+p.RequestKey)))
 			return save(c, p, true)
 		}), false)
-		router.Handle("agents.saveProfile", rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, true) }), false)
-		router.Handle("agents.delete", rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
+		router.Handle(wire.MethodAgentsSaveProfile, rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, true) }), false)
+		router.Handle(wire.MethodAgentsDelete, rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
 			path, err := definitionPath(root, p.ID)
 			if err != nil {
 				return nil, err
@@ -216,7 +216,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			return struct{}{}, nil
 		}), false)
 	}
-	router.Handle("agents.readDefinition", rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
+	router.Handle(wire.MethodAgentsReadDefinition, rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
 		path, err := definitionPath(root, p.ID)
 		if err != nil {
 			return nil, err

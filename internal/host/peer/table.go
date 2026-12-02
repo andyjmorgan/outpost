@@ -22,21 +22,6 @@ import (
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
-// Methods a channel answers itself, before the router.
-const (
-	// MethodAuthToken presents the owner's identity token.
-	MethodAuthToken = "auth.token"
-	// MethodHostKey is the notification that tells the control plane this machine's public
-	// key, for browsers to open a channel with.
-	MethodHostKey = "host.key"
-	// MethodHostInfo tells a trusted client who it is talking to and what it may do.
-	MethodHostInfo = "host.info"
-	// Outpost MCP access: a trusted browser turns the owner's MCP key on, off or read-only
-	// (grants.go).
-	MethodGrantsList = "grants.list"
-	MethodMCPSet     = "mcp.set"
-)
-
 // CodeForbidden answers a call the client's key has no scope for.
 const CodeForbidden = 403
 
@@ -446,7 +431,7 @@ func (p *Peer) run(open []byte) string {
 		if json.Unmarshal(raw, &msg) != nil || msg.JSONRPC != wire.Version {
 			return sc.ReasonProtocolError
 		}
-		if p.rec.Load() == nil && msg.Method != MethodAuthToken {
+		if p.rec.Load() == nil && msg.Method != wire.MethodAuthToken {
 			return sc.ReasonApprovalRequired
 		}
 		p.ep.Dispatch(&msg)
@@ -480,10 +465,10 @@ func (p *Peer) local(msg *wire.Message) bool {
 		return true
 	}
 	switch msg.Method {
-	case MethodGrantsList, MethodMCPSet:
+	case wire.MethodGrantsList, wire.MethodMcpSet:
 		p.grants(msg)
 		return true
-	case MethodAuthToken:
+	case wire.MethodAuthToken:
 		if p.rec.Load() != nil {
 			p.ep.Answer(msg, map[string]any{"clientId": p.clientID, "scopes": p.rec.Load().Scopes}, nil)
 			return true
@@ -503,7 +488,7 @@ func (p *Peer) local(msg *wire.Message) bool {
 		p.t.logf("trusted client %s (%s)", p.clientID, rec.Name)
 		p.ep.Answer(msg, map[string]any{"clientId": rec.ClientID, "scopes": rec.Scopes}, nil)
 		return true
-	case MethodHostInfo:
+	case wire.MethodHostInfo:
 		rec := p.rec.Load()
 		if rec == nil {
 			return false
