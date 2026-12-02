@@ -6,20 +6,32 @@ struct OutpostApp: App {
     @State private var startup = Startup.load()
     @Environment(\.scenePhase) private var scenePhase
 
+    @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
+    @AppStorage("outpost.appearance") private var appearance = "system"
+
     var body: some Scene {
         WindowGroup {
-            switch startup {
-            case .ready(let transport):
-                TransportCheckView(transport: transport)
-                    .onChange(of: scenePhase) { _, phase in
-                        Task {
-                            if phase == .active { await transport.manager.wake() }
-                            if phase == .background { await transport.manager.suspend() }
+            ThemedRoot(palette: palette) {
+                GeometryReader { geometry in
+                    Group {
+                        switch startup {
+                        case .ready(let transport):
+                            DebugRoot(transport: transport)
+                                .overlay(alignment: .top) { OPToastOverlay(center: transport.toasts) }
+                                .onChange(of: scenePhase) { _, phase in
+                                    Task {
+                                        if phase == .active { await transport.manager.wake() }
+                                        if phase == .background { await transport.manager.suspend() }
+                                    }
+                                }
+                        case .failed(let message):
+                            ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                         }
                     }
-            case .failed(let message):
-                ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
+                    .environment(\.layoutIsRegular, geometry.size.width >= 768)
+                }
             }
+            .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         }
     }
 }
@@ -50,7 +62,7 @@ final class Transport {
     let pins: PinStore
     private(set) var server: URL
     private(set) var manager: ConnectionManager
-    private(set) var toasts: [Toast] = []
+    let toasts = ToastCenter()
     private var toastTask: Task<Void, Never>?
 
     init(identity: Identity, pins: PinStore, server: URL = URL(string: "http://127.0.0.1:18080")!) {
@@ -65,7 +77,6 @@ final class Transport {
         guard server != self.server else { return }
         self.server = server
         manager = Self.makeManager(server: server, identity: identity, pins: pins)
-        toasts = []
         listen()
     }
 
@@ -87,22 +98,19 @@ final class Transport {
     }
 
     private func apply(_ event: ToastEvent) {
-        switch event {
-        case .show(let toast):
-            toasts.removeAll { $0.id == toast.id }
-            toasts.append(toast)
-            if let duration = toast.duration {
-                Task { [weak self] in
-                    try? await Task.sleep(for: duration)
-                    self?.toasts.removeAll { $0 == toast }
-                }
-            }
-        case .dismiss(let id):
-            toasts.removeAll { $0.id == id }
-        }
+        let manager = manager
+        toasts.apply(event) { hostId in Task { await manager.retry(hostId) } }
     }
+}
 
-    func dismiss(_ toast: Toast) {
-        toasts.removeAll { $0.id == toast.id }
+/// Debug-only screens until the shell exists (slice 4).
+struct DebugRoot: View {
+    let transport: Transport
+
+    var body: some View {
+        TabView {
+            Tab("Transport", systemImage: "network") { TransportCheckView(transport: transport) }
+            Tab("Design", systemImage: "paintpalette") { DesignCatalogView() }
+        }
     }
 }

@@ -31,3 +31,13 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **Fixtures are committed, extracted copies.**
   - `ios/scripts/sync-fixtures.py` copies `internal/e2e/testdata/*.golden` and extracts the vault's `.json.md` capture wrappers byte for byte into `OutpostWireTests/Fixtures`.
   - The tests then run anywhere, CI included, without the vault. Rerun the script when the golden files or captures change.
+- **Colours live in code, not an asset catalog.**
+  - The colour-tokens note overrides the handover here: the palette is a second axis chosen at run time, so `OutpostColors` resolves palette × scheme and is injected through `\.op`.
+  - Increase Contrast swaps faint to muted and border to border-strong.
+- **Plex fonts:**
+  - The five faces the web uses are copied from the owner's DonkeyWork-Sandbox repo, with their OFL licence. Only the font files were taken from that repo.
+  - Their PostScript names are `IBMPlexSans`, `IBMPlexSans-Medm`, `IBMPlexSans-SmBld`, `IBMPlexMono` and `IBMPlexMono-Medm`, which answers the typography note's open question.
+  - The four extra faces the spec asks for (Sans Italic and SemiBold Italic, Mono SemiBold and Italic) aren't bundled yet. Until they are, italics and Mono SemiBold are synthesised, as on the web.
+- **App icon:** built from the brand-mark SVG on a full-bleed 916 × 916 square. The chip stays on the top edge and the extra 33 units go at the bottom, rather than centring the bounding box, which would float the chip off its edge. There are default, dark and tinted variants.
+- **Text fields use a modifier, `.opField()`, not a `TextFieldStyle`.** Swift 6 rejects the style's configuration crossing to the main actor.
+- **Measured-width layout:** `\.layoutIsRegular` is set at the root from the window's width (at least 768 pt), never from `horizontalSizeClass`. Components read it instead of the size class the spec snippets use.

@@ -54,7 +54,6 @@ struct TransportCheckView: View {
                 }
             }
         }
-        .overlay(alignment: .top) { ToastStack(transport: transport) }
     }
 
     @ViewBuilder private func row(_ result: Result?) -> some View {
@@ -113,41 +112,3 @@ struct TransportCheckView: View {
     }
 }
 
-/// Plain stand-in for the design system's banner (slice 3).
-struct ToastStack: View {
-    let transport: Transport
-
-    var body: some View {
-        VStack(spacing: 8) {
-            ForEach(transport.toasts, id: \.id) { toast in
-                HStack(spacing: 10) {
-                    switch toast.kind {
-                    case .loading: ProgressView()
-                    case .success: Image(systemName: "checkmark.circle").foregroundStyle(.green)
-                    case .error: Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
-                    }
-                    Text(toast.title).lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 4)
-                    if let trailing = toast.trailing {
-                        Text(trailing).font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-                    }
-                    if case .retry(let hostId)? = toast.action {
-                        Button("Retry") {
-                            transport.dismiss(toast)
-                            Task { await transport.manager.retry(hostId) }
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                    }
-                }
-                .font(.footnote)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .animation(.default, value: transport.toasts)
-    }
-}
