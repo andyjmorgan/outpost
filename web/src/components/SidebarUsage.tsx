@@ -126,7 +126,7 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
       </div>
       <div className={cn('space-y-2.5', collapsed && 'md:hidden')}>
         {accounts.map((a) => (
-          <div key={a.key} data-testid="usage-card" className="flex gap-2.5 px-1">
+          <div key={a.key} data-testid="usage-card" className="flex items-center gap-2.5 px-1">
             <UsageIcon harness={a.harness} px={24} />
             <ul className="min-w-0 flex-1 space-y-1.5" title={[a.usage.plan, several(a) ? a.machines.join(', ') : ''].filter(Boolean).join(' · ') || undefined}>
               {a.usage.limits.map((l) => {
