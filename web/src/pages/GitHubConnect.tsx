@@ -4,7 +4,9 @@ import { toast } from 'sonner'
 import { GitHubIcon } from '../components/GitHubIcon'
 import { FormSection } from '../components/FormField'
 import { Row } from '../components/SettingsList'
-import { Button } from '../ui/components/button'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { cn } from '../lib'
+import { Link, Unlink } from 'lucide-react'
 import { connectGitHub, disconnectGitHub, githubStatus, type GitHubStatus } from '../outpost/github'
 
 // Integrations, on Preferences. GitHub: connect the account to this server's GitHub OAuth app so a session
@@ -21,6 +23,7 @@ const RESULTS: Record<string, string> = {
 export function GitHubConnect() {
   const [status, setStatus] = useState<GitHubStatus | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [params] = useSearchParams()
   const navigate = useNavigate()
 
@@ -63,21 +66,30 @@ export function GitHubConnect() {
   return (
     <FormSection title="Integrations">
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
-        <Row
-          label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>}
-          hint={status.connected ? `Connected as ${status.login}` : undefined}
-        >
-          {status.connected ? (
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void disconnect()}>
-              Disconnect
-            </Button>
-          ) : (
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => void connect()}>
-              <GitHubIcon /> Connect
-            </Button>
-          )}
+        <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>}>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={status.connected ? 'Disconnect GitHub' : 'Connect GitHub'}
+            title={status.connected ? 'Disconnect' : 'Connect'}
+            onClick={() => (status.connected ? setConfirming(true) : void connect())}
+            className={cn(
+              'grid size-8 cursor-pointer place-items-center rounded-lg border border-border transition-colors hover:bg-elevated disabled:opacity-50',
+              status.connected ? 'text-muted-foreground hover:text-danger' : 'text-accent',
+            )}
+          >
+            {status.connected ? <Unlink className="size-4" /> : <Link className="size-4" />}
+          </button>
         </Row>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        title="Disconnect GitHub?"
+        confirmLabel="Disconnect"
+        busy={busy}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void disconnect().then(() => setConfirming(false))}
+      />
     </FormSection>
   )
 }
