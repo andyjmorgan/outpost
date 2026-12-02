@@ -15,7 +15,7 @@ export async function reportShapes(hostId: string, conn: HostConnection, agentVe
   if (!getPreferences().shapeTelemetry) return
   sent.add(hostId)
   try {
-    const { shapes } = await conn.call<{ shapes: { where: string; shape: unknown }[] }>('shapes.list')
+    const { shapes } = await conn.call('shapes.list')
     if (shapes.length === 0) return
     await api('/api/v1/shapes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agentVersion, shapes }) })
   } catch {

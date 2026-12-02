@@ -15,11 +15,8 @@ type CallArgs<M extends Method> = undefined extends Params<M> ? [params?: Params
 // takes them off this list; a call to any other method is checked against the wire.
 type Untyped =
   | 'agents.getSchedule' | 'agents.readDefinition' | 'agents.saveProfile' | 'agents.setSchedule'
-  | 'claude.sessions.list' | 'files.list' | 'files.read' | 'files.write'
-  | 'git.branches' | 'git.diff' | 'git.info' | 'git.status' | 'git.worktreeCreate'
-  | 'grants.list' | 'host.info' | 'host.metrics.history' | 'host.metrics.subscribe' | 'http.loopbackGet'
-  | 'mcp.set' | 'models.list' | 'process.reattach' | 'sessions.folders' | 'shapes.list'
-  | 'terminal.open' | 'tmux.list' | 'tools.check' | 'tools.update' | 'usage.read'
+  | 'claude.sessions.list' | 'host.metrics.history' | 'host.metrics.subscribe' | 'http.loopbackGet'
+  | 'process.reattach' | 'sessions.folders' | 'terminal.open' | 'tmux.list' | 'tools.check' | 'tools.update'
 
 const KIND_OPEN = 1
 const KIND_HANDSHAKE = 2

@@ -44,7 +44,7 @@ function base64(bytes: Uint8Array): string {
 export async function upload(conn: HostConnection, home: string, sessionId: string, file: File): Promise<string> {
   const { blob, ext } = await prepare(file)
   const path = `${home.replace(/\/+$/, '')}/.cache/outpost/attachments/${sessionId}/${crypto.randomUUID()}.${ext}`
-  const res = await conn.call<{ path: string }>('files.write', { path, data: base64(new Uint8Array(await blob.arrayBuffer())), mkdirs: true }, 60000)
+  const res = await conn.call('files.write', { path, data: base64(new Uint8Array(await blob.arrayBuffer())), mkdirs: true }, 60000)
   return res.path
 }
 

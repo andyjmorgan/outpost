@@ -21,7 +21,7 @@ export function useHost(hostId: string): HostState {
     const attempt = async () => {
       try {
         const conn = await connect(hostId)
-        const info = await conn.call<HostInfo>('host.info')
+        const info = (await conn.call('host.info')) as HostInfo
         if (!live) return
         setState({ status: 'ready', conn, info })
         void reportShapes(hostId, conn, info.host.agentVersion)

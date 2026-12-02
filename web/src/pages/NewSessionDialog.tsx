@@ -281,7 +281,7 @@ export function NewSessionDialog({
     (async () => {
       try {
         const conn = await connect(hostId);
-        const info = await conn.call<HostInfo>("host.info");
+        const info = (await conn.call("host.info")) as HostInfo;
         if (!live) return;
         off = conn.onClose(() => {
           if (!live) return;
@@ -374,14 +374,10 @@ export function NewSessionDialog({
     let live = true;
     const timer = setTimeout(async () => {
       try {
-        const git = await conn.call<{
-          isRepo: boolean;
-          mainWorktree?: string;
-          root?: string;
-        }>("git.info", { path: folder, allowOutsideHome: true });
+        const git = await conn.call("git.info", { path: folder, allowOutsideHome: true });
         const root = git.mainWorktree ?? git.root;
         if (!git.isRepo || !root) throw new Error("not a repository");
-        const br = await conn.call<{ branches: string[]; current?: string; publishedMain?: string }>(
+        const br = await conn.call(
           "git.branches",
           { cwd: folder, allowOutsideHome: true },
         );
@@ -471,7 +467,7 @@ export function NewSessionDialog({
     try {
       const background = worktreeOn && !!info?.host.capabilities?.includes("session.worktreeDraft");
       if (worktreeOn && !background) {
-        const made = await conn.call<{ success: boolean; error?: string; fetchFailed?: boolean }>(
+        const made = await conn.call(
           "git.worktreeCreate",
           {
             repo: repoHere!.root,

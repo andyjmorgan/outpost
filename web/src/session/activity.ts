@@ -89,7 +89,7 @@ function start(): () => void {
     watches.set(hostId, self)
     try {
       const conn = await connect(hostId)
-      const info = await conn.call<HostInfo>('host.info')
+      const info = (await conn.call('host.info')) as HostInfo
       if (!live || watches.get(hostId) !== self) return
       failed.delete(hostId)
       const machine = info.host.hostname || name || 'Unnamed machine'
