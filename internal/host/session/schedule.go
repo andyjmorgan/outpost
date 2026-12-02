@@ -112,10 +112,11 @@ func (c scheduleChange) apply(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
+// scheduleEdit is what agents.setSchedule asks for.
 type scheduleEdit struct {
-	Schedule *wire.AgentSchedule `json:"schedule"`
-	Cancel   bool                `json:"cancel"`
-	Revision *string             `json:"revision"`
+	Schedule *wire.AgentSchedule
+	Cancel   bool
+	Revision *string
 }
 
 func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, caller string) (wire.ScheduleState, error) {
@@ -239,17 +240,16 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 }
 
 func (s *Service) registerSchedules(r *rpc.Router) {
-	r.Handle(wire.MethodAgentsGetSchedule, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-	}) (any, error) {
+	r.Handle(wire.MethodAgentsGetSchedule, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
 		state, err := s.schedule(c.Ctx, p.SessionID, nil, "")
-		return state, WireError(err)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return scheduleWire(state), nil
 	}), false)
-	r.Handle(wire.MethodAgentsSetSchedule, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-		scheduleEdit
-	}) (any, error) {
-		if (p.Schedule == nil) != p.Cancel {
+	r.Handle(wire.MethodAgentsSetSchedule, rpc.Typed(func(c *rpc.Call, p *wire.AgentsSetScheduleParams) (any, error) {
+		edit := scheduleEdit{Schedule: scheduleSpec(p.Schedule), Cancel: wire.Val(p.Cancel, false), Revision: p.Revision}
+		if (edit.Schedule == nil) != edit.Cancel {
 			return nil, wire.Errorf(wire.CodeBadParams, "pass a schedule or cancel")
 		}
 		caller := ""
@@ -259,7 +259,27 @@ func (s *Service) registerSchedules(r *rpc.Router) {
 				return nil, wire.Errorf(403, "a schedule needs the Outpost MCP key")
 			}
 		}
-		state, err := s.schedule(c.Ctx, p.SessionID, &p.scheduleEdit, caller)
-		return state, WireError(err)
+		state, err := s.schedule(c.Ctx, p.SessionID, &edit, caller)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return scheduleWire(state), nil
 	}), false)
+}
+
+// scheduleSpec is a schedule as a client sent it.
+func scheduleSpec(in *wire.AgentScheduleSpec) *wire.AgentSchedule {
+	if in == nil {
+		return nil
+	}
+	return &wire.AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, "")}
+}
+
+// scheduleWire is a schedule's state as the contract sends it.
+func scheduleWire(st wire.ScheduleState) wire.AgentScheduleState {
+	out := wire.AgentScheduleState{NextAt: wire.TimePtr(st.NextAt), Revision: st.Revision, WakeAt: wire.TimePtr(st.WakeAt)}
+	if a := st.Schedule; a != nil {
+		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task)}
+	}
+	return out
 }

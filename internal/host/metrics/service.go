@@ -179,7 +179,7 @@ func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodHostMetricsUnsubscribe, rpc.Typed(s.Unsubscribe), false)
 	r.Handle(wire.MethodHostMetricsSnapshot, rpc.Typed(s.Snapshot), false)
 	r.Handle(wire.MethodHostMetricsHistory, func(*rpc.Call) (any, error) {
-		return map[string]any{"samples": s.History()}, nil
+		return wire.HostMetricsHistoryResult{Samples: s.History()}, nil
 	}, false)
 }
 

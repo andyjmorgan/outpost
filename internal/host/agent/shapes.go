@@ -105,6 +105,8 @@ func (s *shapeLog) list() []Shape {
 // has chosen to share them passes them on; the machine never sends them anywhere itself.
 func (s *shapeLog) register(r *rpc.Router) {
 	r.Handle(wire.MethodShapesList, func(*rpc.Call) (any, error) {
-		return map[string]any{"shapes": s.list()}, nil
+		return wire.ShapesListResult{Shapes: wire.Each(s.list(), func(sh Shape) wire.RecordedShape {
+			return wire.RecordedShape{Where: sh.Where, Shape: sh.Shape}
+		})}, nil
 	}, false)
 }

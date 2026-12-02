@@ -37,7 +37,7 @@ func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
 	save, _, _ := router.Lookup(wire.MethodAgentsSaveDefinition)
 	read, _, _ := router.Lookup(wire.MethodAgentsReadDefinition)
 	request := func(id, text string) *rpc.Call {
-		data, err := json.Marshal(definitionRequest{ID: id, Prompt: text})
+		data, err := json.Marshal(wire.AgentProfile{ID: &id, Prompt: text})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +69,7 @@ func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
 		t.Fatal("edit did not fully replace the old definition")
 	}
 	result, err := read(request("navi", ""))
-	if err != nil || result.(*definitionRequest).Prompt != private {
+	if err != nil || result.(wire.AgentProfile).Prompt != private {
 		t.Fatal("read did not return the exact editable prompt", err)
 	}
 	if _, err := save(request("navi", "Unavailable update.")); err == nil || document() != want {

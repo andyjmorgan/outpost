@@ -26,8 +26,8 @@ var definitionID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 const promptDivider = "\n\n## Standing prompt\n\n"
 
 type definitionRequest struct {
-	ID     string `json:"id"`
-	Prompt string `json:"prompt"`
+	ID     string
+	Prompt string
 }
 
 func definitionPath(root, id string) (string, error) {
@@ -67,11 +67,22 @@ func fetchStablePrompt(ctx context.Context, endpoint string) (string, error) {
 	return body.Prompt, nil
 }
 
+// profileRequest is an agents.create, agents.saveProfile or agents.saveDefinition as the
+// handlers work with it.
 type profileRequest struct {
 	definitionRequest
 	session.AgentSettings
 	// RequestKey scopes a create retry to the authenticated caller on this machine.
-	RequestKey string `json:"requestKey,omitempty"`
+	RequestKey string
+}
+
+func profileFromWire(p *wire.AgentProfile) *profileRequest {
+	return &profileRequest{
+		definitionRequest: definitionRequest{ID: wire.Val(p.ID, ""), Prompt: p.Prompt},
+		AgentSettings: session.AgentSettings{Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""),
+			Harness: wire.Val(p.Harness, ""), Revision: wire.Val(p.Revision, ""), Mode: wire.Val(p.Mode, ""), Plan: p.Plan, Model: p.Model},
+		RequestKey: wire.Val(p.RequestKey, ""),
+	}
 }
 
 // Prepare the complete file next to its destination. Publishing is one rename.
@@ -152,7 +163,10 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 				if *existing.Title != p.Name || existing.Harness != p.Harness || existing.Agent.Job != p.Job || existing.Agent.IconURL != p.IconURL || prompt != p.Prompt {
 					return nil, wire.Errorf(wire.CodeConflict, "this creation key already has an agent; open its chat or choose a new requestKey")
 				}
-				return existing, restoreDocument(root, p.ID, saved)
+				if err := restoreDocument(root, p.ID, saved); err != nil {
+					return nil, err
+				}
+				return existing.Wire(), nil
 			}
 			// A standalone definition can predate the profile with this ID.
 			if _, err := os.Lstat(path); err == nil {
@@ -166,9 +180,12 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			return nil, err
 		}
 		defer os.Remove(tmp)
-		var result any = struct{}{}
+		var result any = wire.EmptyResult{}
 		if profile {
-			result, err = svc.SaveAgent(c.Ctx, p.ID, home, p.AgentSettings, doc)
+			var sess *session.Session
+			if sess, err = svc.SaveAgent(c.Ctx, p.ID, home, p.AgentSettings, doc); err == nil {
+				result = sess.Wire()
+			}
 		} else if svc != nil {
 			sess, _, readErr := svc.ReadAgent(c.Ctx, p.ID)
 			if readErr != nil {
@@ -182,11 +199,17 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			return nil, session.WireError(err)
 		}
 		// If the device stops here, startup restores AGENT.md from this revision.
-		return result, os.Rename(tmp, path)
+		if err := os.Rename(tmp, path); err != nil {
+			return nil, err
+		}
+		return result, nil
 	}
-	router.Handle(wire.MethodAgentsSaveDefinition, rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, false) }), false)
+	router.Handle(wire.MethodAgentsSaveDefinition, rpc.Typed(func(c *rpc.Call, p *wire.AgentProfile) (any, error) {
+		return save(c, profileFromWire(p), false)
+	}), false)
 	if svc != nil {
-		router.Handle(wire.MethodAgentsCreate, rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) {
+		router.Handle(wire.MethodAgentsCreate, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
+			p := profileFromWire(in)
 			if p.Mode != "" || p.Model != nil || p.Plan != nil {
 				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
 			}
@@ -200,8 +223,10 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			p.ID = fmt.Sprintf("agent_%x", sha256.Sum256([]byte(c.Caller.ClientID+"\x00"+p.RequestKey)))
 			return save(c, p, true)
 		}), false)
-		router.Handle(wire.MethodAgentsSaveProfile, rpc.Typed(func(c *rpc.Call, p *profileRequest) (any, error) { return save(c, p, true) }), false)
-		router.Handle(wire.MethodAgentsDelete, rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
+		router.Handle(wire.MethodAgentsSaveProfile, rpc.Typed(func(c *rpc.Call, p *wire.AgentProfile) (any, error) {
+			return save(c, profileFromWire(p), true)
+		}), false)
+		router.Handle(wire.MethodAgentsDelete, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
 			path, err := definitionPath(root, p.ID)
 			if err != nil {
 				return nil, err
@@ -213,10 +238,10 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			if err := svc.DeleteAgent(c.Ctx, p.ID, unpublish, restore); err != nil {
 				return nil, session.WireError(err)
 			}
-			return struct{}{}, nil
+			return wire.EmptyResult{}, nil
 		}), false)
 	}
-	router.Handle(wire.MethodAgentsReadDefinition, rpc.Typed(func(c *rpc.Call, p *definitionRequest) (any, error) {
+	router.Handle(wire.MethodAgentsReadDefinition, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
 		path, err := definitionPath(root, p.ID)
 		if err != nil {
 			return nil, err
@@ -230,7 +255,8 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			}
 			if sess != nil {
 				_, prompt, _ := strings.Cut(doc, promptDivider)
-				return &profileRequest{definitionRequest: definitionRequest{ID: p.ID, Prompt: prompt}, AgentSettings: session.AgentSettings{Name: *sess.Title, Job: sess.Agent.Job, IconURL: sess.Agent.IconURL, Harness: sess.Harness, Revision: sess.Agent.Revision, Mode: sess.Mode, Plan: &sess.Plan, Model: sess.Model}}, nil
+				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL,
+					Harness: &sess.Harness, Revision: &sess.Agent.Revision, Mode: wire.Opt(sess.Mode), Plan: &sess.Plan, Model: sess.Model}, nil
 			}
 		}
 		data, err := os.ReadFile(path)
@@ -244,6 +270,6 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 		if !ok {
 			return nil, errors.New("agent definition is missing its standing prompt heading")
 		}
-		return &definitionRequest{ID: p.ID, Prompt: prompt}, nil
+		return wire.AgentProfile{ID: &p.ID, Prompt: prompt}, nil
 	}), false)
 }
