@@ -58,8 +58,8 @@ struct OutpostColors: Equatable, Sendable {
         background: Color(hex: 0xFCFCFC), foreground: Color(hex: 0x18181B), card: Color(hex: 0xFFFFFF),
         elevated: Color(hex: 0xF4F4F5), sidebar: Color(hex: 0xFAFAFA), code: Color(hex: 0xF4F4F5),
         codeForeground: Color(hex: 0x18181B), border: Color(hex: 0xE4E4E7), borderStrong: Color(hex: 0xD4D4D8),
-        mutedForeground: Color(hex: 0x71717A), faintForeground: Color(hex: 0xA1A1AA), accent: Color(hex: 0x4F735D),
-        accentStrong: Color(hex: 0x42634F), accentSubtle: Color(hex: 0xE5ECE7), onAccent: Color(hex: 0xFFFFFF),
+        mutedForeground: Color(hex: 0x71717A), faintForeground: Color(hex: 0xA1A1AA), accent: Color(hex: 0x27272A),
+        accentStrong: Color(hex: 0x09090B), accentSubtle: Color(hex: 0xF4F4F5), onAccent: Color(hex: 0xFFFFFF),
         success: Color(hex: 0x059669), warning: Color(hex: 0xD97706), danger: Color(hex: 0xDC2626),
         info: Color(hex: 0x2563EB), plum: Color(hex: 0xC026D3), successStrong: Color(hex: 0x097D59),
         warningStrong: Color(hex: 0xB2640A), dangerStrong: Color(hex: 0xB52324), infoStrong: Color(hex: 0x2254C1)
@@ -71,8 +71,8 @@ struct OutpostColors: Equatable, Sendable {
         elevated: Color(hex: 0x191A1D), sidebar: Color(hex: 0x111111), code: Color(hex: 0x141414),
         codeForeground: Color(hex: 0xE5E5E5), border: Color(hex: 0xFFFFFF, alpha: 0.08),
         borderStrong: Color(hex: 0xFFFFFF, alpha: 0.16), mutedForeground: Color(hex: 0xA3A3A3),
-        faintForeground: Color(hex: 0x737373), accent: Color(hex: 0x76947D), accentStrong: Color(hex: 0x86A18D),
-        accentSubtle: Color(hex: 0x1A2A20), onAccent: Color(hex: 0x111111), success: Color(hex: 0x34D399),
+        faintForeground: Color(hex: 0x737373), accent: Color(hex: 0xE5E5E5), accentStrong: Color(hex: 0xFFFFFF),
+        accentSubtle: Color(hex: 0x1F1F1F), onAccent: Color(hex: 0x111111), success: Color(hex: 0x34D399),
         warning: Color(hex: 0xFBBF24), danger: Color(hex: 0xF87171), info: Color(hex: 0x60A5FA),
         plum: Color(hex: 0xE879F9), successStrong: Color(hex: 0x5BDAAB), warningStrong: Color(hex: 0xFACA4E),
         dangerStrong: Color(hex: 0xF78B8B), infoStrong: Color(hex: 0x7EB5F9)
@@ -123,7 +123,7 @@ struct ThemedRoot<Content: View>: View {
         let c = OutpostColors.resolve(palette, scheme, increasedContrast: contrast == .increased)
         content
             .environment(\.op, c)
-            .tint(c.accent)
+            .tint(c.foreground)
             .background(c.background.ignoresSafeArea())
     }
 }
