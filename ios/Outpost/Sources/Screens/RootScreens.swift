@@ -98,35 +98,3 @@ struct SessionRowView: View {
         .accessibilityElement(children: .combine)
     }
 }
-
-// MARK: - Agents
-
-struct AgentsScreen: View {
-    let app: AppModel
-    let navigation: AppNavigation
-    @Environment(\.layoutIsRegular) private var regular
-
-    private var rows: [ActivityRow] { app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent != nil } }
-
-    var body: some View {
-        PageScroll {
-            if regular {
-                OPPageHeader(title: "Agents") {
-                    Button {} label: { Label("Create agent", systemImage: "plus") }.opStyle(.primary).disabled(true)
-                }
-            }
-            OPListCard {
-                if rows.isEmpty {
-                    OPListEmpty(icon: .bot, title: "No agents yet") { EmptyView() }
-                } else {
-                    ForEach(rows) { row in
-                        Button { navigation.open(hostId: row.hostId, session: row.session.id, agent: true) } label: {
-                            SessionRowView(row: row)
-                        }
-                        .buttonStyle(OPRowButtonStyle())
-                    }
-                }
-            }
-        }
-    }
-}
