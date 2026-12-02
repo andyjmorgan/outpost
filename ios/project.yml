@@ -24,8 +24,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost
         PRODUCT_NAME: Outpost
-        MARKETING_VERSION: "0.1.6"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "0.1.7"
+        CURRENT_PROJECT_VERSION: "7"
         SWIFT_VERSION: "6.0"
         DEVELOPMENT_TEAM: NYG9V7955H
         CODE_SIGN_STYLE: Automatic
