@@ -711,7 +711,7 @@ function SessionPage() {
               )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
-                <Button variant="danger" size="iconSm" className="order-4 mr-1" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
+                <Button variant="danger" size="iconSm" className="order-4 mr-1 border-0" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
                   <Square className="fill-current" />
                 </Button>
               )}
