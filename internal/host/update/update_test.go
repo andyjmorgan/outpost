@@ -319,11 +319,14 @@ func TestRunWaitsForAQuietMoment(t *testing.T) {
 	f := newFixture(t, "v0.1.8")
 	u := f.updater("v0.1.7")
 	var asked atomic.Int32
-	busy := func() bool {
-		if f.download.Load() != 0 {
-			t.Error("downloaded while a turn was running")
+	busy := func() Hold {
+		if asked.Add(1) < 4 {
+			if f.download.Load() != 0 {
+				t.Error("downloaded while a turn was running")
+			}
+			return Hold{Turns: 1}
 		}
-		return asked.Add(1) < 4
+		return Hold{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -336,6 +339,91 @@ func TestRunWaitsForAQuietMoment(t *testing.T) {
 	}
 	if got := f.installed(); got != "new agent v0.1.8" {
 		t.Fatalf("binary is %q", got)
+	}
+}
+
+// A session waiting on the person holds an update back past MaxWait: the decision is theirs,
+// and the agent that asked goes with the process. What it waits for is in update.json.
+func TestRunWaitsForPeopleBeyondTheCap(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var asked atomic.Int32
+	var seen atomic.Value
+	busy := func() Hold {
+		if st, err := LoadState(u.StateDir); err == nil && st.Waiting != "" {
+			seen.Store(st.Waiting + " for " + st.WaitingFor)
+		}
+		if asked.Add(1) < 20 {
+			if f.download.Load() != 0 {
+				t.Error("downloaded while a session needed the person")
+			}
+			return Hold{NeedYou: 2, Turns: 1}
+		}
+		return Hold{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, MaxWait: time.Nanosecond, Poll: 2 * time.Millisecond})
+	if rel == nil || rel.Version != "v0.1.8" || f.installed() != "new agent v0.1.8" {
+		t.Fatalf("Run = %+v, binary %q", rel, f.installed())
+	}
+	if asked.Load() < 20 {
+		t.Errorf("went ahead after asking %d times, with sessions still waiting on the person", asked.Load())
+	}
+	if got, _ := seen.Load().(string); got != "2 sessions need you and 1 turn running for v0.1.8" {
+		t.Errorf("update.json said it was waiting on %q", got)
+	}
+	if st, _ := LoadState(u.StateDir); st.Waiting != "" || st.WaitingFor != "" {
+		t.Errorf("still waiting after the update: %+v", st)
+	}
+}
+
+// Running turns hold an update back only up to MaxWait: they are picked up after a restart.
+func TestRunWaitsForTurnsUpToTheCap(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	busy := func() Hold { return Hold{Turns: 3} }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, MaxWait: 20 * time.Millisecond, Poll: 2 * time.Millisecond})
+	if rel == nil || f.installed() != "new agent v0.1.8" {
+		t.Fatalf("Run = %+v, binary %q", rel, f.installed())
+	}
+}
+
+// A request opened while the release downloaded still holds the restart back.
+func TestRunChecksAgainAfterInstalling(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var after atomic.Int32
+	busy := func() Hold {
+		if f.download.Load() == 0 {
+			return Hold{}
+		}
+		if after.Add(1) < 5 {
+			return Hold{NeedYou: 1}
+		}
+		return Hold{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, MaxWait: time.Nanosecond, Poll: 2 * time.Millisecond})
+	if rel == nil || after.Load() < 5 {
+		t.Fatalf("Run = %+v after asking %d times once installed", rel, after.Load())
+	}
+}
+
+func TestHoldSaysWhatIsHeldUp(t *testing.T) {
+	for h, want := range map[Hold]string{
+		{}:                     "",
+		{NeedYou: 1}:           "1 session needs you",
+		{NeedYou: 2}:           "2 sessions need you",
+		{Turns: 1}:             "1 turn running",
+		{Turns: 2, NeedYou: 1}: "1 session needs you and 2 turns running",
+	} {
+		if got := h.String(); got != want {
+			t.Errorf("%+v = %q, want %q", h, got, want)
+		}
 	}
 }
 

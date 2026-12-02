@@ -470,6 +470,10 @@ type State struct {
 	RolledBackTo   string    `json:"rolledBackTo,omitempty"`
 	RolledBackAt   time.Time `json:"rolledBackAt,omitzero"`
 	RollbackReason string    `json:"rollbackReason,omitempty"`
+	// Waiting says what a release that is ready to go in is waiting for ("2 sessions need
+	// you"), and WaitingFor which release. Both are empty when nothing is held up.
+	Waiting    string `json:"waiting,omitempty"`
+	WaitingFor string `json:"waitingFor,omitempty"`
 }
 
 // stateMu serialises this process's changes to update.json: the updater and the guard both
@@ -588,12 +592,45 @@ func (u *Updater) saveChecked(change func(*State)) error {
 	})
 }
 
+// Hold is what restarting the agent now would cut short.
+type Hold struct {
+	// Turns counts sessions in the middle of a turn.
+	Turns int
+	// NeedYou counts sessions waiting on the person: an approval, a question, a plan to
+	// review or a form to fill in.
+	NeedYou int
+}
+
+// Quiet says nothing would be cut short.
+func (h Hold) Quiet() bool { return h.Turns == 0 && h.NeedYou == 0 }
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// String says what is held up, for a person: "2 sessions need you", "1 turn running".
+func (h Hold) String() string {
+	var parts []string
+	if h.NeedYou > 0 {
+		parts = append(parts, plural(h.NeedYou, "session needs you", "sessions need you"))
+	}
+	if h.Turns > 0 {
+		parts = append(parts, plural(h.Turns, "turn running", "turns running"))
+	}
+	return strings.Join(parts, " and ")
+}
+
 // Loop is how the running agent keeps itself current.
 type Loop struct {
 	// First is the wait before the first check; Every the time between checks. Both are jittered.
 	First, Every time.Duration
-	// Busy reports whether a turn is running. An update waits for a quiet moment, up to MaxWait.
-	Busy    func() bool
+	// Busy says what a restart would cut short. An update waits while a session needs the
+	// person, however long that takes: the decision is theirs to make, and a restart takes it
+	// away from the agent that asked. It waits for running turns too, but only up to MaxWait.
+	Busy    func() Hold
 	MaxWait time.Duration
 	// Poll is how often Busy is asked while waiting.
 	Poll time.Duration
@@ -657,16 +694,9 @@ func (u *Updater) Run(ctx context.Context, l Loop) *Release {
 			continue
 		}
 		u.logf("update: %s is available (running %s)", rel.Version, u.Current)
-		// Wait for a moment when no turn is running. Sessions survive a restart, so after
-		// MaxWait the update goes ahead anyway.
 		deadline := time.Now().Add(l.MaxWait)
-		for waited := false; l.Busy != nil && l.Busy() && time.Now().Before(deadline); waited = true {
-			if !waited {
-				u.logf("update: waiting for running turns to finish")
-			}
-			if !sleep(ctx, l.Poll) {
-				return nil
-			}
+		if !u.waitQuiet(ctx, l, rel.Version, deadline) {
+			return nil
 		}
 		actx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 		err = u.Apply(actx, rel)
@@ -678,6 +708,51 @@ func (u *Updater) Run(ctx context.Context, l Loop) *Release {
 			continue
 		}
 		u.logf("update: installed %s over %s", rel.Version, u.Current)
+		// Something may have started while the release downloaded. The new binary is in place
+		// either way; this process restarts into it once nothing is held up.
+		if !u.waitQuiet(ctx, l, rel.Version, deadline) {
+			return nil
+		}
 		return rel
+	}
+}
+
+// setWaiting records what an update waits for, leaving the rest of update.json as it was.
+func (u *Updater) setWaiting(what, version string) {
+	if u.StateDir != "" {
+		_ = ChangeState(u.StateDir, func(s *State) { s.Waiting, s.WaitingFor = what, version })
+	}
+}
+
+// waitQuiet waits until nothing would be cut short by a restart, recording what it waits for
+// in update.json for `outpost-host status`. Sessions that need the person hold it back for as
+// long as they do; running turns only until deadline. It returns false when ctx ends first.
+func (u *Updater) waitQuiet(ctx context.Context, l Loop, version string, deadline time.Time) bool {
+	if l.Busy == nil {
+		return true
+	}
+	shown := ""
+	defer func() {
+		if shown != "" {
+			u.setWaiting("", "")
+		}
+	}()
+	for {
+		h := l.Busy()
+		if h.NeedYou == 0 && h.Turns > 0 && !time.Now().Before(deadline) {
+			u.logf("update: installing %s although %s: waited %s", version, h, l.MaxWait)
+			return true
+		}
+		if h.Quiet() {
+			return true
+		}
+		if s := h.String(); s != shown {
+			u.logf("update: %s waits: %s", version, s)
+			shown = s
+			u.setWaiting(s, version)
+		}
+		if !sleep(ctx, l.Poll) {
+			return false
+		}
 	}
 }
