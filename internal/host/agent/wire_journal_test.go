@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/config"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -94,13 +95,65 @@ func TestWireJournalWithoutBrowser(t *testing.T) {
 	}
 }
 
-func TestWireJournalPreservesMalformedFrames(t *testing.T) {
-	state := t.TempDir()
-	j, err := openWireJournal(state, true)
-	if err != nil {
+func TestWireJournalLiveSettings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, config.SettingsFile)
+	if err := config.SetWireLog(dir, false); err != nil {
 		t.Fatal(err)
 	}
-	defer j.dir.Close()
+	j := &wireJournal{stateDir: dir}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer j.close()
+	defer cancel()
+	j.watch(ctx, true)
+	waitFor := func(enabled bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			j.mu.Lock()
+			got := j.enabled
+			j.mu.Unlock()
+			if got == enabled {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("wire log did not switch to %t", enabled)
+	}
+	waitFor(false)
+	j.record("same_session", "out", []byte("before"))
+	if err := config.SetWireLog(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(true)
+	j.record("same_session", "in", []byte("during"))
+	if err := os.WriteFile(path, []byte(`{"wireLog": false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(false)
+	j.record("same_session", "out", []byte("after"))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(true) // Removing the override restores the startup flag.
+	files, err := os.ReadDir(filepath.Join(dir, "wire-logs"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("unexpected capture files: %v, %v", files, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "wire-logs", files[0].Name()))
+	var entry journalEntry
+	if err != nil || json.Unmarshal(data, &entry) != nil || entry.Raw != "during" {
+		t.Fatalf("unexpected capture: %q, %v", data, err)
+	}
+}
+
+func TestWireJournalPreservesMalformedFrames(t *testing.T) {
+	state := t.TempDir()
+	j := &wireJournal{stateDir: state}
+	if err := j.setEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	defer j.close()
 	j.record("", "in", []byte("catalog probe"))
 	raw := []byte{0xff, '\r', '\t'}
 	j.record("../odd/session", "in", raw)
@@ -119,11 +172,11 @@ func TestWireJournalPreservesMalformedFrames(t *testing.T) {
 }
 
 func TestWireJournalRetention(t *testing.T) {
-	j, err := openWireJournal(t.TempDir(), true)
-	if err != nil {
+	j := &wireJournal{stateDir: t.TempDir()}
+	if err := j.setEnabled(true); err != nil {
 		t.Fatal(err)
 	}
-	defer j.dir.Close()
+	defer j.close()
 	now := time.Now().UTC()
 	keep := now.AddDate(0, 0, -6).Format(time.DateOnly) + ".ses_x.jsonl"
 	old := now.AddDate(0, 0, -7).Format(time.DateOnly) + ".ses_x.jsonl"

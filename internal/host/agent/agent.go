@@ -200,19 +200,11 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	shapes.register(a.Router)
 	debug := &wireDebug{captures: make(map[debugKey]*capture)}
 	debug.register(a.Router)
-	onWire := debug.record
-	journal, err := openWireJournal(dir, opts.WireLog)
-	if err != nil {
-		log.Printf("local wire log: %v", err)
-	} else if journal != nil {
-		a.journal = journal
-		go journal.expire(ctx)
-		if opts.WireLog {
-			onWire = func(id, direction string, line []byte) {
-				debug.record(id, direction, line)
-				journal.record(id, direction, line)
-			}
-		}
+	a.journal = &wireJournal{stateDir: dir}
+	a.journal.watch(ctx, opts.WireLog)
+	onWire := func(id, direction string, line []byte) {
+		debug.record(id, direction, line)
+		a.journal.record(id, direction, line)
 	}
 	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
 	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
@@ -414,7 +406,7 @@ func (a *Agent) Shutdown(grace time.Duration) {
 		_ = a.Sessions2.Close()
 	}
 	if a.journal != nil {
-		_ = a.journal.dir.Close()
+		a.journal.close()
 	}
 	if a.tempDir != "" {
 		_ = os.RemoveAll(a.tempDir)
