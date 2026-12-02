@@ -25,6 +25,12 @@ struct RootShell: View {
             .environment(\.layoutIsRegular, regular)
             .environment(navigation)
             .sheet(isPresented: $navigation.usageOpen) { LiveUsageSheet(store: app.usage) }
+            .sheet(item: $navigation.newSession) { model in
+                NewSessionSheet(model: model) { hostId, sessionId in
+                    navigation.open(hostId: hostId, session: sessionId, agent: false)
+                }
+            }
+            .focusedSceneValue(\.shellKeys, keys)
             .overlay(alignment: .top) {
                 OPToastOverlay(center: app.toasts)
                     .padding(.top, geometry.safeAreaInsets.top + OPSize.bar
@@ -33,6 +39,7 @@ struct RootShell: View {
             }
         }
         .onAppear { if !savedNavigation.isEmpty { navigation.saved = savedNavigation } }
+        .onAppear { _ = HardwareKeyboard.shared }
         .onChange(of: navigation.saved) { _, data in savedNavigation = data }
         .onChange(of: app.activity.rows) { _, _ in
             app.noticeTransitions(open: navigation.openSession, navigation: navigation)
@@ -40,6 +47,35 @@ struct RootShell: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { app.resume() } else if phase == .background { app.pause() }
         }
+    }
+}
+
+extension RootShell {
+    private var keys: ShellKeys {
+        let navigation = navigation, app = app
+        let modal = navigation.usageOpen || navigation.newSession != nil
+        let refreshable: Bool = switch navigation.path.last {
+        case nil: navigation.selection != .preferences
+        case .machine: true
+        default: false
+        }
+        var keys = ShellKeys(go: { navigation.show($0) })
+        guard !modal else { return keys }
+        if (app.activity.machines?.online ?? 0) > 0 {
+            keys.newSession = { navigation.newSession = NewSessionModel(app: app) }
+        }
+        if navigation.canGoBack { keys.back = { navigation.back() } }
+        if navigation.canGoForward { keys.forward = { navigation.forward() } }
+        if refreshable {
+            keys.refresh = {
+                if navigation.path.isEmpty, [.activity, .agents].contains(navigation.selection) {
+                    Task { await app.activity.load() }
+                } else {
+                    navigation.refreshes += 1
+                }
+            }
+        }
+        return keys
     }
 }
 

@@ -83,6 +83,8 @@ final class SessionScreenModel {
     /// Only while the agent works; when it waits on you, the request card has its own Stop.
     var showsStop: Bool { canSteer && working }
 
+    var canInterrupt: Bool { canSteer && ["running", "starting", "waiting"].contains(session?.status ?? "") }
+
     var canSend: Bool {
         canSteer && session != nil && !sending && !attachments.contains(where: \.uploading)
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments.contains { $0.path != nil })

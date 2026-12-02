@@ -83,6 +83,9 @@ struct MachineDetail: View {
         }
         .onGeometryChange(for: Bool.self) { $0.size.width >= 760 } action: { regularWidth = $0 }
         .refreshable { await model.refresh() }
+        .onChange(of: navigation?.refreshes) {
+            if navigation?.path.last == .machine(hostId: model.hostId) { Task { await model.refresh() } }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

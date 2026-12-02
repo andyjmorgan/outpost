@@ -9,10 +9,10 @@ import SwiftUI
 struct ComposerBar: View {
     let model: SessionScreenModel
     var focused: FocusState<Bool>.Binding
+    @Binding var panel: Bool
+    @Binding var choosingPhotos: Bool
     let onSend: () -> Void
     @State private var picking: [PhotosPickerItem] = []
-    @State private var choosingPhotos = false
-    @State private var panel = false
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -96,6 +96,10 @@ struct ComposerBar: View {
                 }
                 return .handled
             }
+            .onKeyPress(.escape) {
+                focused.wrappedValue = false
+                return .handled
+            }
             .padding(.vertical, 4).padding(.horizontal, 6)
             .frame(minHeight: 28, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,7 +112,6 @@ struct ComposerBar: View {
                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                 Task { await model.interrupt() }
             }
-            .keyboardShortcut(".", modifiers: .command)
             .padding(.trailing, 2)
         }
         if !model.showsStop || model.canSend {

@@ -39,10 +39,34 @@ final class AppNavigation {
     var paths: [Destination: [Route]] = [:]
     var drawerOpen = false
     var usageOpen = false
+    var newSession: NewSessionModel?
+    var refreshes = 0
+    private var ahead: [Destination: [Route]] = [:]
 
+    /// A one-step pop keeps what it left for Forward; any other change forgets it, as a browser does.
     var path: [Route] {
         get { paths[selection] ?? [] }
-        set { paths[selection] = newValue }
+        set {
+            let old = path
+            if newValue == old.dropLast(), let last = old.last {
+                ahead[selection, default: []].append(last)
+            } else if newValue.count == old.count + 1, newValue.dropLast() == old[...],
+                      let next = newValue.last, next == ahead[selection]?.last {
+                ahead[selection]?.removeLast()
+            } else if newValue != old {
+                ahead[selection] = []
+            }
+            paths[selection] = newValue
+        }
+    }
+
+    var canGoBack: Bool { !path.isEmpty }
+    var canGoForward: Bool { !(ahead[selection] ?? []).isEmpty }
+
+    func back() { if canGoBack { path.removeLast() } }
+
+    func forward() {
+        if let next = ahead[selection]?.last { path.append(next) }
     }
 
     /// The session on screen, if any: the strip never shows it.
@@ -62,10 +86,10 @@ final class AppNavigation {
     func open(hostId: String, session: String, agent: Bool) {
         if agent {
             selection = .agents
-            paths[.agents] = [.agentChat(hostId: hostId, sessionId: session)]
+            path = [.agentChat(hostId: hostId, sessionId: session)]
         } else {
             selection = .activity
-            paths[.activity] = [.session(hostId: hostId, sessionId: session)]
+            path = [.session(hostId: hostId, sessionId: session)]
         }
         drawerOpen = false
     }

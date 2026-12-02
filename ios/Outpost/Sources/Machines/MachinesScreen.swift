@@ -26,6 +26,9 @@ struct MachinesScreen: View {
                         add: { adding = true }, rename: { renaming = $0 }, remove: { removing = $0 })
         }
         .refreshable { await model.load(app.transport.manager) }
+        .onChange(of: navigation.refreshes) {
+            if navigation.selection == .machines, navigation.path.isEmpty { Task { await model.load(app.transport.manager) } }
+        }
         .toolbar {
             if !regular {
                 ToolbarItem(placement: .primaryAction) {

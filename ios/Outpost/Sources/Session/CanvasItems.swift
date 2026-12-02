@@ -898,6 +898,17 @@ struct RequestCard: View {
 
     private var wizard: Bool { request.questions.count >= 2 && !resolved }
 
+    private var hints: Bool { pinned && HardwareKeyboard.shared.connected }
+
+    private func key(for option: SessionRequestOption) -> Character? {
+        guard pinned, request.kind != "question" else { return nil }
+        if option.decision == "accept" {
+            return request.kind == "elicitation" && request.detail["url"]?.stringValue != nil ? nil : "y"
+        }
+        let refusal = request.options.contains { $0.decision == "decline" } ? "decline" : "cancel"
+        return option.decision == refusal ? "n" : nil
+    }
+
     private var canAct: Bool { model.canSteer || preview }
 
     /// A resolved card shows what was chosen: labels become picks, anything else the typed answer.
@@ -924,6 +935,10 @@ struct RequestCard: View {
                     .focused($chatFocused)
                     .disabled(sent)
                     .onSubmit(sendChat)
+                    .onKeyPress(.escape) {
+                        chatFocused = false
+                        return .handled
+                    }
                 Button(action: sendChat) {
                     OPIcon.arrowUp.view(size: 12).foregroundStyle(c.accent)
                         .frame(width: 28, height: 28)
@@ -1085,21 +1100,25 @@ struct RequestCard: View {
                 id: \.decision) { option in
             let isAccept = option.decision == "accept"
             let blocked = isAccept && !request.questions.isEmpty && !QuestionAnswer.complete(request.questions, answers)
+            let shortcut = key(for: option)
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 answer(option.decision, isAccept ? answers : nil)
             } label: {
-                Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop"
-                     : request.kind == "elicitation" && isAccept && request.detail["url"]?.stringValue != nil ? "Done"
-                     : wizard && isAccept ? "Submit" : option.label)
-                    .lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
-                    .frame(maxWidth: stacked ? .infinity : nil)
+                HStack(spacing: 8) {
+                    Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop"
+                         : request.kind == "elicitation" && isAccept && request.detail["url"]?.stringValue != nil ? "Done"
+                         : wizard && isAccept ? "Submit" : option.label)
+                        .lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
+                    if hints, let shortcut { KeyHint(key: String(shortcut).uppercased()) }
+                }
+                .frame(maxWidth: stacked ? .infinity : nil)
             }
             .opStyle(isAccept || option.decision == "accept_session" ? .accentOutline
                      : option.decision == "cancel" ? .dangerOutline : .outline, size: .small)
             .disabled(sent || !canAct || blocked)
             .accessibilityHint(option.warning ?? "")
-            .keyboardShortcut(pinned && isAccept ? KeyboardShortcut("y", modifiers: []) : nil)
+            .keyboardShortcut(shortcut.map { KeyboardShortcut(KeyEquivalent($0), modifiers: []) })
         }
     }
 
@@ -1114,8 +1133,10 @@ struct RequestCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if q.multi { Text("Choose any that apply.").opFont(.footnote).foregroundStyle(c.mutedForeground) }
             VStack(spacing: 6) {
-                ForEach(q.options, id: \.label) { option in
+                let numbered = pinned && !q.multi && (wizard || request.questions.count == 1)
+                ForEach(Array(q.options.enumerated()), id: \.element.label) { index, option in
                     let on = (picked[q.id] ?? []).contains(option.label)
+                    let digit: Character? = numbered && index < 9 ? Character(String(index + 1)) : nil
                     Button {
                         UISelectionFeedbackGenerator().selectionChanged()
                         if q.multi {
@@ -1144,6 +1165,7 @@ struct RequestCard: View {
                                 if let d = option.description { Text(d).opFont(.footnote).foregroundStyle(c.mutedForeground) }
                             }
                             Spacer(minLength: 0)
+                            if hints, let digit { KeyHint(key: String(digit)).foregroundStyle(c.mutedForeground) }
                         }
                         .padding(.vertical, 6).padding(.horizontal, 10)
                         .background(on ? c.accentSubtle : c.card, in: RoundedRectangle(cornerRadius: OPRadius.sm))
@@ -1152,6 +1174,7 @@ struct RequestCard: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(sent || !canAct)
+                    .keyboardShortcut(digit.map { KeyboardShortcut(KeyEquivalent($0), modifiers: []) })
                     .accessibilityValue(on ? "selected" : "not selected")
                 }
             }
