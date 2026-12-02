@@ -91,7 +91,6 @@ struct RenameMachineSheet: View {
                 .autocorrectionDisabled()
                 .onSubmit(commit)
                 .accessibilityLabel("Machine name")
-            Text("Only on this device.").opFont(.footnote).foregroundStyle(c.faintForeground)
             HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel") { dismiss() }.opStyle(.outline, size: .small).keyboardShortcut(.cancelAction)

@@ -49,12 +49,27 @@ struct ActivityScreen: View {
                 }
             }
             if let m = app.activity.machines, m.total > 0, m.online == 0 {
-                OPCallout(tone: .warning) { Text("Your machines are offline.") }
-            } else if let m = app.activity.machines, m.unreachable > 0 {
-                OPCallout(tone: .warning) { Text("Some machines are not reachable right now.") }
+                OPCallout(tone: .warning) {
+                    HStack {
+                        Text("Your machines are offline.")
+                        Spacer(minLength: 8)
+                        Button("See machines") { navigation.show(.machines) }.opStyle(.outline, size: .small)
+                    }
+                }
+            }
+            if let m = app.activity.machines, m.unreachable > 0 {
+                OPCallout(tone: .warning) {
+                    Text(m.unreachable == 1 ? "1 machine isn't reachable right now." : "\(m.unreachable) machines aren't reachable right now.")
+                }
             }
             if !app.activity.loaded {
                 Text("Loading…").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            } else if app.activity.machines?.total == 0 {
+                OPListCard {
+                    OPListEmpty(icon: .server, title: "Add a machine to get started") {
+                        Button("Add a machine") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
+                    }
+                }
             } else if sessions.isEmpty {
                 OPListCard {
                     OPListEmpty(icon: .activity, title: "No sessions yet") { EmptyView() }
@@ -70,6 +85,7 @@ struct ActivityScreen: View {
                 }
             }
         }
+        .refreshable { await app.activity.load() }
         .sheet(item: $newSession) { model in
             NewSessionSheet(model: model) { hostId, sessionId in
                 navigation.open(hostId: hostId, session: sessionId, agent: false)
