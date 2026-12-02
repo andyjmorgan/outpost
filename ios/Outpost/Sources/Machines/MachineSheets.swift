@@ -49,7 +49,7 @@ struct AddMachineSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.opStyle(.outline, size: .small).keyboardShortcut(.cancelAction)
+                    Button("Done") { dismiss() }.tint(c.foreground).keyboardShortcut(.cancelAction)
                 }
             }
             .toolbarBackground(c.background, for: .navigationBar)

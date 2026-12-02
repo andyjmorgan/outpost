@@ -185,13 +185,15 @@ struct ProcessList: View {
                 .accessibilityElement(children: .ignore)
                 ForEach(Array(rows.enumerated()), id: \.element.pid) { _, p in
                     GridRow {
+                        Rectangle().fill(c.border).frame(height: 0.5).gridCellColumns(3).gridCellUnsizedAxes(.horizontal)
+                    }
+                    GridRow {
                         Text(p.name).opFont(.footnote).foregroundStyle(c.foreground).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(MetricsFormat.percent(p.cpu)).opFont(.mono).foregroundStyle(c.mutedForeground).frame(minWidth: 44, alignment: .trailing)
                         Text(MetricsFormat.bytes(p.rss)).opFont(.mono).foregroundStyle(c.mutedForeground).frame(minWidth: 60, alignment: .trailing)
                     }
                     .padding(.vertical, 7)
-                    .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 0.5) }
                     .contextMenu { Button("Copy Name") { UIPasteboard.general.string = p.name } }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(p.name), CPU \(MetricsFormat.percent(p.cpu)), memory \(MetricsFormat.bytes(p.rss))"
