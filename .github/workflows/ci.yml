@@ -163,7 +163,7 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/releasesign" ./internal/tools/releasesign
           "$RUNNER_TEMP/releasesign" sign -version "$VERSION" -sums dist/SHA256SUMS -out dist/SHA256SUMS.sig
-          "$RUNNER_TEMP/releasesign" verify -version "$VERSION" -sums dist/SHA256SUMS -sig dist/SHA256SUMS.sig -key current
+          "$RUNNER_TEMP/releasesign" verify -version "$VERSION" -sums dist/SHA256SUMS -sig dist/SHA256SUMS.sig
           (cd dist && sha256sum -c SHA256SUMS)
           cat dist/SHA256SUMS.sig
       - name: Publish

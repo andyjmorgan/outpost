@@ -40,7 +40,7 @@ The release job signs each release with an Ed25519 key. The signature covers thi
 the agent checks the signature against the keys built into it, never the one in the file.
 
 `internal/tools/releasesign` makes and checks signatures. It isn't shipped. CI runs it after
-`SHA256SUMS`, then checks the new signature with the built-in `current` key before it publishes.
+`SHA256SUMS`, then checks the new signature against the keys built into the agent before it publishes.
 A missing or wrong secret fails the release job instead of every machine's next update.
 
 ### Where the keys live

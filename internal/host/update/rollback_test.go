@@ -267,6 +267,27 @@ func TestNoFurtherUpdateDuringProbation(t *testing.T) {
 	}
 }
 
+func TestAnInstalledVersionRunsBeforeANewerOne(t *testing.T) {
+	// `outpost-host update --no-restart` installed v0.1.8 while v0.1.7 kept running; then v0.1.9 is out.
+	f, u := updated(t)
+	f.version, f.body = "v0.1.9", []byte("new agent v0.1.9")
+	f.signRelease()
+	rel, newer, err := u.Check(context.Background())
+	if err != nil || !newer {
+		t.Fatalf("Check = %v, %v", newer, err)
+	}
+	if err := u.Apply(context.Background(), rel); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing changed: the service restarts into v0.1.8, which has to prove itself first.
+	if got := f.installed(); got != "new agent v0.1.8" {
+		t.Fatalf("binary is %q", got)
+	}
+	if prev, _ := os.ReadFile(PrevPath(f.binary)); string(prev) != "old agent v0.1.7" {
+		t.Fatalf("the previous binary is now %q", prev)
+	}
+}
+
 func TestARollbackThatCannotBeRecordedDoesNotHappen(t *testing.T) {
 	f, u := updated(t)
 	os.Mkdir(filepath.Join(u.StateDir, "update.json.tmp"), 0o700)

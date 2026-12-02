@@ -194,6 +194,7 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if probe == nil {
 		probe = RunVersion
 	}
+	var st *State
 	if u.StateDir != "" {
 		unlock, lerr := lockInstall(u.StateDir)
 		if lerr != nil {
@@ -201,21 +202,27 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 		}
 		defer unlock()
 		// What may have changed since Check, under the lock: a rollback by hand, or probation.
-		if st, _ := LoadState(u.StateDir); st != nil && !u.Retry {
-			if st.RolledBack == rel.Version {
-				return fmt.Errorf("%s was rolled back on this machine: %w", rel.Version, ErrHeld)
-			}
-			if p := st.Pending; p != nil && p.Version == u.Current {
-				// Replacing it now would make the unproven version the one to go back to.
-				return fmt.Errorf("%s is still on probation: %w", u.Current, ErrHeld)
-			}
+		if st, _ = LoadState(u.StateDir); st != nil && !u.Retry && st.RolledBack == rel.Version {
+			return fmt.Errorf("%s was rolled back on this machine: %w", rel.Version, ErrHeld)
 		}
 	}
-	if onDisk, perr := probe(ctx, u.Binary); perr == nil && onDisk == rel.Version {
+	onDisk, perr := probe(ctx, u.Binary)
+	if perr == nil && onDisk == rel.Version {
 		// Already in place (`outpost-host update --no-restart` while this agent ran): the
 		// previous binary kept then must stay what it is, so there is nothing to do but restart.
 		u.logf("update: %s is already installed at %s", rel.Version, u.Binary)
 		return nil
+	}
+	if p := pendingOf(st); p != nil && !u.Retry {
+		switch {
+		case p.Version == u.Current:
+			// Replacing it now would make the unproven version the one to go back to.
+			return fmt.Errorf("%s is still on probation: %w", u.Current, ErrHeld)
+		case perr == nil && onDisk == p.Version:
+			// Installed, and not run yet: run it, and prove it, first.
+			u.logf("update: %s is installed and has not run yet: restarting into it before anything newer", p.Version)
+			return nil
+		}
 	}
 	dir := filepath.Dir(u.Binary)
 	mode := os.FileMode(0o755)
@@ -272,26 +279,33 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if got != rel.Version {
 		return fmt.Errorf("the new binary says it is %q, the release says %s", got, rel.Version)
 	}
-	// The running binary stays beside the new one, for a rollback that needs no network.
-	if err = keepPrevious(u.Binary); err != nil {
-		return fmt.Errorf("keeping the running binary for a rollback: %w", err)
-	}
 	// The new version is on probation until it has started and connected (see Guard). The
 	// record is what makes a rollback possible, so it is written before the binary changes.
 	now := time.Now().UTC()
+	unrecord := func() {}
 	if u.StateDir != "" {
+		var before *Pending
 		if err = u.saveChecked(func(s *State) {
+			before = s.Pending
 			s.Pending = &Pending{Version: rel.Version, From: u.Current, At: now}
 		}); err != nil {
 			return fmt.Errorf("recording the update for a rollback: %w", err)
 		}
+		unrecord = func() { _ = ChangeState(u.StateDir, func(s *State) { s.Pending = before }) }
+	}
+	// The running binary stays beside the new one, for a rollback that needs no network. The
+	// one kept before comes back if the update goes no further.
+	finish, err := keepPrevious(u.Binary)
+	if err != nil {
+		unrecord()
+		return fmt.Errorf("keeping the running binary for a rollback: %w", err)
 	}
 	if err = os.Rename(tmp.Name(), u.Binary); err != nil {
-		if u.StateDir != "" {
-			_ = ChangeState(u.StateDir, func(s *State) { s.Pending = nil })
-		}
+		finish(true)
+		unrecord()
 		return err
 	}
+	finish(false)
 	syncDir(dir)
 	u.save(func(s *State) {
 		s.Result, s.Error, s.UpdatedAt, s.UpdatedFrom, s.Latest = ResultUpdated, "", now, u.Current, rel.Version
@@ -310,28 +324,66 @@ func syncDir(dir string) {
 // PrevPath is where the binary an update replaced is kept.
 func PrevPath(binary string) string { return binary + ".prev" }
 
+func pendingOf(s *State) *Pending {
+	if s == nil {
+		return nil
+	}
+	return s.Pending
+}
+
+// tempName is a fresh, unused name in dir.
+func tempName(dir, pattern string) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	f.Close()
+	return name, os.Remove(name)
+}
+
 // keepPrevious makes PrevPath(binary) the binary as it is now: a hard link where the file
 // system allows (the update renames over the name, so the old file lives on), else a copy.
-func keepPrevious(binary string) error {
-	dir := filepath.Dir(binary)
-	tmp, err := os.CreateTemp(dir, ".outpost-host.prev-*")
-	if err != nil {
-		return err
+// finish(true) puts back the previous binary kept before; finish(false) lets it go.
+func keepPrevious(binary string) (finish func(restore bool), err error) {
+	dir, prev := filepath.Dir(binary), PrevPath(binary)
+	saved := ""
+	if _, err := os.Stat(prev); err == nil {
+		if saved, err = tempName(dir, ".outpost-host.prev-*"); err != nil {
+			return nil, err
+		}
+		if err := os.Link(prev, saved); err != nil {
+			saved = "" // no way to keep it: it is replaced either way
+		}
 	}
-	name := tmp.Name()
-	tmp.Close()
-	_ = os.Remove(name)
+	finish = func(restore bool) {
+		if saved == "" {
+			return
+		}
+		if restore {
+			_ = os.Rename(saved, prev)
+		} else {
+			_ = os.Remove(saved)
+		}
+	}
+	name, err := tempName(dir, ".outpost-host.prev-*")
+	if err != nil {
+		finish(false)
+		return nil, err
+	}
 	if err := os.Link(binary, name); err != nil {
 		if err := copyFile(binary, name); err != nil {
 			_ = os.Remove(name)
-			return err
+			finish(false)
+			return nil, err
 		}
 	}
-	if err := os.Rename(name, PrevPath(binary)); err != nil {
+	if err := os.Rename(name, prev); err != nil {
 		_ = os.Remove(name)
-		return err
+		finish(false)
+		return nil, err
 	}
-	return nil
+	return finish, nil
 }
 
 // copyFile copies src to a new file dst with src's mode, and syncs it.
