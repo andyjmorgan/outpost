@@ -1,15 +1,15 @@
 import OutpostTransport
 import SwiftUI
 
-/// "Choose a repository": the account's recently pushed GitHub repositories, or those matching the search.
+/// "Choose a repository": the account's recently pushed GitHub repositories, as the server lists them.
+/// The filter narrows that list here; GitHub's search is rate limited, so typing never asks it.
 struct GitHubRepoPicker: View {
     let model: NewSessionModel
     let onChoose: (GitHubRepo) -> Void
     @Environment(\.op) private var c
-    @State private var query = ""
     @State private var repos: [GitHubRepo]?
     @State private var error: String?
-    @FocusState private var searching: Bool
+    @State private var filter = ""
 
     var body: some View {
         ScrollView {
@@ -17,8 +17,9 @@ struct GitHubRepoPicker: View {
                 if let error {
                     note(error, danger: true)
                 } else if let repos {
-                    if repos.isEmpty { note("None found", danger: false) }
-                    ForEach(repos) { repo in
+                    let shown = Self.matching(repos, filter)
+                    if shown.isEmpty { note("None found", danger: false) }
+                    ForEach(shown) { repo in
                         row(repo)
                         Rectangle().fill(c.border).frame(height: 1)
                     }
@@ -28,25 +29,18 @@ struct GitHubRepoPicker: View {
             }
             .padding(.horizontal, 16)
         }
+        .refreshable { await load() }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) { searchBar }
+        .safeAreaInset(edge: .top, spacing: 0) { filterBar }
         .background(c.background)
         .navigationTitle("Choose a repository")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: query) {
-            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
-            guard !Task.isCancelled else { return }
-            await load()
-        }
-        .onAppear { searching = true }
+        .task { await load() }
     }
 
     private func load() async {
-        let asked = query.trimmingCharacters(in: .whitespaces)
         do {
-            let list = try await model.repos(matching: asked)
-            guard asked == query.trimmingCharacters(in: .whitespaces) else { return }
-            repos = list
+            repos = try await model.repos()
             error = nil
         } catch {
             guard !(error is CancellationError) else { return }
@@ -54,15 +48,20 @@ struct GitHubRepoPicker: View {
         }
     }
 
-    private var searchBar: some View {
+    nonisolated static func matching(_ repos: [GitHubRepo], _ filter: String) -> [GitHubRepo] {
+        let words = filter.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return repos }
+        return repos.filter { repo in words.allSatisfy { repo.fullName.lowercased().contains($0) } }
+    }
+
+    private var filterBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(c.faintForeground)
-            TextField("", text: $query, prompt: Text("Search").foregroundStyle(c.faintForeground))
+            Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12)).foregroundStyle(c.faintForeground)
+            TextField("", text: $filter, prompt: Text("Filter").foregroundStyle(c.faintForeground))
                 .opFont(.monoSmall).foregroundStyle(c.foreground)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
-                .submitLabel(.search)
-                .focused($searching)
-                .accessibilityLabel("Search repositories")
+                .submitLabel(.done)
+                .accessibilityLabel("Filter repositories")
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(c.background)

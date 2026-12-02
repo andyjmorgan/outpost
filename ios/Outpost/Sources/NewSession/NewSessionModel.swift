@@ -356,8 +356,8 @@ final class NewSessionModel {
         return tilde(githubFolder + "/.claude/worktrees/" + leaf)
     }
 
-    func repos(matching query: String) async throws -> [GitHubRepo] {
-        try await app.transport.relay.githubRepos(query)
+    func repos() async throws -> [GitHubRepo] {
+        try await app.transport.relay.githubRepos()
     }
 
     /// The chosen repository's branches, its default first; the default is chosen unless one of them already is.
