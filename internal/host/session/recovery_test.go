@@ -106,7 +106,7 @@ func TestAMessageAnswersAQuestionLeftByARestart(t *testing.T) {
 	if s.Status != StatusStarting || s.PendingRequest != nil {
 		t.Fatalf("the session is %s, pending %+v", s.Status, s.PendingRequest)
 	}
-	if req.Status != RequestResolved || req.Resolution == nil || req.Resolution.Feedback != "use SQLite" || req.Resolution.By != "user" {
+	if req.Status != RequestResolved || req.Resolution == nil || req.Resolution.Feedback != "use SQLite" || req.Resolution.Decision != "accept" || req.Resolution.By != "user" {
 		t.Fatalf("the question is %s, %+v", req.Status, req.Resolution)
 	}
 	if item, _ := r.store.Item(r.ctx, req.ItemID); item.Status != ItemCompleted {

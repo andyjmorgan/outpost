@@ -628,7 +628,7 @@ for (const engine of engines) {
     const afterRestart = page.locator('[data-needs-you]')
     await afterRestart.waitFor({ timeout: 15000 })
     ok('after a restart a session with a question still needs you', (await afterRestart.getAttribute('data-needs-you')) === '1')
-    await page.locator('main').getByText('Question', { exact: true }).first().waitFor()
+    await page.locator('main').getByText('Question', { exact: true }).first().waitFor({ state: 'attached' })
     ok('and Activity lists it as a question, first', (await page.locator('[data-current-sessions] a').first().getAttribute('data-state')) === 'waiting')
     await afterRestart.click()
     await page.waitForURL(waitingUrl)
@@ -641,6 +641,7 @@ for (const engine of engines) {
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('the answer reaches the resumed conversation and the session stops waiting', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-shape="request"][data-kind="question"][data-status="pending"]').count()) === 0)
+    ok('and the question shows it was answered with that message', (await page.locator('[data-shape="request"][data-kind="question"][data-status="resolved"]').last().innerText()).includes('Answered') && (await page.locator('[data-shape="request"][data-kind="question"][data-status="resolved"]').last().innerText()).includes('SQLite'))
 
     // A session in a new git worktree: the branch and folder are made on the machine.
     const remote = join(home, 'published-' + engine + '.git')

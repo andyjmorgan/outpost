@@ -953,7 +953,7 @@ export function RequestControl({
       <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex items-center gap-2 py-1 text-xs">
         <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || d.command || d.paths?.[0] || r.title}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || (isQuestion && r.resolution?.feedback) || d.command || d.paths?.[0] || r.title}</span>
         {webLink && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
         {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
       </div>

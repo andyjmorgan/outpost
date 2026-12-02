@@ -633,7 +633,7 @@ func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, tex
 			continue
 		}
 		r.Status = RequestResolved
-		r.Resolution = &Resolution{Feedback: text, By: "user", At: now}
+		r.Resolution = &Resolution{Decision: "accept", Feedback: text, By: "user", At: now}
 		w.Changes = append(w.Changes, r)
 		if item, err := s.store.Item(ctx, r.ItemID); err != nil {
 			return err
