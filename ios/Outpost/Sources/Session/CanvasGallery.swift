@@ -35,7 +35,7 @@ struct CanvasGallery: View {
                     Text("request · pinned elsewhere").opFont(.overline).foregroundStyle(c.faintForeground)
                     WaitingMarker(request: Self.pending[0])
                     Text("request · resolved").opFont(.overline).foregroundStyle(c.faintForeground)
-                    ForEach(Self.resolved, id: \.id) { ResolvedRequestRow(request: $0) }
+                    ForEach(Self.resolved, id: \.id) { RequestCard(request: $0, model: model, pinned: false, preview: true) }
                 }
                 .padding(16)
             }
@@ -105,7 +105,14 @@ struct CanvasGallery: View {
         request("d1", "command", "Run a command", detail: ["command": "go test ./..."], status: "resolved", resolution: resolution("accept")),
         request("d2", "command", "Run a command", detail: ["command": "git push --force"], status: "resolved", resolution: resolution("decline")),
         request("d3", "file_change", "Change a file", detail: ["paths": ["README.md"]], status: "resolved", resolution: resolution("accept_session")),
-        request("d4", "question", "Claude has a question", status: "resolved", resolution: resolution("accept", answers: ["q0": ["Postgres"]])),
+        request("d4", "question", "Claude has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+            ["id": "q0", "text": "Which database should the sessions table live in?", "header": "Database",
+             "options": [["label": "Postgres", "description": "Already running on the host"], ["label": "SQLite"]], "multi": false, "freeText": true],
+        ], status: "resolved", resolution: resolution("accept", answers: ["q0": ["Postgres"]])),
+        request("d4b", "question", "Claude has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+            ["id": "q0", "text": "Which platforms should ship?", "options": [["label": "iPhone"], ["label": "iPad"], ["label": "Mac"]], "multi": true, "freeText": true],
+            ["id": "q1", "text": "Anything else?", "options": [], "multi": false, "freeText": true],
+        ], status: "resolved", resolution: resolution("accept", answers: ["q0": ["iPhone", "iPad"], "q1": ["Ship iPad in the same release"]])),
         request("d5", "plan", "Approve the plan", status: "resolved", resolution: resolution("accept")),
         request("d6", "command", "Run a command", detail: ["command": "make deploy"], status: "resolved", resolution: resolution("decline", by: "host")),
         request("d7", "command", "Run a command", detail: ["command": "ls"], status: "expired"),

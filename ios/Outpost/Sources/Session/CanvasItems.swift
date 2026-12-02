@@ -345,7 +345,7 @@ struct RequestItemView: View {
             } else if request.status == "pending" {
                 RequestCard(request: request, model: model, pinned: false)
             } else {
-                ResolvedRequestRow(request: request)
+                RequestCard(request: request, model: model, pinned: false)
             }
         }
     }
@@ -403,7 +403,9 @@ struct ResolvedRequestRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var outcome: String {
+    private var outcome: String { Self.outcome(request) }
+
+    static func outcome(_ request: SessionRequest) -> String {
         let decision = request.resolution?.decision ?? ""
         if request.status == "expired" { return "Expired before it was answered" }
         if request.status == "cancelled" { return "No longer needed" }
@@ -449,11 +451,13 @@ struct RequestCard: View {
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
+    private var resolved: Bool { request.status != "pending" }
+
     var body: some View {
-        let sent = model.answering.contains(request.id)
+        let sent = model.answering.contains(request.id) || resolved
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestIcon.of(request.kind).view(size: 14).foregroundStyle(c.warning)
+                RequestIcon.of(request.kind).view(size: 14).foregroundStyle(resolved ? c.faintForeground : c.warning)
                 Text(request.title).opFont(.bodyStrong).foregroundStyle(c.foreground)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
@@ -517,11 +521,22 @@ struct RequestCard: View {
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
         .accessibilityElement(children: .contain)
+        .onAppear { if resolved, picked.isEmpty, typed.isEmpty { fillFromResolution() } }
     }
 
-    private var wizard: Bool { request.questions.count >= 2 }
+    private var wizard: Bool { request.questions.count >= 2 && !resolved }
 
     private var canAct: Bool { model.canSteer || preview }
+
+    /// A resolved card shows what was chosen: labels become picks, anything else the typed answer.
+    private func fillFromResolution() {
+        for q in request.questions {
+            let values = request.resolution?.answers?[q.id] ?? []
+            let labels = Set(q.options.map(\.label))
+            picked[q.id] = values.filter { labels.contains($0) }
+            typed[q.id] = values.filter { !labels.contains($0) }.joined(separator: ", ")
+        }
+    }
 
     private func answer(_ decision: String, _ answers: [String: [String]]?) {
         guard !preview else { return }
@@ -605,7 +620,20 @@ struct RequestCard: View {
     }
 
     @ViewBuilder private func buttons(sent: Bool) -> some View {
-        if request.answer == "message" {
+        if resolved {
+            HStack(spacing: 6) {
+                let decision = request.resolution?.decision ?? ""
+                let positive = ["accept", "accept_session"].contains(decision) && request.status == "resolved"
+                (positive ? OPIcon.check : OPIcon.symbol("xmark")).view(size: 12)
+                    .foregroundStyle(positive ? c.success : c.mutedForeground)
+                Text(ResolvedRequestRow.outcome(request)).opFont(.footnoteStrong).foregroundStyle(c.foreground)
+                if let by = request.resolution?.by, by != "user" {
+                    Text(by == "host" ? "by the machine" : "by the agent").opFont(.footnote).foregroundStyle(c.faintForeground)
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+        } else if request.answer == "message" {
             Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else if request.answer == "none" {
             Text("This can only be answered on the machine.").opFont(.footnote).foregroundStyle(c.mutedForeground)
@@ -618,10 +646,26 @@ struct RequestCard: View {
                     HStack(spacing: 6) {
                         Spacer(minLength: 0)
                         optionButtons(sent: sent, stacked: false)
+                        nextButton(stacked: false)
                     }
-                    VStack(spacing: 6) { optionButtons(sent: sent, stacked: true) }
+                    VStack(spacing: 6) {
+                        optionButtons(sent: sent, stacked: true)
+                        nextButton(stacked: true)
+                    }
                 }
             }
+        }
+    }
+
+    /// On a question tab that needs one, Next sits in the button row beside Skip.
+    @ViewBuilder private func nextButton(stacked: Bool) -> some View {
+        if wizard, tab < request.questions.count, request.questions[tab].multi || request.questions[tab].freeText {
+            let q = request.questions[tab]
+            Button { next() } label: {
+                Text("Next").lineLimit(1).frame(maxWidth: stacked ? .infinity : nil)
+            }
+            .opStyle(.accentOutline, size: .small)
+            .disabled((answers[q.id] ?? []).isEmpty || !canAct)
         }
     }
 
@@ -714,14 +758,6 @@ struct RequestCard: View {
                 }
                 .accessibilityLabel("Your own answer: \(q.text)")
                 .disabled(sent || !canAct)
-            }
-            if wizard && (q.multi || q.freeText) {
-                HStack {
-                    Spacer(minLength: 0)
-                    Button("Next") { next() }
-                        .opStyle(.outline, size: .small)
-                        .disabled((answers[q.id] ?? []).isEmpty)
-                }
             }
         }
     }
