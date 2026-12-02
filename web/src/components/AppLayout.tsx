@@ -104,7 +104,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
         const showing = win && (win.mode === 'docked' ? pathname === terminalPath(hostId) : !win.hidden)
         return (
           <button key={hostId} type="button" aria-label={machine} aria-current={showing ? 'true' : undefined}
-            className={cn(SUB, 'w-full', collapsed && 'justify-center px-0', showing ? 'bg-elevated text-foreground' : SUB_REST)}
+            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0', showing ? 'bg-elevated text-foreground' : SUB_REST)}
             onPointerEnter={(e) => { if (collapsed && e.pointerType !== 'touch') setHint(e.currentTarget) }}
             onPointerLeave={() => setHint(null)}
             onFocus={(e) => { if (collapsed) setHint(e.currentTarget) }}
@@ -123,7 +123,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
                 }
               }
             }}>
-            <SquareTerminal className={cn('size-6 shrink-0', win && 'text-accent')} />
+            <SquareTerminal className={cn('size-4 shrink-0', win && 'text-accent')} />
             {!collapsed && <span className="truncate">{machine}</span>}
           </button>
         )

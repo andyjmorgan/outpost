@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, SendHorizontal, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -711,12 +711,12 @@ function SessionPage() {
               )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
-                <Button variant="secondary" size="iconSm" className="order-4 mr-1" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
+                <Button variant="danger" size="iconSm" className="order-4 mr-1 border-0 [&_svg]:size-4" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
                   <Square className="fill-current" />
                 </Button>
               )}
               <Button variant="primary" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
-                {sending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
+                {sending ? <LoaderCircle className="animate-spin" /> : <SendHorizontal />}
               </Button>
             </div>
           </div>

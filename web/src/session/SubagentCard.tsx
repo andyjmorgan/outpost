@@ -77,7 +77,7 @@ export function stoppable(item: Item, task?: BackgroundTask) {
 export function AgentStop({ title, onClick }: { title: string; onClick: () => void }) {
   return (
     <Button
-      variant="secondary"
+      variant="danger"
       size="sm"
       aria-label={'Stop ' + title}
       onClick={onClick}

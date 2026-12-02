@@ -111,7 +111,7 @@ export function Agents({
 
   const stopButton = (t: BackgroundTask) => (
     <Button
-      variant="secondary"
+      variant="danger"
       size="iconSm"
       aria-label={`Stop ${taskTitle(t)}`}
       title="Stop"
