@@ -34,7 +34,7 @@ struct RunLine: View {
                             .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
                         Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
                         Spacer(minLength: 0)
-                        ToolStack(items: items, animated: summary.live)
+                        ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items))
                         OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
@@ -73,11 +73,12 @@ struct RunLine: View {
 struct ToolStack: View {
     let items: [SessionItem]
     var animated = true
+    var serverIcons: [String: String]?
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let groups = Self.groups(items)
+        let groups = Self.groups(items, serverIcons: serverIcons ?? ToolIcons.serverIcons(items))
         let moving = animated && !reduceMotion
         ZStack(alignment: .trailing) {
             ForEach(Array(groups.enumerated()), id: \.element.key) { rank, group in
@@ -92,28 +93,13 @@ struct ToolStack: View {
         .accessibilityHidden(true)
     }
 
-    struct Group { var key: String; var icon: OPIcon; var failed: Bool; var count: Int; var first: Int }
+    struct Group { var key: String; var icon: StepGlyph; var failed: Bool; var count: Int }
 
-    /// Most used first, ties to the one used first; three at most.
-    static func groups(_ items: [SessionItem]) -> [Group] {
-        var seen: [String: Int] = [:]
-        var out: [Group] = []
-        for (n, item) in items.enumerated() where item.type != "request" && item.type != "reasoning" && item.type != "plan" {
-            let (key, icon): (String, OPIcon) = switch item.type {
-            case "file_change": ("file", .filePen)
-            case "web_search": ("web", .globe)
-            case "tool": ("tool:" + (item.body["name"]?.stringValue ?? ""), .wrench)
-            default: ("command", .squareTerminal)
-            }
-            if let i = seen[key] {
-                out[i].count += 1
-                if item.status == "failed" { out[i].failed = true }
-            } else {
-                seen[key] = out.count
-                out.append(Group(key: key, icon: icon, failed: item.status == "failed", count: 1, first: n))
-            }
+    static func groups(_ items: [SessionItem], serverIcons: [String: String]) -> [Group] {
+        rankTools(items) { ToolIcons.key($0, serverIcons: serverIcons) }.map { tool in
+            let icon = ToolIcons.picture(tool.item, serverIcons: serverIcons).map(StepGlyph.picture) ?? StepGlyph.of(key: tool.key)
+            return Group(key: tool.key, icon: icon, failed: tool.failed, count: tool.count)
         }
-        return Array(out.sorted { $0.count != $1.count ? $0.count > $1.count : $0.first < $1.first }.prefix(3))
     }
 }
 
@@ -190,11 +176,11 @@ private struct ToolChip: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        group.icon.view(size: 11)
-            .foregroundStyle(group.failed ? c.danger : c.mutedForeground)
+        StepGlyphView(glyph: group.icon, size: 10, tint: group.failed && group.icon.tints ? c.danger : c.faintForeground)
             .frame(width: 18, height: 18)
-            .background(c.elevated, in: Circle())
-            .overlay(Circle().stroke(group.failed ? c.danger.opacity(0.45) : c.border, lineWidth: 1))
+            .background(group.failed ? c.danger.opacity(0.1) : c.card, in: Circle())
+            .overlay(Circle().strokeBorder(group.failed ? c.danger.opacity(0.45) : c.border, lineWidth: 1))
+            .background(Circle().fill(c.background).padding(-2))
             .animation(moving ? .easeOut(duration: 0.2) : nil, value: group.failed)
             .keyframeAnimator(initialValue: Motion(), trigger: moving ? group.count : 0) { chip, m in
                 chip.offset(y: m.y).scaleEffect(x: m.sx, y: m.sy, anchor: .bottom)
