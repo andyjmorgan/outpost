@@ -93,6 +93,10 @@ func TestPrepareGitHub(t *testing.T) {
 	if _, again, err := r.svc.PrepareGitHub(ctx, "acme/widget", "feature", "claude/two", "prep_2", report); err != nil || again != second {
 		t.Fatalf("resuming a published worktree: %s %v", again, err)
 	}
+	// Asking that preparation to start from another branch does not resume the old worktree.
+	if _, _, err := r.svc.PrepareGitHub(ctx, "acme/widget", "main", "claude/two", "prep_2", report); err == nil {
+		t.Fatal("resumed a worktree made from another branch")
+	}
 	if !ValidGitHubRepo("acme/.github") || ValidGitHubRepo("acme/.GIT") || ValidGitHubRepo("acme/..") {
 		t.Fatal("dot names")
 	}

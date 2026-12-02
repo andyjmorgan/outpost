@@ -104,8 +104,13 @@ func (s *Service) PrepareGitHub(ctx context.Context, repo, base, branch, key str
 	// A retry of a preparation that already published its worktree (the host stopped before
 	// the session was saved) resumes it from the commit it was made from, not from wherever
 	// the branch has moved since.
+	// A retry asking for another branch to start from does not resume: the published worktree
+	// is then in the way, and PrepareWorktree says so.
+	record := filepath.Join(clone, ".git", "outpost-github-"+key)
 	if from := s.preparedFrom(ctx, clone, branch, key); from != "" {
-		return s.PrepareWorktree(ctx, clone, branch, from, key, report)
+		if was, _ := os.ReadFile(record); string(was) == base {
+			return s.PrepareWorktree(ctx, clone, branch, from, key, report)
+		}
 	}
 	if err := job.phase("fetch", ""); err != nil {
 		return "", "", err
@@ -117,6 +122,10 @@ func (s *Service) PrepareGitHub(ctx context.Context, repo, base, branch, key str
 	// Keep the clone's own view of the branch current, so the session (and git log) can see
 	// what it was branched from. A tracking ref only; no work tree changes.
 	_, _, _, _ = worker.git(ctx, clone, Timeout, "update-ref", "refs/remotes/origin/"+base, commit)
+	if err := os.WriteFile(record, []byte(base), 0o600); err != nil {
+		return "", "", err
+	}
+	// Kept after success: the host may stop before the session is saved, and the retry needs it.
 	return s.PrepareWorktree(ctx, clone, branch, commit, key, report)
 }
 

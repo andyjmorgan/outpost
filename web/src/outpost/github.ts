@@ -38,9 +38,12 @@ export async function connectGitHub(): Promise<void> {
   window.location.assign(url)
 }
 
-export async function disconnectGitHub(): Promise<void> {
+/** Forgets the sign-in; false when GitHub could not revoke the grant, which is then the person's to remove. */
+export async function disconnectGitHub(): Promise<boolean> {
   const res = await api('/api/v1/github', { method: 'DELETE' })
   if (!res.ok) throw new Error('GitHub could not be disconnected.')
+  const { revoked } = (await res.json()) as { revoked: boolean }
+  return revoked
 }
 
 export const githubRepos = (q = '') =>

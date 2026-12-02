@@ -50,8 +50,9 @@ export function GitHubConnect() {
   const disconnect = async () => {
     setBusy(true)
     try {
-      await disconnectGitHub()
+      const revoked = await disconnectGitHub()
       setStatus({ available: true, connected: false })
+      if (!revoked) toast.warning('Outpost forgot the sign-in, but GitHub did not confirm revoking it. Remove Outpost under Settings → Applications on GitHub.', { duration: 15000 })
     } catch (e) {
       toast.error((e as Error).message)
     } finally {

@@ -298,7 +298,7 @@ func (s *Server) githubDisconnect(w http.ResponseWriter, r *http.Request) {
 	}
 	store := s.githubStore()
 	if s.GitHub == nil || store == nil {
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, map[string]bool{"revoked": true})
 		return
 	}
 	a, err := store.GitHubAccount(r.Context(), owner)
@@ -309,14 +309,18 @@ func (s *Server) githubDisconnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}
+	// Outpost forgets the token either way; when GitHub could not revoke it, the person is told
+	// to remove the grant on GitHub themselves.
+	revoked := true
 	if a != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := s.GitHub.revoke(ctx, a.Token); err != nil {
 			s.logf("github: revoking a token: %v", err)
+			revoked = false
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, map[string]bool{"revoked": revoked})
 }
 
 func (g *GitHub) revoke(ctx context.Context, token string) error {

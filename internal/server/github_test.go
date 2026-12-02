@@ -192,7 +192,7 @@ func TestGitHubConnection(t *testing.T) {
 		t.Fatalf("bob's machine: %q %d", tok, code)
 	}
 
-	if code, _ := h.do("DELETE", "/api/v1/github", "web:alice", ""); code != 204 {
+	if code, body := h.do("DELETE", "/api/v1/github", "web:alice", ""); code != 200 || !strings.Contains(body, `"revoked":true`) {
 		t.Fatalf("disconnect: %d", code)
 	}
 	if revoked.Load() != 1 {
