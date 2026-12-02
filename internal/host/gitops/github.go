@@ -24,8 +24,9 @@ func ValidGitHubRepo(repo string) bool {
 	if !gitHubRepoName.MatchString(repo) {
 		return false
 	}
+	// GitHub allows names like .github; never ones that mean something to a path or to Git.
 	_, name, _ := strings.Cut(repo, "/")
-	return name != "." && name != ".." && !strings.HasPrefix(name, ".")
+	return name != "." && name != ".." && !strings.EqualFold(name, ".git")
 }
 
 // GitHubFolder is the machine's own clone of repo (owner/name).
@@ -47,11 +48,14 @@ func cmpOr(a, b string) string {
 
 // gitHubAuth is the environment that gives Git the token for this one command, as an HTTP
 // header for the GitHub host only. Environment, not -c: a command line is visible to every
-// user on the machine. Nothing is written to the clone's configuration.
+// user on the machine. Nothing is written to the clone's configuration. The user's and the
+// system's Git configuration are left out of the command: a url.insteadOf there could send
+// the address (and the header) over another transport, or to another host.
 func (s *Service) gitHubAuth(token string) []string {
 	base := strings.TrimRight(cmpOr(s.GitHubBase, "https://github.com"), "/") + "/"
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-	return []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http." + base + ".extraHeader",
+	return []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http." + base + ".extraHeader",
 		"GIT_CONFIG_VALUE_0=Authorization: Basic " + basic}
 }
 
@@ -96,6 +100,12 @@ func (s *Service) PrepareGitHub(ctx context.Context, repo, base, branch, key str
 	}
 	if err := worker.ensureClone(ctx, repo, clone, key, auth); err != nil {
 		return "", "", err
+	}
+	// A retry of a preparation that already published its worktree (the host stopped before
+	// the session was saved) resumes it from the commit it was made from, not from wherever
+	// the branch has moved since.
+	if from := s.preparedFrom(ctx, clone, branch, key); from != "" {
+		return s.PrepareWorktree(ctx, clone, branch, from, key, report)
 	}
 	if err := job.phase("fetch", ""); err != nil {
 		return "", "", err
@@ -167,6 +177,31 @@ func (s *Service) ensureClone(ctx context.Context, repo, dir, key string, auth [
 		return err
 	}
 	return nil
+}
+
+// preparedFrom is the commit a worktree published by this preparation (key) was made from, or ""
+// when there is none.
+func (s *Service) preparedFrom(ctx context.Context, clone, branch, key string) string {
+	_, path, err := s.worktreeTarget(ctx, clone, branch)
+	if err != nil {
+		return ""
+	}
+	if st, err := os.Lstat(path); err != nil || !st.IsDir() {
+		return ""
+	}
+	rc, admin, _, err := s.git(ctx, path, Timeout, "rev-parse", "--absolute-git-dir")
+	if err != nil || rc != 0 {
+		return ""
+	}
+	mark, err := os.ReadFile(filepath.Join(strings.TrimSpace(admin), "outpost-preparation"))
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(string(mark), "\x00")
+	if len(parts) != 4 || parts[0] != key || parts[1] != branch {
+		return ""
+	}
+	return parts[2]
 }
 
 func (s *Service) cloneStage(dir, key string) string {

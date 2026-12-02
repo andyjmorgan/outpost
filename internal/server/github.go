@@ -63,7 +63,11 @@ var githubRepoName = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,10
 
 // ValidGitHubRepo says whether s is an owner/name GitHub would accept.
 func ValidGitHubRepo(s string) bool {
-	return githubRepoName.MatchString(s) && !strings.HasSuffix(s, "/.") && !strings.HasSuffix(s, "/..")
+	if !githubRepoName.MatchString(s) {
+		return false
+	}
+	_, name, _ := strings.Cut(s, "/")
+	return name != "." && name != ".." && !strings.EqualFold(name, ".git")
 }
 
 func (g *GitHub) web() string { return strings.TrimRight(cmpOr(g.Web, "https://github.com"), "/") }
@@ -448,12 +452,21 @@ func (s *Server) githubBranches(w http.ResponseWriter, r *http.Request) {
 		s.githubFailed(w, err)
 		return
 	}
-	var list []struct {
+	type branch struct {
 		Name string `json:"name"`
 	}
-	if err := s.GitHub.get(r.Context(), a.Token, "/repos/"+repo+"/branches?per_page=100", &list); err != nil {
-		s.githubFailed(w, err)
-		return
+	var list []branch
+	// Up to 1000 branches, a page of 100 at a time.
+	for page := 1; page <= 10; page++ {
+		var more []branch
+		if err := s.GitHub.get(r.Context(), a.Token, "/repos/"+repo+"/branches?per_page=100&page="+strconv.Itoa(page), &more); err != nil {
+			s.githubFailed(w, err)
+			return
+		}
+		list = append(list, more...)
+		if len(more) < 100 {
+			break
+		}
 	}
 	names := []string{}
 	if info.DefaultBranch != "" {

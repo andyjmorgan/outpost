@@ -85,6 +85,18 @@ func TestPrepareGitHub(t *testing.T) {
 		t.Fatalf("token asked %d times", asked)
 	}
 
+	// The host stopped after publishing the second worktree; the branch moves on before the
+	// retry, which still resumes the worktree it made rather than refusing it.
+	r.write("d.txt", "four\n")
+	r.commit("later")
+	r.run("push", "-q", remote, "feature")
+	if _, again, err := r.svc.PrepareGitHub(ctx, "acme/widget", "feature", "claude/two", "prep_2", report); err != nil || again != second {
+		t.Fatalf("resuming a published worktree: %s %v", again, err)
+	}
+	if !ValidGitHubRepo("acme/.github") || ValidGitHubRepo("acme/.GIT") || ValidGitHubRepo("acme/..") {
+		t.Fatal("dot names")
+	}
+
 	for name, try := range map[string][2]string{
 		"a missing branch":     {"acme/widget", "nope"},
 		"a branch like option": {"acme/widget", "-x"},
