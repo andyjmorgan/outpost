@@ -615,8 +615,9 @@ func isActive(sess *Session) bool {
 
 // answerParked closes the questions a restart left open, now that the person has said
 // something else: the message they sent answers them, or moves on from them, and the new turn
-// starts without them. A request already settled in w is left to that.
-func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, text string) error {
+// starts without them. A turn the person did not start (a scheduled wake) answers nothing: the
+// questions are put down by the machine. A request already settled in w is left to that.
+func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, text string, byUser bool) error {
 	pending, err := s.store.Requests(ctx, sess.ID, true)
 	if err != nil {
 		return err
@@ -632,13 +633,17 @@ func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, tex
 		if r.Answer != AnswerMessage || settled[r.ID] {
 			continue
 		}
+		status := ItemCompleted
 		r.Status = RequestResolved
 		r.Resolution = &Resolution{Decision: "accept", Feedback: text, By: "user", At: now}
+		if !byUser {
+			r.Status, r.Answer, r.Resolution, status = RequestCancelled, AnswerNone, &Resolution{By: "host", At: now}, ItemInterrupted
+		}
 		w.Changes = append(w.Changes, r)
 		if item, err := s.store.Item(ctx, r.ItemID); err != nil {
 			return err
 		} else if item != nil && item.EndedAt == nil {
-			item.Status, item.EndedAt = ItemCompleted, &now
+			item.Status, item.EndedAt = status, &now
 			w.Changes = append(w.Changes, item)
 		}
 	}
@@ -689,7 +694,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
 		return nil, nil
 	}
-	if err := s.answerParked(ctx, sess, w, in.Text); err != nil {
+	if err := s.answerParked(ctx, sess, w, in.Text, !in.Scheduled); err != nil {
 		return nil, err
 	}
 	// Nothing is running, but messages are still waiting (left behind by a restart): this one
@@ -811,7 +816,7 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 	if isActive(sess) || sess.ActiveTurnID != nil {
 		return nil, errf("conflict", "the running turn cannot take a message right now; this one goes when it ends")
 	}
-	if err := s.answerParked(ctx, sess, w, in.Text); err != nil {
+	if err := s.answerParked(ctx, sess, w, in.Text, turn.Trigger == "user"); err != nil {
 		return nil, err
 	}
 	turn.Status, turn.StartedAt = TurnStarting, now
@@ -1556,7 +1561,7 @@ func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (fun
 			w.Changes = append(w.Changes, turn)
 			continue
 		}
-		if err := s.answerParked(ctx, sess, w, in.Text); err != nil {
+		if err := s.answerParked(ctx, sess, w, in.Text, turn.Trigger == "user"); err != nil {
 			return nil, err
 		}
 		turn.Status, turn.StartedAt = TurnStarting, now

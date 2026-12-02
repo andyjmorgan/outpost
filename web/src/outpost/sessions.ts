@@ -149,7 +149,8 @@ export function forkPoints(session: Session, items: Item[], turns: Map<string, T
   }
   let newest = -1
   for (const t of turns.values()) if (t.status !== 'queued') newest = Math.max(newest, t.ordinal)
-  const quiet = session.status === 'idle' || session.status === 'failed'
+  // Nothing under way: at rest, or waiting with no turn on a question a restart left open.
+  const quiet = session.status === 'idle' || session.status === 'failed' || (session.status === 'waiting' && !session.activeTurnId)
   for (const [turnId, reply] of last) {
     const turn = turns.get(turnId)
     if (!turn || !ENDED.has(turn.status)) continue

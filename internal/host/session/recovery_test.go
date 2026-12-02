@@ -151,3 +151,23 @@ func TestAQueuedMessageGoesAheadOfAQuestionLeftByARestart(t *testing.T) {
 		t.Fatalf("pending %+v, the question %s", s.PendingRequest, req.Status)
 	}
 }
+
+// A scheduled wake is not the person answering: it puts a question left by a restart down.
+func TestAScheduledWakeDoesNotAnswerAQuestion(t *testing.T) {
+	r := newRig(t, false)
+	id, reqID := waitOn(r, "question")
+	r.restart()
+	s, _ := r.store.Session(r.ctx, id)
+	s.Agent = &AgentProfile{Job: "watch", Revision: "rev"}
+	r.seed([]any{s})
+	if err := r.svc.queueScheduled(r.ctx, id, "time to check", Write{}); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := r.store.Request(r.ctx, reqID)
+	if req.Status != RequestCancelled || req.Resolution == nil || req.Resolution.By != "host" {
+		t.Fatalf("after a wake the question is %s, %+v", req.Status, req.Resolution)
+	}
+	if s, _ = r.store.Session(r.ctx, id); s.PendingRequest != nil {
+		t.Fatalf("the session still waits on %+v", s.PendingRequest)
+	}
+}
