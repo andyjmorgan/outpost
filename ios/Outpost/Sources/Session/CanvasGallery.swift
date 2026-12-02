@@ -28,6 +28,7 @@ struct CanvasGallery: View {
                             .opFont(.overline).foregroundStyle(c.faintForeground)
                         CanvasItemView(item: item, model: model, open: $open)
                     }
+                    StepGallery(model: model, open: $open)
                     Text("git cards").opFont(.overline).foregroundStyle(c.faintForeground)
                     ForEach(Self.gitItems, id: \.id) { item in
                         if let git = GitActivity.read(command: item.text("command") ?? "", output: item.text("output") ?? "",
@@ -464,6 +465,103 @@ struct CanvasGallery: View {
         item(12, "assistant_message", .object(["text": "Starting on the record layer"]), status: "interrupted"),
         item(13, "hologram", .object(["shape": "a type this build has never seen", "count": 3])),
     ]
+}
+
+/// Every state of the step rows, notices, compaction and the unknown fallback; the "open" ones start expanded.
+private struct StepGallery: View {
+    let model: SessionScreenModel
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    private static let svgIcon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHJlY3QgeD0iMSIgeT0iMSIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE0IiByeD0iNCIgZmlsbD0iIzdhNWM4NSIvPjxwYXRoIGQ9Ik01IDhoNk04IDV2NiIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg=="
+
+    private static let editDiff = "@@ -12,7 +12,9 @@ func (s *Service) Call(ctx context.Context) error {\n \tif err := s.check(); err != nil {\n-\t\treturn err\n+\t\treturn fmt.Errorf(\"call: %w\", err)\n+\t}\n+\tif s.closed {\n \t}\n"
+
+    private static let cases: [(String, Bool, SessionItem)] = [
+        ("plan", false, CanvasGallery.item(300, "plan", ["steps": [
+            ["text": "Read the keystore", "status": "completed"],
+            ["text": "Port the record layer to the new codec, keeping the counters where they were", "status": "in_progress"],
+            ["text": "Run the vectors", "status": "pending"],
+        ]], status: "running")),
+        ("plan · empty", false, CanvasGallery.item(301, "plan", ["steps": []])),
+        ("command · running, with description", true, CanvasGallery.item(310, "command", [
+            "command": "go test ./...", "description": "Run the whole test suite"], status: "running")),
+        ("command · completed", true, CanvasGallery.item(311, "command", [
+            "command": "ls -la", "output": "total 8\ndrwxr-xr-x  4 a staff 128 Dec  1 09:12 .\n-rw-r--r--  1 a staff  42 Dec  1 09:12 go.mod", "exitCode": 0])),
+        ("command · failed, exit code", true, CanvasGallery.item(312, "command", [
+            "command": "npm run build", "output": "error TS2339: Property 'seal' does not exist", "exitCode": 1], status: "failed")),
+        ("command · interrupted, no output", true, CanvasGallery.item(313, "command", ["command": "sleep 30"], status: "interrupted")),
+        ("command · declined", false, CanvasGallery.item(314, "command", ["command": "rm -rf build"], status: "declined")),
+        ("command · background", false, CanvasGallery.item(315, "command", [
+            "command": "npm run dev -- --port 5173", "background": true], status: "running")),
+        ("command · cut output", true, CanvasGallery.item(316, "command", [
+            "command": "cat server.log", "output": "…\n09:12:44 relay: closed\n09:12:45 relay: open", "outputTruncated": true, "exitCode": 2])),
+        ("command · program after cd and a variable", false, CanvasGallery.item(317, "command", [
+            "command": "cd /srv/outpost && FOO=bar git log --oneline -n 20 --decorate --graph --all -- internal/host/session", "output": "* 9f1e3b2 Show git cards"])),
+        ("command · ANSI and carriage returns", true, CanvasGallery.item(318, "command", [
+            "command": "make check", "output": "\u{1B}[1;31mFAIL\u{1B}[0m internal/relay\nfetching 10%\rfetching 60%\rfetching 100%\n\u{1B}[33mwarning:\u{1B}[0m stale cache", "exitCode": 3], status: "failed")),
+        ("command · no output", true, CanvasGallery.item(319, "command", ["command": "true", "exitCode": 0])),
+        ("command · icons", false, CanvasGallery.item(320, "command", ["command": "python3 -m pytest -q", "output": "4 passed"])),
+        ("", false, CanvasGallery.item(321, "command", ["command": "kubectl get pods", "output": "No resources found."])),
+        ("", false, CanvasGallery.item(322, "command", ["command": "rg -n seal Sources", "output": "Sources/Cipher.swift:12: seal"])),
+        ("", false, CanvasGallery.item(323, "command", ["command": "curl -s https://example.com", "output": "<html>"])),
+        ("", false, CanvasGallery.item(324, "command", ["command": "claude -p hi", "output": "hi"])),
+        ("", false, CanvasGallery.item(325, "command", ["command": "timeout 900 codex review --base main", "output": "No issues."])),
+        ("file change · running, no diff yet", false, CanvasGallery.item(330, "file_change", [
+            "changes": [["path": "internal/host/session/rpc.go", "kind": "update"]]], status: "running")),
+        ("file change · new file", true, CanvasGallery.item(331, "file_change", [
+            "changes": [["path": "web/src/session/GitCard.tsx", "kind": "add", "diff": "@@ -0,0 +1,3 @@\n+export function GitCard() {\n+  return null\n+}\n"]]])),
+        ("file change · edit", true, CanvasGallery.item(332, "file_change", [
+            "changes": [["path": "internal/host/session/rpc.go", "kind": "update", "diff": .string(editDiff)]]])),
+        ("file change · several files, one deleted", true, CanvasGallery.item(333, "file_change", ["changes": [
+            ["path": "internal/host/session/rpc.go", "kind": "update", "diff": .string(editDiff)],
+            ["path": "internal/host/session/legacy.go", "kind": "delete"],
+            ["path": "internal/host/session/names.go", "kind": "move"],
+        ]])),
+        ("file change · failed", true, CanvasGallery.item(334, "file_change", [
+            "changes": [["path": "/etc/hosts", "kind": "update"]], "error": "Permission denied: /etc/hosts is outside the workspace."], status: "failed")),
+        ("file change · declined", false, CanvasGallery.item(335, "file_change", [
+            "changes": [["path": "README.md", "kind": "update"]]], status: "declined")),
+        ("tool · running Grep", true, CanvasGallery.item(340, "tool", [
+            "name": "Grep", "input": ["pattern": "seal\\(", "path": "OutpostKit/Sources"]], status: "running")),
+        ("tool · Read", true, CanvasGallery.item(341, "tool", [
+            "name": "Read", "input": ["file_path": "/srv/outpost/README.md"], "output": "# Outpost\n\nRun agents on your machines from anywhere."])),
+        ("tool · MCP, no server icon", true, CanvasGallery.item(342, "tool", [
+            "name": "mcp__github__list_issues", "server": "github", "input": ["owner": "acme", "repo": "outpost", "state": "open"],
+            "output": ["total": 2, "issues": [["number": 41, "title": "Relay drops idle sockets"], ["number": 44, "title": "Fork names"]]]])),
+        ("tool · MCP with its server's icon", false, CanvasGallery.item(343, "tool", [
+            "name": "mcp__obsidian__search", "server": "obsidian", "icon": .string(svgIcon), "input": ["query": "relay"], "output": "3 notes"])),
+        ("tool · failed WebFetch", true, CanvasGallery.item(344, "tool", [
+            "name": "WebFetch", "input": ["url": "https://noiseprotocol.org/noise.html"], "output": "Request failed with status 503", "isError": true],
+            status: "failed")),
+        ("tool · no output", true, CanvasGallery.item(345, "tool", ["name": "Glob", "input": ["pattern": "**/*.proto"]])),
+        ("notice · muted", false, CanvasGallery.item(350, "notice", ["text": "This machine restarted in the middle of a turn. Picking up where it left off.", "tone": "muted"])),
+        ("notice · warning", false, CanvasGallery.item(351, "notice", ["text": "Approaching the context limit; older turns may be summarised.", "level": "warning"])),
+        ("notice · info", false, CanvasGallery.item(352, "notice", ["text": "The model was switched to Model One for this turn.", "level": "info"])),
+        ("notice · danger", false, CanvasGallery.item(353, "notice", ["text": "This message could not be added to the running turn: the turn ended.", "tone": "danger"])),
+        ("compaction · running", false, CanvasGallery.item(360, "compaction", [:], status: "running")),
+        ("compaction · with sizes", false, CanvasGallery.item(361, "compaction", ["before": 167000, "after": 27445])),
+        ("compaction · failed", false, CanvasGallery.item(362, "compaction", [:], status: "failed")),
+        ("unknown · from the adapter", false, CanvasGallery.item(370, "unknown", [
+            "where": "notification something/new", "count": 8, "sample": #"{"method":"something/new","params":{"turn":3,"ok":true}}"#])),
+    ]
+
+    var body: some View {
+        Text("steps · all states").opFont(.overline).foregroundStyle(c.faintForeground)
+            .onAppear { open.formUnion(Self.cases.filter(\.1).map(\.2.id)) }
+        ForEach(Self.cases, id: \.2.id) { label, _, item in
+            if !label.isEmpty { Text(label).opFont(.overline).foregroundStyle(c.faintForeground) }
+            CanvasItemView(item: item, model: model, open: $open)
+        }
+        Text("run · tool stack icons").opFont(.overline).foregroundStyle(c.faintForeground)
+        RunLine(items: Self.run, working: false, model: model, open: $open)
+    }
+
+    private static let run: [SessionItem] = [320, 322, 322, 341, 343, 343, 343, 344].enumerated().compactMap { i, n in
+        guard var item = cases.first(where: { $0.2.id == "g\(n)" })?.2 else { return nil }
+        item.id = "run-step-\(i)"
+        return item
+    }
 }
 
 /// Replays a run step by step, so the tool stack's moves and the work phrase can be watched; it loops.
