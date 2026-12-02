@@ -69,7 +69,7 @@ private struct SessionContent: View {
                         .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .offset(y: 6)))
                 }
-                composer
+                ComposerBar(model: model, focused: $composerFocused) { pinnedToBottom = true }
             }
             .animation(OPMotion.pinnedIn, value: model.pinnedRequest?.id)
             .background(c.background)
@@ -243,77 +243,6 @@ private struct SessionContent: View {
                     .padding(16)
                 }
             }
-        }
-    }
-
-    // MARK: Composer
-
-    private var composer: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField("", text: $model.draft, prompt: Text(model.placeholder).foregroundStyle(c.faintForeground), axis: .vertical)
-                    .lineLimit(1...8)
-                    .opFont(.prose)
-                    .foregroundStyle(c.foreground)
-                    .tint(c.accent)
-                    .focused($composerFocused)
-                    .disabled(!model.canSteer || model.session == nil)
-                    .submitLabel(.send)
-                    .onSubmit { pinnedToBottom = true; Task { await model.send() } }
-                    .onKeyPress(.return, phases: .down) { press in
-                        // Hardware Return sends; Shift-Return is a newline.
-                        if press.modifiers.contains(.shift) {
-                            model.draft += "\n"
-                        } else {
-                            pinnedToBottom = true; Task { await model.send() }
-                        }
-                        return .handled
-                    }
-                    .padding(.vertical, 4).padding(.horizontal, 6)
-                    .frame(minHeight: 36)
-                    .accessibilityLabel("Message")
-                if model.showsStop {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-                        Task { await model.interrupt() }
-                    } label: {
-                        OPIcon.square.view(size: 14).foregroundStyle(c.danger)
-                            .frame(width: 28, height: 28)
-                            .background(c.danger.opacity(0.15), in: RoundedRectangle(cornerRadius: OPRadius.md))
-                            .frame(width: 36, height: 36)
-                            .opHitTarget()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Stop")
-                    .keyboardShortcut(".", modifiers: .command)
-                }
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    pinnedToBottom = true; Task { await model.send() }
-                } label: {
-                    Group {
-                        if model.sending { ProgressView().controlSize(.mini).tint(c.onAccent) } else {
-                            OPIcon.arrowUp.view(size: 14).foregroundStyle(c.onAccent)
-                        }
-                    }
-                    .frame(width: 28, height: 28)
-                    .background(c.accent, in: RoundedRectangle(cornerRadius: OPRadius.md))
-                    .opacity(model.canSend ? 1 : 0.5)
-                    .frame(width: 36, height: 36)
-                    .opHitTarget()
-                }
-                .buttonStyle(.plain)
-                .disabled(!model.canSend)
-                .accessibilityLabel("Send")
-            }
-            .padding(4)
-            .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.lg))
-            .opBorder(composerFocused ? c.accent : c.border, radius: OPRadius.lg)
-            .overlay(RoundedRectangle(cornerRadius: OPRadius.lg + 3).inset(by: -3)
-                .stroke(c.accent.opacity(0.15), lineWidth: 3).opacity(composerFocused ? 1 : 0))
-            .padding(.horizontal, regular ? 32 : 16)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
         }
     }
 }

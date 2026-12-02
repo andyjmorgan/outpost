@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import UIKit
+import UniformTypeIdentifiers
 import OutpostModel
 import OutpostTransport
 
@@ -20,12 +22,25 @@ final class SessionScreenModel {
         didSet { Self.drafts[key] = draft }
     }
     private(set) var sending = false
+    private(set) var attachments: [Attachment] = []
+    private(set) var models: [CatalogModel] = []
+    private(set) var home: String?
     private(set) var answering: Set<String> = []
     var error: String?
 
     @ObservationIgnored private let manager: ConnectionManager
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var commands: SessionCommands
+    /// The last failed send: resending the same content reuses its ids, so the machine does it once.
+    @ObservationIgnored private var failedSend: (key: String, commandId: String, messageId: String)?
+
+    struct Attachment: Identifiable {
+        let id = UUID()
+        let preview: UIImage?
+        var path: String?
+        var error: String?
+        var uploading: Bool { path == nil && error == nil }
+    }
 
     /// Drafts survive leaving the session and relaunching (an iOS proposal; the web keeps them in memory).
     @ObservationIgnored private static var drafts: [String: String] = {
@@ -56,7 +71,13 @@ final class SessionScreenModel {
     var showsStop: Bool { canSteer && ["starting", "running", "waiting"].contains(session?.status ?? "") }
 
     var canSend: Bool {
-        canSteer && session != nil && !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        canSteer && session != nil && !sending && !attachments.contains(where: \.uploading)
+            && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments.contains { $0.path != nil })
+    }
+
+    var canAttach: Bool {
+        guard case .ready(let scopes) = connection else { return false }
+        return scopes.contains("steer") && scopes.contains("files") && home != nil && session != nil
     }
 
     var placeholder: String {
@@ -91,6 +112,7 @@ final class SessionScreenModel {
         do {
             let conn = try await manager.connect(hostId)
             let info = try await conn.call(HostMethods.hostInfo)
+            home = info.host?.home
             connection = .ready(scopes: Set(info.scopes))
             await view.attach(HostSessionSource(conn))
             Task { [weak self] in
@@ -107,14 +129,88 @@ final class SessionScreenModel {
     func send() async {
         guard canSend else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sent = attachments.filter { $0.path != nil }
+        let images = sent.compactMap(\.path)
+        let key = ([text] + images).joined(separator: "\u{0}")
+        let ids = failedSend?.key == key ? (failedSend!.commandId, failedSend!.messageId)
+            : (UUID().uuidString.lowercased(), SessionCommands.mint("msg"))
         sending = true
         defer { sending = false }
         do {
-            _ = try await commands.send(text)
-            draft = ""
+            _ = try await commands.send(text, messageId: ids.1, images: images, commandId: ids.0)
+            failedSend = nil
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+            attachments.removeAll { a in sent.contains { $0.id == a.id } }
         } catch {
+            failedSend = (key, ids.0, ids.1)
             self.error = Self.describe(error)
         }
+    }
+
+    // MARK: Attachments
+
+    /// Prepared as the web does: small PNG, JPEG, WebP or GIF go as they are; anything else is
+    /// scaled to 2000 px on its long edge and re-encoded as JPEG. Uploaded at once, so sending is instant.
+    func attach(_ data: Data, type: UTType?) async {
+        guard let home else { return }
+        let preview = UIImage(data: data).map { $0.preparingThumbnail(of: CGSize(width: 132, height: 132)) ?? $0 }
+        var attachment = Attachment(preview: preview)
+        attachments.append(attachment)
+        let id = attachment.id
+        guard let (bytes, ext) = Self.prepare(data, type: type) else {
+            update(id) { $0.error = "This image could not be read." }
+            return
+        }
+        let path = home.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+            + "/.cache/outpost/attachments/\(sessionId)/\(UUID().uuidString.lowercased()).\(ext)"
+        do {
+            let conn = try await manager.connect(hostId)
+            let written = try await conn.call(HostMethods.filesWrite,
+                                              FilesWriteParams(path: path, data: bytes.base64EncodedString(), mkdirs: true),
+                                              timeout: .seconds(60))
+            attachment.path = written.path
+            update(id) { $0.path = written.path }
+        } catch {
+            update(id) { $0.error = Self.describe(error) }
+        }
+    }
+
+    func removeAttachment(_ id: UUID) {
+        attachments.removeAll { $0.id == id }
+    }
+
+    private func update(_ id: UUID, _ change: (inout Attachment) -> Void) {
+        if let i = attachments.firstIndex(where: { $0.id == id }) { change(&attachments[i]) }
+    }
+
+    nonisolated static func prepare(_ data: Data, type: UTType?) -> (Data, String)? {
+        let passThrough: [UTType: String] = [.png: "png", .jpeg: "jpg", .webP: "webp", .gif: "gif"]
+        if data.count <= 1_500_000, let type, let ext = passThrough[type] { return (data, ext) }
+        guard let image = UIImage(data: data) else { return nil }
+        let scale = min(1, 2000 / max(image.size.width, image.size.height))
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return (jpeg, "jpg")
+    }
+
+    // MARK: Settings
+
+    func loadModels() async {
+        guard let harness = session?.harness, models.isEmpty else { return }
+        do {
+            let conn = try await manager.connect(hostId)
+            models = try await conn.call(HostMethods.modelsList, HarnessParams(harness: harness), timeout: .seconds(60)).models
+        } catch {
+            models = []
+        }
+    }
+
+    func configure(_ args: [String: JSONValue]) async {
+        do { _ = try await commands.configure(args) } catch { self.error = Self.describe(error) }
     }
 
     func interrupt() async {

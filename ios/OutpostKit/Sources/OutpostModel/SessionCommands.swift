@@ -16,8 +16,8 @@ public struct SessionCommands: Sendable {
 
     /// A message: a new turn when idle, else steered or queued per `delivery`.
     public func send(_ text: String, messageId: String = SessionCommands.mint("msg"), images: [String] = [],
-                     delivery: Delivery = .steer) async throws -> Int {
-        try await run("turn.send", [
+                     delivery: Delivery = .steer, commandId: String = UUID().uuidString.lowercased()) async throws -> Int {
+        try await run("turn.send", id: commandId, [
             "messageId": .string(messageId), "text": .string(text),
             "images": .array(images.map(JSONValue.string)), "delivery": .string(delivery.rawValue),
         ])
@@ -54,6 +54,11 @@ public struct SessionCommands: Sendable {
         try await run("session.fork", ["sessionId": .string(newSessionId), "fromItemId": .string(fromItemId), "title": .string(title)])
     }
 
+    /// Any of `model`, `effort`, `mode`, `plan`; holds from the next turn.
+    public func configure(_ args: [String: JSONValue]) async throws -> Int {
+        try await run("session.configure", args)
+    }
+
     public func rename(_ title: String) async throws -> Int {
         try await run("session.rename", ["title": .string(title)])
     }
@@ -67,8 +72,8 @@ public struct SessionCommands: Sendable {
     }
 
     /// Resends with the same id across a dropped channel, up to three times; a refusal from the machine is final.
-    func run(_ op: String, _ args: [String: JSONValue]) async throws -> Int {
-        let command = Command(id: UUID().uuidString.lowercased(), sessionId: sessionId, op: op, args: .object(args))
+    func run(_ op: String, id: String = UUID().uuidString.lowercased(), _ args: [String: JSONValue]) async throws -> Int {
+        let command = Command(id: id, sessionId: sessionId, op: op, args: .object(args))
         var lastError: Error = ChannelClosed(.known(.closed))
         for _ in 0..<3 {
             do {
