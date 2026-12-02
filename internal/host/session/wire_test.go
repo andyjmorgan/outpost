@@ -125,9 +125,9 @@ func TestReadsWriteWhatTheyDid(t *testing.T) {
 
 func TestSchedulesWriteWhatTheyDid(t *testing.T) {
 	at := time.Date(2026, 12, 2, 9, 30, 0, 0, time.FixedZone("", 3600))
-	for _, st := range []wire.ScheduleState{
-		{Schedule: &wire.AgentSchedule{Kind: "daily", Time: "09:30", Zone: "Europe/Dublin", Task: "t"}, NextAt: &at, Revision: "r", WakeAt: &at},
-		{Schedule: &wire.AgentSchedule{Kind: "once", At: "2026-12-02T09:30:00+01:00"}, Revision: "r"},
+	for _, st := range []ScheduleState{
+		{Schedule: &AgentSchedule{Kind: "daily", Time: "09:30", Zone: "Europe/Dublin", Task: "t"}, NextAt: &at, Revision: "r", WakeAt: &at},
+		{Schedule: &AgentSchedule{Kind: "once", At: "2026-12-02T09:30:00+01:00"}, Revision: "r"},
 		{},
 	} {
 		sametest.JSON(t, "schedule", st, scheduleWire(st))
