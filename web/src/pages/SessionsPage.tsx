@@ -1,7 +1,7 @@
 import { chatPath } from '../outpost/sessions'
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronRight, MessageSquare, Plus, Server } from "lucide-react";
+import { ChevronRight, MessageSquare, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { ListCard, ListEmpty, ListRows } from "../components/ListCard";
 import { Callout } from "../components/Callout";
@@ -9,7 +9,7 @@ import { Button } from "../ui/components/button";
 import { cn } from "../lib";
 import { toast } from "sonner";
 import { command, refusal } from "../outpost/sessions";
-import { NewSessionDialog } from "./NewSessionDialog";
+import { NewSessionButton } from "./NewSessionDialog";
 import { SessionRow } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";
 
@@ -21,9 +21,8 @@ const COLS = "minmax(0,1.5fr) minmax(0,1.2fr) 120px 140px";
 
 type Row = ActivityRow;
 
-export function SessionsPage() {
+export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const { rows, machines, loaded } = useActivity();
-  const [creating, setCreating] = useState(false);
   // Which groups are folded. Complete starts folded; the rest start open.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
@@ -51,15 +50,7 @@ export function SessionsPage() {
     <>
       <PageHeader
         title="Activity"
-        actions={
-          <Button
-            variant="primary"
-            disabled={!machines?.online}
-            onClick={() => setCreating(true)}
-          >
-            <Plus /> <span>New session</span>
-          </Button>
-        }
+        actions={<NewSessionButton onClick={onNewSession} />}
       />
       {machines && machines.total > 0 && machines.online === 0 && (
         <Callout tone="warning">
@@ -162,7 +153,6 @@ export function SessionsPage() {
             </section>
           );
         })}
-      {creating && <NewSessionDialog onClose={() => setCreating(false)} />}
     </>
   );
 }
