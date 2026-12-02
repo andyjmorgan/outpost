@@ -9,14 +9,20 @@ let flags: Record<string, boolean> = {}
 let loading: Promise<void> | undefined
 const listeners = new Set<() => void>()
 
+// Only a successful load is kept; a failed one is asked again by the next subscriber.
 function load() {
   return (loading ??= fetch('/api/v1/features', { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : {}))
+    .then((r) => {
+      if (!r.ok) throw new Error(String(r.status))
+      return r.json()
+    })
     .then((f: Record<string, boolean>) => {
       flags = f ?? {}
       listeners.forEach((l) => l())
     })
-    .catch(() => {}))
+    .catch(() => {
+      loading = undefined
+    }))
 }
 
 export function useFeature(name: FeatureName): boolean {
