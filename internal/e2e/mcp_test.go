@@ -244,6 +244,43 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if row := listed(false); row == nil || row.ArchivedAt != nil {
 		t.Fatalf("a reopened session: %+v", row)
 	}
+	// Full access is a third, opt-in grant. Off, session_start says where to turn it on.
+	fullStart := mcpserver.SessionStartInput{Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "ship it", Permissions: "full-access"}
+	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcpserver.ErrNoFullAccess.Error() || !strings.Contains(msg, "Danger zone") {
+		t.Fatalf("full access while not allowed: %q", msg)
+	}
+	// Allowed in Preferences, but the machine has not taken it: the machine refuses, and the tool says so.
+	prefs(`{"mcpFullAccess":true}`)
+	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); !strings.Contains(msg, "has not taken the Allow full access setting") {
+		t.Fatalf("full access before the machine took it: %q", msg)
+	}
+	var fa peer.MCPState
+	must(t, b.Call(r.ctx, wire.MethodMcpSet, peer.MCPSetting{Enabled: true, Steer: true, FullAccess: true}, &fa))
+	if !fa.FullAccess || !fa.Steer {
+		t.Fatalf("mcp.set with full access: %+v", fa)
+	}
+	if w := callTool[mcpserver.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{}); !w.FullAccess {
+		t.Fatalf("whoami with full access: %+v", w)
+	}
+	if full := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", fullStart); full.Session.ID == "" {
+		t.Fatalf("full-access start: %+v", full.Session)
+	}
+	// The terminal scope reaches only full-access sessions: a delegated key still cannot open a
+	// shell or spawn a process.
+	withTerminal, err := r.dial(key, "KK")
+	must(t, err)
+	for _, method := range []string{wire.MethodTerminalOpen, wire.MethodProcessSpawn, wire.MethodClaudeSpawn, wire.MethodFilesWrite} {
+		if err := withTerminal.Call(r.ctx, method, map[string]any{}, nil); code(err) != peer.CodeForbidden {
+			t.Fatalf("a full-access MCP key reached %s: %v", method, err)
+		}
+	}
+	withTerminal.Close()
+	// Turning it off takes the scope away again.
+	prefs(`{"mcpFullAccess":false}`)
+	apply(true, true)
+	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcpserver.ErrNoFullAccess.Error() {
+		t.Fatalf("full access after turning it off: %q", msg)
+	}
 	manage := func(action string, definition *mcpserver.Schedule, revision *string) mcpserver.AgentScheduleResult {
 		t.Helper()
 		return callTool[mcpserver.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{

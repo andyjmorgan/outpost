@@ -1519,9 +1519,53 @@ for (const engine of engines) {
       await page.reload()
       await machine.getByText('Read and steer', { exact: true }).waitFor()
       ok('the MCP setting survives a reload', (await allow.getAttribute('aria-checked')) === 'true' && (await steer.getAttribute('aria-checked')) === 'true')
+
+      // Full access is a third grant, in a danger zone of its own. Turning it on asks first;
+      // cancelling leaves it off; turning it off does not ask.
+      const danger = page.getByTestId('danger-zone')
+      const full = danger.getByRole('switch', { name: 'Allow full access' })
+      const confirm = page.getByRole('dialog', { name: 'Allow full access?' })
+      await full.scrollIntoViewIfNeeded()
+      ok('the danger zone renders below Outpost MCP, off', (await danger.getByRole('heading', { name: 'Danger zone' }).isVisible()) && (await full.getAttribute('aria-checked')) === 'false' && !(await full.isDisabled()))
+      await full.click()
+      await confirm.waitFor()
+      ok('allowing full access asks first, plainly', (await confirm.innerText()).includes('as much as a shell'))
+      if (shots) {
+        await page.waitForTimeout(400) // the dialog's entry animation
+        await shot('11-danger-zone-confirm-phone-dark')
+      }
+      await confirm.getByRole('button', { name: 'Cancel' }).click()
+      await confirm.waitFor({ state: 'hidden' })
+      ok('cancelling leaves full access off', (await full.getAttribute('aria-checked')) === 'false' && /view\+steer \(/.test(mcpLine()), trusted())
+      await full.click()
+      await confirm.getByRole('button', { name: 'Allow full access' }).click()
+      await machine.getByText('Full access', { exact: true }).waitFor()
+      ok('allowing full access gives the MCP key the terminal scope', (await full.getAttribute('aria-checked')) === 'true' && await waitFor('terminal', () => /view\+steer\+terminal/.test(mcpLine())), trusted())
+      ok('the danger zone fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
+      if (shots) {
+        for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['desktop', { width: 1280, height: 800 }]]) {
+          await page.setViewportSize(viewport)
+          for (const theme of ['light', 'dark']) {
+            await page.evaluate((t) => localStorage.setItem('outpost-theme', t), theme)
+            await page.reload()
+            await machine.getByText('Full access', { exact: true }).waitFor()
+            await danger.scrollIntoViewIfNeeded()
+            await shot(`11-danger-zone-${size}-${theme}`)
+          }
+        }
+        await page.setViewportSize({ width: 390, height: 844 })
+      }
+      await full.click()
+      await machine.getByText('Read and steer', { exact: true }).waitFor()
+      ok('turning full access off needs no confirmation and takes the scope away', !(await confirm.isVisible()) && (await full.getAttribute('aria-checked')) === 'false' && await waitFor('no terminal', () => /view\+steer \(/.test(mcpLine())), trusted())
+      // Turning steering off turns full access off too, and it cannot be turned on without it.
+      await full.click()
+      await confirm.getByRole('button', { name: 'Allow full access' }).click()
+      await machine.getByText('Full access', { exact: true }).waitFor()
       await steer.click()
       await machine.getByText('Read only', { exact: true }).waitFor()
       ok('turning steering off makes it read-only again', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
+      ok('turning steering off turns full access off, and disables it', (await full.getAttribute('aria-checked')) === 'false' && (await full.isDisabled()))
       await allow.click()
       await machine.getByText('Off', { exact: true }).waitFor()
       ok('turning MCP off forgets the key on the machine', await waitFor('off', () => !mcpLine()) && (await steer.isDisabled()), trusted())

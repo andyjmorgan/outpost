@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
@@ -87,5 +89,74 @@ func TestTheLaterMCPChangeWins(t *testing.T) {
 	// With nothing held, a key-service failure is an error.
 	if err := tb.setMCP(ctx, 8, MCPSetting{Enabled: true, Revision: 22}, "a"); err == nil {
 		t.Fatal("turned on with no key")
+	}
+}
+
+// Full access adds the terminal scope to the MCP key, only with steer, and turning it off takes
+// it away. The state always says whether the key holds it, so a browser can tell a machine that
+// has not taken it from one whose Outpost predates it (which leaves the field out).
+func TestMCPFullAccessGrantsTerminal(t *testing.T) {
+	key, _ := sc.GenerateKeypair()
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]string{"publicKey": hex.EncodeToString(key.Public)})
+	}))
+	defer svc.Close()
+	tb := &Table{Store: &Store{}, Owner: "alice", MCPURL: svc.URL + "/mcp"}
+	ctx := context.Background()
+	scopes := func() []string { return tb.Store.Lookup(sc.ClientID(key.Public)).Scopes }
+	set := func(seq uint64, in MCPSetting) {
+		t.Helper()
+		if err := tb.setMCP(ctx, seq, in, "a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(1, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer, ScopeTerminal}) {
+		t.Fatalf("full access: %v", got)
+	}
+	if w := tb.mcpState().wire(); w.FullAccess == nil || !*w.FullAccess {
+		t.Fatalf("state with full access: %+v", w)
+	}
+	// Without steer, full access grants nothing more: the key could not start a session anyway.
+	set(2, MCPSetting{Enabled: true, FullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView}) {
+		t.Fatalf("full access without steer: %v", got)
+	}
+	// A browser from before full access leaves the field out: what the key holds is kept, never
+	// granted, and turning steering off still drops it.
+	set(3, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
+	set(4, MCPSetting{Enabled: true, Steer: true, KeepFullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer, ScopeTerminal}) {
+		t.Fatalf("an older browser took full access away: %v", got)
+	}
+	set(5, MCPSetting{Enabled: true, KeepFullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView}) {
+		t.Fatalf("an older browser turning steering off kept full access: %v", got)
+	}
+	set(6, MCPSetting{Enabled: true, Steer: true, KeepFullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer}) {
+		t.Fatalf("an older browser granted full access: %v", got)
+	}
+	set(7, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
+	set(8, MCPSetting{Enabled: true, Steer: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer}) {
+		t.Fatalf("full access turned off: %v", got)
+	}
+	if w := tb.mcpState().wire(); w.FullAccess == nil || *w.FullAccess {
+		t.Fatalf("the state must say full access is off, not leave it out: %+v", w)
+	}
+}
+
+// Even holding terminal, the MCP key reaches no shell, process or raw CLI: a delegated key is
+// held to GrantMethods whatever its scopes.
+func TestFullAccessGrantReachesNoShell(t *testing.T) {
+	p, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer, ScopeTerminal}), nil)
+	for method, scope := range methodScope {
+		if scope == ScopeTerminal && p.allow(method) == nil {
+			t.Errorf("a full-access MCP key may call %s", method)
+		}
+	}
+	if err := p.allow(wire.MethodCommand); err != nil {
+		t.Fatalf("command: %v", err)
 	}
 }

@@ -240,14 +240,14 @@ func acts(destructive bool) *mcp.ToolAnnotations {
 func (s *Server) mcp() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL, Icons: brandIcons}, &mcp.ServerOptions{
 		Instructions: "Outpost reaches coding sessions on the user's own machines. The user turns this on, and decides whether it may " +
-			"steer or only read, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
+			"steer or only read, and whether sessions may be started in full access, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
 			"Reading is free. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement.",
 	})
 	if s.extend != nil {
 		s.extend(srv)
 	}
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
-		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}), s.whoami)
+		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP, steering and full-access sessions."}), s.whoami)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
 		Description: "The user's machines: whether each is online, and what this service may do there."}), s.machinesList)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
@@ -272,6 +272,7 @@ func (s *Server) mcp() *mcp.Server {
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code or Codex) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
+			"full-access is refused unless the user has turned on Allow full access in Outpost Preferences (whoami's fullAccess says whether they have): pick another mode then, or tell them. " +
 			"Pass branch to give the session a git worktree of its own on a new branch, leaving the folder's checkout untouched. " +
 			"Answers with the new session; follow it with session_read."}), s.sessionStart)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
@@ -301,8 +302,9 @@ type WhoAmI struct {
 	Username string `json:"username,omitempty"`
 	KeyID    string `json:"keyId" jsonschema:"the id machines list this service's key under"`
 	// MCP and Steer are the account's Outpost MCP setting (Preferences).
-	MCP   bool `json:"mcp" jsonschema:"the account allows Outpost MCP"`
-	Steer bool `json:"steer" jsonschema:"the account allows steering; otherwise sessions can only be read"`
+	MCP        bool `json:"mcp" jsonschema:"the account allows Outpost MCP"`
+	Steer      bool `json:"steer" jsonschema:"the account allows steering; otherwise sessions can only be read"`
+	FullAccess bool `json:"fullAccess" jsonschema:"the account allows starting sessions in full-access mode"`
 }
 
 func (s *Server) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, WhoAmI, error) {
@@ -318,7 +320,7 @@ func (s *Server) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*
 	if err != nil {
 		return nil, WhoAmI{}, err
 	}
-	return nil, WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username, KeyID: ClientID(key), MCP: a.Enabled, Steer: a.Steer}, nil
+	return nil, WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username, KeyID: ClientID(key), MCP: a.Enabled, Steer: a.Steer, FullAccess: a.FullAccess}, nil
 }
 
 // relayHost is a row of the server's GET /api/v1/hosts.
@@ -1061,7 +1063,7 @@ type SessionStartInput struct {
 	Folder      string `json:"folder" jsonschema:"the full path of the folder to work in, such as one from folders_list"`
 	Prompt      string `json:"prompt" jsonschema:"the first message, in the user's words: what the session is to do"`
 	Name        string `json:"name,omitempty" jsonschema:"a title for the session; left out, it is named from the prompt"`
-	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access"`
+	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access; full-access only when the user has allowed it in Outpost Preferences"`
 	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code only)"`
 	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; the folder must be in a git repository"`
 	From        string `json:"from,omitempty" jsonschema:"with branch: a local revision such as main, or 'published main' to fetch main's upstream before branching; defaults to the current commit"`
@@ -1096,7 +1098,14 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // a worktree of a large repository takes a while
 	defer cancel()
-	c, h, early, err := s.reach(ctx, u, in.Machine, true)
+	a, err := s.gate(ctx, u, true)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	if in.Permissions == "full-access" && !a.FullAccess {
+		return nil, SessionRead{}, ErrNoFullAccess
+	}
+	c, h, early, err := s.reachGated(ctx, u, in.Machine)
 	if c == nil {
 		return nil, early, err
 	}
@@ -1119,6 +1128,9 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err := c.Call(ctx, wire.MethodCommand, command("", "session.start", args), nil); err != nil {
 		if needsSteer(err) {
 			return nil, SessionRead{}, readOnlyOn(h)
+		}
+		if needsTerminal(err) {
+			return nil, SessionRead{}, noFullAccessOn(h)
 		}
 		return nil, SessionRead{}, err
 	}

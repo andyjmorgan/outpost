@@ -859,6 +859,11 @@ type MCPSetting struct {
 	Enabled bool `json:"enabled"`
 	// The MCP key may steer; otherwise it only reads (view).
 	Steer bool `json:"steer"`
+	// With steer: the MCP key also holds the terminal scope, so it may start sessions in
+	// full-access mode and move sessions into it. Left out (a browser from before it), the
+	// machine keeps what the key holds. A machine that predates it ignores it and grants view
+	// and steer only.
+	FullAccess *bool `json:"fullAccess,omitempty"`
 	// Assigned by the server on each change; a machine refuses one older than the last it took.
 	Revision *int64 `json:"revision,omitempty"`
 }
@@ -890,6 +895,8 @@ type ClientGrant struct {
 type MCPState struct {
 	Enabled bool `json:"enabled"`
 	Steer   bool `json:"steer"`
+	// The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+	FullAccess *bool `json:"fullAccess,omitempty"`
 	// The MCP key's client id, while enabled.
 	ClientID *string `json:"clientId,omitempty"`
 	// The last setting revision the machine took.

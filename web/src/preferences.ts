@@ -27,7 +27,12 @@ export interface Preferences {
   mcp?: boolean
   /** With mcp: they may also steer (start, message, answer, stop); otherwise they only read. */
   mcpSteer?: boolean
-  /** Set by the server on each change to mcp or mcpSteer, to order them on the machines. */
+  /**
+   * With mcpSteer: they may also start sessions in full access, which run commands without
+   * asking. The server refuses it without mcp and mcpSteer, and clears it when either goes off.
+   */
+  mcpFullAccess?: boolean
+  /** Set by the server on each change to mcp, mcpSteer or mcpFullAccess, to order them on the machines. */
   mcpRevision?: number
   [key: string]: unknown
 }
