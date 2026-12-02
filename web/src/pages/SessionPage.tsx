@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '../ui/components/input'
 import { HarnessIcon, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { command, forkName, forkPoints, refusal, SessionView, type Answer, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
+import { command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { imagesIn, upload, type Attachment } from '../session/attachments'
@@ -247,7 +247,7 @@ function SessionPage() {
   }
 
   const run = useCallback(
-    (op: string, args: unknown) => {
+    (op: string, args: CommandArgs) => {
       command(hostId, op, sessionId, args).catch((e) => toast.error(refusal(e)))
     },
     [hostId, sessionId],
@@ -391,10 +391,10 @@ function SessionPage() {
   // A tool server's sign-in: its link lands in the conversation too. Offered only by a machine
   // that has it, and to a browser that may steer.
   const signIn = canSteer && conn && host.status === 'ready' && host.info.host.capabilities?.includes('session.mcpSignIn')
-    ? (server: string) => conn.call<MCPSignIn>('session.mcpSignIn', { sessionId, server }, 90000)
+    ? (server: string) => conn.call('session.mcpSignIn', { sessionId, server }, 90000)
     : undefined
   const reconnect = canSteer && conn && host.status === 'ready' && host.info.host.capabilities?.includes('session.mcpReconnect')
-    ? (server: string) => conn.call<unknown>('session.mcpReconnect', { sessionId, server }, 90000).then(() => undefined)
+    ? (server: string) => conn.call('session.mcpReconnect', { sessionId, server }, 90000).then(() => undefined)
     : undefined
   // Read from storage only when the reading changes, not on every streamed update.
   const ctxUsed = session?.contextUsage?.used

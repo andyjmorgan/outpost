@@ -1,18 +1,11 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import type { Frame, SessionDebugPage } from '@wire/hostWire'
 import { ArrowDownLeft, ArrowUpRight, ChevronRight } from 'lucide-react'
 import type { HostConnection } from '../outpost/connection'
 import { refusal } from '../outpost/sessions'
 import { cn, whileVisible } from '../lib'
 import type { HostState } from '../pages/useHost'
 import { JsonTree } from '../components/JsonTree'
-
-interface Frame {
-  seq: number
-  at: string
-  direction: 'in' | 'out'
-  raw: string
-  omitted?: number
-}
 
 interface Row extends Frame {
   label: string
@@ -30,11 +23,8 @@ function label(raw: string): string {
   }
 }
 
-interface Page {
-  first: number
-  last: number
-  frames: Frame[]
-}
+// The schema allows a null list; the agent always sends one.
+type Page = Omit<SessionDebugPage, 'frames'> & { frames: Frame[] }
 
 const WirePayload = memo(function WirePayload({ frame }: { frame: Frame }) {
   const { raw, omitted } = frame
@@ -98,7 +88,7 @@ function WireFeed({ conn, sessionId, shown }: { conn: HostConnection; sessionId:
       try {
         let more = true
         while (live && more && !document.hidden) {
-          const { frames, first, last } = await conn.call<Page>('session.debug', { sessionId, action: 'read', after: after.current })
+          const { frames, first, last } = (await conn.call('session.debug', { sessionId, action: 'read', after: after.current })) as Page
           if (!live) return
           setError('')
           if (!frames.length) break

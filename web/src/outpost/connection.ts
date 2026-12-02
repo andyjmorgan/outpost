@@ -2,7 +2,15 @@
 // the record layer, JSON-RPC, and the host's byte streams. It mirrors internal/securechannel
 // and internal/client on the Go side, and the tests there are its contract.
 
+import type { HostMethods } from '@wire/hostWire'
 import { initiate, type CipherState, type StaticKey } from './noise'
+
+/** A method of the host wire (wire/host.openrpc.json), with its params and result. */
+export type Method = keyof HostMethods
+export type Params<M extends Method> = HostMethods[M]['params']
+export type Result<M extends Method> = HostMethods[M]['result']
+// params may be left out only when the method takes none or does not require them.
+type CallArgs<M extends Method> = undefined extends Params<M> ? [params?: Params<M>, timeoutMs?: number] : [params: Params<M>, timeoutMs?: number]
 
 const KIND_OPEN = 1
 const KIND_HANDSHAKE = 2
@@ -289,9 +297,13 @@ export class HostConnection {
     }
   }
 
-  call<T = any>(method: string, params?: unknown, timeoutMs = 30000): Promise<T> {
+  /** Calls a method; its params and result are the wire's. */
+  call<M extends Method>(method: M, ...args: CallArgs<M>): Promise<Result<M>>
+  /** Not yet moved onto the wire's types. */
+  call<T = any>(method: string, params?: unknown, timeoutMs?: number): Promise<T>
+  call(method: string, params?: unknown, timeoutMs = 30000): Promise<unknown> {
     const id = `${method}:${crypto.randomUUID()}`
-    return new Promise<T>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error(`${method} timed out`))
@@ -332,6 +344,10 @@ export class HostConnection {
     return offset + bytes.length
   }
 
+  /** Listens for a notification from the host; fn gets its params. */
+  on<M extends Method>(method: M, fn: (params: Params<M>) => void): () => void
+  /** Not yet moved onto the wire's types. */
+  on(method: string, fn: (params: any) => void): () => void
   on(method: string, fn: (params: any) => void): () => void {
     let set = this.listeners.get(method)
     if (!set) this.listeners.set(method, (set = new Set()))

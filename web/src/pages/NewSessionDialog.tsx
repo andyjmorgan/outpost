@@ -20,7 +20,7 @@ import { Callout } from "../components/Callout";
 import { FolderPanel } from "./FolderPanel";
 import { HarnessIcon } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
-import { command, refusal } from "../outpost/sessions";
+import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { listModels, lowestUsageHarness, type HarnessUsage, type Model } from "../outpost/catalog";
 import {
@@ -140,7 +140,7 @@ function rememberFolder(hostId: string, path: string) {
 interface Start {
   hostId: string;
   id: string;
-  args: object;
+  args: CommandArgs;
   folder: string;
   harness: Harness["id"];
   model: string;

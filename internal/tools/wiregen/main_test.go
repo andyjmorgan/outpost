@@ -85,3 +85,46 @@ func TestValidateCatchesProblems(t *testing.T) {
 		}
 	}
 }
+
+func TestTSTypes(t *testing.T) {
+	doc, err := decode([]byte(`{
+		"methods": [
+			{"name": "a.get", "params": [{"name": "params", "required": true, "schema": {"$ref": "#/components/schemas/AParams"}}],
+			 "result": {"name": "result", "schema": {"anyOf": [{"$ref": "#/components/schemas/AResult"}, {"$ref": "#/components/schemas/EmptyResult"}]}}},
+			{"name": "a.list", "params": [], "result": {"name": "result", "schema": {"$ref": "#/components/schemas/AResult"}}},
+			{"name": "a.maybe", "params": [{"name": "params", "required": false, "schema": {"$ref": "#/components/schemas/AParams"}}]}
+		],
+		"components": {"schemas": {
+			"AParams": {"type": "object", "properties": {"id": {"type": "string"}}},
+			"AResult": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+			"EmptyResult": {"type": "object", "description": "An empty object: {}."}
+		}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := "export interface AParams {\n    id?: string;\n    [property: string]: unknown;\n}\n\nexport interface AResult {\n    ok?: boolean;\n}\n"
+	got, err := tsTypes(doc.(*object), []byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"export interface AParams {\n    id?: string;\n}\n",
+		"export type EmptyResult = Record<string, never>;\n",
+		`"a.get": { params: AParams; result: AResult | EmptyResult };`,
+		`"a.list": { params: undefined; result: AResult };`,
+		`"a.maybe": { params: AParams | undefined; result: void };`,
+	} {
+		if !bytes.Contains(got, []byte(want)) {
+			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	if bytes.Contains(got, []byte("[property: string]")) {
+		t.Errorf("index signature left in:\n%s", got)
+	}
+
+	// A referenced type with properties that quicktype did not emit is an error.
+	if _, err := tsTypes(doc.(*object), []byte("export interface AResult {\n    ok?: boolean;\n}\n")); err == nil {
+		t.Error("no error for a referenced type quicktype did not emit")
+	}
+}

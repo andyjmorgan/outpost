@@ -2,217 +2,109 @@
 // session; this file watches the list, opens one at its newest end, follows its events, reads
 // older items a page at a time, and sends commands. It never speaks a CLI's own protocol.
 
+import type * as wire from '@wire/hostWire'
 import { ChannelClosed, RpcError, type HostConnection } from './connection'
 import { connect } from './hosts'
 import { getPreferences } from '../preferences'
 
+// The wire types are generated from wire/host.openrpc.json. The schema gives these fields as
+// plain strings, naming the values in their descriptions; the UI narrows them to those values.
 export type Harness = 'claude' | 'codex'
 export type Mode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
 export type SessionStatus = 'idle' | 'starting' | 'running' | 'waiting' | 'failed'
 type TurnStatus = 'queued' | 'starting' | 'running' | 'waiting' | 'completed' | 'interrupted' | 'failed'
 export type ItemStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined'
+type RequestStatus = 'pending' | 'resolved' | 'expired' | 'cancelled'
+type PreparationPhase = 'preparing' | 'fetch' | 'import' | 'checkout' | 'finalizing' | 'cancelling' | 'cancelled' | 'failed'
 
-export interface Failure {
-  class: 'usage_limit' | 'provider' | 'transport' | 'permission' | 'unknown' | string
-  message: string
-  resetAt?: string
-}
+/** T with the fields in K left optional: what the gallery and tests build by hand may leave them out. */
+type Loose<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>
 
-export interface Preparation {
-  phase: 'preparing' | 'fetch' | 'import' | 'checkout' | 'finalizing' | 'cancelling' | 'cancelled' | 'failed'
-  attempt: string
-  from: string
-  branch: string
-  startedAt: string
-  reportedAt: string
-  operation?: string
-  done?: number
-  total?: number
-  commit?: string
-  error?: string
-  fetchFailed?: boolean
-}
+/** class: usage_limit, provider, transport, permission, unknown, or one this browser does not know. */
+export type Failure = wire.SessionFailure
 
-export interface Session {
-  preparation?: Preparation
-  agent?: { job: string; iconUrl: string; revision: string }
-  id: string
-  harness: Harness
-  title: string | null
-  cwd: string
-  git: { repo: string; branch: string | null; worktree: string | null } | null
-  model: string | null
-  effort: string | null
-  mode: Mode
-  plan: boolean
-  status: SessionStatus
-  activeTurnId: string | null
-  pendingRequest: { id: string; kind: string; createdAt: string } | null
-  backgroundTasks: BackgroundTask[] | null
-  lastError: Failure | null
-  contextUsage: { used: number; window: number } | null
-  external: boolean
-  createdAt: string
-  updatedAt: string
-  archivedAt: string | null
-  /** Set on a session branched off another: where it came from. */
-  forkedFrom?: { sessionId: string; title: string; itemId?: string } | null
-}
+export type Preparation = Omit<wire.SessionPreparation, 'phase' | 'key'> & Partial<Pick<wire.SessionPreparation, 'key'>> & { phase: PreparationPhase }
+
+export type Session = Omit<wire.Session, 'harness' | 'mode' | 'status' | 'preparation' | 'nativeId'> &
+  Partial<Pick<wire.Session, 'nativeId'>> & {
+    harness: Harness
+    mode: Mode
+    status: SessionStatus
+    preparation?: Preparation
+  }
 
 /** Something the session left running beside the conversation: a command or a sub-agent. */
-export interface BackgroundTask {
-  id: string
-  kind: 'command' | 'subagent' | string
-  title: string
-  /** The card of the call that started it. */
-  itemId?: string
-  startedAt?: string
-  agentType?: string
-  tools?: number
-  lastTool?: string
-  /** A command's latest line of output. */
-  output?: string
-}
+export type BackgroundTask = wire.SessionBackgroundTask
 
 export const chatPath = (hostId: string, session: Pick<Session, 'id' | 'agent'>) =>
   session.agent ? `/agents/${encodeURIComponent(hostId)}/${encodeURIComponent(session.id)}` : `/machines/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(session.id)}`
 
-export interface Turn {
-  id: string
-  sessionId: string
-  ordinal: number
-  status: TurnStatus
-  trigger: 'user' | 'steer' | 'background' | 'continuation' | string
-  /** The agent's own id for the turn, when it has one. */
-  nativeId?: string | null
-  startedAt: string
-  endedAt: string | null
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number } | null
-  failure: Failure | null
-}
+export type Turn = Loose<Omit<wire.SessionTurn, 'status'>, 'nativeId' | 'continuationOf'> & { status: TurnStatus }
 
-export interface Item {
-  id: string
-  sessionId?: string
-  turnId?: string
-  parentItemId: string | null
-  ordinal?: number
-  type: string
+/**
+ * body holds the fields of the item's type (docs/contract.md, section 3, Item). The schema
+ * leaves it an open object, so the UI reads it loosely.
+ */
+export type Item = Loose<Omit<wire.SessionItem, 'status' | 'body'>, 'sessionId' | 'turnId' | 'ordinal' | 'startedAt' | 'endedAt' | 'nativeId'> & {
   status: ItemStatus
-  startedAt?: string
-  endedAt?: string | null
   body: any
 }
 
-interface RequestOption {
-  decision: 'accept' | 'accept_session' | 'decline' | 'cancel' | string
-  label: string
-  warning?: string
-}
+export type Question = wire.SessionQuestion
 
-export interface Question {
-  id: string
-  text: string
-  header?: string
-  options: { label: string; description?: string }[] | null
-  multi: boolean
-  freeText: boolean
-  /** May be left unanswered (a form field the tool server does not require). */
-  optional?: boolean
-  /** Filled in to start with: option labels, or the text of a typed answer. */
-  default?: string[]
-  /** What a typed answer must be. */
-  input?: 'number' | 'integer'
-}
-
-export interface Request {
-  id: string
-  sessionId?: string
-  turnId?: string
-  itemId?: string
-  kind: 'command' | 'file_change' | 'tool' | 'question' | 'elicitation' | 'plan' | string
-  status: 'pending' | 'resolved' | 'expired' | 'cancelled'
-  title: string
-  detail: any
-  options: RequestOption[]
-  questions: Question[]
+/** detail is an open object in the schema ({ command?, cwd?, paths?, tool?, input? }), read loosely. */
+export type Request = Loose<Omit<wire.SessionRequest, 'status' | 'answer' | 'detail'>, 'sessionId' | 'turnId' | 'itemId' | 'createdAt'> & {
+  status: RequestStatus
   answer: 'live' | 'message' | 'none'
-  resolution: { decision?: string; answers?: Record<string, string[]>; feedback?: string; by: string; at: string } | null
-  createdAt?: string
+  detail: any
 }
 
 /** What a session is running with, asked of its agent on demand (`session.inspect`). */
-export interface SessionDetails {
-  fetchedAt: string
-  context: {
-    used: number
-    window: number
-    autoCompactAt?: number
-    /** used counts against the window; reserved is held back; deferred is loaded only when needed. */
-    parts: { name: string; tokens: number; kind: 'used' | 'reserved' | 'deferred' | string }[]
-    memoryFiles: { path: string; tokens: number }[]
-    mcpTools: number
-    skills: number
-    commands: number
-  } | null
-  /** signIn: reached over the network, so it can be signed in from here (`session.mcpSignIn`). */
-  mcpServers: { name: string; status: string; tools: number; scope?: string; error?: string; signIn?: boolean }[]
-  total: Usage | null
-  lastTurn: Usage | null
-  /** The agent was not running and, as asked (ifRunning), was not started: only what is stored. */
-  dormant?: boolean
-}
+export type SessionDetails = wire.SessionDetails
 
 /** A tool server's sign-in, as the agent started it (`session.mcpSignIn`). callback: it ends on a localhost address on the machine. */
-export interface MCPSignIn {
-  url: string
-  callback: boolean
+export type MCPSignIn = wire.SessionMcpSignInResult
+
+/** What each event type carries: the entity as it now stands, or for a removal its ids. */
+interface EventEntity {
+  'session.updated': Session
+  'session.removed': { id: string }
+  'turn.updated': Turn
+  'turn.removed': { id: string; sessionId: string }
+  'item.updated': Item
+  'request.updated': Request
 }
 
-interface Usage {
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-  reasoning: number
-}
+export type SessionEvent = Omit<wire.SessionEvent, 'type' | 'entity'> & { [T in keyof EventEntity]: { type: T; entity: EventEntity[T] } }[keyof EventEntity]
 
-export interface SessionEvent {
-  seq: number
-  type: 'session.updated' | 'session.removed' | 'turn.updated' | 'turn.removed' | 'item.updated' | 'request.updated'
-  sessionId: string
-  entity: any
+// What came over the wire is read as the UI's types above (casts, so nothing runs).
+interface History {
+  items: Item[]
+  turns: Turn[]
+  requests: Request[]
 }
+type Page = Omit<wire.SessionPage, keyof History> & History
+type Snapshot = Omit<wire.SessionSnapshot, keyof History | 'session'> & History & { session: Session }
 
-interface Snapshot {
-  seq: number
-  session: Session
-  // Lists are arrays; a machine from before that was fixed sends null for an empty one.
-  turns: Turn[] | null
-  items: Item[] | null
-  requests: Request[] | null
-  hasMore: boolean
-}
+/** An answer to a request: what request.answer carries besides the request's id. */
+export type Answer = Required<Pick<wire.SessionResolution, 'decision'>> & Pick<wire.SessionResolution, 'answers' | 'feedback'>
 
-export interface Answer {
-  decision: string
-  answers?: Record<string, string[]>
-  feedback?: string
-}
+/** A command's args, by op (session.start's, turn.send's...): an open object in the schema. */
+export type CommandArgs = NonNullable<wire.Command['args']>
 
 /**
  * Sends a command. The id makes a retry after a dropped connection safe: it happens once. A
  * caller that may send the same thing again after this gives up (a message after a timeout)
  * passes its own id, so the second try is the same command and not a second message.
  */
-export async function command(hostId: string, op: string, sessionId: string | undefined, args: unknown, id: string = crypto.randomUUID()): Promise<void> {
-  const cmd = { id, sessionId, op, args }
+export async function command(hostId: string, op: string, sessionId: string | undefined, args: CommandArgs | undefined, id: string = crypto.randomUUID()): Promise<void> {
+  const cmd: wire.Command = { id, sessionId, op, args }
   for (let attempt = 0; ; attempt++) {
     try {
       const conn = await connect(hostId)
       // A new process can finish its handshake and first turn before its page opens.
       if ((op === 'session.start' || op === 'session.fork') && getPreferences().wireDebug === true) {
-        const target = (args as { sessionId?: string })?.sessionId
+        const target = (args as { sessionId?: string } | undefined)?.sessionId
         if (target) await conn.call('session.debug', { sessionId: target, action: 'prime' }, 3000).catch(() => {})
       }
       await conn.call('command', cmd)
@@ -281,12 +173,12 @@ export function watchSessions(conn: HostConnection, onChange: (sessions: Session
   const publish = () => live && onChange([...byId.values()])
   const start = async () => {
     try {
-      const res = await conn.call<{ sub: string; seq: number; sessions: Session[] }>('sessions.watch')
+      const res = await conn.call('sessions.watch')
       if (!live) return void conn.call('subscription.cancel', { sub: res.sub }).catch(() => {})
       sub = res.sub
       seq = res.seq
       byId.clear()
-      for (const s of res.sessions) byId.set(s.id, s)
+      for (const s of res.sessions) byId.set(s.id, s as Session)
       publish()
     } catch (e) {
       // A closed connection is reported to whoever owns it. Anything else (a refusal, a
@@ -297,9 +189,9 @@ export function watchSessions(conn: HostConnection, onChange: (sessions: Session
       else retry = setTimeout(() => void start(), 5000)
     }
   }
-  const offEvents = conn.on('sessions.events', (p: { sub: string; events: SessionEvent[] }) => {
+  const offEvents = conn.on('sessions.events', (p) => {
     if (p.sub !== sub) return
-    for (const e of p.events) {
+    for (const e of p.events as SessionEvent[]) {
       if (e.seq <= seq) continue
       seq = e.seq
       if (e.type === 'session.updated') byId.set(e.entity.id, e.entity)
@@ -307,7 +199,7 @@ export function watchSessions(conn: HostConnection, onChange: (sessions: Session
     }
     publish()
   })
-  const offClosed = conn.on('subscription.closed', (p: { sub: string }) => {
+  const offClosed = conn.on('subscription.closed', (p) => {
     if (p.sub === sub) void start()
   })
   void start()
@@ -404,12 +296,12 @@ export class SessionView {
     this.release()
     this.conn = conn
     this.detach = [
-      conn.on('session.events', (p: { sub: string; events: SessionEvent[] }) => {
+      conn.on('session.events', (p) => {
         if (p.sub !== this.sub) return
-        for (const e of p.events) this.apply(e)
+        for (const e of p.events as SessionEvent[]) this.apply(e)
         this.emit()
       }),
-      conn.on('subscription.closed', (p: { sub: string }) => {
+      conn.on('subscription.closed', (p) => {
         // This browser fell too far behind; pick up from the last event it has.
         if (p.sub === this.sub) void this.open(conn)
       }),
@@ -419,14 +311,15 @@ export class SessionView {
 
   private async open(conn: HostConnection) {
     try {
-      const res = await conn.call<{ sub: string; mode: 'snapshot' | 'replay'; snapshot?: Snapshot; events?: SessionEvent[] }>('session.subscribe', {
+      const res = await conn.call('session.subscribe', {
         sessionId: this.sessionId,
         after: this.seq,
       })
       if (this.conn !== conn) return void conn.call('subscription.cancel', { sub: res.sub }).catch(() => {})
       this.sub = res.sub
       if (res.mode === 'snapshot' && res.snapshot) {
-        const s = res.snapshot
+        const s = res.snapshot as Snapshot
+        // A machine from before the lists were fixed sends null for an empty one.
         const items = s.items ?? []
         this.generation++
         this.session = s.session
@@ -439,7 +332,7 @@ export class SessionView {
         this.seq = s.seq
         this.hasMore = s.hasMore
       } else {
-        for (const e of res.events ?? []) this.apply(e)
+        for (const e of (res.events ?? []) as SessionEvent[]) this.apply(e)
       }
       this.phase = 'live'
       this.error = undefined
@@ -519,11 +412,11 @@ export class SessionView {
     this.loadingOlder = true
     this.emit()
     try {
-      const page = await this.conn.call<{ items: Item[] | null; turns: Turn[] | null; requests: Request[] | null; hasMore: boolean }>('session.page', {
+      const page = (await this.conn.call('session.page', {
         sessionId: this.sessionId,
         before: first,
         limit: PAGE,
-      })
+      })) as Page
       // A snapshot arrived while this was on its way: the page belongs to the history it replaced.
       if (generation !== this.generation) return
       const items = page.items ?? []
