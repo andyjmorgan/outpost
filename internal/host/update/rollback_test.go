@@ -159,3 +159,39 @@ func TestProbationEndsWhenAnotherVersionRuns(t *testing.T) {
 		t.Fatalf("pending: %+v", st.Pending)
 	}
 }
+
+func TestInstallingTheSameReleaseAgainKeepsThePreviousBinary(t *testing.T) {
+	// `outpost-host update --no-restart` installed v0.1.8; the service, still v0.1.7, finds it next.
+	f, u := updated(t)
+	rel, newer, err := u.Check(context.Background())
+	if err != nil || !newer {
+		t.Fatalf("Check = %v, %v", newer, err)
+	}
+	if err := u.Apply(context.Background(), rel); err != nil {
+		t.Fatal(err)
+	}
+	if prev, _ := os.ReadFile(PrevPath(f.binary)); string(prev) != "old agent v0.1.7" {
+		t.Fatalf("the previous binary is now %q", prev)
+	}
+	if st, _ := LoadState(u.StateDir); st.Pending == nil || st.Pending.From != "v0.1.7" {
+		t.Fatalf("pending: %+v", st.Pending)
+	}
+}
+
+func TestAnUpdateThatCannotBeRecordedIsNotInstalled(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	rel, _, err := u.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The state directory can no longer be written.
+	os.RemoveAll(u.StateDir)
+	os.WriteFile(u.StateDir, []byte("a file, not a directory"), 0o600)
+	if err := u.Apply(context.Background(), rel); err == nil || !strings.Contains(err.Error(), "recording the update") {
+		t.Fatalf("Apply = %v", err)
+	}
+	if got := f.installed(); got != "old agent" {
+		t.Fatalf("binary is %q", got)
+	}
+}

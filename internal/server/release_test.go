@@ -86,7 +86,9 @@ func TestAgentRelease(t *testing.T) {
 	u := &update.Updater{Current: "v0.1.12", Binary: binary, GOOS: "linux", GOARCH: "amd64",
 		Source: &update.ServerSource{ControlPlane: srv.URL, HTTP: update.Client(), UserAgent: "test"},
 		Keys:   []update.ReleaseKey{{Name: "current", Key: key.Public().(ed25519.PublicKey)}},
-		Probe:  func(context.Context, string) (string, error) { return "v0.1.13", nil }}
+		Probe: func(_ context.Context, path string) (string, error) {
+			return map[bool]string{true: "v0.1.12", false: "v0.1.13"}[path == binary], nil
+		}}
 	found, newer, err := u.Check(context.Background())
 	if err != nil || !newer || found.Version != "v0.1.13" {
 		t.Fatalf("Check = %+v, %v, %v", found, newer, err)

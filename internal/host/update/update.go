@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -181,6 +182,16 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if err = u.verify(ctx, rel); err != nil {
 		return fmt.Errorf("refusing %s: %w", rel.Version, err)
 	}
+	probe := u.Probe
+	if probe == nil {
+		probe = RunVersion
+	}
+	if onDisk, perr := probe(ctx, u.Binary); perr == nil && onDisk == rel.Version {
+		// Already in place (`outpost-host update --no-restart` while this agent ran): the
+		// previous binary kept then must stay what it is, so there is nothing to do but restart.
+		u.logf("update: %s is already installed at %s", rel.Version, u.Binary)
+		return nil
+	}
 	dir := filepath.Dir(u.Binary)
 	mode := os.FileMode(0o755)
 	if fi, err := os.Stat(u.Binary); err == nil {
@@ -229,10 +240,6 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	probe := u.Probe
-	if probe == nil {
-		probe = RunVersion
-	}
 	got, err := probe(ctx, tmp.Name())
 	if err != nil {
 		return fmt.Errorf("the new binary does not run here: %w", err)
@@ -244,15 +251,25 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if err = keepPrevious(u.Binary); err != nil {
 		return fmt.Errorf("keeping the running binary for a rollback: %w", err)
 	}
+	// The new version is on probation until it has started and connected (see Guard). The
+	// record is what makes a rollback possible, so it is written before the binary changes.
+	now := time.Now().UTC()
+	if u.StateDir != "" {
+		if err = u.saveChecked(func(s *State) {
+			s.Pending = &Pending{Version: rel.Version, From: u.Current, At: now}
+		}); err != nil {
+			return fmt.Errorf("recording the update for a rollback: %w", err)
+		}
+	}
 	if err = os.Rename(tmp.Name(), u.Binary); err != nil {
+		if u.StateDir != "" {
+			_ = ChangeState(u.StateDir, func(s *State) { s.Pending = nil })
+		}
 		return err
 	}
 	syncDir(dir)
-	now := time.Now().UTC()
 	u.save(func(s *State) {
 		s.Result, s.Error, s.UpdatedAt, s.UpdatedFrom, s.Latest = ResultUpdated, "", now, u.Current, rel.Version
-		// The new version is on probation until it has started and connected (see Guard).
-		s.Pending = &Pending{Version: rel.Version, From: u.Current, At: now}
 		s.RolledBack, s.RolledBackTo, s.RolledBackAt, s.RollbackReason = "", "", time.Time{}, ""
 	})
 	return nil
@@ -379,13 +396,25 @@ type State struct {
 }
 
 // stateMu serialises this process's changes to update.json: the updater and the guard both
-// write it.
+// write it. update.lock does the same between processes (the service and `outpost-host update`).
 var stateMu sync.Mutex
 
 // ChangeState applies change to update.json (an empty State when there is none yet).
 func ChangeState(dir string, change func(*State)) error {
 	stateMu.Lock()
 	defer stateMu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, "update.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	s, err := LoadState(dir)
 	if err != nil {
 		s = &State{}
@@ -422,11 +451,13 @@ func SaveState(dir string, s State) error {
 	return os.Rename(tmp, statePath(dir))
 }
 
-func (u *Updater) save(change func(*State)) {
+func (u *Updater) save(change func(*State)) { _ = u.saveChecked(change) }
+
+func (u *Updater) saveChecked(change func(*State)) error {
 	if u.StateDir == "" {
-		return
+		return nil
 	}
-	_ = ChangeState(u.StateDir, func(s *State) {
+	return ChangeState(u.StateDir, func(s *State) {
 		s.Current, s.CheckedAt, s.Reason = u.Current, time.Now().UTC(), ""
 		if u.Source != nil {
 			s.Source = u.Source.Name()

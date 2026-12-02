@@ -236,7 +236,13 @@ func TestChecksumFailureLeavesTheBinaryAlone(t *testing.T) {
 	f.body = []byte("tampered with") // the manifest still carries the digest of the real one
 	u := f.updater("v0.1.7")
 	probed := false
-	u.Probe = func(context.Context, string) (string, error) { probed = true; return "v0.1.8", nil }
+	u.Probe = func(_ context.Context, path string) (string, error) {
+		if path == f.binary {
+			return "v0.1.7", nil // the installed one
+		}
+		probed = true
+		return "v0.1.8", nil
+	}
 	rel, _, err := u.Check(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -414,7 +420,10 @@ func TestGitHubSource(t *testing.T) {
 	os.WriteFile(binary, []byte("old agent"), 0o755)
 	src := &GitHubSource{Repo: "o/r", Token: "s3cret", API: srv.URL, HTTP: Client(), UserAgent: "test"}
 	u := &Updater{Current: "v0.3.0", Binary: binary, GOOS: "darwin", GOARCH: "arm64", Source: src, Keys: []ReleaseKey{{"current", pub(key)}},
-		Probe: func(context.Context, string) (string, error) { return "v0.3.1", nil }}
+		// The installed binary is the old version; the download is the new one.
+		Probe: func(_ context.Context, path string) (string, error) {
+			return map[bool]string{true: "v0.3.0", false: "v0.3.1"}[path == binary], nil
+		}}
 	rel, newer, err := u.Check(context.Background())
 	if err != nil || !newer {
 		t.Fatalf("Check = %+v, %v, %v", rel, newer, err)
