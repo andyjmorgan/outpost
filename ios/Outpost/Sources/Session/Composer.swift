@@ -308,7 +308,7 @@ struct ComposerPanel: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .center, spacing: 16) {
             Button(action: addImage) {
                 VStack(spacing: 6) {
                     Image(systemName: "photo.on.rectangle").font(.system(size: 20))
@@ -322,6 +322,7 @@ struct ComposerPanel: View {
             .buttonStyle(.plain)
             .disabled(!model.canAttach)
             .accessibilityLabel("Add an image")
+            .frame(maxWidth: model.session?.agent == nil ? 104 : .infinity)
             if model.session?.agent == nil, let s = model.session {
                 SettingsRows(model: model, session: s)
             }
