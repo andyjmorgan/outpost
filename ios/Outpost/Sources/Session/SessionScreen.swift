@@ -258,6 +258,20 @@ private struct SessionContent: View {
                                 .frame(maxWidth: .infinity).padding(.vertical, OPSpace.block)
                         }
                     }
+                    if model.view.state.phase == .live, !model.view.state.hasMore, let source = model.session?.forkedFrom {
+                        Button {
+                            navigation?.path.append(.session(hostId: model.hostId, sessionId: source.sessionId))
+                        } label: {
+                            HStack(spacing: 6) {
+                                OPIcon.gitFork.view(size: 11).foregroundStyle(c.faintForeground)
+                                Text("Forked from").opFont(.caption).foregroundStyle(c.faintForeground)
+                                Text(source.title).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1)
+                            }
+                            .contentShape(Rectangle().inset(by: -8))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Forked from \(source.title)")
+                    }
                     let conversation = Conversation(items: model.view.state.items, requests: model.view.state.requests)
                     ForEach(Array(conversation.blocks.enumerated()), id: \.element.id) { index, block in
                         VStack(alignment: .leading, spacing: 12) {
