@@ -92,13 +92,22 @@ and then every four hours, give or take 20%. When there is, it
 
 1. downloads `SHA256SUMS` and `SHA256SUMS.sig`, and refuses the release unless the signature
    is from a built-in key for exactly the version offered,
-2. waits until no session is in the middle of a turn (for up to 12 hours; a session waiting on
-   you does not count),
+2. waits until no session is waiting on you or in the middle of a turn (see below),
 3. downloads the binary for its platform to a temporary file beside itself,
 4. checks its SHA-256 against the signed `SHA256SUMS`, and that it starts and reports the
    expected version,
-5. keeps the running binary as `outpost-host.prev`, renames the new one over it and restarts
-   into it, in place, under the same service.
+5. keeps the running binary as `outpost-host.prev` and renames the new one over it,
+6. checks again that nothing is waiting on you or running (something may have started during
+   the download), and restarts into the new binary, in place, under the same service.
+
+A session waiting on you (an approval, a question, a plan to review, a form to fill in) holds
+the restart back for as long as it waits. The decision is yours, and the agent that asked goes
+with the process: after a restart only a question can still be answered (as a message); an
+approval, plan or form is marked as interrupted. A running turn holds the restart back for up
+to 12 hours; after that the update goes ahead, and the turn is picked up again after the restart
+where the agent can resume it. While an update waits, the `updates:` line of `outpost-host
+status` starts with what it is waiting for, for example
+`waiting — 2 sessions need you (v0.1.250 goes in after)`.
 
 Sessions carry on after the restart. It never installs an older or equal version, and a
 development build (version `dev`, or a commit hash) never updates itself. A refused release is
@@ -107,8 +116,12 @@ logged, and the `updates:` line of `outpost-host status` says why (for example
 
     outpost-host update --check     # is there something newer?
     outpost-host update             # install it now and restart the service
+    outpost-host update --force     # ... even while a session waits on you
     outpost-host update --rollback  # put back the binary the last update replaced
     outpost-host status             # the "updates:" line says what happened last
+
+`outpost-host update` (and `--rollback`) warns when a turn is running, and refuses to restart
+while a session waits on you unless you add `--force`. `--no-restart` needs neither.
 
 ### Rollback
 
