@@ -122,3 +122,7 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - Keyboard shortcuts are menu commands driven by focused values, so they show in the hold-⌘ overlay. New Window, the quick switcher, the terminal and inspector keys are left out until those exist.
   - Smart dashes stay on in the composer: SwiftUI's field has no switch for them, and a UIKit-backed composer is a larger change.
 - **Green only where it means something (owner):** the app-wide tint is the foreground colour, so system buttons, alerts, menus and Cancel are neutral. Accent is used on purpose: a confirm check that can run, a toggle that is on, progress and the current selection. Success and danger keep their colours. In the Boring palette the accent itself is neutral (near-black in light, near-white in dark), where the web keeps sage.
+
+## The sidebar collapses to a rail (owner's call, 2026-12-02)
+
+The spec's iOS note replaces the web's 64 pt icon rail with the system sidebar toggle. The owner asked for the web's rail: the toggle sits beside Preferences and collapses the sidebar to icons, with a divider before Agents and one usage wheel per account; in the rail the toggle moves below Preferences. ⌃⌘S stays on the toggle, which is now on every screen.
