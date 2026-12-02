@@ -11,6 +11,15 @@ export type Params<M extends Method> = HostMethods[M]['params']
 export type Result<M extends Method> = HostMethods[M]['result']
 // params may be left out only when the method takes none or does not require them.
 type CallArgs<M extends Method> = undefined extends Params<M> ? [params?: Params<M>, timeoutMs?: number] : [params: Params<M>, timeoutMs?: number]
+// The methods still called with hand-written types. Moving their callers onto the wire's types
+// takes them off this list; a call to any other method is checked against the wire.
+type Untyped =
+  | 'agents.getSchedule' | 'agents.readDefinition' | 'agents.saveProfile' | 'agents.setSchedule'
+  | 'claude.sessions.list' | 'files.list' | 'files.read' | 'files.write'
+  | 'git.branches' | 'git.diff' | 'git.info' | 'git.status' | 'git.worktreeCreate'
+  | 'grants.list' | 'host.info' | 'host.metrics.history' | 'host.metrics.subscribe' | 'http.loopbackGet'
+  | 'mcp.set' | 'models.list' | 'process.reattach' | 'sessions.folders' | 'shapes.list'
+  | 'terminal.open' | 'tmux.list' | 'tools.check' | 'tools.update' | 'usage.read'
 
 const KIND_OPEN = 1
 const KIND_HANDSHAKE = 2
@@ -299,8 +308,8 @@ export class HostConnection {
 
   /** Calls a method; its params and result are the wire's. */
   call<M extends Method>(method: M, ...args: CallArgs<M>): Promise<Result<M>>
-  /** Not yet moved onto the wire's types. */
-  call<T = any>(method: string, params?: unknown, timeoutMs?: number): Promise<T>
+  /** A method whose callers have not moved onto the wire's types yet. */
+  call<T = any>(method: Untyped, params?: unknown, timeoutMs?: number): Promise<T>
   call(method: string, params?: unknown, timeoutMs = 30000): Promise<unknown> {
     const id = `${method}:${crypto.randomUUID()}`
     return new Promise((resolve, reject) => {
@@ -346,8 +355,6 @@ export class HostConnection {
 
   /** Listens for a notification from the host; fn gets its params. */
   on<M extends Method>(method: M, fn: (params: Params<M>) => void): () => void
-  /** Not yet moved onto the wire's types. */
-  on(method: string, fn: (params: any) => void): () => void
   on(method: string, fn: (params: any) => void): () => void {
     let set = this.listeners.get(method)
     if (!set) this.listeners.set(method, (set = new Set()))
