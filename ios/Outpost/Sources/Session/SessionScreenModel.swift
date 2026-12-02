@@ -322,6 +322,11 @@ final class SessionScreenModel {
         return try await conn.call(HostMethods.sessionWorktreeDraft, SessionIdParams(sessionId: sessionId))
     }
 
+    func loopback(port: Int, pathAndQuery: String) async throws -> Int {
+        let conn = try await manager.connect(hostId)
+        return try await conn.call(HostMethods.httpLoopbackGet, HttpLoopbackGetParams(port: port, pathAndQuery: pathAndQuery)).status
+    }
+
     func stopTask(_ taskId: String) async {
         do { _ = try await commands.stopTask(taskId) } catch { self.error = Self.describe(error) }
     }

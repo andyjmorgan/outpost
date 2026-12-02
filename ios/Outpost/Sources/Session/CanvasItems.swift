@@ -73,6 +73,7 @@ struct CanvasItemView: View {
             NoticeView(item: item)
         case "compaction":
             CompactionView(item: item)
+        case "link": LoginLinkCard(item: item, model: model)
         case "subagent":
             SubagentCard(item: item, children: model.view.state.items.filter { $0.parentItemId == item.id },
                          task: model.session?.backgroundTasks.first { $0.itemId == item.id }, model: model)
