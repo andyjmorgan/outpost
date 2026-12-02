@@ -7034,10 +7034,12 @@ public struct AgentsSetWakeResult: Codable, Hashable, Sendable {
 }
 
 public struct AgentScheduleSpec: Codable, Hashable, Sendable {
-    /// once | daily
+    /// once | daily | interval
     public var kind: String
-    /// once: RFC 3339.
+    /// First run for once and interval, in RFC 3339.
     public var at: String?
+    /// Elapsed hours between interval runs.
+    public var hours: Int?
     /// daily: HH:MM local.
     public var time: String?
     /// daily: an IANA zone.
@@ -7048,14 +7050,16 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case kind
         case at
+        case hours
         case time
         case zone
         case task
     }
 
-    public init(kind: String, at: String? = nil, time: String? = nil, zone: String? = nil, task: String? = nil) {
+    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil) {
         self.kind = kind
         self.at = at
+        self.hours = hours
         self.time = time
         self.zone = zone
         self.task = task
@@ -7065,6 +7069,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.kind = try c.decode(String.self, forKey: .kind)
         self.at = try c.decodeIfPresent(String.self, forKey: .at)
+        self.hours = try c.decodeIfPresent(Int.self, forKey: .hours)
         self.time = try c.decodeIfPresent(String.self, forKey: .time)
         self.zone = try c.decodeIfPresent(String.self, forKey: .zone)
         self.task = try c.decodeIfPresent(String.self, forKey: .task)
@@ -7074,6 +7079,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(kind, forKey: .kind)
         try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(hours, forKey: .hours)
         try c.encodeIfPresent(time, forKey: .time)
         try c.encodeIfPresent(zone, forKey: .zone)
         try c.encodeIfPresent(task, forKey: .task)
