@@ -8,6 +8,7 @@ struct PerformanceSection: View {
     @AppStorage("outpost-perf-open") private var open = false
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -16,7 +17,7 @@ struct PerformanceSection: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             if status != .unavailable {
-                grid(columns: width >= 760 ? 4 : 2, gap: width >= 760 ? 12 : 8)
+                grid(columns: dynamicTypeSize.isAccessibilitySize ? 1 : width >= 760 ? 4 : 2, gap: width >= 760 ? 12 : 8)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -103,7 +104,7 @@ struct MetricTile: View {
         let label: String
         let series: [MetricSeries]
         let max: Double?
-        let format: (Double) -> String
+        let format: @Sendable (Double) -> String
         let stats: [(String, String)]
         var directions: (down: String, up: String)?
     }
@@ -114,6 +115,7 @@ struct MetricTile: View {
     let toggle: () -> Void
     @State private var selected: Int?
     @Environment(\.op) private var c
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -124,7 +126,11 @@ struct MetricTile: View {
                 .accessibilityValue(MetricAreaChart.summary(label: tile.label, series: tile.series, format: tile.format))
                 .accessibilityHint(open ? "Double-tap to hide details" : "Double-tap to show details")
             MetricAreaChart(times: times, series: tile.series, max: tile.max, spark: !open, selected: $selected)
-                .accessibilityHidden(true)
+                .accessibilityElement()
+                .accessibilityLabel(tile.label)
+                .accessibilityChartDescriptor(MetricChartDescriptor(title: tile.label, times: times, series: tile.series,
+                                                                    top: MetricAreaChart.top(tile.series, max: tile.max),
+                                                                    format: tile.format))
             if open {
                 FlowLayout(spacing: 12, lineSpacing: 2) {
                     ForEach(tile.stats, id: \.0) { label, value in
@@ -144,7 +150,9 @@ struct MetricTile: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             HStack(spacing: 6) {
                 tile.icon.view(size: 14)
                 if tile.directions == nil { Text(tile.title).opFont(.overline).lineLimit(1) }
@@ -168,7 +176,8 @@ struct MetricTile: View {
                 }
             }
         }
-        .frame(height: 21)
+        .frame(minHeight: 21)
+        .frame(height: stacked ? nil : 21)
     }
 
     private func direction(_ icon: OPIcon, _ value: String, _ color: Color) -> some View {

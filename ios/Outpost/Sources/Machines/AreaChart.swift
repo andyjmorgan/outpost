@@ -24,7 +24,9 @@ struct MetricAreaChart: View {
 
     private var end: Double { times.last ?? 0 }
 
-    private var top: Double {
+    private var top: Double { Self.top(series, max: max) }
+
+    static func top(_ series: [MetricSeries], max: Double?) -> Double {
         if let max { return max }
         let peak = series.flatMap { $0.values.map { $0 ?? 0 } }.reduce(0, Swift.max)
         return peak > 0 ? peak * 1.15 : 1
@@ -133,6 +135,32 @@ struct MetricAreaChart: View {
             if lastHaptic != nil { UISelectionFeedbackGenerator().selectionChanged() }
             lastHaptic = best
         }
+    }
+}
+
+struct MetricChartDescriptor: AXChartDescriptorRepresentable {
+    let title: String
+    let times: [Double]
+    let series: [MetricSeries]
+    let top: Double
+    let format: @Sendable (Double) -> String
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let end = times.last ?? 0
+        let ago: (Int) -> Double = { (times[$0] - end) / 1000 }
+        let format = format
+        let x = AXNumericDataAxisDescriptor(title: "Time", range: -MetricsWindow.windowMs / 1000...0, gridlinePositions: []) {
+            MetricsFormat.ago(-$0 * 1000)
+        }
+        let y = AXNumericDataAxisDescriptor(title: title, range: 0...top, gridlinePositions: []) { format($0) }
+        let data = series.map { s in
+            AXDataSeriesDescriptor(name: s.name, isContinuous: true, dataPoints: s.values.enumerated().compactMap { i, v in
+                guard let v, i < times.count else { return nil }
+                return AXDataPoint(x: ago(i), y: v)
+            })
+        }
+        return AXChartDescriptor(title: title, summary: MetricAreaChart.summary(label: title, series: series, format: format),
+                                 xAxis: x, yAxis: y, additionalAxes: [], series: data)
     }
 }
 

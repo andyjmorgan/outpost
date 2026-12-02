@@ -6,13 +6,14 @@ struct MachineScreen: View {
     let app: AppModel
     let navigation: AppNavigation
     let hostId: String
+    var docked = false
     @State private var model: MachineModel?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
             if let model {
-                MachineDetail(app: app, navigation: navigation, model: model)
+                MachineDetail(app: app, navigation: navigation, model: model, docked: docked)
             } else {
                 Color.clear
             }
@@ -36,10 +37,12 @@ struct MachineDetail: View {
     let navigation: AppNavigation?
     let model: MachineModel
     var relay: RelayHost?
+    var docked = false
     @State private var renaming = false
     @State private var removing = false
     @State private var trusting = false
     @Environment(\.layoutIsRegular) private var regular
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.op) private var c
 
     private var title: String {
@@ -69,7 +72,7 @@ struct MachineDetail: View {
                 SoftwareList(items: software, busy: model.busy, canUpdate: model.canSteer) { model.update($0) }
             }
             if let r = model.metrics.readings.last, model.connected, !(r.disks.isEmpty && r.top.isEmpty) {
-                let wide = regularWidth
+                let wide = regularWidth && !dynamicTypeSize.isAccessibilitySize
                 let panels = Group {
                     if !r.disks.isEmpty { StorageList(disks: r.disks) }
                     if !r.top.isEmpty { ProcessList(top: r.top, running: r.processes) }
@@ -84,7 +87,8 @@ struct MachineDetail: View {
         .onGeometryChange(for: Bool.self) { $0.size.width >= 760 } action: { regularWidth = $0 }
         .refreshable { await model.refresh() }
         .onChange(of: navigation?.refreshes) {
-            if navigation?.path.last == .machine(hostId: model.hostId) { Task { await model.refresh() } }
+            let shown = docked ? navigation?.path.isEmpty == true : navigation?.path.last == .machine(hostId: model.hostId)
+            if shown { Task { await model.refresh() } }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -125,6 +129,7 @@ struct MachineDetail: View {
                 .contentShape(Rectangle().inset(by: -8))
         }
         .accessibilityLabel("Machine menu")
+        .help("Machine menu")
     }
 
     @ViewBuilder private var callouts: some View {

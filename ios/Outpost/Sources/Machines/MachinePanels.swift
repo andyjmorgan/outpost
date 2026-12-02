@@ -53,6 +53,7 @@ struct SoftwareList: View {
     let canUpdate: Bool
     let update: (String) -> Void
     @Environment(\.op) private var c
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         MachineSection(title: "Software") {
@@ -64,10 +65,14 @@ struct SoftwareList: View {
 
     private func row(_ item: SoftwareItem) -> some View {
         let updating = item.kind != .agent && busy == item.tool
-        return HStack(spacing: 10) {
-            mark(item.kind)
-            Text(item.name).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(1)
-            Spacer(minLength: 8)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            HStack(spacing: 10) {
+                mark(item.kind)
+                Text(item.name).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(stacked ? nil : 1)
+            }
+            if !stacked { Spacer(minLength: 8) }
             Group {
                 if let latest = item.latest, !updating {
                     Text("\(item.version) → \(latest)")
@@ -75,7 +80,7 @@ struct SoftwareList: View {
                     Text(item.version)
                 }
             }
-            .opFont(.monoCode).foregroundStyle(c.mutedForeground).lineLimit(1).fixedSize()
+            .opFont(.monoCode).foregroundStyle(c.mutedForeground).lineLimit(stacked ? nil : 1).fixedSize(horizontal: !stacked, vertical: false)
             .textSelection(.enabled)
             if item.kind != .agent, item.latest != nil || updating {
                 Button { update(item.tool) } label: {
@@ -92,6 +97,7 @@ struct SoftwareList: View {
             }
         }
         .frame(minHeight: 44)
+        .padding(.vertical, stacked ? 8 : 0)
         .contextMenu {
             Button("Copy Version") { UIPasteboard.general.string = item.version }
         }
@@ -115,6 +121,7 @@ struct StorageList: View {
     let disks: [MetricsReading.Disk]
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     static let nearlyFull = 90.0
 
@@ -130,15 +137,19 @@ struct StorageList: View {
         let shown = MetricsFormat.round(pct)
         let caption = full ? "\(shown)% used, nearly full"
             : "\(shown)% used, \(MetricsFormat.bytes(max(0, disk.total - disk.used))) free"
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            layout {
                 HStack(spacing: 0) {
                     Text(disk.mount).foregroundStyle(c.foreground)
                     if regular, !disk.fs.isEmpty { Text(" (\(disk.fs))").foregroundStyle(c.faintForeground) }
                 }
-                .opFont(.mono).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                Text(MetricsFormat.usage(disk.used, of: disk.total)).opFont(.mono).foregroundStyle(c.mutedForeground).fixedSize()
+                .opFont(.mono).lineLimit(stacked ? 2 : 1).truncationMode(.middle)
+                if !stacked { Spacer(minLength: 0) }
+                Text(MetricsFormat.usage(disk.used, of: disk.total)).opFont(.mono).foregroundStyle(c.mutedForeground)
+                    .fixedSize(horizontal: !stacked, vertical: false)
             }
             Capsule().fill(c.elevated).frame(height: 6)
                 .overlay(alignment: .leading) {
@@ -168,40 +179,64 @@ struct ProcessList: View {
     let top: [MetricsReading.Process]
     let running: Double?
     @Environment(\.op) private var c
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     static let count = 6
 
     var body: some View {
         let rows = Array(top.sorted { $0.cpu > $1.cpu }.prefix(Self.count))
         MachineSection(title: "Busiest processes", note: running.map { "\(MetricsFormat.count(Int($0))) running" }) {
-            Grid(horizontalSpacing: 12, verticalSpacing: 0) {
-                GridRow {
-                    Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("CPU").gridColumnAlignment(.trailing).accessibilityHint("Share of one core")
-                    Text("Memory").gridColumnAlignment(.trailing)
-                }
-                .opFont(.overline).foregroundStyle(c.faintForeground)
-                .padding(.vertical, 8)
-                .accessibilityElement(children: .ignore)
-                ForEach(Array(rows.enumerated()), id: \.element.pid) { _, p in
-                    GridRow {
-                        Rectangle().fill(c.border).frame(height: 0.5).gridCellColumns(3).gridCellUnsizedAxes(.horizontal)
-                    }
-                    GridRow {
-                        Text(p.name).opFont(.footnote).foregroundStyle(c.foreground).lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(MetricsFormat.percent(p.cpu)).opFont(.mono).foregroundStyle(c.mutedForeground).frame(minWidth: 44, alignment: .trailing)
-                        Text(MetricsFormat.bytes(p.rss)).opFont(.mono).foregroundStyle(c.mutedForeground).frame(minWidth: 60, alignment: .trailing)
-                    }
-                    .padding(.vertical, 7)
-                    .contextMenu { Button("Copy Name") { UIPasteboard.general.string = p.name } }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(p.name), CPU \(MetricsFormat.percent(p.cpu)), memory \(MetricsFormat.bytes(p.rss))"
-                                        + (p.user.isEmpty ? "" : ", run by \(p.user)"))
-                }
+            if dynamicTypeSize.isAccessibilitySize {
+                ForEach(rows, id: \.pid) { p in stackedRow(p) }
+            } else {
+                grid(rows)
             }
-            .animation(.default, value: rows.map(\.pid))
         }
+    }
+
+    private func label(_ p: MetricsReading.Process) -> String {
+        "\(p.name), CPU \(MetricsFormat.percent(p.cpu)), memory \(MetricsFormat.bytes(p.rss))" + (p.user.isEmpty ? "" : ", run by \(p.user)")
+    }
+
+    private func stackedRow(_ p: MetricsReading.Process) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(p.name).opFont(.footnote).foregroundStyle(c.foreground)
+            Text("\(MetricsFormat.percent(p.cpu)) · \(MetricsFormat.bytes(p.rss))").opFont(.mono).foregroundStyle(c.mutedForeground)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
+        .contextMenu { Button("Copy Name") { UIPasteboard.general.string = p.name } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label(p))
+    }
+
+    private func grid(_ rows: [MetricsReading.Process]) -> some View {
+        Grid(horizontalSpacing: 12, verticalSpacing: 0) {
+            GridRow {
+                Text("Name").frame(maxWidth: .infinity, alignment: .leading)
+                Text("CPU").gridColumnAlignment(.trailing).accessibilityHint("Share of one core")
+                Text("Memory").gridColumnAlignment(.trailing)
+            }
+            .opFont(.overline).foregroundStyle(c.faintForeground)
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .ignore)
+            ForEach(Array(rows.enumerated()), id: \.element.pid) { _, p in
+                GridRow {
+                    Rectangle().fill(c.border).frame(height: 0.5).gridCellColumns(3).gridCellUnsizedAxes(.horizontal)
+                }
+                GridRow {
+                    Text(p.name).opFont(.footnote).foregroundStyle(c.foreground).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(MetricsFormat.percent(p.cpu)).opFont(.mono).foregroundStyle(c.mutedForeground).frame(minWidth: 44, alignment: .trailing)
+                    Text(MetricsFormat.bytes(p.rss)).opFont(.mono).foregroundStyle(c.mutedForeground).frame(minWidth: 60, alignment: .trailing)
+                }
+                .padding(.vertical, 7)
+                .contextMenu { Button("Copy Name") { UIPasteboard.general.string = p.name } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label(p))
+            }
+        }
+        .animation(.default, value: rows.map(\.pid))
     }
 }
 
