@@ -57,6 +57,11 @@ type Server struct {
 	// Web serves the browser client (nil: none).
 	Web  http.Handler
 	Logf func(format string, args ...any)
+	// GitHub is the OAuth app accounts connect to start sessions from GitHub (nil: none).
+	// It is used only while the github feature is on.
+	GitHub *GitHub
+	// Features are the switches from the environment (features.go).
+	Features Features
 	// Canary, when set, is searched for in every relayed frame (tests prove it never appears).
 	Canary []byte
 	// TestHooks allows ?tamper= on client sockets. Never set outside tests.
@@ -331,6 +336,8 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		s.deliverWakes(h)
 	case wire.MethodHostWakeSet, wire.MethodHostWakeClear:
 		s.changeWake(h, &msg)
+	case wire.MethodGithubToken:
+		s.githubToken(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			res, _ := wire.NewResult(msg.ID, wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)})

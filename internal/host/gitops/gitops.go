@@ -39,6 +39,10 @@ var hardening = []string{
 type Service struct {
 	Fence fence.Fence
 	Env   func() []string
+	// GitHubToken asks Outpost for the account's GitHub token (github.token); nil when the
+	// machine has no control-plane connection. GitHubBase replaces https://github.com in tests.
+	GitHubToken func(ctx context.Context, repo string) (string, error)
+	GitHubBase  string
 	// Set on a private copy for one cancellable preparation.
 	job *preparationRun
 }

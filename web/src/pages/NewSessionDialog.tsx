@@ -19,6 +19,9 @@ import {
 import { Button } from "../ui/components/button";
 import { Callout } from "../components/Callout";
 import { FolderPanel } from "./FolderPanel";
+import { GitHubSource, type GitHubChoice } from "./GitHubSource";
+import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
+import { useFeature } from "../features";
 import { HarnessIcon } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
@@ -206,6 +209,15 @@ export function NewSessionDialog({
     branches: string[];
   } | null>(null);
   const [useWorktree, setUseWorktree] = useState(false);
+  // Where the session works: a folder on the machine, or a GitHub repository the machine
+  // clones into its own folder (only when the server has GitHub and the machine can clone).
+  const [origin, setOrigin] = useState<"folder" | "github">("folder");
+  const [gh, setGh] = useState<GitHubStatus | null>(null);
+  const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: "", base: "" });
+  const githubFeature = useFeature("github");
+  useEffect(() => {
+    if (githubFeature) githubStatus().then(setGh, () => setGh(null));
+  }, [githubFeature]);
   const [short] = useState(() =>
     Math.floor(Math.random() * 0x1000000)
       .toString(16)
@@ -454,7 +466,10 @@ export function NewSessionDialog({
   const unsent = attachments.some((a) => a.error);
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
-  const repoHere = repo?.dir === folder ? repo : null;
+  // Behind the github feature flag.
+  const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
+  const fromGitHub = githubOffered && origin === "github";
+  const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? `claude/session-${short}`;
   const localBranch = repoHere?.current || repoHere?.branches[0] || "";
   const upstream = repoHere?.publishedMain;
@@ -462,12 +477,13 @@ export function NewSessionDialog({
   const sourceBranch = source ?? (localBranch === "main" && published ? published : localBranch);
   const usePublished = !!published && sourceBranch === published;
   const worktreeOn = useWorktree && !!repoHere;
-  const branchError = worktreeOn && !validBranch(branch);
-  const cwd = worktreeOn ? worktreePath(repoHere!.root, branch) : folder;
+  const branchError = (worktreeOn || fromGitHub) && !validBranch(branch);
+  const ghFolder = fromGitHub && ghChoice.repo && home ? githubFolder(home, ghChoice.repo) : "";
+  const cwd = worktreeOn ? worktreePath(repoHere!.root, branch) : fromGitHub ? (ghFolder && worktreePath(ghFolder, branch)) : folder;
   const canCreate =
     !!conn &&
     usable &&
-    folder.startsWith("/") &&
+    (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : folder.startsWith("/")) &&
     !busy &&
     !uploading &&
     !unsent &&
@@ -511,8 +527,10 @@ export function NewSessionDialog({
       const args = {
         sessionId,
         harness: harness.id,
-        cwd: background ? folder : cwd,
-        worktree: background ? { branch, from: sourceBranch, background: true } : undefined,
+        cwd: fromGitHub ? ghFolder : background ? folder : cwd,
+        worktree: fromGitHub
+          ? { branch, from: ghChoice.base, background: true, github: ghChoice.repo }
+          : background ? { branch, from: sourceBranch, background: true } : undefined,
         mode: mode?.mode ?? "full-access",
         plan: !!mode?.plan,
         title: name.trim() || undefined,
@@ -531,7 +549,7 @@ export function NewSessionDialog({
           messageId:
             first || firstImages ? "msg_" + crypto.randomUUID() : undefined,
         },
-        folder,
+        folder: fromGitHub ? "" : folder,
         harness: harness.id,
         model: model.trim(),
       });
@@ -561,7 +579,7 @@ export function NewSessionDialog({
       return;
     }
     pending();
-    rememberFolder(start.hostId, start.folder);
+    if (start.folder) rememberFolder(start.hostId, start.folder);
     // Remember the agent's model for next time; a failure to save is not worth stopping for.
     const remembered = getPreferences().defaultModel ?? {};
     if ((remembered[start.harness] ?? "") !== start.model)
@@ -700,6 +718,50 @@ export function NewSessionDialog({
                     options={harness.modes.map((m) => [m.id, m.label])}
                   />
                 </Row>
+                {githubOffered && (
+                  <Row label="Work in">
+                    <Pick
+                      label="Work in"
+                      value={origin}
+                      onChange={(v) => setOrigin(v as "folder" | "github")}
+                      options={[["folder", "Folder"], ["github", "GitHub"]]}
+                    />
+                  </Row>
+                )}
+                {fromGitHub && !gh?.connected && (
+                  <div className="px-4 py-2">
+                    <Callout tone="info">
+                      <a className="underline" href="/preferences" onClick={(e) => { e.preventDefault(); onClose(); navigate("/preferences"); }}>
+                        Connect GitHub
+                      </a>
+                    </Callout>
+                  </div>
+                )}
+                {fromGitHub && gh?.connected && (
+                  <>
+                    <GitHubSource value={ghChoice} onChange={setGhChoice} />
+                    {ghChoice.repo && (
+                      <Row
+                        label="New branch"
+                        hint={
+                          branchError ? (
+                            <span className="text-danger">Not a valid branch name.</span>
+                          ) : undefined
+                        }
+                      >
+                        <input
+                          aria-label="New branch"
+                          className={plain + " font-mono text-xs"}
+                          spellCheck={false}
+                          autoCapitalize="off"
+                          value={branch}
+                          onChange={(e) => setWorktreeName(e.target.value)}
+                        />
+                      </Row>
+                    )}
+                  </>
+                )}
+                {!fromGitHub && (
                 <Row label="Folder">
                   <button
                     type="button"
@@ -718,6 +780,7 @@ export function NewSessionDialog({
                     <ChevronRight className="size-3.5 shrink-0 text-faint-foreground" />
                   </button>
                 </Row>
+                )}
                 {repoHere && (
                   <Row
                     label="New worktree"

@@ -264,6 +264,9 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		svc.Worktree = a.git.NewWorktree
 		svc.Prepare = a.git.PrepareWorktree
 		svc.DiscardPreparation = a.git.DiscardPreparation
+		svc.PrepareGitHub = a.git.PrepareGitHub
+		svc.GitHubFolder = a.git.GitHubFolder
+		svc.DiscardGitHub = a.git.DiscardGitHub
 	}
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
@@ -285,11 +288,26 @@ func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter, codexAdapter *co
 	a.Catalog.Register(a.Router)
 }
 
+// GitHubCapability says session.start takes worktree.github: the machine clones a GitHub
+// repository with the token the control plane keeps for the account.
+const GitHubCapability = "session.github"
+
+// SetGitHubToken gives the agent the way to ask the control plane for the account's GitHub
+// token. Set before the first connection, so the first hello carries GitHubCapability.
+func (a *Agent) SetGitHubToken(f func(ctx context.Context, repo string) (string, error)) {
+	if a.git != nil {
+		a.git.GitHubToken = f
+	}
+}
+
 // Capabilities lists what a client may send this agent over its channel: every routed method,
 // the methods the channel answers itself (host.info, auth.token, grants.list, mcp.set), the
 // stream.* notifications, and feature flags.
 func (a *Agent) Capabilities() []string {
 	methods := a.Router.Methods()
+	if a.git != nil && a.git.GitHubToken != nil && a.Sessions2 != nil {
+		methods = append(methods, GitHubCapability)
+	}
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,
 		metrics.Capability, session.InspectIfRunningCapability, session.SubagentControlCapability}, methods...)

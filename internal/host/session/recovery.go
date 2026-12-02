@@ -106,7 +106,11 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 			return nil
 		}
 		var cleanupErr error
-		if s.DiscardPreparation != nil {
+		if p.GitHub != "" {
+			if s.DiscardGitHub != nil {
+				cleanupErr = s.DiscardGitHub(ctx, p.GitHub, p.Branch, p.Key)
+			}
+		} else if s.DiscardPreparation != nil {
 			cleanupErr = s.DiscardPreparation(ctx, sess.Cwd, p.Branch, p.Key)
 		}
 		if cleanupErr != nil {

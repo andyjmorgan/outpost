@@ -27,7 +27,7 @@ func (p *Preparation) wire() *wire.SessionPreparation {
 		Phase: wire.PreparationPhase(p.Phase), Operation: wire.Opt(p.Operation), Done: wire.Opt(p.Done), Total: wire.Opt(p.Total),
 		Commit: wire.Opt(p.Commit), Key: p.Key, Attempt: p.Attempt, Branch: p.Branch, From: p.From,
 		StartedAt: wire.Time(p.StartedAt), ReportedAt: wire.Time(p.ReportedAt), Error: wire.Opt(p.Error),
-		FetchFailed: wire.Opt(p.FetchFailed),
+		FetchFailed: wire.Opt(p.FetchFailed), Github: wire.Opt(p.GitHub),
 	}
 }
 

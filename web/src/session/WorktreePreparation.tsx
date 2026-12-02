@@ -11,7 +11,7 @@ import { Callout } from '../components/Callout'
 import { relativeTime } from '../lib'
 
 export const setupLabels = {
-  preparing: 'Preparing worktree', fetch: 'Fetching', import: 'Importing objects', checkout: 'Checking out files',
+  preparing: 'Preparing worktree', clone: 'Cloning', fetch: 'Fetching', import: 'Importing objects', checkout: 'Checking out files',
   finalizing: 'Starting session', cancelling: 'Cancelling setup', cancelled: 'Draft', failed: 'Setup failed',
 }
 
@@ -53,7 +53,8 @@ function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
   const [branch, setBranch] = useState(p.branch)
   const [review, setReview] = useState(false)
   const stopped = p.phase === 'failed' || p.phase === 'cancelled'
-  const upstream = p.from.startsWith('published ') ? p.from.slice(10) : ''
+  // A GitHub start fetches the chosen branch from GitHub (cloning the repository first, once).
+  const upstream = p.github ? p.github + ' ' + p.from : p.from.startsWith('published ') ? p.from.slice(10) : ''
   useEffect(() => {
     if (stopped) return
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -94,11 +95,11 @@ function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
         {p.phase === 'cancelled' && <p className="text-sm text-muted-foreground">Setup cancelled. Your first prompt is saved.</p>}
         <label className="block space-y-1 text-sm">New branch<Input value={branch} disabled={!canSteer || busy} onChange={(e) => setBranch(e.target.value)} /></label>
         <label className="block space-y-1 text-sm">Start from<select aria-label="Start from" className="block w-full rounded-md border border-border bg-background px-3 py-2" value={source} disabled={!canSteer || busy} onChange={(e) => { setSource(e.target.value); setReview(true) }}>
-          <option value={p.from}>{upstream ? 'Published ' + upstream : p.from || 'HEAD'}</option>{upstream && <option value="main">Local main</option>}
+          <option value={p.from}>{p.github ? upstream : upstream ? 'Published ' + upstream : p.from || 'HEAD'}</option>{upstream && !p.github && <option value="main">Local main</option>}
         </select></label>
         <label className="block space-y-1 text-sm">First prompt<textarea className="block min-h-20 w-full rounded-md border border-border bg-background p-2" value={draft?.text ?? ''} disabled={!canSteer || !draft || busy} onChange={(e) => draft && setDraft({ ...draft, text: e.target.value })} /></label>
         {!!draft?.images?.length && <p className="text-xs text-muted-foreground">{draft.images.length} attached</p>}
-        {p.fetchFailed && !review && <Button variant="outline" disabled={!canSteer || busy} onClick={() => { setSource('main'); setReview(true) }}>Use local main</Button>}
+        {p.fetchFailed && !review && !p.github && <Button variant="outline" disabled={!canSteer || busy} onClick={() => { setSource('main'); setReview(true) }}>Use local main</Button>}
         <Button className="ml-1" disabled={!canSteer || !draft || !branch.trim() || busy} onClick={() => void act(true)}>{review || p.phase === 'cancelled' ? 'Create' : p.fetchFailed ? 'Retry fetch' : 'Retry setup'}</Button>
       </> : <>
         <ol className="space-y-4">

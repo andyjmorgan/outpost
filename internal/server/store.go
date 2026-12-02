@@ -47,6 +47,7 @@ type MemoryStore struct {
 	wakes   map[string]map[string]time.Time
 	prefs   map[string]json.RawMessage
 	shapes  map[string]map[string]ReportedShape
+	github  memoryGitHub
 }
 
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
