@@ -186,6 +186,13 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if probe == nil {
 		probe = RunVersion
 	}
+	if u.StateDir != "" {
+		unlock, lerr := lockInstall(u.StateDir)
+		if lerr != nil {
+			return lerr
+		}
+		defer unlock()
+	}
 	if onDisk, perr := probe(ctx, u.Binary); perr == nil && onDisk == rel.Version {
 		// Already in place (`outpost-host update --no-restart` while this agent ran): the
 		// previous binary kept then must stay what it is, so there is nothing to do but restart.
@@ -403,18 +410,11 @@ var stateMu sync.Mutex
 func ChangeState(dir string, change func(*State)) error {
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(filepath.Join(dir, "update.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	unlock, err := lockFile(dir, "update.lock")
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer unlock()
 	s, err := LoadState(dir)
 	if err != nil {
 		s = &State{}
@@ -444,11 +444,63 @@ func SaveState(dir string, s State) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// Durable before it is in place: the probation record decides whether a rollback can happen
+	// after a power cut.
 	tmp := statePath(dir) + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, statePath(dir))
+	if _, err := f.Write(append(data, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, statePath(dir)); err != nil {
+		return err
+	}
+	syncDir(dir)
+	return nil
+}
+
+// lockFile takes an exclusive lock on dir/name, shared with other processes. A process holds
+// at most one lock on a file at a time (stateMu and installMu make sure of that).
+func lockFile(dir, name string) (unlock func(), err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		f.Close()
+	}, nil
+}
+
+// installMu and install.lock serialise replacing the binary: the service and
+// `outpost-host update` must not both keep a "previous" binary and install over it.
+var installMu sync.Mutex
+
+func lockInstall(stateDir string) (unlock func(), err error) {
+	installMu.Lock()
+	release, err := lockFile(stateDir, "install.lock")
+	if err != nil {
+		installMu.Unlock()
+		return nil, err
+	}
+	return func() { release(); installMu.Unlock() }, nil
 }
 
 func (u *Updater) save(change func(*State)) { _ = u.saveChecked(change) }

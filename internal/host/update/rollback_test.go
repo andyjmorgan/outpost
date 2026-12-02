@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -149,6 +150,25 @@ func TestRollbackNeedsAWorkingPreviousBinary(t *testing.T) {
 	}
 }
 
+func TestAFailedRollbackStaysOnProbation(t *testing.T) {
+	f, u := updated(t)
+	os.WriteFile(PrevPath(f.binary), []byte("garbage"), 0o755)
+	g := f.guard(u)
+	g.Start()
+	if g.Fail("did not connect") {
+		t.Fatal("rolled back to a binary that does not run")
+	}
+	st, _ := LoadState(u.StateDir)
+	if st.Pending == nil || st.Result != ResultFailed || !strings.Contains(st.Error, "rollback failed") {
+		t.Fatalf("state: %+v", st)
+	}
+	// It still ends when the new version connects after all.
+	g.Healthy()
+	if st, _ := LoadState(u.StateDir); st.Pending != nil {
+		t.Fatalf("pending: %+v", st.Pending)
+	}
+}
+
 func TestProbationEndsWhenAnotherVersionRuns(t *testing.T) {
 	f, u := updated(t)
 	g := &Guard{StateDir: u.StateDir, Binary: f.binary, Current: "v0.1.7", Probe: fileVersion}
@@ -186,8 +206,7 @@ func TestAnUpdateThatCannotBeRecordedIsNotInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The state directory can no longer be written.
-	os.RemoveAll(u.StateDir)
-	os.WriteFile(u.StateDir, []byte("a file, not a directory"), 0o600)
+	os.Mkdir(filepath.Join(u.StateDir, "update.json.tmp"), 0o700)
 	if err := u.Apply(context.Background(), rel); err == nil || !strings.Contains(err.Error(), "recording the update") {
 		t.Fatalf("Apply = %v", err)
 	}

@@ -35,6 +35,13 @@ func Rollback(ctx context.Context, stateDir, binary, from, reason string, probe 
 	if probe == nil {
 		probe = RunVersion
 	}
+	if stateDir != "" {
+		unlock, err := lockInstall(stateDir)
+		if err != nil {
+			return "", err
+		}
+		defer unlock()
+	}
 	prev := PrevPath(binary)
 	if _, err := os.Stat(prev); err != nil {
 		return "", fmt.Errorf("%w to go back to at %s", ErrNoPrevious, prev)
@@ -165,9 +172,10 @@ func (g *Guard) Fail(reason string) bool {
 	defer cancel()
 	back, err := Rollback(ctx, g.StateDir, g.Binary, g.Current, reason, g.Probe)
 	if err != nil {
+		// Probation goes on: the next start tries again, and connecting still ends it.
+		g.watching = true
 		g.logf("update: %s failed its probation (%s), and cannot be rolled back: %v", g.Current, reason, err)
 		_ = ChangeState(g.StateDir, func(s *State) {
-			s.Pending = nil
 			s.Result, s.Error = ResultFailed, fmt.Sprintf("%s failed its probation (%s); rollback failed: %v", g.Current, reason, err)
 		})
 		return false
