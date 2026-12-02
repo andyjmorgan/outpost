@@ -137,7 +137,7 @@ struct ActivityRowView: View {
             table.frame(minWidth: 700)
             compact
         }
-        .swipeActions(swipeActions)
+        .swipeActions(swipeActions, swiping: $swiping)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
@@ -165,7 +165,7 @@ struct ActivityRowView: View {
         // The word shows for setup and for anything needing attention; Working and Idle say it with the mark.
         let said = row.session.preparation != nil || (!state.live && state.tone != .muted)
         return HStack(spacing: 0) {
-            Button(action: open) {
+            Button(action: tapOpen) {
                 HStack(spacing: 8) {
                     mark
                     VStack(alignment: .leading, spacing: 0) {
@@ -200,7 +200,7 @@ struct ActivityRowView: View {
 
     private var table: some View {
         HStack(spacing: 16) {
-            Button(action: open) {
+            Button(action: tapOpen) {
                 HStack(spacing: 16) {
                     HStack(spacing: 12) {
                         OPSessionIcon(harness: Harness(row.session.harness),
@@ -239,13 +239,20 @@ struct ActivityRowView: View {
 
     private var archived: Bool { row.session.archivedAt != nil }
 
+    @State private var swiping = false
+
+    /// The row's button still sees the touch that ends a swipe; that touch must not open the session.
+    private func tapOpen() {
+        if !swiping { open() }
+    }
+
     private var canStop: Bool {
         !row.stale && row.session.archivedAt == nil && ["running", "starting", "waiting"].contains(row.session.status)
     }
 
     private var swipeActions: [SwipeAction] {
         var actions: [SwipeAction] = []
-        if canStop { actions.append(SwipeAction(id: "stop", title: "Stop", icon: .square, tint: { $0.danger }, perform: stop)) }
+        if canStop { actions.append(SwipeAction(id: "stop", title: "Stop", icon: .symbol("stop.circle"), tint: { $0.danger }, perform: stop)) }
         if canArchive {
             actions.append(SwipeAction(id: "archive", title: archived ? "Reopen" : "Complete",
                                        icon: archived ? .rotateCcw : .circleCheck, tint: { $0.accent }, perform: archive))
@@ -287,13 +294,14 @@ struct SwipeAction: Identifiable {
 
 private struct SwipeActions: ViewModifier {
     let actions: [SwipeAction]
+    @Binding var swiping: Bool
     @State private var offset: CGFloat = 0
     @State private var settled: CGFloat = 0
     @Environment(\.op) private var c
 
-    private let slot: CGFloat = 84
+    private let slot: CGFloat = 64
     private var reveal: CGFloat { slot * CGFloat(actions.count) }
-    private var commit: CGFloat { reveal + 110 }
+    private var commit: CGFloat { reveal + 140 }
 
     func body(content: Content) -> some View {
         if actions.isEmpty {
@@ -310,14 +318,11 @@ private struct SwipeActions: ViewModifier {
                         ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                             let last = index == actions.count - 1
                             Button { run(action) } label: {
-                                VStack(spacing: 4) {
-                                    action.icon.view(size: 16)
-                                    Text(action.title).opFont(.caption).lineLimit(1)
-                                }
-                                .foregroundStyle(c.onAccent)
+                                action.icon.view(size: 20)
+                                .foregroundStyle(action.tint(c))
                                 .frame(width: last ? max(slot, -offset - slot * CGFloat(actions.count - 1)) : slot)
                                 .frame(maxHeight: .infinity)
-                                .background(action.tint(c))
+                                .background(c.elevated)
                             }
                             .buttonStyle(.plain)
                         }
@@ -330,12 +335,15 @@ private struct SwipeActions: ViewModifier {
                     DragGesture(minimumDistance: 16)
                         .onChanged { value in
                             guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            swiping = true
                             offset = min(0, settled + value.translation.width)
                         }
                         .onEnded { value in
+                            Task { try? await Task.sleep(for: .milliseconds(300)); swiping = false }
                             guard abs(value.translation.width) > abs(value.translation.height) else { return snap(to: settled) }
+                            if settled + value.translation.width < -commit, let outer = actions.last { return run(outer) }
                             let end = settled + value.predictedEndTranslation.width
-                            if end < -commit, let outer = actions.last { run(outer) } else { snap(to: end < -reveal / 2 ? -reveal : 0) }
+                            snap(to: end < -reveal / 2 ? -reveal : 0)
                         }
                 )
         }
@@ -354,7 +362,7 @@ private struct SwipeActions: ViewModifier {
 }
 
 private extension View {
-    func swipeActions(_ actions: [SwipeAction]) -> some View {
-        modifier(SwipeActions(actions: actions))
+    func swipeActions(_ actions: [SwipeAction], swiping: Binding<Bool>) -> some View {
+        modifier(SwipeActions(actions: actions, swiping: swiping))
     }
 }
