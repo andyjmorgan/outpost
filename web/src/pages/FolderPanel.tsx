@@ -189,7 +189,7 @@ export function FolderPanel({
                 aria-label="Show hidden entries"
                 title="Show hidden entries"
                 onClick={() => setShowHidden((v) => !v)}
-                className={cn(tool, showHidden && "bg-accent/15 text-accent")}
+                className={cn(tool, showHidden && "border border-current text-accent hover:bg-transparent hover:text-accent-strong")}
               >
                 {showHidden ? (
                   <Eye className="size-4" />
@@ -219,10 +219,10 @@ export function FolderPanel({
                     title={dir}
                     onClick={() => jump(dir)}
                     className={cn(
-                      "shrink-0 cursor-pointer rounded-md px-2 py-1.5 font-mono text-[11px] transition-colors",
+                      "shrink-0 cursor-pointer rounded-md border px-2 py-1.5 font-mono text-[11px] transition-colors",
                       dir === chosen
-                        ? "bg-accent/15 text-foreground"
-                        : "bg-card text-muted-foreground hover:text-foreground",
+                        ? "border-current text-accent"
+                        : "border-border text-muted-foreground hover:text-foreground",
                     )}
                   >
                     {tilde(dir, home)}

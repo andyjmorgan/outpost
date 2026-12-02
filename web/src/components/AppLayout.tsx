@@ -77,7 +77,7 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
         data-state={r.session.status}
         className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
       >
-        <SessionIcon session={r.session} size="sm" working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('bg-transparent', RING[st.tone])} />
+        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'} working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', RING[st.tone])} />
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}
@@ -258,7 +258,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           {collapsed && <div aria-hidden className="mx-2 !my-3 hidden border-t border-border md:block" />}
           <NavLink to="/agents" onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
             className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}>
-            <Bot className="size-4 shrink-0 text-accent" />
+            <Bot className="size-5 shrink-0 text-accent" />
             <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
           </NavLink>
           <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />

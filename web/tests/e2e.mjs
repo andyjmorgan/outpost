@@ -1765,6 +1765,9 @@ for (const engine of engines) {
     const renamedRow = page.getByRole('link', { name: 'Open ' + renamed, exact: true })
     await renamedRow.waitFor()
     ok('saving both tabs returns to the directory', new URL(page.url()).pathname === '/agents')
+    const directoryIcon = renamedRow.locator('img').first()
+    await directoryIcon.evaluate((img) => img.decode())
+    ok('the agent directory renders the 24px SVG', await directoryIcon.evaluate((img) => img.getBoundingClientRect().width === 24))
     await page.setViewportSize({ width: 1280, height: 800 })
     await renamedRow.click()
     await page.getByRole('heading', { name: renamed }).waitFor()
@@ -1777,7 +1780,7 @@ for (const engine of engines) {
     ok('editing resumes the native chat with the revised instructions', resume?.params.developerInstructions.includes('Agent name: ' + renamed) && resume.params.developerInstructions.endsWith(revised))
     ok('the resumed harness takes the edited model and permissions', resume?.params.model === undefined && resume?.params.sandbox === 'workspace-write')
     const sidebarIcon = page.getByRole('link', { name: renamed, exact: true }).locator('img')
-    ok('the sidebar renders a compact external SVG', await sidebarIcon.evaluate((img) => img.naturalWidth > 0 && img.getBoundingClientRect().width === 12))
+    ok('the sidebar renders the 18px SVG', await sidebarIcon.evaluate((img) => img.naturalWidth > 0 && img.getBoundingClientRect().width === 18))
     // A shutdown between the profile commit and file publication is repaired at startup.
     writeFileSync(doc, originalDoc)
     // The connection drops (the agent restarts): a toast says so, and it comes back by itself.

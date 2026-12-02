@@ -2,6 +2,7 @@ import { createContext, useContext, useId } from 'react'
 import { ArrowRightLeft, Check, ChevronRight, Circle, CircleAlert, Clock, OctagonX, Square, Wrench } from 'lucide-react'
 import type { BackgroundTask, Harness, Item } from '../outpost/sessions'
 import { cn } from '../lib'
+import { Button } from '../ui/components/button'
 import { Elapsed, SubagentIdentity } from './SubagentHeader'
 import { ToolStack } from './ToolStack'
 import { serverIconsOf, toolIcon } from './toolIcons'
@@ -75,15 +76,16 @@ export function stoppable(item: Item, task?: BackgroundTask) {
 
 export function AgentStop({ title, onClick }: { title: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="secondary"
+      size="sm"
       aria-label={'Stop ' + title}
       onClick={onClick}
-      className="relative z-10 inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 self-end rounded-md bg-danger/15 px-2 text-xs text-danger hover:bg-danger/25"
+      className="relative z-10 shrink-0 gap-1 self-end rounded-md px-2 [&_svg]:size-2"
     >
-      <Square className="size-2 fill-current" />
+      <Square className="fill-current" />
       Stop
-    </button>
+    </Button>
   )
 }
 

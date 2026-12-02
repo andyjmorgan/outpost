@@ -88,14 +88,14 @@ export function NamedAgentsGallery() {
             <h3 className="flex items-center gap-2 text-[13px] font-semibold"><Bot className="size-4 text-muted-foreground" />Agents</h3>
             <Button size="iconSm" variant="ghost" title="Create agent" aria-label="Create agent" onClick={() => setDialog('create')}><Plus /></Button>
           </div>
-          <div className="grid gap-1">
+          <div className="grid grid-cols-1 gap-1">
             {agents.map((a) => (
               <div key={a.id} className="flex items-center gap-1">
                 <button type="button" onClick={() => setSelected(a.id)} aria-current={a.id === selected ? 'true' : undefined}
                   aria-label={`Open ${a.name}`} title={a.name}
                   className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2 py-2 text-left',
                     a.id === selected ? 'border-border bg-card' : 'hover:bg-elevated')}>
-                  <SessionIcon session={{ harness: a.harness, title: a.name, agent: a }} size="inline" working={a.working} />
+                  <SessionIcon session={{ harness: a.harness, title: a.name, agent: a }} size="lg" working={a.working} />
                   <span className="min-w-0 max-w-full">
                     <span className="block truncate text-xs font-semibold @2xl:text-[13px]">{a.name}</span>
                     <span className="block truncate text-[11.5px] text-muted-foreground">{a.job}</span>
@@ -126,7 +126,7 @@ export function NamedAgentsGallery() {
               ? <Conversation items={agent.messages} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />
               : <p className="text-[13px] text-muted-foreground">Start a conversation with {agent.name}.</p>}
           </div>
-          <form className="m-3 mt-0 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-2 py-1 focus-within:border-accent @2xl:mx-4" onSubmit={(e) => {
+          <form className="m-3 mt-0 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-2 py-1 has-[input:focus-visible]:border-faint-foreground @2xl:mx-4" onSubmit={(e) => {
             e.preventDefault()
             if (!draft.trim()) return
             update({ messages: [...agent.messages, message(crypto.randomUUID(), 'user_message', draft.trim())] })
@@ -134,7 +134,7 @@ export function NamedAgentsGallery() {
           }}>
             <input aria-label={`Message ${agent.name}`} placeholder={`Message ${agent.name}…`} value={draft} onChange={(e) => setDrafts({ ...drafts, [selected]: e.target.value })}
               className="min-w-0 flex-1 bg-transparent px-1 text-[13px] outline-none placeholder:text-muted-foreground" />
-            {agent.working && <Button variant="ghost" size="iconSm" aria-label="Stop current turn" title="Stop current turn" onClick={() => update({ working: false })}><Square /></Button>}
+            {agent.working && <Button variant="secondary" size="iconSm" aria-label="Stop current turn" title="Stop current turn" onClick={() => update({ working: false })}><Square className="fill-current" /></Button>}
             <Button type="submit" variant="primary" size="iconSm" aria-label="Send message" disabled={!draft.trim()}><ArrowUp /></Button>
           </form>
         </section>

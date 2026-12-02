@@ -5,7 +5,7 @@ import { GitHubIcon } from '../components/GitHubIcon'
 import { FormSection } from '../components/FormField'
 import { Row } from '../components/SettingsList'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { cn } from '../lib'
+import { Button } from '../ui/components/button'
 import { Plug, Unplug } from 'lucide-react'
 import { connectGitHub, disconnectGitHub, githubStatus, type GitHubStatus } from '../outpost/github'
 
@@ -67,20 +67,18 @@ export function GitHubConnect() {
     <FormSection title="Integrations">
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
         <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>} hint="Build straight from GitHub repos">
-          <button
-            type="button"
+          <Button
+            variant={status.connected ? 'danger' : 'primary'}
+            size="icon"
             // Off until the server has an OAuth app.
             disabled={busy || !status.available}
             aria-label={status.connected ? 'Disconnect GitHub' : 'Connect GitHub'}
             title={!status.available ? 'Not set up on this server' : status.connected ? 'Disconnect' : 'Connect'}
             onClick={() => (status.connected ? setConfirming(true) : void connect())}
-            className={cn(
-              'grid size-8 cursor-pointer place-items-center rounded-lg border border-border transition-colors hover:bg-elevated disabled:opacity-50',
-              status.connected ? 'text-warning' : 'text-accent',
-            )}
+            className="[&_svg]:size-4"
           >
-            {status.connected ? <Unplug className="size-4" /> : <Plug className="size-4" />}
-          </button>
+            {status.connected ? <Unplug /> : <Plug />}
+          </Button>
         </Row>
       </div>
       <ConfirmDialog

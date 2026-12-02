@@ -752,9 +752,9 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
         {b.server ? `Sign in to ${str(b.server)}` : `Sign in${host && ` at ${host}`}`}
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <a href={/^https?:\/\//i.test(url) ? url : undefined} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong">
-          Open
-        </a>
+        <Button asChild size="sm" variant="primary">
+          <a href={/^https?:\/\//i.test(url) ? url : undefined} target="_blank" rel="noreferrer">Open</a>
+        </Button>
         <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(url)}>
           Copy link
         </Button>
@@ -1150,11 +1150,11 @@ export function RequestControl({
                   onClick={() => choose(q, o.label)}
                   className={cn(
                     'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] leading-5 transition-colors disabled:opacity-50',
-                    on ? 'border-accent bg-accent-subtle' : 'border-border bg-card hover:bg-elevated',
+                    on ? 'border-accent text-accent' : 'border-border hover:bg-elevated',
                     numbered === q && n < 9 && cn(KEY_HINT, 'after:mt-0.5'),
                   )}
                 >
-                  <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-accent bg-accent text-on-accent' : 'border-border-strong')}>
+                  <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-current' : 'border-border-strong')}>
                     {on && <Check className="size-3" strokeWidth={3} />}
                   </span>
                   <span className="min-w-0 flex-1">

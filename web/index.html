@@ -16,6 +16,15 @@
     </script>
   </head>
   <body>
+    <!-- Tint an agent's external SVG through its alpha channel without fetching its markup. -->
+    <svg aria-hidden="true" width="0" height="0" style="position: absolute" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="agent-icon-ink" color-interpolation-filters="sRGB">
+          <feFlood style="flood-color: var(--accent)" />
+          <feComposite in2="SourceAlpha" operator="in" />
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
