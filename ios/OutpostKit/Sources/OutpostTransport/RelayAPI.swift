@@ -28,6 +28,41 @@ public struct RelayHost: Codable, Equatable, Sendable {
     }
 }
 
+private extension Array where Element == String {
+    var splitQuery: (String, String?) { (first ?? "", count > 1 ? self[1] : nil) }
+}
+
+extension CharacterSet {
+    /// A query value's characters: the query set without the separators a value must not carry raw.
+    static let urlQueryValueAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#/"))
+}
+
+/// The account's GitHub sign-in, which the server keeps.
+public struct GitHubStatus: Codable, Equatable, Sendable {
+    /// The server has an OAuth app set up.
+    public let available: Bool
+    public let connected: Bool
+    public let login: String?
+    public let connectedAt: String?
+}
+
+public struct GitHubRepo: Codable, Equatable, Sendable, Identifiable {
+    public let fullName: String
+    public let defaultBranch: String
+    public let `private`: Bool
+    public let description: String?
+    public let pushedAt: String
+    public var id: String { fullName }
+
+    public init(fullName: String, defaultBranch: String, private: Bool, description: String? = nil, pushedAt: String) {
+        self.fullName = fullName
+        self.defaultBranch = defaultBranch
+        self.private = `private`
+        self.description = description
+        self.pushedAt = pushedAt
+    }
+}
+
 /// A relay REST call answered with a status the caller must react to.
 public struct RelayStatusError: Error, Equatable, Sendable {
     public let status: Int
@@ -86,6 +121,30 @@ public actor RelayAPI {
                                                                                   headers: ["X-Outpost-Client": "ios"])).ticket
     }
 
+    /// The server's feature switches; anything absent is off.
+    public func features() async throws -> [String: Bool] {
+        try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
+    }
+
+    public func githubStatus() async throws -> GitHubStatus {
+        try JSONDecoder().decode(GitHubStatus.self, from: try await request("GET", "api/v1/github"))
+    }
+
+    /// Recently pushed repositories, or those matching `query`.
+    public func githubRepos(_ query: String = "") async throws -> [GitHubRepo] {
+        struct Body: Decodable { let repos: [GitHubRepo] }
+        var path = "api/v1/github/repos"
+        if !query.isEmpty { path += "?q=" + (query.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? query) }
+        return try JSONDecoder().decode(Body.self, from: try await request("GET", path)).repos
+    }
+
+    /// A repository's branches, its default first.
+    public func githubBranches(_ repo: String) async throws -> [String] {
+        struct Body: Decodable { let branches: [String] }
+        let path = "api/v1/github/branches?repo=" + (repo.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? repo)
+        return try JSONDecoder().decode(Body.self, from: try await request("GET", path)).branches
+    }
+
     /// The account's preferences, kept on the server so they follow the user to every device.
     public func preferences() async throws -> [String: JSONValue] {
         try JSONDecoder().decode([String: JSONValue].self, from: try await request("GET", "api/v1/preferences"))
@@ -123,7 +182,13 @@ public actor RelayAPI {
 
     private func request(_ method: String, _ path: String, timeout: TimeInterval = 15, body: Data? = nil,
                          headers: [String: String] = [:]) async throws -> Data {
-        var request = URLRequest(url: server.appending(path: path))
+        let (route, query) = path.split(separator: "?", maxSplits: 1).map(String.init).splitQuery
+        var url = server.appending(path: route)
+        if let query, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            parts.percentEncodedQuery = query
+            url = parts.url ?? url
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let body {
