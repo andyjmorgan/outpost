@@ -93,7 +93,7 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
 
       // Rejoins the shell still running on the machine.
       const reattach = async (c: HostConnection) => {
-        const res = await c.call<{ channels: { tty?: number; stdout?: number }; offsets?: { tty?: number; stdin?: number }; running: boolean }>('process.reattach', { id: shell.id, offsets: { tty: received } })
+        const res = await c.call('process.reattach', { id: shell.id, offsets: { tty: received } })
         if (!res.running) {
           exited = true
           onExit()
@@ -117,7 +117,7 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
             if (!(await reattach(c))) return
           } else {
             try {
-              const res = await c.call<{ channel: number }>('terminal.open', { id: shell.id, cols: term.cols, rows: term.rows, command: shell.command, cwd: shell.cwd, allowOutsideHome: true })
+              const res = await c.call('terminal.open', { id: shell.id, cols: term.cols, rows: term.rows, command: shell.command, cwd: shell.cwd, allowOutsideHome: true })
               opened = true
               // The tab closed while the machine was starting the shell: nothing is left to end it.
               if (!live) return void c.call('process.kill', { id: shell.id, signal: 'HUP' }).catch(() => {})

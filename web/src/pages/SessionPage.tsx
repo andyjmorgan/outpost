@@ -137,7 +137,7 @@ function SessionPage() {
   if (!canTerminal && host.status === 'ready' && host.info.scopes.includes('terminal')) setCanTerminal(true)
   // Images sent with messages are on the machine; each is read once and kept for the page.
   const loopback = useCallback(
-    async (port: number, pathAndQuery: string) => (await (await connect(hostId)).call<{ status: number }>('http.loopbackGet', { port, pathAndQuery }, 30000)).status,
+    async (port: number, pathAndQuery: string) => (await (await connect(hostId)).call('http.loopbackGet', { port, pathAndQuery }, 30000)).status,
     [hostId],
   )
   const images = useRef(new Map<string, Promise<string>>())

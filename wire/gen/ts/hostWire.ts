@@ -2072,7 +2072,7 @@ export interface HostMethods {
     "process.list": { params: undefined; result: ProcessListResult };
     "process.exited": { params: ProcessExitedParams; result: void };
     "terminal.open": { params: TerminalOpenParams; result: TerminalOpenResult };
-    "tmux.list": { params: TmuxListParams; result: TmuxListResult };
+    "tmux.list": { params: TmuxListParams | undefined; result: TmuxListResult };
     "files.list": { params: FilesListParams; result: FilesListResult };
     "files.stat": { params: FilesPathParams; result: FilesStatResult };
     "files.read": { params: FilesReadParams; result: FilesReadResult };

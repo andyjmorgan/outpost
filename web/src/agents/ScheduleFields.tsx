@@ -1,10 +1,13 @@
+import type { AgentScheduleSpec, AgentScheduleState } from '@wire/hostWire'
 import { format } from 'date-fns'
 import { cn } from '../lib'
 import { Pick, Row, plain } from '../components/SettingsList'
 import { inputClassName } from '../ui/components/input'
 
-export type AgentSchedule = ({ kind: 'once'; at: string } | { kind: 'daily'; time: string; zone: string }) & { task?: string }
-export type ScheduleState = { schedule: AgentSchedule | null; revision: string; nextAt?: string; wakeAt?: string }
+// The schema's schedule spec, narrowed by kind to the fields each kind needs.
+type Spec = Required<AgentScheduleSpec>
+export type AgentSchedule = ({ kind: 'once'; at: Spec['at'] } | { kind: 'daily'; time: Spec['time']; zone: Spec['zone'] }) & { task?: Spec['task'] }
+export type ScheduleState = Omit<AgentScheduleState, 'schedule'> & { schedule: AgentSchedule | null }
 
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const zones = Intl.supportedValuesOf?.('timeZone') ?? []

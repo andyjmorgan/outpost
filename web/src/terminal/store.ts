@@ -2,6 +2,7 @@
 // around the app. One window per machine, a tab per shell in it. A window is either docked,
 // filling the main area at its own address, or detached, floating over whatever page is open.
 
+import type { TerminalOpenParams } from '@wire/hostWire'
 import { useSyncExternalStore } from 'react'
 
 export interface Shell {
@@ -9,7 +10,7 @@ export interface Shell {
   /** What the tab says: "shell", or the tmux session it is attached to. */
   title: string
   /** Run instead of the login shell (tmux attach). */
-  command?: string[]
+  command?: TerminalOpenParams['command']
   cwd?: string
 }
 

@@ -5,8 +5,9 @@ import type { AgentProfile } from './AgentProfileDialog'
 
 export async function readProfile(machine: string, session: Session) {
   const conn = await connect(machine)
-  const data = await conn.call<Omit<AgentProfile, 'machine' | 'mode' | 'model' | 'plan'> &
-    Partial<Pick<AgentProfile, 'mode' | 'model' | 'plan'>> & { revision: string }>('agents.readDefinition', { id: session.id })
+  // A named agent's definition carries its profile and revision.
+  const data = (await conn.call('agents.readDefinition', { id: session.id })) as Omit<AgentProfile, 'machine' | 'mode' | 'model' | 'plan'> &
+    Partial<Pick<AgentProfile, 'mode' | 'model' | 'plan'>> & { revision: string }
   // Earlier hosts return only the definition. Their session watch carries the run settings.
   const profile: AgentProfile = {
     machine, name: data.name, job: data.job, harness: data.harness, iconUrl: data.iconUrl ?? '', prompt: data.prompt,
@@ -17,7 +18,7 @@ export async function readProfile(machine: string, session: Session) {
 
 export async function saveProfile(id: string, { machine, effort, ...fields }: AgentProfile, revision?: string) {
   const conn = await connect(machine)
-  const saved = await conn.call<Session>('agents.saveProfile', { id, ...fields, revision }, 30000)
+  const saved = (await conn.call('agents.saveProfile', { id, ...fields, revision }, 30000)) as Session
   // Older machines ignore the new fields. Use their existing session command for any
   // difference. Retrying the same profile save keeps its original permanent chat.
   const configure: Record<string, unknown> = {}
@@ -30,11 +31,11 @@ export async function saveProfile(id: string, { machine, effort, ...fields }: Ag
 }
 
 export async function readSchedule(machine: string, sessionId: string) {
-  return (await connect(machine)).call<ScheduleState>('agents.getSchedule', { sessionId })
+  return (await connect(machine)).call('agents.getSchedule', { sessionId }) as Promise<ScheduleState>
 }
 
 export async function saveSchedule(machine: string, sessionId: string, schedule: AgentSchedule | null, revision: string) {
-  return (await connect(machine)).call<ScheduleState>('agents.setSchedule', { sessionId, schedule, cancel: !schedule, revision }, 30_000)
+  return (await connect(machine)).call('agents.setSchedule', { sessionId, schedule, cancel: !schedule, revision }, 30_000) as Promise<ScheduleState>
 }
 
 export async function deleteAgent(machine: string, id: string) {

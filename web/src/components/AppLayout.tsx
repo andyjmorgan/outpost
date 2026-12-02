@@ -18,7 +18,7 @@ import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { useActivity, type ActivityRow } from '../session/activity'
 import { useSessionPeek } from './SessionPeek'
-import { openShell, patchWindow, terminalPath, useTerminals } from '../terminal/store'
+import { openShell, patchWindow, terminalPath, useTerminals, type Shell } from '../terminal/store'
 import { useTmux } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { SessionIcon } from './HarnessIcon'
@@ -90,9 +90,9 @@ function Terminals({ collapsed }: { collapsed: boolean }) {
   const windows = useTerminals()
   const navigate = useNavigate()
   const path = decodeURIComponent(useLocation().pathname)
-  const attach = (name: string) => ['tmux', 'attach-session', '-t', name]
+  const attach = (name: string): NonNullable<Shell['command']> => ['tmux', 'attach-session', '-t', name]
   const rows = [
-    ...tmux.map((t) => ({ key: t.hostId + '\ntmux\n' + t.name, hostId: t.hostId, machine: t.machine, title: t.name, command: attach(t.name) as string[] | undefined, shellId: '' })),
+    ...tmux.map((t) => ({ key: t.hostId + '\ntmux\n' + t.name, hostId: t.hostId, machine: t.machine, title: t.name, command: attach(t.name) as Shell['command'], shellId: '' })),
     // Shells that are not a listed tmux session: plain ones, and a tmux session that has since gone.
     ...windows.flatMap((w) =>
       w.shells
