@@ -445,8 +445,8 @@ struct RequestCard: View {
         let sent = model.answering.contains(request.id)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestIcon.of(request.kind).view(size: 16).foregroundStyle(c.warning)
-                Text(request.title).opFont(.calloutMedium).fontWeight(.semibold).foregroundStyle(c.foreground)
+                RequestIcon.of(request.kind).view(size: 14).foregroundStyle(c.warning)
+                Text(request.title).opFont(.bodyStrong).foregroundStyle(c.foreground)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if pinned && pendingCount > 1 {
@@ -463,7 +463,7 @@ struct RequestCard: View {
                     .padding(.top, 12)
             }
             if let message = request.detail["message"]?.stringValue {
-                Text(message).opFont(.prose).foregroundStyle(c.foreground).padding(.top, 8)
+                Text(message).opFont(.footnote).foregroundStyle(c.foreground).padding(.top, 8)
             }
             if request.kind == "plan", let plan = request.detail["plan"]?.stringValue {
                 ScrollView { MarkdownView(text: plan).padding(12) }
@@ -497,10 +497,6 @@ struct RequestCard: View {
         .padding(12)
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: OPRadius.md, bottomLeadingRadius: OPRadius.md)
-                .fill(c.warning).frame(width: 2)
-        }
         .accessibilityElement(children: .contain)
     }
 
@@ -516,28 +512,36 @@ struct RequestCard: View {
         } else if request.answer == "none" {
             Text("This can only be answered on the machine.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else {
-            HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 if !model.canSteer {
                     Text("This device can only view this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                    Spacer(minLength: 0)
-                } else if regular {
-                    Spacer(minLength: 0)
                 }
-                ForEach(request.options.reversed(), id: \.decision) { option in
-                    let isAccept = option.decision == "accept"
-                    let blocked = isAccept && !request.questions.isEmpty && !QuestionAnswer.complete(request.questions, answers)
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        Task { await model.answer(request, decision: option.decision, answers: isAccept ? answers : nil) }
-                    } label: {
-                        Text(option.label).frame(maxWidth: regular ? nil : .infinity)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Spacer(minLength: 0)
+                        optionButtons(sent: sent, stacked: false)
                     }
-                    .opStyle(isAccept ? .primary : option.decision == "accept_session" ? .secondary : .outline, size: .small)
-                    .disabled(sent || !model.canSteer || blocked)
-                    .accessibilityHint(option.warning ?? "")
-                    .keyboardShortcut(pinned && isAccept ? KeyboardShortcut("y", modifiers: []) : nil)
+                    VStack(spacing: 6) { optionButtons(sent: sent, stacked: true) }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func optionButtons(sent: Bool, stacked: Bool) -> some View {
+        ForEach(request.options.reversed(), id: \.decision) { option in
+            let isAccept = option.decision == "accept"
+            let blocked = isAccept && !request.questions.isEmpty && !QuestionAnswer.complete(request.questions, answers)
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task { await model.answer(request, decision: option.decision, answers: isAccept ? answers : nil) }
+            } label: {
+                Text(option.label).lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
+                    .frame(maxWidth: stacked ? .infinity : nil)
+            }
+            .opStyle(isAccept ? .primary : option.decision == "accept_session" ? .secondary : .outline, size: .small)
+            .disabled(sent || !model.canSteer || blocked)
+            .accessibilityHint(option.warning ?? "")
+            .keyboardShortcut(pinned && isAccept ? KeyboardShortcut("y", modifiers: []) : nil)
         }
     }
 
@@ -549,7 +553,7 @@ struct RequestCard: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.sm))
                 }
-                Text(q.text).opFont(.prose).foregroundStyle(c.foreground)
+                Text(q.text).opFont(.footnoteMedium).foregroundStyle(c.foreground)
             }
             if q.multi { Text("Choose any that apply.").opFont(.footnote).foregroundStyle(c.mutedForeground) }
             VStack(spacing: 6) {
@@ -572,19 +576,19 @@ struct RequestCard: View {
                             Group {
                                 if q.multi { RoundedRectangle(cornerRadius: 4).fill(on ? c.accent : .clear) } else { Circle().fill(on ? c.accent : .clear) }
                             }
-                            .frame(width: 16, height: 16)
+                            .frame(width: 14, height: 14)
                             .overlay { if !on { (q.multi ? AnyShape(RoundedRectangle(cornerRadius: 4)) : AnyShape(Circle())).stroke(c.borderStrong, lineWidth: 1) } }
                             .overlay { if on { OPIcon.check.view(size: 10).foregroundStyle(c.onAccent) } }
-                            .padding(.top, 2)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.label).opFont(.prose).fontWeight(.semibold).foregroundStyle(c.foreground)
+                            .padding(.top, 1)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(option.label).opFont(.footnoteMedium).foregroundStyle(c.foreground)
                                 if let d = option.description { Text(d).opFont(.footnote).foregroundStyle(c.mutedForeground) }
                             }
                             Spacer(minLength: 0)
                         }
-                        .padding(.vertical, 8).padding(.horizontal, 10)
-                        .background(on ? c.accentSubtle : c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
-                        .opBorder(on ? c.accent : c.border, radius: OPRadius.md)
+                        .padding(.vertical, 6).padding(.horizontal, 10)
+                        .background(on ? c.accentSubtle : c.card, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                        .opBorder(on ? c.accent : c.border, radius: OPRadius.sm)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
