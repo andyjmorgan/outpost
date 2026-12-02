@@ -467,7 +467,7 @@ export function NewSessionDialog({
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
   // Behind the github feature flag.
-  const githubOffered = githubFeature && !!gh && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
+  const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? `claude/session-${short}`;

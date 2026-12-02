@@ -69,9 +69,10 @@ export function GitHubConnect() {
         <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>} hint="Build straight from GitHub repos">
           <button
             type="button"
-            disabled={busy}
+            // Off until the server has an OAuth app.
+            disabled={busy || !status.available}
             aria-label={status.connected ? 'Disconnect GitHub' : 'Connect GitHub'}
-            title={status.connected ? 'Disconnect' : 'Connect'}
+            title={!status.available ? 'Not set up on this server' : status.connected ? 'Disconnect' : 'Connect'}
             onClick={() => (status.connected ? setConfirming(true) : void connect())}
             className={cn(
               'grid size-8 cursor-pointer place-items-center rounded-lg border border-border transition-colors hover:bg-elevated disabled:opacity-50',

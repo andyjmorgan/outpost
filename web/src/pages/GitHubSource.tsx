@@ -96,6 +96,8 @@ export function GitHubSource({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            // Enter searches here; it must not submit the New session form.
+            onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
           />
           {listError ? (
             <p className="text-xs text-danger">{listError}</p>
