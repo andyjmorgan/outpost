@@ -1369,6 +1369,9 @@ for (const engine of engines) {
     ok('usage shows each agent\'s limits once', (await page.getByTestId('usage-card').count()) === 2 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
     await page.getByRole('button', { name: 'Usage', exact: true }).click()
     await page.getByTestId('usage-detail').nth(1).waitFor()
+    const usageIcons = page.locator('[data-testid="usage-card"] [role="img"], [data-testid="usage-detail"] [role="img"]')
+    ok('both provider marks have transparent backgrounds in the usage menu and dialog', await usageIcons.evaluateAll((icons) =>
+      icons.length === 4 && icons.every((icon) => getComputedStyle(icon).backgroundColor === 'rgba(0, 0, 0, 0)')))
     ok('opening usage says when each limit resets', /Resets in \d/.test(await page.getByRole('dialog').innerText()), (await page.getByRole('dialog').innerText()).slice(0, 200))
     await shot('5e-usage')
     await page.keyboard.press('Escape')

@@ -113,7 +113,7 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
         {accounts.map((a) => (
           <div key={a.key} className="flex flex-col items-center gap-1">
             <Wheel account={a} now={now} />
-            <HarnessIcon harness={a.harness} size="sm" className="!size-4 !bg-transparent" />
+            <HarnessIcon harness={a.harness} size="sm" className="size-4" />
           </div>
         ))}
       </div>
