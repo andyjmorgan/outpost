@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -95,17 +96,37 @@ func loginShellEnv() []string {
 	if shell == "" {
 		return nil
 	}
+	// Interactive first: Debian's ~/.bashrc stops early for a non-interactive shell, and that is
+	// where nvm, npm prefixes and many installers put PATH, so a plain login shell misses codex.
+	// A profile that hangs or fails interactively still gets the plain login shell.
+	out, ok := runShell(shell, "-i", "-l", "-c", "env -0")
+	if !ok {
+		if out, ok = runShell(shell, "-l", "-c", "env -0"); !ok {
+			return nil
+		}
+	}
+	return parseEnv(out)
+}
+
+// runShell runs shell with args in a new session, so an interactive shell has no terminal to take
+// over, and returns what it printed.
+func runShell(shell string, args ...string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, "-l", "-c", "env -0")
+	cmd := exec.CommandContext(ctx, shell, args...)
 	cmd.Stdin = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
-		return nil
+		return "", false
 	}
+	return out.String(), true
+}
+
+func parseEnv(out string) []string {
 	var env []string
-	for _, kv := range strings.Split(out.String(), "\x00") {
+	for _, kv := range strings.Split(out, "\x00") {
 		// A profile that prints something leaves it in front of the first variable.
 		if i := strings.LastIndexByte(kv[:max(0, strings.IndexByte(kv, '='))], '\n'); i >= 0 {
 			kv = kv[i+1:]
