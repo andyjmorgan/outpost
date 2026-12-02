@@ -12,7 +12,7 @@ struct CanvasGallery: View {
     var body: some View {
         ScrollView {
             if let model {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     Text("run · folded").opFont(.overline).foregroundStyle(c.faintForeground)
                     RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: model, open: $open)
                     Text("run · working").opFont(.overline).foregroundStyle(c.faintForeground)

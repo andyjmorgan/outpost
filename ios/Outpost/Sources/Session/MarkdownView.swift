@@ -85,7 +85,6 @@ private struct BlockView: View {
                     Text(verbatim: text).opFont(.mono).foregroundStyle(c.codeForeground)
                         .fixedSize(horizontal: true, vertical: true)
                         .padding(.horizontal, 12).padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
                 .contextMenu {
@@ -104,7 +103,6 @@ private struct BlockView: View {
                     }
                 }
                 .opBorder(c.border, radius: 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contextMenu {
                 Button("Copy table", systemImage: "tablecells") {
@@ -173,8 +171,10 @@ private struct HorizontalOverflow<Content: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            content
-            ScrollView(.horizontal) { content }.scrollBounceBehavior(.basedOnSize)
+            content.fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal) { content.fixedSize(horizontal: true, vertical: false) }
+                .scrollBounceBehavior(.basedOnSize)
         }
     }
 }
