@@ -105,12 +105,13 @@ func (s *Service) PrepareGitHub(ctx context.Context, repo, base, branch, key str
 	// the session was saved) resumes it from the commit it was made from, not from wherever
 	// the branch has moved since.
 	// A retry asking for another branch to start from does not resume: the published worktree
-	// is then in the way, and PrepareWorktree says so.
+	// is in the way, and its record is left as it is.
 	record := filepath.Join(clone, ".git", "outpost-github-"+key)
 	if from := s.preparedFrom(ctx, clone, branch, key); from != "" {
 		if was, _ := os.ReadFile(record); string(was) == base {
 			return s.PrepareWorktree(ctx, clone, branch, from, key, report)
 		}
+		return "", "", fmt.Errorf("this setup already made its worktree from another branch; choose another branch name")
 	}
 	if err := job.phase("fetch", ""); err != nil {
 		return "", "", err

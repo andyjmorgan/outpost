@@ -10,6 +10,8 @@ Asked for on 2026-11-30. Starting a session from a GitHub repository and branch 
 
 - **Push back and open a pull request** with the server's token. Today the session pushes with the
   machine's own Git credentials.
+- **Git LFS in private repositories.** The clone and fetch carry the token, but the checkout's LFS
+  smudge does not, so a private LFS repository needs the machine's own GitHub credentials.
 - **Issues as a starting point.** List a repository's issues and start a session from one, with the
   issue as the first prompt and a worktree named after it.
 - Likely to follow: pull request status on a session (checks, reviews, merged), and waking a session

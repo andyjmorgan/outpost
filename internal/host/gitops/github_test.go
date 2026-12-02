@@ -97,6 +97,12 @@ func TestPrepareGitHub(t *testing.T) {
 	if _, _, err := r.svc.PrepareGitHub(ctx, "acme/widget", "main", "claude/two", "prep_2", report); err == nil {
 		t.Fatal("resumed a worktree made from another branch")
 	}
+	if _, again, err := r.svc.PrepareGitHub(ctx, "acme/widget", "main", "claude/two", "prep_2", report); err == nil {
+		t.Fatalf("a second retry from main resumed %s", again)
+	}
+	if _, again, err := r.svc.PrepareGitHub(ctx, "acme/widget", "feature", "claude/two", "prep_2", report); err != nil || again != second {
+		t.Fatalf("resuming from the original branch after a refused retry: %s %v", again, err)
+	}
 	if !ValidGitHubRepo("acme/.github") || ValidGitHubRepo("acme/.GIT") || ValidGitHubRepo("acme/..") {
 		t.Fatal("dot names")
 	}
