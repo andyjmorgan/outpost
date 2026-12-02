@@ -143,7 +143,16 @@ struct ActivityRowView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
         .accessibilityAction(named: "Stop") { if canStop { stop() } }
-        .accessibilityAction(named: archived ? "Reopen" : "Mark complete") { if canArchive && !canStop { archive() } }
+        .accessibilityAction(named: archived ? "Delete" : "Mark complete") {
+            guard canArchive && !canStop else { return }
+            if archived { confirmingDelete = true } else { archive() }
+        }
+        .alert("Delete this session?", isPresented: $confirmingDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { delete() }
+        } message: {
+            Text("Its conversation is removed from the machine for good. Files it changed stay as they are.")
+        }
     }
 
     private var accessibilityText: String {
@@ -240,6 +249,18 @@ struct ActivityRowView: View {
     private var archived: Bool { row.session.archivedAt != nil }
 
     @State private var swiping = false
+    @State private var confirmingDelete = false
+
+    private func delete() {
+        let manager = app.transport.manager, hostId = row.hostId
+        let commands = SessionCommands(sessionId: row.session.id) { try await manager.connect(hostId) }
+        Task {
+            do { _ = try await commands.delete() } catch {
+                let message = (error as? RpcError)?.message ?? "The machine is not reachable right now."
+                app.toasts.show(OPToast(id: "delete-\(row.id)", kind: .error, title: message))
+            }
+        }
+    }
 
     /// The row's button still sees the touch that ends a swipe; that touch must not open the session.
     private func tapOpen() {
@@ -253,8 +274,8 @@ struct ActivityRowView: View {
     private var swipeActions: [SwipeAction] {
         if canStop { return [SwipeAction(id: "stop", title: "Stop", icon: .symbol("stop.circle"), tint: { $0.danger }, perform: stop)] }
         guard canArchive else { return [] }
-        return [SwipeAction(id: "archive", title: archived ? "Reopen" : "Complete",
-                            icon: archived ? .rotateCcw : .circleCheck, tint: { $0.accent }, perform: archive)]
+        if archived { return [SwipeAction(id: "delete", title: "Delete", icon: .trash2, tint: { $0.danger }, perform: { confirmingDelete = true })] }
+        return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.accent }, perform: archive)]
     }
 
     private func stop() {

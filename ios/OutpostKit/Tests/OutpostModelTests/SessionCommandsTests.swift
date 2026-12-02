@@ -58,6 +58,13 @@ struct SessionCommandsTests {
         #expect(conn.commands.last?["args"]?["delivery"] == "steer")
     }
 
+    @Test func deleteSendsEmptyArgs() async throws {
+        let conn = CommandRecorder()
+        _ = try await SessionCommands(sessionId: "s") { conn }.delete()
+        #expect(conn.commands.last?["op"] == "session.delete")
+        #expect(conn.commands.last?["args"] == [:])
+    }
+
     @Test func aRefusalIsNotRetried() async {
         let conn = CommandRecorder()
         conn.refuse = RpcError(code: 409, message: "nothing is running in this session", data: nil)
