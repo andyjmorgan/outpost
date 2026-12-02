@@ -210,6 +210,7 @@ private struct SessionContent: View {
             // while scrolled up, nothing moves under the reader.
             .defaultScrollAnchor(pinnedToBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { composerFocused = false }
             // Pinned while within 80 pt of the end; the Jump button shows past 240.
             .onScrollGeometryChange(for: CGFloat.self) { g in
                 g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY
