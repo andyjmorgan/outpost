@@ -24,6 +24,7 @@ struct AgentEditorSheet: View {
                         .accessibilityLabel("Agent settings")
                     AgentHairline()
                 }
+                GeometryReader { viewport in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if model.tab == .profile, model.hasProfile {
@@ -35,17 +36,13 @@ struct AgentEditorSheet: View {
                             Text(error).opFont(.footnote).foregroundStyle(c.danger).padding(.top, 12)
                                 .accessibilityAddTraits(.updatesFrequently)
                         }
-                        if model.deletable {
-                            Button("Delete agent") { confirmDelete = true }
-                                .opStyle(.dangerOutline, size: .small)
-                                .disabled(model.busy)
-                                .padding(.top, 24)
-                        }
                     }
                     .padding(16)
+                    .frame(minHeight: viewport.size.height, alignment: .top)
                     .disabled(model.busy)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                }
             }
             .background(c.background)
             .navigationTitle(model.title)
@@ -89,6 +86,14 @@ struct AgentEditorSheet: View {
             Button("Cancel") { model.dirty ? (discard = true) : dismiss() }
                 .disabled(model.busy)
                 .keyboardShortcut(.cancelAction)
+        }
+        if model.deletable {
+            ToolbarItem(placement: .primaryAction) {
+                Button { confirmDelete = true } label: { OPIcon.trash2.view(size: 14).foregroundStyle(c.danger) }
+                    .disabled(model.busy)
+                    .accessibilityLabel("Delete agent")
+                    .keyboardShortcut(.delete, modifiers: .command)
+            }
         }
         ToolbarItem(placement: .confirmationAction) {
             if model.saving {
@@ -316,9 +321,10 @@ struct AgentProfileFields: View {
                 Text("Standing prompt").opFont(.footnoteMedium).foregroundStyle(c.foreground)
                 Spacer()
                 Button { expanded = true } label: {
-                    Label("Expand", systemImage: "arrow.up.left.and.arrow.down.right")
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 12))
                 }
-                .opStyle(.ghost, size: .small)
+                .opStyle(.ghost, size: .icon)
+                .accessibilityLabel("Expand")
             }
             AgentTextArea(placeholder: "What should this agent do each time it wakes?", text: $model.draft.prompt, minHeight: 98)
                 .accessibilityLabel("Standing prompt")
@@ -335,13 +341,20 @@ struct AgentTextArea: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(c.faintForeground), axis: .vertical)
-            .lineLimit(3...)
+        TextEditor(text: $text)
             .opFont(.footnote).foregroundStyle(c.foreground)
             .autocorrectionDisabled()
+            .scrollContentBackground(.hidden)
             .focused($focused)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(minHeight: minHeight, alignment: .topLeading)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholder).opFont(.footnote).foregroundStyle(c.faintForeground)
+                        .padding(.horizontal, 5).padding(.vertical, 8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.horizontal, 5).padding(.vertical, 0)
+            .frame(minHeight: minHeight, maxHeight: .infinity, alignment: .topLeading)
             .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
             .opBorder(focused ? c.accent : c.border, radius: OPRadius.md)
             .contentShape(Rectangle())

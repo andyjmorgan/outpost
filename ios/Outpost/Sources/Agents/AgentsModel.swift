@@ -240,8 +240,8 @@ final class AgentEditorModel: Identifiable {
     var hasProfile: Bool { creating || original != nil }
     var scheduleOnly: Bool { !hasProfile && schedule != nil }
     var tabbed: Bool { original != nil && schedule != nil }
-    var title: String { creating ? "Create agent" : "Edit agent" }
-    var confirmLabel: String { scheduleOnly ? "Save schedule" : creating ? "Create agent" : "Save changes" }
+    var title: String { creating ? "New agent" : "Edit agent" }
+    var confirmLabel: String { creating ? "Create" : "Save" }
     var valid: Bool { scheduleOnly || (draft.complete && draft.iconUrlValid) }
     var dirty: Bool { (hasProfile && draft != (original ?? blank)) || timing != initialTiming }
     var busy: Bool { saving || deleting }
