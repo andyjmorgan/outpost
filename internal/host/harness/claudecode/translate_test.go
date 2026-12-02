@@ -239,7 +239,7 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	// A sub-agent's work hangs under its card.
 	r = run(t, "subagent")
 	subs := r.ofType("subagent")
-	if len(subs) == 0 || subs[0].Status != session.ItemCompleted || field(subs[0], "result") == "" {
+	if len(subs) == 0 || subs[0].Status != session.ItemCompleted || field(subs[0], "result") == "" || field(subs[0], "model") != "claude-sonnet-4-6" {
 		t.Fatalf("subagent: %+v", subs)
 	}
 	children := 0
@@ -496,10 +496,14 @@ func TestABackgroundSubAgentFollowsItsTask(t *testing.T) {
 	if b["background"] != true || b["result"] != "" {
 		t.Fatalf("the card while it works in the background: %v", b)
 	}
+	streamed := last(tr.Line([]byte(`{"type":"stream_event","parent_tool_use_id":"toolu_bg","event":{"type":"message_start","message":{"id":"m_bg","model":"claude-haiku-4-5"}}}`)))
+	if streamed == nil || streamed.Key != launched.Key || field(streamed, "model") != "claude-haiku-4-5" || field(streamed, "background") != true {
+		t.Fatalf("the background agent's model: %+v", streamed)
+	}
 	// The turn that started it can end; nothing about that finishes the sub-agent.
 	tr.Line([]byte(`{"type":"result","subtype":"success","is_error":false}`))
 	done := last(tr.Line([]byte(`{"type":"system","subtype":"task_notification","task_id":"t1","tool_use_id":"toolu_bg","status":"completed","summary":"done"}`)))
-	if done == nil || done.Status != session.ItemCompleted || done.Key != launched.Key {
+	if done == nil || done.Status != session.ItemCompleted || done.Key != launched.Key || field(done, "model") != "claude-haiku-4-5" {
 		t.Fatalf("after its task ended: %+v", done)
 	}
 	// One that was not in the background finishes with its call, as before.

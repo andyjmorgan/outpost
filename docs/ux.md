@@ -11,11 +11,10 @@ is marked so.
 
 ## Sub-agents on the canvas (from T3 Code)
 
-- **A card per sub-agent, inline in the conversation.** It shows a status dot, the task title and
-  the state ("Working", "Completed"), and a second line with the agent type and, while it runs, the
-  one thing it is doing now ("Running go test ./..."). A chevron unfolds the sub-agent's own
-  conversation inside the card. Not built yet: the elapsed time on the card, and the harness mark,
-  model and effort on its second line.
+- **A card per sub-agent, inline in the conversation.** The title and disclosure chevron sit at the
+  left. The status sits at the top right with elapsed time underneath. The timer stops when the
+  agent finishes. The second line shows the provider mark, delegated model and agent type when
+  known. The running step has a line of its own. Expanding the card reveals the conversation.
 - **A floating pill at the bottom of the session** with a people icon and a number: how many
   sub-agents are working, or how many there were once none is. Beside it, a second half for
   background tasks (a count, the one task's name and running time, or a failure for a few seconds
@@ -26,13 +25,11 @@ is marked so.
 
 - **The Agents sheet** (asked for on 2026-11-30, from T3 Code on a phone). The pill opens a bottom
   sheet with a grab handle that closes it, and two tabs, "Sub-agents" and "Background tasks", each
-  with its count. A sub-agent row has a status dot, the task title, the state as coloured text
-  ("Working"), the elapsed time, a chevron, and a second line with the agent type and what it is
-  doing now; tapping it opens the sub-agent's conversation in a panel of its own. A background task
+  with its count. Sub-agent rows use the same header as their conversation cards.
+  Tapping the row opens the sub-agent's conversation in a panel of its own. A background task
   row has its own round stop button at the right edge, and tapping the row jumps to its card; tasks
-  that ended in the last minute stay listed under "Just finished". Not built yet: a visible "Agents"
-  title, a round close button, the harness mark and model on a row ("Claude · Fable 5.2"), and a
-  stop button on a sub-agent row.
+  that ended in the last minute stay listed under "Just finished". A visible "Agents" title, a
+  round close button and a stop button on a sub-agent row are still pending.
 
 - **A sub-agent is a canvas, with no result box** (decided 2026-11-30). Sub-agents can be spoken to
   again and can talk back and forth with their parent, so a "final result" is wrong as soon as that

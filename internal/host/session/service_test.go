@@ -1057,6 +1057,24 @@ func TestABackgroundSubAgentOutlivesItsTurn(t *testing.T) {
 	}
 }
 
+func TestResumedSubAgentRecordsItsLatestFinish(t *testing.T) {
+	r := newRig(t, false)
+	id, rt := bgAgent(r)
+	update := func(status string) *Item {
+		ev := AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "bg", Type: "subagent", Status: status}}
+		if err := r.svc.apply(r.ctx, id, rt, ev); err != nil {
+			t.Fatal(err)
+		}
+		return r.bgItem(id)
+	}
+	first := update(ItemCompleted)
+	resumed := update(ItemRunning)
+	last := update(ItemCompleted)
+	if resumed.EndedAt != nil || !last.StartedAt.Equal(first.StartedAt) || first.EndedAt == nil || last.EndedAt == nil || !last.EndedAt.After(*first.EndedAt) {
+		t.Fatalf("sub-agent timestamps: first %v, resumed %v, last %v", first, resumed, last)
+	}
+}
+
 func TestNamedProfileRetriesAndPermanentChat(t *testing.T) {
 	r := newRig(t, true)
 	save := func(id, name, revision string) (*Session, error) {
