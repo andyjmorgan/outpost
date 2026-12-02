@@ -1,0 +1,309 @@
+[
+ {
+  "method": "command",
+  "params": {
+   "id": "a83ac9f1-25d9-4f1f-9a24-f3382be8d707",
+   "sessionId": "1da2f81b-8068-4197-be63-3797c3b6ab59",
+   "op": "session.start",
+   "args": {
+    "harness": "codex",
+    "cwd": "/sandbox/work",
+    "mode": "ask",
+    "prompt": "hello"
+   }
+  },
+  "result": {
+   "seq": 8
+  }
+ },
+ {
+  "method": "command",
+  "params": {
+   "id": "adb503d6-84e5-4716-8ce6-db9448695888",
+   "sessionId": "4b3c3ce5-f7cc-44e4-8ff2-818f068e974a",
+   "op": "session.start",
+   "args": {
+    "harness": "claude",
+    "cwd": "/sandbox/work",
+    "mode": "ask",
+    "prompt": "hello"
+   }
+  },
+  "result": {
+   "seq": 11
+  }
+ },
+ {
+  "method": "shapes.list",
+  "params": null,
+  "result": {
+   "shapes": [
+    {
+     "where": "notification something/new",
+     "shape": {
+      "method": "string",
+      "params": {
+       "depth": "number",
+       "secret": "string",
+       "threadId": "string"
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "method": "claude.sessions.list",
+  "params": null,
+  "result": {
+   "sessions": []
+  }
+ },
+ {
+  "method": "process.list",
+  "params": null,
+  "result": {
+   "processes": [
+    {
+     "argv": [
+      "sh",
+      "-c",
+      "printf \"ready\\n\"; read line; echo \"got $line\"; exit 3"
+     ],
+     "attached": false,
+     "command": "sh",
+     "cwd": "/sandbox/work",
+     "exitCode": 3,
+     "exitedAt": "2026-12-01T20:42:06.257752303Z",
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "kind": "terminal",
+     "offsets": {
+      "stdin": 3,
+      "tty": 19
+     },
+     "pid": 3436760,
+     "pty": true,
+     "running": false,
+     "startedAt": "2026-12-01T20:42:05.438914745Z"
+    },
+    {
+     "argv": [
+      "sleep",
+      "30"
+     ],
+     "attached": false,
+     "command": "sleep",
+     "cwd": "/home/localuser",
+     "exitCode": 0,
+     "exitedAt": "2026-12-01T20:42:37.514754216Z",
+     "id": "term-7224a06b-7500-48a2-8ed8-f4c389f041a2",
+     "kind": "terminal",
+     "offsets": {
+      "stdin": 0,
+      "tty": 0
+     },
+     "pid": 3437701,
+     "pty": true,
+     "running": false,
+     "startedAt": "2026-12-01T20:42:07.477675482Z"
+    }
+   ]
+  }
+ },
+ {
+  "method": "usage.read",
+  "params": {
+   "harness": "claude"
+  },
+  "result": {
+   "limits": [
+    {
+     "id": "five_hour",
+     "label": "Session",
+     "usedPercent": 42,
+     "resetsAt": "2026-12-01T10:00:00Z",
+     "windowSeconds": 18000
+    },
+    {
+     "id": "seven_day_fable",
+     "label": "Weekly · Fable",
+     "usedPercent": 7,
+     "windowSeconds": 604800
+    }
+   ],
+   "plan": "max",
+   "fetchedAt": "2026-12-01T20:42:11Z"
+  }
+ },
+ {
+  "method": "sessions.watch",
+  "params": null,
+  "result": {
+   "seq": 36,
+   "sessions": [
+    {
+     "id": "1da2f81b-8068-4197-be63-3797c3b6ab59",
+     "harness": "codex",
+     "nativeId": "thr-1",
+     "title": "hello",
+     "titleBy": "prompt",
+     "cwd": "/sandbox/work",
+     "git": null,
+     "model": "gpt-fake",
+     "effort": null,
+     "mode": "ask",
+     "plan": false,
+     "status": "waiting",
+     "activeTurnId": "trn_01a23358b71d75598ade8bb935ade1dc",
+     "pendingRequest": {
+      "id": "req_01a23358b7487f8baed5aa709cf26ea6",
+      "kind": "command",
+      "createdAt": "2026-12-01T20:43:01.832492206Z"
+     },
+     "backgroundTasks": [],
+     "lastError": null,
+     "contextUsage": null,
+     "external": false,
+     "createdAt": "2026-12-01T20:43:01.788995303Z",
+     "updatedAt": "2026-12-01T20:43:01.832525405Z",
+     "archivedAt": null
+    },
+    {
+     "id": "4b3c3ce5-f7cc-44e4-8ff2-818f068e974a",
+     "harness": "claude",
+     "nativeId": "70bd1f49-aa39-4dd7-9357-63c8962604d4",
+     "title": "hello",
+     "titleBy": "prompt",
+     "cwd": "/sandbox/work",
+     "git": null,
+     "model": "m-1",
+     "effort": null,
+     "mode": "ask",
+     "plan": false,
+     "status": "waiting",
+     "activeTurnId": "trn_01a23358b7297e8a82a674f588c6665d",
+     "pendingRequest": {
+      "id": "req_01a23358b75876a090b5addbcdb79ed9",
+      "kind": "command",
+      "createdAt": "2026-12-01T20:43:01.848494345Z"
+     },
+     "backgroundTasks": [],
+     "lastError": null,
+     "contextUsage": null,
+     "external": false,
+     "createdAt": "2026-12-01T20:43:01.801268013Z",
+     "updatedAt": "2026-12-01T20:43:01.848522438Z",
+     "archivedAt": null
+    }
+   ],
+   "sub": "sub_01a23358c6e57c53b125e06db99b0358"
+  }
+ },
+ {
+  "method": "subscription.cancel",
+  "params": {
+   "sub": "sub_01a23358c6e57c53b125e06db99b0358"
+  },
+  "result": {}
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "shapeTelemetry": true
+  },
+  "status": 200,
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": false,
+   "mcpRevision": 1796157751785,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": true,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "POST /api/v1/shapes",
+  "requestBody": {
+   "agentVersion": "dev",
+   "shapes": [
+    {
+     "where": "notification something/new",
+     "shape": {
+      "method": "string",
+      "params": {
+       "depth": "number",
+       "secret": "string",
+       "threadId": "string"
+      }
+     }
+    }
+   ]
+  },
+  "status": 200,
+  "body": {
+   "recorded": 1
+  }
+ },
+ {
+  "rest": "POST /api/v1/shapes",
+  "requestBody": {
+   "agentVersion": "dev",
+   "shapes": [
+    {
+     "where": "x",
+     "shape": {
+      "a": "a real value"
+     }
+    }
+   ]
+  },
+  "status": 200,
+  "body": {
+   "recorded": 0
+  }
+ },
+ {
+  "rest": "GET /api/v1/shapes",
+  "requestBody": null,
+  "status": 200,
+  "body": {
+   "shapes": [
+    {
+     "id": "f58af5ad59e99210e397367d",
+     "where": "notification something/new",
+     "shape": {
+      "method": "string",
+      "params": {
+       "depth": "number",
+       "secret": "string",
+       "threadId": "string"
+      }
+     },
+     "agentVersion": "dev",
+     "count": 1,
+     "firstSeen": "2026-12-01T20:43:05.844049596Z",
+     "lastSeen": "2026-12-01T20:43:05.844049596Z"
+    }
+   ]
+  }
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "shapeTelemetry": null
+  },
+  "status": 200,
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": false,
+   "mcpRevision": 1796157751785,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ }
+]

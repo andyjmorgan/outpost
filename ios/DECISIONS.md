@@ -23,3 +23,11 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - To run it, start the §6 relay and host, then run `OUTPOST_DEV_RELAY=http://127.0.0.1:18080 swift test` in `ios/OutpostKit`.
 - **Toasts:** the connection manager emits `ToastEvent`s as data, with the web's ids, copy and durations. The app shows them with a plain stand-in until the design-system banner exists in slice 3.
 - **First reconnect toast:** the 600 ms grace on try 1 is implemented as the spec prescribes. A reconnect that finishes inside it shows neither the loading toast nor the success toast.
+- **Swift wire types come from a small emitter, not quicktype.**
+  - The addendum asked for quicktype. Its Swift `--just-types` output has no `CodingKeys`, so fields renamed for Swift (`class`, `protocol`) never decode. Its full output adds `JSONAny` helper classes that are neither `Sendable` nor `Equatable`.
+  - `ios/scripts/gen-wire-swift.py` instead reads the same bundled schema and emits structs with explicit coding, plus the typed method catalogue.
+  - The spec's tolerance rules are built in: unknown enum values are kept, arrays that are null or missing decode as empty, an element that fails to decode is dropped, and open objects are `JSONValue`.
+  - Proof: every exchange in `wire.golden` and in the three contract captures decodes as its method's type.
+- **Fixtures are committed, extracted copies.**
+  - `ios/scripts/sync-fixtures.py` copies `internal/e2e/testdata/*.golden` and extracts the vault's `.json.md` capture wrappers byte for byte into `OutpostWireTests/Fixtures`.
+  - The tests then run anywhere, CI included, without the vault. Rerun the script when the golden files or captures change.

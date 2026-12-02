@@ -1,0 +1,1448 @@
+[
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake."
+  },
+  "result": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "agent": {
+    "job": "Release coordinator",
+    "iconUrl": "",
+    "revision": "rev_01a233583f937579b44946ffc49bdb30"
+   },
+   "harness": "codex",
+   "nativeId": null,
+   "title": "Navi",
+   "titleBy": "user",
+   "cwd": "/home/localuser",
+   "git": null,
+   "model": null,
+   "effort": null,
+   "mode": "ask",
+   "plan": false,
+   "status": "idle",
+   "activeTurnId": null,
+   "pendingRequest": null,
+   "backgroundTasks": [],
+   "lastError": null,
+   "contextUsage": null,
+   "external": false,
+   "createdAt": "2026-12-01T20:42:31.187257295Z",
+   "updatedAt": "2026-12-01T20:42:31.187280434Z",
+   "archivedAt": null
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake."
+  },
+  "result": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "agent": {
+    "job": "Release coordinator",
+    "iconUrl": "",
+    "revision": "rev_01a233583f937579b44946ffc49bdb30"
+   },
+   "harness": "codex",
+   "nativeId": null,
+   "title": "Navi",
+   "titleBy": "user",
+   "cwd": "/home/localuser",
+   "git": null,
+   "model": null,
+   "effort": null,
+   "mode": "ask",
+   "plan": false,
+   "status": "idle",
+   "activeTurnId": null,
+   "pendingRequest": null,
+   "backgroundTasks": [],
+   "lastError": null,
+   "contextUsage": null,
+   "external": false,
+   "createdAt": "2026-12-01T20:42:31.187257295Z",
+   "updatedAt": "2026-12-01T20:42:31.187280434Z",
+   "archivedAt": null
+  }
+ },
+ {
+  "method": "agents.readDefinition",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "result": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "prompt": "Check the release board each time you wake.",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "iconUrl": "",
+   "harness": "codex",
+   "revision": "rev_01a233583f937579b44946ffc49bdb30",
+   "mode": "ask",
+   "plan": false
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "name": "Navi",
+   "job": "Release captain",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "https://example.com/navi.png",
+   "prompt": "Check the release board each time you wake.",
+   "revision": "rev_01a233583f937579b44946ffc49bdb30"
+  },
+  "result": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "agent": {
+    "job": "Release captain",
+    "iconUrl": "https://example.com/navi.png",
+    "revision": "rev_01a233583fb2750cb545f5d53cd0f245"
+   },
+   "harness": "codex",
+   "nativeId": null,
+   "title": "Navi",
+   "titleBy": "user",
+   "cwd": "/home/localuser",
+   "git": null,
+   "model": null,
+   "effort": null,
+   "mode": "ask",
+   "plan": false,
+   "status": "idle",
+   "activeTurnId": null,
+   "pendingRequest": null,
+   "backgroundTasks": [],
+   "lastError": null,
+   "contextUsage": null,
+   "external": false,
+   "createdAt": "2026-12-01T20:42:31.187257295Z",
+   "updatedAt": "2026-12-01T20:42:31.218065091Z",
+   "archivedAt": null
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "name": "Navi",
+   "job": "Stale",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake.",
+   "revision": "rev_01a233583f937579b44946ffc49bdb30"
+  },
+  "error": {
+   "code": 409,
+   "message": "the profile changed; reopen the editor to load the latest version"
+  }
+ },
+ {
+  "method": "agents.readDefinition",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "result": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "prompt": "Check the release board each time you wake.",
+   "name": "Navi",
+   "job": "Release captain",
+   "iconUrl": "https://example.com/navi.png",
+   "harness": "codex",
+   "revision": "rev_01a233583fb2750cb545f5d53cd0f245",
+   "mode": "ask",
+   "plan": false
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "07067efb-ebbe-42df-b524-e44cc369ca91",
+   "name": "",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake."
+  },
+  "error": {
+   "code": 422,
+   "message": "name and job are required"
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "19146cca-c83a-44e9-a16b-e9d3fef83c16",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "  "
+  },
+  "error": {
+   "code": 422,
+   "message": "standing prompt is required"
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "a8a46d33-0c9a-4e46-b249-c04f7f0b92a3",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "ftp://x/y.png",
+   "prompt": "Check the release board each time you wake."
+  },
+  "error": {
+   "code": 422,
+   "message": "use an HTTP or HTTPS icon URL"
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "fb3eee48-11c3-4f23-a1c8-ed9d2c853c5f",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "gemini",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake."
+  },
+  "error": {
+   "code": 422,
+   "message": "unknown agent harness"
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "8b686c06-638f-496a-b7d4-f3013f82e0e1",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": true,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake."
+  },
+  "error": {
+   "code": 422,
+   "message": "Plan is only available for Claude Code"
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "c4a86cd6-a01c-4b3b-95ab-df763a959398",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "yolo",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake."
+  },
+  "error": {
+   "code": 422,
+   "message": "unknown permission mode \"yolo\""
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "bad id!",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake."
+  },
+  "error": {
+   "code": 422,
+   "message": "invalid agent id"
+  }
+ },
+ {
+  "method": "agents.saveProfile",
+  "params": {
+   "id": "2528eb8f-299e-4b13-93c2-d9c0198f9f4c",
+   "name": "Navi",
+   "job": "Release coordinator",
+   "harness": "codex",
+   "model": "",
+   "mode": "ask",
+   "plan": false,
+   "iconUrl": "",
+   "prompt": "Check the release board each time you wake.",
+   "revision": "abc"
+  },
+  "error": {
+   "code": 404,
+   "message": "this agent no longer exists"
+  }
+ },
+ {
+  "method": "agents.readDefinition",
+  "params": {
+   "id": "0441cddd-2e17-4976-a375-9fed113f68a9"
+  },
+  "error": {
+   "code": 404,
+   "message": "agent definition does not exist"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "at": "2026-12-01T21:42:31.314Z"
+  },
+  "result": {
+   "at": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "at": "2026-12-01T21:42:31.314Z"
+  },
+  "result": {
+   "at": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "at": "2026-12-01T20:42:30.329Z"
+  },
+  "error": {
+   "code": 422,
+   "message": "choose a wake time in the future"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "error": {
+   "code": 422,
+   "message": "pass a wake time or cancel"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "at": "2026-12-01T21:42:31.314Z",
+   "cancel": true
+  },
+  "error": {
+   "code": 422,
+   "message": "pass a wake time or cancel"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "ses_nope",
+   "at": "2026-12-01T21:42:31.314Z"
+  },
+  "error": {
+   "code": 404,
+   "message": "choose a named agent's permanent session"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "cancel": true
+  },
+  "result": {
+   "at": null
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "cancel": true
+  },
+  "result": {
+   "at": null
+  }
+ },
+ {
+  "method": "agents.getSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "result": {
+   "schedule": null,
+   "revision": ""
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "at": "2026-12-01T21:42:31.314Z"
+  },
+  "result": {
+   "at": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "Europe/Dublin",
+    "task": "Review the past 24 hours and report what shipped."
+   },
+   "cancel": false,
+   "revision": ""
+  },
+  "result": {
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "Europe/Dublin",
+    "task": "Review the past 24 hours and report what shipped."
+   },
+   "nextAt": "2026-12-02T09:00:00Z",
+   "revision": "e4e20062-17eb-4dbc-a1c3-498a14b0e1a0",
+   "wakeAt": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.getSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "result": {
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "Europe/Dublin",
+    "task": "Review the past 24 hours and report what shipped."
+   },
+   "nextAt": "2026-12-02T09:00:00Z",
+   "revision": "e4e20062-17eb-4dbc-a1c3-498a14b0e1a0",
+   "wakeAt": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "Europe/Dublin",
+    "task": "Review the past 24 hours and report what shipped."
+   },
+   "cancel": false,
+   "revision": "e4e20062-17eb-4dbc-a1c3-498a14b0e1a0"
+  },
+  "result": {
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "Europe/Dublin",
+    "task": "Review the past 24 hours and report what shipped."
+   },
+   "nextAt": "2026-12-02T09:00:00Z",
+   "revision": "e4e20062-17eb-4dbc-a1c3-498a14b0e1a0",
+   "wakeAt": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "once",
+    "at": "2026-12-01T22:42:31.390Z"
+   },
+   "cancel": false,
+   "revision": "stale-revision"
+  },
+  "error": {
+   "code": 409,
+   "message": "the schedule changed; reopen it and try again"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "once",
+    "at": "2026-12-01T22:42:31.396Z"
+   },
+   "cancel": false,
+   "revision": "e4e20062-17eb-4dbc-a1c3-498a14b0e1a0"
+  },
+  "result": {
+   "schedule": {
+    "kind": "once",
+    "at": "2026-12-01T22:42:31.396Z"
+   },
+   "nextAt": "2026-12-01T22:42:31.396Z",
+   "revision": "9a20d12e-754f-4bde-99c9-00c95e29216a",
+   "wakeAt": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "once",
+    "at": "2026-12-01T20:42:30.402Z"
+   },
+   "cancel": false
+  },
+  "error": {
+   "code": 422,
+   "message": "choose a future RFC3339 time for this schedule"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "daily",
+    "time": "9:00",
+    "zone": "Europe/Dublin"
+   },
+   "cancel": false
+  },
+  "error": {
+   "code": 422,
+   "message": "choose a daily time in HH:MM format"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "Mars/Olympus"
+   },
+   "cancel": false
+  },
+  "error": {
+   "code": 422,
+   "message": "choose an IANA time zone"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "Local"
+   },
+   "cancel": false
+  },
+  "error": {
+   "code": 422,
+   "message": "choose an IANA time zone"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "weekly",
+    "time": "09:00",
+    "zone": "UTC"
+   },
+   "cancel": false
+  },
+  "error": {
+   "code": 422,
+   "message": "choose once or daily"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "once",
+    "at": "2026-12-01T21:42:31.314Z",
+    "time": "09:00"
+   },
+   "cancel": false
+  },
+  "error": {
+   "code": 422,
+   "message": "choose a future RFC3339 time for this schedule"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "error": {
+   "code": 422,
+   "message": "pass a schedule or cancel"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "UTC"
+   },
+   "cancel": true
+  },
+  "error": {
+   "code": 422,
+   "message": "pass a schedule or cancel"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": null,
+   "cancel": true,
+   "revision": "9a20d12e-754f-4bde-99c9-00c95e29216a"
+  },
+  "result": {
+   "schedule": null,
+   "revision": "",
+   "wakeAt": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "schedule": null,
+   "cancel": true
+  },
+  "result": {
+   "schedule": null,
+   "revision": "",
+   "wakeAt": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.getSchedule",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "result": {
+   "schedule": null,
+   "revision": "",
+   "wakeAt": "2026-12-01T21:42:31.314Z"
+  }
+ },
+ {
+  "method": "agents.getSchedule",
+  "params": {
+   "sessionId": "ses_nope"
+  },
+  "error": {
+   "code": 404,
+   "message": "choose a named agent's permanent session"
+  }
+ },
+ {
+  "method": "agents.setSchedule",
+  "params": {
+   "sessionId": "ses_nope",
+   "schedule": {
+    "kind": "daily",
+    "time": "09:00",
+    "zone": "UTC"
+   }
+  },
+  "error": {
+   "code": 404,
+   "message": "choose a named agent's permanent session"
+  }
+ },
+ {
+  "method": "agents.setWake",
+  "params": {
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "cancel": true
+  },
+  "result": {
+   "at": null
+  }
+ },
+ {
+  "method": "command",
+  "params": {
+   "id": "6d04e9b7-ad0c-4df3-9856-9e6f69b06f86",
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "op": "session.rename",
+   "args": {
+    "title": "x"
+   }
+  },
+  "error": {
+   "code": 409,
+   "message": "a named agent keeps its permanent chat; use Edit agent to change its profile"
+  }
+ },
+ {
+  "method": "command",
+  "params": {
+   "id": "0045160a-17cd-4313-88b0-f08df4711831",
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "op": "session.archive",
+   "args": {
+    "archived": true
+   }
+  },
+  "error": {
+   "code": 409,
+   "message": "a named agent keeps its permanent chat; use Edit agent to change its profile"
+  }
+ },
+ {
+  "method": "command",
+  "params": {
+   "id": "a0de58c5-ffd2-45de-a47f-d920df4a7577",
+   "sessionId": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "op": "session.delete",
+   "args": {}
+  },
+  "error": {
+   "code": 409,
+   "message": "a named agent keeps its permanent chat; use Edit agent to change its profile"
+  }
+ },
+ {
+  "method": "agents.create",
+  "params": {
+   "requestKey": "spec-key",
+   "name": "Scout",
+   "job": "Triage",
+   "harness": "claude",
+   "prompt": "Triage new issues."
+  },
+  "result": {
+   "id": "agent_3c4d19ad06e995ecfbc4ce691b904556ff50b0c4f1126d8703e1fbe0af9d346b",
+   "agent": {
+    "job": "Triage",
+    "iconUrl": "",
+    "revision": "rev_01a2335840eb7e978014918f8d2a9158"
+   },
+   "harness": "claude",
+   "nativeId": null,
+   "title": "Scout",
+   "titleBy": "user",
+   "cwd": "/home/localuser",
+   "git": null,
+   "model": null,
+   "effort": null,
+   "mode": "ask",
+   "plan": false,
+   "status": "idle",
+   "activeTurnId": null,
+   "pendingRequest": null,
+   "backgroundTasks": [],
+   "lastError": null,
+   "contextUsage": null,
+   "external": false,
+   "createdAt": "2026-12-01T20:42:31.531063694Z",
+   "updatedAt": "2026-12-01T20:42:31.531075604Z",
+   "archivedAt": null
+  }
+ },
+ {
+  "method": "agents.create",
+  "params": {
+   "requestKey": "spec-key",
+   "name": "Scout",
+   "job": "Triage",
+   "harness": "claude",
+   "prompt": "Triage new issues."
+  },
+  "result": {
+   "id": "agent_3c4d19ad06e995ecfbc4ce691b904556ff50b0c4f1126d8703e1fbe0af9d346b",
+   "agent": {
+    "job": "Triage",
+    "iconUrl": "",
+    "revision": "rev_01a2335840eb7e978014918f8d2a9158"
+   },
+   "harness": "claude",
+   "nativeId": null,
+   "title": "Scout",
+   "titleBy": "user",
+   "cwd": "/home/localuser",
+   "git": null,
+   "model": null,
+   "effort": null,
+   "mode": "ask",
+   "plan": false,
+   "status": "idle",
+   "activeTurnId": null,
+   "pendingRequest": null,
+   "backgroundTasks": [],
+   "lastError": null,
+   "contextUsage": null,
+   "external": false,
+   "createdAt": "2026-12-01T20:42:31.531063694Z",
+   "updatedAt": "2026-12-01T20:42:31.531075604Z",
+   "archivedAt": null
+  }
+ },
+ {
+  "method": "agents.create",
+  "params": {
+   "requestKey": "spec-key",
+   "name": "Scout",
+   "job": "Different",
+   "harness": "claude",
+   "prompt": "Triage new issues."
+  },
+  "error": {
+   "code": 409,
+   "message": "this creation key already has an agent; open its chat or choose a new requestKey"
+  }
+ },
+ {
+  "method": "agents.create",
+  "params": {
+   "name": "Scout",
+   "job": "Triage",
+   "harness": "claude",
+   "prompt": "x"
+  },
+  "error": {
+   "code": 422,
+   "message": "an authenticated caller and a creation key are required"
+  }
+ },
+ {
+  "method": "agents.create",
+  "params": {
+   "requestKey": "k2",
+   "name": "Scout",
+   "job": "Triage",
+   "harness": "claude",
+   "prompt": "x",
+   "mode": "full-access"
+  },
+  "error": {
+   "code": 422,
+   "message": "agent run settings belong to the profile editor"
+  }
+ },
+ {
+  "method": "agents.saveDefinition",
+  "params": {
+   "id": "standalone-def",
+   "prompt": "A standalone definition."
+  },
+  "result": {}
+ },
+ {
+  "method": "agents.readDefinition",
+  "params": {
+   "id": "standalone-def"
+  },
+  "result": {
+   "id": "standalone-def",
+   "prompt": "A standalone definition."
+  }
+ },
+ {
+  "method": "agents.saveDefinition",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c",
+   "prompt": "x"
+  },
+  "error": {
+   "code": 409,
+   "message": "use the profile editor to update a named agent"
+  }
+ },
+ {
+  "method": "agents.delete",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "result": {}
+ },
+ {
+  "method": "agents.delete",
+  "params": {
+   "id": "126437a9-d48c-4e54-afc6-f529125e757c"
+  },
+  "error": {
+   "code": 404,
+   "message": "this agent no longer exists"
+  }
+ },
+ {
+  "method": "agents.delete",
+  "params": {
+   "id": "agent_3c4d19ad06e995ecfbc4ce691b904556ff50b0c4f1126d8703e1fbe0af9d346b"
+  },
+  "result": {}
+ },
+ {
+  "method": "agents.delete",
+  "params": {
+   "id": "standalone-def"
+  },
+  "error": {
+   "code": 404,
+   "message": "this agent no longer exists"
+  }
+ },
+ {
+  "method": "grants.list",
+  "params": null,
+  "result": {
+   "grants": [],
+   "mcp": {
+    "enabled": false,
+    "steer": false,
+    "revision": 0,
+    "configured": true
+   }
+  }
+ },
+ {
+  "method": "mcp.set",
+  "params": {
+   "enabled": true,
+   "steer": false,
+   "revision": 5
+  },
+  "result": {
+   "enabled": true,
+   "steer": false,
+   "clientId": "7d2817ac8994e3f687cc36fe24aff0c8",
+   "revision": 5,
+   "configured": true
+  }
+ },
+ {
+  "method": "grants.list",
+  "params": null,
+  "result": {
+   "grants": [
+    {
+     "clientId": "7d2817ac8994e3f687cc36fe24aff0c8",
+     "publicKey": "837bcde5bb9b1ac827584ad84da7569bd460008dce73d3ecbdabf07909921441",
+     "name": "Outpost MCP",
+     "scopes": [
+      "view"
+     ],
+     "addedAt": "2026-12-01T20:42:31.625909846Z",
+     "lastUsed": "0001-01-01T00:00:00Z",
+     "grant": {
+      "id": "outpost-mcp",
+      "lastUsed": "2026-12-01T20:42:31.625909846Z",
+      "by": "d989922b31823eba610c95d2a22801de"
+     }
+    }
+   ],
+   "mcp": {
+    "enabled": true,
+    "steer": false,
+    "clientId": "7d2817ac8994e3f687cc36fe24aff0c8",
+    "revision": 5,
+    "configured": true
+   }
+  }
+ },
+ {
+  "method": "mcp.set",
+  "params": {
+   "enabled": true,
+   "steer": true,
+   "revision": 6
+  },
+  "result": {
+   "enabled": true,
+   "steer": true,
+   "clientId": "7d2817ac8994e3f687cc36fe24aff0c8",
+   "revision": 6,
+   "configured": true
+  }
+ },
+ {
+  "method": "mcp.set",
+  "params": {
+   "enabled": true,
+   "steer": false,
+   "revision": 4
+  },
+  "result": {
+   "enabled": true,
+   "steer": true,
+   "clientId": "7d2817ac8994e3f687cc36fe24aff0c8",
+   "revision": 6,
+   "configured": true
+  }
+ },
+ {
+  "method": "mcp.set",
+  "params": {
+   "enabled": false,
+   "steer": false,
+   "revision": 7
+  },
+  "result": {
+   "enabled": false,
+   "steer": false,
+   "revision": 7,
+   "configured": true
+  }
+ },
+ {
+  "method": "grants.list",
+  "params": null,
+  "result": {
+   "grants": [],
+   "mcp": {
+    "enabled": false,
+    "steer": false,
+    "revision": 7,
+    "configured": true
+   }
+  }
+ },
+ {
+  "method": "mcp.set",
+  "params": "nonsense",
+  "error": {
+   "code": -32602,
+   "message": "invalid MCP setting"
+  }
+ },
+ {
+  "method": "grants.add",
+  "params": {
+   "publicKey": "ab"
+  },
+  "error": {
+   "code": -32601,
+   "message": "method not found: grants.add"
+  }
+ },
+ {
+  "method": "grants.revoke",
+  "params": {
+   "clientId": "x"
+  },
+  "error": {
+   "code": -32601,
+   "message": "method not found: grants.revoke"
+  }
+ },
+ {
+  "rest": "GET /api/v1/config",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "dev": true
+  }
+ },
+ {
+  "rest": "GET /api/v1/hosts",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "hosts": [
+    {
+     "hostId": "dev-ab7969e1-8204-45cd-b30f-68a9a0924f0d",
+     "os": "linux",
+     "arch": "amd64",
+     "agentVersion": "dev",
+     "enrolledAt": "2026-12-01T20:41:49.629187163Z",
+     "online": true,
+     "connectedAt": "2026-12-01T20:41:49.629506722Z",
+     "hostKey": "7e168b1b5b02a4e9f4a9ffd67fdd55ddd97edd15dd87fe599c765a8c4423af7f"
+    }
+   ]
+  }
+ },
+ {
+  "rest": "GET /api/v1/preferences",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": false,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "quiet": false,
+   "defaultModel": {
+    "claude": "m-1"
+   },
+   "somethingNew": {
+    "a": 1
+   }
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "defaultModel": {
+    "claude": "m-1"
+   },
+   "followUp": "steer",
+   "mcp": false,
+   "mcpSteer": false,
+   "quiet": false,
+   "shapeTelemetry": false,
+   "somethingNew": {
+    "a": 1
+   },
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "defaultMode": "yolo"
+  },
+  "status": 422,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "that is not a value defaultMode can have\n"
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "quiet": "yes"
+  },
+  "status": 422,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "that is not a value quiet can have\n"
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "defaultModel": {
+    "claude": 3
+   }
+  },
+  "status": 422,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "that is not a value defaultModel can have\n"
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "palette": "neon"
+  },
+  "status": 422,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "that is not a value palette can have\n"
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": "[1,2]",
+  "status": 400,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "preferences must be a JSON object\n"
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": "{\"quiet\":true}",
+  "status": 415,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "Content-Type must be application/json\n"
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "quiet": null,
+   "somethingNew": null,
+   "defaultModel": null
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": false,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "GET /api/v1/preferences",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": false,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "mcp": true,
+   "mcpSteer": true
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": true,
+   "mcpRevision": 1796157751762,
+   "mcpSteer": true,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "mcpSteer": false
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": true,
+   "mcpRevision": 1796157751768,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "mcpRevision": 1
+  },
+  "status": 422,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "mcpRevision is set by the server\n"
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "mcp": "yes"
+  },
+  "status": 422,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "that is not a value mcp can have\n"
+ },
+ {
+  "rest": "GET /api/v1/mcp-access",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "enabled": true,
+   "steer": false
+  }
+ },
+ {
+  "rest": "PUT /api/v1/preferences",
+  "requestBody": {
+   "mcp": null,
+   "mcpSteer": null
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": false,
+   "mcpRevision": 1796157751785,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "GET /api/v1/preferences",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "defaultMode": "full-access",
+   "followUp": "steer",
+   "mcp": false,
+   "mcpRevision": 1796157751785,
+   "mcpSteer": false,
+   "quiet": true,
+   "shapeTelemetry": false,
+   "workPhrases": true
+  }
+ },
+ {
+  "rest": "GET /api/v1/shapes",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "shapes": []
+  }
+ },
+ {
+  "rest": "POST /api/v1/shapes",
+  "requestBody": {
+   "agentVersion": "dev",
+   "shapes": [
+    {
+     "where": "codex:notification:thing/odd",
+     "shape": {
+      "a": "string"
+     }
+    }
+   ]
+  },
+  "status": 403,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "this account has not turned shape reporting on\n"
+ },
+ {
+  "rest": "DELETE /api/v1/devices/not-a-device",
+  "requestBody": null,
+  "status": 404,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "404 page not found\n"
+ },
+ {
+  "rest": "POST /api/v1/ws-ticket",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "ticket": "8Cof6tt0XuuqczpYzmYwhGBPsBcCQC75vCiyrBh1FE4"
+  }
+ },
+ {
+  "rest": "GET /api/v1/agents/stable-prompt",
+  "requestBody": null,
+  "status": 200,
+  "contentType": "application/json",
+  "cacheControl": "no-store",
+  "body": {
+   "prompt": "You are a named agent in Outpost. This conversation is your permanent chat.\nUse the Outpost tools available to you to inspect or steer sessions within the user's grants.\nFor an assignment that needs another check, record the work and its completion condition in this chat. Call the Outpost agent_wake tool with your home machine ID, permanent session ID and next check time. Once the tool confirms the wake, finish this turn. For a standing assignment that runs once or every day, use agent_schedule to save its task and timing. Outpost arranges each daily occurrence. A temporary wake is independent of that schedule. If Outpost asks for a grant, give the user its approval link.\nWhen woken, read the latest assignment and any newer user instructions, then check the current state before acting. When the assignment is finished, report the outcome in this chat."
+  }
+ },
+ {
+  "rest": "GET /api/v1/agent/latest",
+  "requestBody": null,
+  "status": 404,
+  "contentType": "text/plain; charset=utf-8",
+  "cacheControl": null,
+  "body": "404 page not found\n"
+ }
+]
