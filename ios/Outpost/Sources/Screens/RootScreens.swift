@@ -75,54 +75,6 @@ struct RouteScreen: View {
     }
 }
 
-// MARK: - Activity
-
-struct ActivityScreen: View {
-    let app: AppModel
-    let navigation: AppNavigation
-    @Environment(\.layoutIsRegular) private var regular
-    @Environment(\.op) private var c
-
-    private var rows: [ActivityRow] { app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil } }
-
-    var body: some View {
-        PageScroll {
-            if regular {
-                OPPageHeader(title: "Activity") {
-                    Button {} label: { Label("New session", systemImage: "plus") }
-                        .opStyle(.primary).disabled((app.activity.machines?.online ?? 0) == 0)
-                }
-            }
-            if !app.activity.loaded {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical, OPSpace.block)
-            } else if rows.isEmpty {
-                OPListCard {
-                    OPListEmpty(icon: .activity, title: "No sessions yet",
-                                hint: (app.activity.machines?.online ?? 0) == 0 ? "Your machines are offline." : nil) { EmptyView() }
-                }
-            } else {
-                OPListCard {
-                    ForEach(rows) { row in
-                        Button {
-                            navigation.open(hostId: row.hostId, session: row.session.id, agent: false)
-                        } label: { SessionRowView(row: row) }
-                            .buttonStyle(OPRowButtonStyle())
-                    }
-                }
-            }
-        }
-        .toolbar {
-            if !regular {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {} label: { OPIcon.plus.view(size: 14) }
-                        .disabled((app.activity.machines?.online ?? 0) == 0)
-                        .accessibilityLabel("New session")
-                }
-            }
-        }
-    }
-}
-
 /// A first session row: the full Activity row comes in slice 5.
 struct SessionRowView: View {
     let row: ActivityRow

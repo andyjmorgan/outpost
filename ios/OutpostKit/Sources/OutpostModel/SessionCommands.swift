@@ -37,6 +37,10 @@ public struct SessionCommands: Sendable {
         return try await run("request.answer", args)
     }
 
+    public func archive(_ archived: Bool) async throws -> Int {
+        try await run("session.archive", ["archived": .bool(archived)])
+    }
+
     public func rename(_ title: String) async throws -> Int {
         try await run("session.rename", ["title": .string(title)])
     }
