@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Bot, Monitor, Plus, Square } from 'lucide-react'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
-import type { AgentSchedule } from '../agents/ScheduleFields'
+import type { AgentSchedule } from '../agents/schedule'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill } from '../components/StatusPill'
 import { cn } from '../lib'

@@ -15,11 +15,12 @@ import (
 
 // AgentSchedule is a named agent's standing assignment, as the store keeps it.
 type AgentSchedule struct {
-	Kind string `json:"kind"`
-	At   string `json:"at,omitempty"`
-	Time string `json:"time,omitempty"`
-	Zone string `json:"zone,omitempty"`
-	Task string `json:"task,omitempty"`
+	Kind  string `json:"kind"`
+	At    string `json:"at,omitempty"`
+	Hours int64  `json:"hours,omitempty"`
+	Time  string `json:"time,omitempty"`
+	Zone  string `json:"zone,omitempty"`
+	Task  string `json:"task,omitempty"`
 }
 
 // ScheduleState is a named agent's schedule and its temporary wake. Only the opaque token and
@@ -40,13 +41,40 @@ func nextOccurrence(a *AgentSchedule, after time.Time, previous *time.Time) (tim
 	switch a.Kind {
 	case "once":
 		at, err := time.Parse(time.RFC3339Nano, a.At)
-		if err != nil || !at.After(after) || a.Time != "" || a.Zone != "" {
+		if err != nil || !at.After(after) || a.Time != "" || a.Zone != "" || a.Hours != 0 {
 			return time.Time{}, errf("invalid", "choose a future RFC3339 time for this schedule")
 		}
 		return at.UTC(), nil
+	case "interval":
+		anchor, err := time.Parse(time.RFC3339Nano, a.At)
+		if err != nil || a.Time != "" || a.Zone != "" {
+			return time.Time{}, errf("invalid", "choose an RFC3339 first run for the interval")
+		}
+		// Hours and the next deadline must fit on the RFC3339 wire.
+		last := time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
+		if a.Hours < 1 || a.Hours > (last.Unix()-anchor.Unix())/3600 {
+			return time.Time{}, errf("invalid", "choose a positive whole number of hours within the supported date range")
+		}
+		if anchor.After(after) {
+			return anchor.UTC(), nil
+		}
+		if previous == nil {
+			return time.Time{}, errf("invalid", "choose a first run in the future")
+		}
+		// Keep the first run's phase, even after downtime or a change of clocks.
+		period := a.Hours * 3600
+		slot := after.Unix() - (after.Unix()-anchor.Unix())%period
+		next := time.Unix(slot, int64(anchor.Nanosecond())).UTC()
+		if !next.After(after) {
+			next = time.Unix(slot+period, int64(anchor.Nanosecond())).UTC()
+		}
+		if next.After(last) {
+			return time.Time{}, errf("invalid", "the next run exceeds the supported date range")
+		}
+		return next, nil
 	case "daily":
 		clock, err := time.Parse("15:04", a.Time)
-		if err != nil || clock.Format("15:04") != a.Time || a.At != "" {
+		if err != nil || clock.Format("15:04") != a.Time || a.At != "" || a.Hours != 0 {
 			return time.Time{}, errf("invalid", "choose a daily time in HH:MM format")
 		}
 		loc, err := time.LoadLocation(a.Zone)
@@ -68,7 +96,7 @@ func nextOccurrence(a *AgentSchedule, after time.Time, previous *time.Time) (tim
 		}
 		return time.Time{}, errf("invalid", "no next occurrence in this time zone")
 	default:
-		return time.Time{}, errf("invalid", "choose once or daily")
+		return time.Time{}, errf("invalid", "choose once, daily or interval")
 	}
 }
 
@@ -186,7 +214,11 @@ func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, c
 		if len(definition.Task) > 64<<10 {
 			return state, errf("invalid", "assignment exceeds 64 KiB")
 		}
-		at, err := nextOccurrence(definition, time.Now(), nil)
+		var previous *time.Time
+		if old != nil && definition.Kind == "interval" && old.Schedule.Kind == "interval" && old.Schedule.At == definition.At {
+			previous = old.NextAt // Editing an existing interval may keep its original first run.
+		}
+		at, err := nextOccurrence(definition, time.Now(), previous)
 		if err != nil {
 			return state, err
 		}
@@ -232,7 +264,7 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 		_, err = s.store.Commit(ctx, Write{schedule: &change})
 		return err
 	}
-	if r.Schedule.Kind == "daily" {
+	if r.Schedule.Kind == "daily" || r.Schedule.Kind == "interval" {
 		if s.ChangeWake == nil {
 			return errf("unavailable", "this machine has no wake scheduler")
 		}
@@ -290,14 +322,14 @@ func scheduleFromWire(in *wire.AgentScheduleSpec) *AgentSchedule {
 	if in == nil {
 		return nil
 	}
-	return &AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, "")}
+	return &AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Hours: wire.Val(in.Hours, 0), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, "")}
 }
 
 // scheduleWire is a schedule's state as the contract sends it.
 func scheduleWire(st ScheduleState) wire.AgentScheduleState {
 	out := wire.AgentScheduleState{NextAt: wire.TimePtr(st.NextAt), Revision: st.Revision, WakeAt: wire.TimePtr(st.WakeAt)}
 	if a := st.Schedule; a != nil {
-		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task)}
+		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Hours: wire.Opt(a.Hours), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task)}
 	}
 	return out
 }
