@@ -393,6 +393,16 @@ public actor ConnectionManager {
         return try await connect(hostId)
     }
 
+    /// A machine removed from the account: close without recovering and drop its toast.
+    public func forget(_ hostId: String) async {
+        recoveries.removeValue(forKey: hostId)?.timer?.cancel()
+        gaveUp.removeValue(forKey: hostId)?.cancel()
+        pendingFirstToast.remove(hostId)
+        if let conn = live.removeValue(forKey: hostId) { await conn.close() }
+        try? await pins.unpin(hostId)
+        toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
+    }
+
     /// Cancels polls and timers when the app goes to the background. Sockets are left to the system.
     public func suspend() {
         for (hostId, var state) in recoveries {

@@ -45,6 +45,10 @@ public final class ActivityStore {
     public private(set) var rows: [ActivityRow] = []
     public private(set) var machines: MachineCounts?
     public private(set) var hosts: [ActivityHost] = []
+    /// Names given on this device, which win over the machine's hostname.
+    public var renamed: [String: String] = [:] {
+        didSet { if renamed != oldValue { publish() } }
+    }
 
     @ObservationIgnored private let backend: ActivityBackend
     @ObservationIgnored private var byHost: [String: [ActivityRow]] = [:]
@@ -174,8 +178,19 @@ public final class ActivityStore {
     }
 
     private func publish() {
-        rows = byHost.values.flatMap { $0 }.sorted(by: Self.order)
-        hosts = hostInfo.values.sorted { $0.hostId < $1.hostId }
+        let renamed = renamed
+        rows = byHost.values.flatMap { $0 }.map { row in
+            var row = row
+            if let name = renamed[row.hostId] { row.machine = name }
+            return row
+        }
+        .sorted(by: Self.order)
+        hosts = hostInfo.values.map { host in
+            var host = host
+            if let name = renamed[host.hostId] { host.machine = name }
+            return host
+        }
+        .sorted { $0.hostId < $1.hostId }
     }
 
     static func order(_ a: ActivityRow, _ b: ActivityRow) -> Bool {
