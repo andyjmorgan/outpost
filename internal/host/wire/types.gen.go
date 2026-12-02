@@ -1434,10 +1434,12 @@ type AgentsSetScheduleParams struct {
 }
 
 type AgentScheduleSpec struct {
-	// once | daily
+	// once | daily | interval
 	Kind string `json:"kind"`
-	// once: RFC 3339.
+	// First run for once and interval, in RFC 3339.
 	At *string `json:"at,omitempty"`
+	// Elapsed hours between interval runs.
+	Hours *int64 `json:"hours,omitempty"`
 	// daily: HH:MM local.
 	Time *string `json:"time,omitempty"`
 	// daily: an IANA zone.

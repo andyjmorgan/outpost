@@ -43,6 +43,36 @@ func TestDailyScheduleFollowsLocalDates(t *testing.T) {
 	}
 }
 
+func TestIntervalKeepsItsFirstRunAcrossDowntimeAndClockChanges(t *testing.T) {
+	anchor := time.Date(2026, 10, 25, 0, 30, 0, 123456789, time.UTC)
+	schedule := &AgentSchedule{Kind: "interval", At: anchor.Format(time.RFC3339Nano), Hours: 5}
+	for _, tc := range []struct {
+		after    time.Time
+		previous *time.Time
+		want     time.Time
+	}{
+		{anchor.Add(-time.Hour), nil, anchor},
+		{anchor, &anchor, anchor.Add(5 * time.Hour)},
+		{anchor.Add(50*time.Hour - time.Nanosecond), &anchor, anchor.Add(50 * time.Hour)},
+		{anchor.Add(50 * time.Hour), &anchor, anchor.Add(55 * time.Hour)},
+		{anchor.Add(51*time.Hour + 17*time.Minute), &anchor, anchor.Add(55 * time.Hour)},
+	} {
+		got, err := nextOccurrence(schedule, tc.after, tc.previous)
+		if err != nil || !got.Equal(tc.want) {
+			t.Errorf("after %v: got %v, %v; want %v", tc.after, got, err, tc.want)
+		}
+	}
+	if _, err := nextOccurrence(schedule, anchor, nil); err == nil {
+		t.Error("accepted a past first run for a new schedule")
+	}
+	for _, hours := range []int64{0, -1, 1 << 62} {
+		schedule.Hours = hours
+		if _, err := nextOccurrence(schedule, anchor.Add(-time.Hour), nil); err == nil {
+			t.Errorf("accepted %d hours", hours)
+		}
+	}
+}
+
 func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 	r := newRig(t, true)
 	const id = "daily-report"

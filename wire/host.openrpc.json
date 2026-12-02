@@ -2701,8 +2701,9 @@
         "type": "object",
         "x-go-ordered": true,
         "properties": {
-          "kind": { "type": "string", "description": "once | daily" },
-          "at": { "type": "string", "format": "date-time", "description": "once: RFC 3339." },
+          "kind": { "type": "string", "description": "once | daily | interval" },
+          "at": { "type": "string", "format": "date-time", "description": "First run for once and interval, in RFC 3339." },
+          "hours": { "type": "integer", "minimum": 1, "description": "Elapsed hours between interval runs." },
           "time": { "type": "string", "description": "daily: HH:MM local." },
           "zone": { "type": "string", "description": "daily: an IANA zone." },
           "task": { "type": "string", "description": "Optional assignment text." }

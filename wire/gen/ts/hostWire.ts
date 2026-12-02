@@ -1895,11 +1895,15 @@ export interface AgentsSetScheduleParams {
 
 export interface AgentScheduleSpec {
     /**
-     * once: RFC 3339.
+     * First run for once and interval, in RFC 3339.
      */
     at?: string;
     /**
-     * once | daily
+     * Elapsed hours between interval runs.
+     */
+    hours?: number;
+    /**
+     * once | daily | interval
      */
     kind: string;
     /**
