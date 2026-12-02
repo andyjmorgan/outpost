@@ -212,6 +212,7 @@ struct ComposerBar: View {
 private struct StatusLine: View {
     let model: SessionScreenModel
     @Environment(\.op) private var c
+    @State private var lastUsage: (used: Int, window: Int)?
 
     var body: some View {
         let s = model.session
@@ -225,14 +226,21 @@ private struct StatusLine: View {
              + Text(mode.label).foregroundStyle(mode == .fullAccess ? c.danger.opacity(0.8) : c.faintForeground))
                 .lineLimit(1)
             Spacer(minLength: 0)
-            if let usage = s?.contextUsage, usage.window > 0 {
-                ContextMeter(used: usage.used, window: usage.window)
+            if let usage = lastUsage {
+                Button { model.detailsAsked = true } label: {
+                    ContextMeter(used: usage.used, window: usage.window).contentShape(Rectangle().inset(by: -12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows details")
             }
         }
         .opFont(.caption2)
         .foregroundStyle(c.faintForeground)
         .frame(height: 16)
         .accessibilityElement(children: .combine)
+        .onChange(of: s?.contextUsage, initial: true) { _, usage in
+            if let usage, usage.window > 0 { lastUsage = (usage.used, usage.window) }
+        }
     }
 }
 

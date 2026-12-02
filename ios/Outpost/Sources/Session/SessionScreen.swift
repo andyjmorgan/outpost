@@ -37,6 +37,7 @@ private struct SessionContent: View {
     @State private var open: Set<String> = []
     @State private var pinnedToBottom = true
     @State private var sent = 0
+    @State private var available: CGFloat = 800
     @State private var showsJump = false
     @State private var renaming = false
     @State private var newTitle = ""
@@ -125,7 +126,11 @@ private struct SessionContent: View {
                 conversation
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }
         .animation(.easeInOut(duration: 0.2), value: model.session?.preparation == nil)
+        .onChange(of: model.detailsAsked) { _, asked in
+            if asked { pane = .details; model.detailsAsked = false }
+        }
         .onChange(of: model.session?.status) { _, status in
             if status == "failed" { UINotificationFeedbackGenerator().notificationOccurred(.error) }
         }
@@ -139,7 +144,7 @@ private struct SessionContent: View {
                     ScrollView { RequestCard(request: pinned, model: model, pinned: true,
                                              pendingCount: model.view.state.pendingRequests.count) }
                         .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: 320)
+                        .frame(maxHeight: max(140, available * 0.42))
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, regular ? 32 : 16)
                         .padding(.bottom, 8)
