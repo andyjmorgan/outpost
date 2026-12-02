@@ -7,6 +7,7 @@ package hostenv
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"os/user"
@@ -125,7 +126,9 @@ func runShell(shell string, args ...string) (string, bool) {
 	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay: the shell itself succeeded, but something it started in the background still
+	// holds stdout. What the shell printed is complete.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return "", false
 	}
 	return out.String(), true

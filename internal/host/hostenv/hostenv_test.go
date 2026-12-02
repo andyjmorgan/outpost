@@ -48,3 +48,19 @@ func TestLoginShellEnvFallsBackWhenInteractiveGivesNothing(t *testing.T) {
 		t.Fatalf("PATH = %q, want the login shell's", path)
 	}
 }
+
+// A profile that leaves a background job holding stdout still gives its environment.
+func TestLoginShellEnvSurvivesBackgroundChild(t *testing.T) {
+	if _, err := os.Stat("/bin/bash"); err != nil {
+		t.Skip("no bash")
+	}
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte("export PATH=\"$PATH:/from-profile\"\nsleep 4 &\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/bash")
+	if path := Get(loginShellEnv(), "PATH"); !strings.Contains(path, "/from-profile") {
+		t.Fatalf("PATH = %q, want the profile's", path)
+	}
+}
