@@ -43,7 +43,7 @@ function Wakes({ state, removed, onRemove }: { state: ScheduleState; removed: st
           <time dateTime={w.at} className="block text-xs text-muted-foreground">{localTime(w.at)}</time>
           {w.message && <p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px]">{w.message}</p>}
         </div>
-        {w.id && onRemove && <Button variant="ghost" size="iconSm" aria-label={`Cancel wake at ${localTime(w.at)}`} title="Cancel wake" onClick={() => onRemove(w.id)}><X /></Button>}
+        {w.id && onRemove && <Button variant="ghost" size="iconSm" aria-label={`Remove wake at ${localTime(w.at)}`} title="Remove wake" onClick={() => onRemove(w.id)}><X /></Button>}
       </li>)}
     </ul>
   </div>
