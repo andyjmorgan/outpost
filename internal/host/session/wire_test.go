@@ -1,31 +1,14 @@
 package session
 
 import (
-	"bytes"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/host/wire/sametest"
 )
-
-// sameJSON fails unless the wire type writes exactly what the record type did, which is what
-// the host sent before it served the generated types.
-func sameJSON(t *testing.T, what string, record, wireType any) {
-	t.Helper()
-	want, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := json.Marshal(wireType)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(want, got) {
-		t.Errorf("%s:\nrecord %s\nwire   %s", what, want, got)
-	}
-}
 
 // Every field set, with times in and out of UTC and with and without fractions.
 func fullSession() *Session {
@@ -51,15 +34,15 @@ func fullSession() *Session {
 
 func TestSessionsWriteWhatTheyDid(t *testing.T) {
 	full := fullSession()
-	sameJSON(t, "every field", full, full.Wire())
+	sametest.JSON(t, "every field", full, full.Wire())
 	bare := &Session{ID: "ses_2", Harness: "codex", Cwd: "/w", Mode: ModeAsk, Status: StatusIdle}
-	sameJSON(t, "no optional field", bare, bare.Wire())
+	sametest.JSON(t, "no optional field", bare, bare.Wire())
 	bare.BackgroundTasks = []BackgroundTask{}
-	sameJSON(t, "no background tasks", bare, bare.Wire())
+	sametest.JSON(t, "no background tasks", bare, bare.Wire())
 	bare.ForkedFrom = &ForkedFrom{SessionID: "s", TurnID: "t", NativeID: "n"}
 	bare.Preparation = &Preparation{}
 	bare.LastError = &Failure{}
-	sameJSON(t, "empty parts", bare, bare.Wire())
+	sametest.JSON(t, "empty parts", bare, bare.Wire())
 }
 
 func TestEntitiesWriteWhatTheyDid(t *testing.T) {
@@ -94,21 +77,21 @@ func TestEntitiesWriteWhatTheyDid(t *testing.T) {
 		{Seq: 9, Session: sess, Turns: turns, Items: items, Requests: requests, HasMore: true},
 		{Seq: 1, Session: &Session{ID: "s"}, Turns: []*Turn{}, Items: []*Item{}, Requests: []*Request{}},
 	} {
-		sameJSON(t, "snapshot", snap, snap.wire())
+		sametest.JSON(t, "snapshot", snap, snap.wire())
 	}
 	for _, page := range []*Page{
 		{Items: items, Turns: turns, Requests: requests, HasMore: true},
 		{Items: []*Item{}, Turns: []*Turn{}, Requests: []*Request{}},
 	} {
-		sameJSON(t, "page", page, page.wire())
+		sametest.JSON(t, "page", page, page.wire())
 	}
-	sameJSON(t, "resolution", resolution, resolution.wire())
+	sametest.JSON(t, "resolution", resolution, resolution.wire())
 
 	events := []Event{
 		{Seq: 3, At: at, CommandID: ptr("cmd"), Type: EventItemUpdated, SessionID: "s", Entity: json.RawMessage(`{"id":"itm_1","body":{"b":2,"a":1}}`)},
 		{Seq: 4, At: at, Type: EventSessionRemoved, SessionID: "s", Entity: json.RawMessage(`{"id":"s"}`)},
 	}
-	sameJSON(t, "events", events, wire.Each(events, Event.wire))
+	sametest.JSON(t, "events", events, wire.Each(events, Event.wire))
 }
 
 func TestReadsWriteWhatTheyDid(t *testing.T) {
@@ -121,7 +104,7 @@ func TestReadsWriteWhatTheyDid(t *testing.T) {
 		{Session: &Session{ID: "s"}, Waiting: &RecentRequest{ID: "r", Paths: []string{}, Options: []Option{}, Questions: []Question{}, CreatedAt: at}, Entries: []RecentEntry{}},
 		{Session: &Session{ID: "s"}, Entries: []RecentEntry{}},
 	} {
-		sameJSON(t, "recent", r, r.wire())
+		sametest.JSON(t, "recent", r, r.wire())
 	}
 	for _, d := range []*Details{
 		{FetchedAt: at, Context: &ContextDetail{Used: 1, Window: 2, AutoCompactAt: 3, Parts: []ContextPart{{Name: "n", Tokens: 4, Kind: "used"}},
@@ -131,11 +114,38 @@ func TestReadsWriteWhatTheyDid(t *testing.T) {
 		{FetchedAt: at, Context: &ContextDetail{Parts: []ContextPart{}, MemoryFiles: []ContextFile{}}, MCPServers: []MCPServer{}},
 		{FetchedAt: at},
 	} {
-		sameJSON(t, "details", d, d.wire())
+		sametest.JSON(t, "details", d, d.wire())
 	}
 	folders := []FolderUse{{Path: "/a", LastUsed: at}, {Path: "/b", LastUsed: at.UTC()}}
-	sameJSON(t, "folders", folders, wire.Each(folders, FolderUse.wire))
+	sametest.JSON(t, "folders", folders, wire.Each(folders, FolderUse.wire))
 	for _, d := range []*worktreeDraft{{SessionID: "s", Text: "t", Images: []string{"a"}, MessageID: "m"}, {SessionID: "s"}, {Images: []string{}}} {
-		sameJSON(t, "worktree draft", d, d.wire())
+		sametest.JSON(t, "worktree draft", d, d.wire())
+	}
+}
+
+func TestSchedulesWriteWhatTheyDid(t *testing.T) {
+	at := time.Date(2026, 12, 2, 9, 30, 0, 0, time.FixedZone("", 3600))
+	for _, st := range []wire.ScheduleState{
+		{Schedule: &wire.AgentSchedule{Kind: "daily", Time: "09:30", Zone: "Europe/Dublin", Task: "t"}, NextAt: &at, Revision: "r", WakeAt: &at},
+		{Schedule: &wire.AgentSchedule{Kind: "once", At: "2026-12-02T09:30:00+01:00"}, Revision: "r"},
+		{},
+	} {
+		sametest.JSON(t, "schedule", st, scheduleWire(st))
+	}
+	sametest.JSON(t, "wake", map[string]any{"at": &at}, wire.AgentsSetWakeResult{At: wire.TimePtr(&at)})
+	sametest.JSON(t, "no wake", map[string]any{"at": (*time.Time)(nil)}, wire.AgentsSetWakeResult{})
+	for _, in := range []string{"2026-12-02T09:30:00.000+01:00", "2026-12-02T09:30:00Z", "nope", ""} {
+		var want struct {
+			At *time.Time `json:"at"`
+		}
+		raw, _ := json.Marshal(map[string]string{"at": in})
+		wantErr := json.Unmarshal(raw, &want)
+		got, err := paramTime("agents.setWake", &in)
+		if (err == nil) != (wantErr == nil) || err != nil && err.Error() != "invalid params for agents.setWake: "+wantErr.Error()+" (422)" {
+			t.Fatalf("%q: %v, encoding/json says %v", in, err, wantErr)
+		}
+		if err == nil && !got.Equal(*want.At) {
+			t.Fatalf("%q read as %v", in, got)
+		}
 	}
 }

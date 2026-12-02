@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -119,12 +120,12 @@ func (s *Service) queueScheduled(ctx context.Context, id, text string, w Write) 
 }
 
 func (s *Service) registerWake(r *rpc.Router) {
-	r.Handle(wire.MethodAgentsSetWake, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string     `json:"sessionId"`
-		At        *time.Time `json:"at"`
-		Cancel    bool       `json:"cancel"`
-	}) (any, error) {
-		if (p.At == nil) != p.Cancel {
+	r.Handle(wire.MethodAgentsSetWake, rpc.Typed(func(c *rpc.Call, p *wire.AgentsSetWakeParams) (any, error) {
+		at, err := paramTime(c.Method, p.At)
+		if err != nil {
+			return nil, err
+		}
+		if (at == nil) != wire.Val(p.Cancel, false) {
 			return nil, wire.Errorf(wire.CodeBadParams, "pass a wake time or cancel")
 		}
 		caller := ""
@@ -134,7 +135,23 @@ func (s *Service) registerWake(r *rpc.Router) {
 				return nil, wire.Errorf(403, "a wake needs the Outpost MCP key")
 			}
 		}
-		err := s.SetWake(c.Ctx, p.SessionID, p.At, caller)
-		return map[string]any{"at": p.At}, WireError(err)
+		if err := s.SetWake(c.Ctx, p.SessionID, at, caller); err != nil {
+			return nil, WireError(err)
+		}
+		return wire.AgentsSetWakeResult{At: wire.TimePtr(at)}, nil
 	}), false)
+}
+
+// paramTime reads a date-time param as encoding/json reads a time.Time, refusing what it refuses
+// with the message rpc.Typed gives.
+func paramTime(method string, s *string) (*time.Time, error) {
+	if s == nil {
+		return nil, nil
+	}
+	quoted, _ := json.Marshal(*s)
+	var t time.Time
+	if err := t.UnmarshalJSON(quoted); err != nil {
+		return nil, wire.Errorf(wire.CodeBadParams, "invalid params for %s: %v", method, err)
+	}
+	return &t, nil
 }

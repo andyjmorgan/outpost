@@ -69,6 +69,21 @@ type MCPState struct {
 	Configured bool `json:"configured"`
 }
 
+// wire is a trusted key as grants.list lists it. LastUsed is always written: omitempty never
+// left out a time.Time.
+func (r *Record) wire() wire.ClientKey {
+	out := wire.ClientKey{ClientID: r.ClientID, PublicKey: r.PublicKey, Name: wire.Opt(r.Name), Scopes: r.Scopes,
+		AddedAt: wire.Time(r.AddedAt), LastUsed: wire.Ptr(wire.Time(r.LastUsed))}
+	if g := r.Grant; g != nil {
+		out.Grant = &wire.ClientGrant{ID: g.ID, LastUsed: wire.Time(g.LastUsed), By: g.By}
+	}
+	return out
+}
+
+func (st MCPState) wire() wire.MCPState {
+	return wire.MCPState{Enabled: st.Enabled, Steer: st.Steer, ClientID: wire.Opt(st.ClientID), Revision: st.Revision, Configured: st.Configured}
+}
+
 func (t *Table) mcpState() MCPState {
 	out := MCPState{Configured: t.MCPURL != "", Revision: t.Store.mcpRevision()}
 	for _, r := range t.Store.List() {
@@ -90,19 +105,20 @@ func (p *Peer) grants(msg *wire.Message) {
 	t := p.t
 	switch msg.Method {
 	case wire.MethodGrantsList:
-		out := []Record{}
+		out := []wire.ClientKey{}
 		for _, r := range t.Store.List() {
 			if r.Grant != nil && r.Active(time.Now()) {
-				out = append(out, r)
+				out = append(out, r.wire())
 			}
 		}
-		p.ep.Answer(msg, map[string]any{"grants": out, "mcp": t.mcpState()}, nil)
+		p.ep.Answer(msg, wire.GrantsListResult{Grants: out, MCP: t.mcpState().wire()}, nil)
 	case wire.MethodMcpSet:
-		var in MCPSetting
-		if json.Unmarshal(msg.Params, &in) != nil {
+		var setting wire.MCPSetting
+		if json.Unmarshal(msg.Params, &setting) != nil {
 			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "invalid MCP setting"))
 			return
 		}
+		in := MCPSetting{Enabled: setting.Enabled, Steer: setting.Steer, Revision: wire.Val(setting.Revision, 0)}
 		// Fetching the key takes a network call: not on this channel's receive loop. The order
 		// is taken here, so of two changes the later one asked always wins.
 		seq := t.mcpSeq.Add(1)
@@ -115,7 +131,7 @@ func (p *Peer) grants(msg *wire.Message) {
 				p.ep.Answer(msg, nil, wire.Errorf(code, "%s", err.Error()))
 				return
 			}
-			p.ep.Answer(msg, t.mcpState(), nil)
+			p.ep.Answer(msg, t.mcpState().wire(), nil)
 		}()
 	}
 }

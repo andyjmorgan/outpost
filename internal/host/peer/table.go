@@ -46,7 +46,7 @@ type Table struct {
 	// Verifier checks identity tokens. Without one, or without an Owner, no new key is trusted.
 	Verifier Verifier
 	// Info is the host description host.info returns.
-	Info func() any
+	Info func() wire.HostHelloParams
 	Logf func(format string, args ...any)
 
 	// mcp.set: the order changes were asked in, and the last one applied.
@@ -470,14 +470,12 @@ func (p *Peer) local(msg *wire.Message) bool {
 		return true
 	case wire.MethodAuthToken:
 		if p.rec.Load() != nil {
-			p.ep.Answer(msg, map[string]any{"clientId": p.clientID, "scopes": p.rec.Load().Scopes}, nil)
+			p.ep.Answer(msg, wire.AuthTokenResult{ClientID: p.clientID, Scopes: p.rec.Load().Scopes}, nil)
 			return true
 		}
-		var params struct {
-			IDToken string `json:"idToken"`
-		}
+		var params wire.AuthTokenParams
 		_ = json.Unmarshal(msg.Params, &params)
-		rec, err := p.trust(params.IDToken)
+		rec, err := p.trust(wire.Val(params.IDToken, ""))
 		if err != nil {
 			p.t.logf("client %s was not trusted: %v", p.clientID, err)
 			p.ep.Answer(msg, nil, wire.Errorf(CodeForbidden, "%s", err.Error()))
@@ -486,19 +484,19 @@ func (p *Peer) local(msg *wire.Message) bool {
 		}
 		p.rec.Store(rec)
 		p.t.logf("trusted client %s (%s)", p.clientID, rec.Name)
-		p.ep.Answer(msg, map[string]any{"clientId": rec.ClientID, "scopes": rec.Scopes}, nil)
+		p.ep.Answer(msg, wire.AuthTokenResult{ClientID: rec.ClientID, Scopes: rec.Scopes}, nil)
 		return true
 	case wire.MethodHostInfo:
 		rec := p.rec.Load()
 		if rec == nil {
 			return false
 		}
-		res := map[string]any{"hostId": p.t.HostID, "clientId": rec.ClientID, "scopes": rec.Scopes}
+		res := wire.HostInfoResult{HostID: p.t.HostID, ClientID: rec.ClientID, Scopes: rec.Scopes}
 		// The host description names the machine, its user and home directory, and the tools
 		// installed on it: that is reading the machine, so it needs view. A key without view
 		// learns only who it is talking to and what it may do.
 		if rec.Has(ScopeView) && p.t.Info != nil {
-			res["host"] = p.t.Info()
+			res.Host = wire.Ptr(p.t.Info())
 		}
 		p.ep.Answer(msg, res, nil)
 		return true

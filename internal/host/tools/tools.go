@@ -79,13 +79,19 @@ type Result struct {
 
 func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodToolsCheck, func(c *rpc.Call) (any, error) {
-		return map[string]any{"tools": s.Check(c.Ctx)}, nil
+		return wire.ToolsCheckResult{Tools: wire.Each(s.Check(c.Ctx), Status.wire)}, nil
 	}, false)
-	r.Handle(wire.MethodToolsUpdate, rpc.Typed(func(c *rpc.Call, p *struct {
-		Tool string `json:"tool"`
-	}) (any, error) {
-		return s.Update(c.Ctx, p.Tool)
+	r.Handle(wire.MethodToolsUpdate, rpc.Typed(func(c *rpc.Call, p *wire.ToolsUpdateParams) (any, error) {
+		res, err := s.Update(c.Ctx, p.Tool)
+		if err != nil {
+			return nil, err
+		}
+		return wire.ToolsUpdateResult{Tool: res.Tool, Before: res.Before, After: res.After, Changed: res.Changed, Output: res.Output}, nil
 	}), false)
+}
+
+func (st Status) wire() wire.ToolStatus {
+	return wire.ToolStatus{Tool: st.Tool, Current: st.Current, Latest: wire.Opt(st.Latest), Available: st.Available}
 }
 
 // Update runs the tool's own updater. A session already running keeps the version it started

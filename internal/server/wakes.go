@@ -48,7 +48,7 @@ func (s *Server) changeWake(h *hostConn, msg *wire.Message) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not save the wake")))
 		return
 	}
-	res, _ := wire.NewResult(msg.ID, struct{}{})
+	res, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
 	h.reply(res)
 }
 
