@@ -272,13 +272,14 @@ enum PermissionMode: CaseIterable {
         }
     }
 
+    /// Short enough for one line in the panel's narrow column (owner's wording, not the spec's).
     var hint: String {
         switch self {
-        case .fullAccess: "Never asks. Every tool call runs without approval."
-        case .auto: "Decides for itself what is safe to run, and asks about the rest."
-        case .acceptEdits: "File edits go through on their own. Other tools still ask."
-        case .ask: "Asks before the first use of each tool that can change things."
-        case .plan: "Reads and plans. Changes nothing until you say so."
+        case .fullAccess: "Tools run without approval"
+        case .auto: "Asks only when unsure"
+        case .acceptEdits: "Edits run, other tools ask"
+        case .ask: "Asks before changing things"
+        case .plan: "Plans only, changes nothing"
         }
     }
 
@@ -308,6 +309,7 @@ struct ComposerPanel: View {
     @Environment(\.op) private var c
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
         HStack(alignment: .center, spacing: 16) {
             Button(action: addImage) {
                 VStack(spacing: 6) {
@@ -325,6 +327,12 @@ struct ComposerPanel: View {
             .frame(maxWidth: model.session?.agent == nil ? 104 : .infinity)
             if model.session?.agent == nil, let s = model.session {
                 SettingsRows(model: model, session: s)
+            }
+        }
+            if model.session?.agent == nil, let s = model.session {
+                Text(PermissionMode.of(s).hint).opFont(.caption).foregroundStyle(c.faintForeground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 20)
@@ -382,9 +390,6 @@ private struct SettingsRows: View {
                     }
                 }
             }
-            Text(mode.hint).opFont(.caption).foregroundStyle(c.faintForeground)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 28)
         }
     }
 

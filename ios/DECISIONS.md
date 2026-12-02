@@ -69,3 +69,4 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **Composer Stop shows only while the session is starting or running (owner's call).** The spec also shows it while waiting; a waiting session's request card has Stop instead.
 - **The session ⋯ menu leaves out Details, Files and Changes until those screens exist.** "Show every step" is kept on this device for now; the spec makes it the account `quiet` preference, which lands with Preferences.
 - **The composer has one + that opens a fly-up panel instead of Attach and a settings cog (owner's call).** The panel holds a Photos tile, then Model, Reasoning and Permissions rows with pickers that apply at once; it replaces the settings sheet.
+- **Permission hints are one short line each (owner's wording),** not the spec's sentences: "Tools run without approval", "Asks only when unsure", "Edits run, other tools ask", "Asks before changing things", "Plans only, changes nothing".
