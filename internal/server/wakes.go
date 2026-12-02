@@ -31,7 +31,7 @@ func (s *Server) changeWake(h *hostConn, msg *wire.Message) {
 	if !msg.IsRequest() {
 		return
 	}
-	if json.Unmarshal(msg.Params, &w) != nil || !wakeID.MatchString(w.ID) || (msg.Method == "host.wake.set" && w.At.IsZero()) {
+	if json.Unmarshal(msg.Params, &w) != nil || !wakeID.MatchString(w.ID) || (msg.Method == wire.MethodHostWakeSet && w.At.IsZero()) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid wake")))
 		return
 	}
@@ -39,7 +39,7 @@ func (s *Server) changeWake(h *hostConn, msg *wire.Message) {
 	defer cancel()
 	store := s.Devices
 	var err error
-	if msg.Method == "host.wake.set" {
+	if msg.Method == wire.MethodHostWakeSet {
 		err = store.putWake(ctx, h.owner, h.id, w)
 	} else {
 		err = store.clearWake(ctx, h.owner, h.id, w.ID)
@@ -67,7 +67,7 @@ func (s *Server) deliverWakes(h *hostConn) {
 		return
 	}
 	if len(ids) > 0 {
-		msg, _ := wire.NewNotification("host.wake.due", map[string]any{"ids": ids})
+		msg, _ := wire.NewNotification(wire.MethodHostWakeDue, wire.HostWakeDueParams{IDS: ids})
 		h.reply(msg)
 	}
 }

@@ -31,6 +31,20 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # The generator runs a pinned quicktype through npx.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Wire code matches wire/host.openrpc.json
+        run: |
+          go generate ./internal/host/wire
+          if ! git diff --exit-code -- internal/host/wire wire/gen; then
+            echo "The generated wire code is stale: run go generate ./internal/host/wire and commit."; exit 1
+          fi
+          untracked=$(git ls-files --others --exclude-standard -- internal/host/wire wire/gen)
+          if [ -n "$untracked" ]; then
+            echo "Generated wire files are not committed:"; echo "$untracked"; exit 1
+          fi
       - name: gofmt
         run: |
           unformatted=$(gofmt -l cmd internal)

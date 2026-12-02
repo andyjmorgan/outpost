@@ -99,4 +99,10 @@ go test ./...
 node web/tests/e2e.mjs chromium
 ```
 
+After you change the [host RPC contract](wire/host.openrpc.json), regenerate its Go and TypeScript code and commit the result. This needs Node, for a pinned quicktype. CI fails when the generated files are stale.
+
+```sh
+go generate ./internal/host/wire
+```
+
 The host agent and wire contract originated in `andyjmorgan/DonkeyWork-Sandbox` at commit `5db4ed95`. Outpost keeps its own host configuration in `~/.config/outpost-host`.

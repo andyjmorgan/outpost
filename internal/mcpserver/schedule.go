@@ -46,10 +46,10 @@ func (s *Server) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in
 		return nil, result, err
 	}
 	defer c.Close()
-	method := "agents.getSchedule"
+	method := wire.MethodAgentsGetSchedule
 	args := map[string]any{"sessionId": in.Session}
 	if in.Action != "get" {
-		method = "agents.setSchedule"
+		method = wire.MethodAgentsSetSchedule
 		args["schedule"] = in.Schedule
 		args["cancel"] = in.Action == "cancel"
 		args["revision"] = in.Revision

@@ -52,7 +52,7 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 		return nil, result, err
 	}
 	defer c.Close()
-	err = c.Call(ctx, "agents.setWake", map[string]any{"sessionId": in.Session, "at": at, "cancel": in.Cancel}, &result)
+	err = c.Call(ctx, wire.MethodAgentsSetWake, map[string]any{"sessionId": in.Session, "at": at, "cancel": in.Cancel}, &result)
 	if err != nil {
 		var rpcErr *wire.Error
 		if needsSteer(err) {
