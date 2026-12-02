@@ -15,6 +15,9 @@ final class NewSessionModel {
         let label: String
     }
 
+    /// Where the session works: a folder on the machine, or a GitHub repository the machine clones into its own folder.
+    enum Origin: String { case folder, github }
+
     enum Harness: String, CaseIterable, Identifiable {
         case claude, codex
         var id: String { rawValue }
@@ -68,6 +71,14 @@ final class NewSessionModel {
     var branch = "claude/session-" + String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(6))
     var source = ""
 
+    private(set) var githubFeature = false
+    private(set) var github: GitHubStatus?
+    var origin = Origin.folder
+    var githubRepo = "" { didSet { if githubRepo != oldValue { githubBranches = nil; githubBase = "" } } }
+    var githubBase = ""
+    private(set) var githubBranches: [String]?
+    private(set) var githubBranchError: String?
+
     private(set) var models: [CatalogModel]?
     private(set) var modelsFailed = false
     var model = ""
@@ -89,7 +100,15 @@ final class NewSessionModel {
     func load() async {
         async let prefs: Void = loadPreferences()
         async let hosts: Void = loadMachines()
-        _ = await (prefs, hosts)
+        async let github: Void = loadGitHub()
+        _ = await (prefs, hosts, github)
+    }
+
+    private func loadGitHub() async {
+        let relay = app.transport.relay
+        guard (try? await relay.features())?["github"] == true else { return }
+        githubFeature = true
+        github = try? await relay.githubStatus()
     }
 
     private func loadPreferences() async {
@@ -167,6 +186,7 @@ final class NewSessionModel {
         sources = []
         worktree = false
         source = ""
+        origin = .folder
         recents = []
         attachments = []
         usage = [:]
@@ -314,6 +334,54 @@ final class NewSessionModel {
         return tilde((repoRoot ?? folder) + "/.claude/worktrees/" + leaf)
     }
 
+    // MARK: GitHub
+
+    static let githubCapability = "session.github"
+
+    /// Behind the github flag, and only where the server has GitHub and the machine can clone.
+    var githubOffered: Bool {
+        githubFeature && github?.available == true && info?.capabilities.contains(Self.githubCapability) == true
+    }
+
+    var fromGitHub: Bool { githubOffered && origin == .github }
+
+    /// The folder the machine clones a repository into, under its home (gitops.GitHubReposDir).
+    var githubFolder: String {
+        guard !githubRepo.isEmpty, let home = info?.home, !home.isEmpty else { return "" }
+        return home.replacingOccurrences(of: "/+$", with: "", options: .regularExpression) + "/outpost/repos/" + githubRepo.lowercased()
+    }
+
+    var githubWorktreePath: String {
+        let leaf = branch.split(separator: "/").last.map(String.init) ?? branch
+        return tilde(githubFolder + "/.claude/worktrees/" + leaf)
+    }
+
+    func repos(matching query: String) async throws -> [GitHubRepo] {
+        try await app.transport.relay.githubRepos(query)
+    }
+
+    /// The chosen repository's branches, its default first; the default is chosen unless one of them already is.
+    func loadBranches() async {
+        let repo = githubRepo
+        guard !repo.isEmpty else { return }
+        githubBranchError = nil
+        do {
+            let list = try await app.transport.relay.githubBranches(repo)
+            guard repo == githubRepo else { return }
+            githubBranches = list
+            if !list.contains(githubBase) { githubBase = list.first ?? "" }
+        } catch {
+            guard repo == githubRepo else { return }
+            githubBranchError = MCPAccess.refusal(error)
+        }
+    }
+
+    func choose(repo: GitHubRepo) {
+        guard repo.fullName != githubRepo else { return }
+        githubRepo = repo.fullName
+        githubBase = repo.defaultBranch
+    }
+
     // MARK: Images
 
     var canAttach: Bool { connected && info?.home != nil && !busy }
@@ -355,9 +423,11 @@ final class NewSessionModel {
 
     var canCreate: Bool {
         if unanswered != nil { return !busy }
-        return connected && usable && folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && !busy
+        let place = fromGitHub
+            ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
+            : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))
+        return connected && usable && place && !busy
             && !attachments.contains { $0.path == nil && $0.error == nil } && !imageFailed
-            && (!worktree || (branchValid && !source.isEmpty))
     }
 
     var hasDraft: Bool {
@@ -406,13 +476,18 @@ final class NewSessionModel {
 
     private func makeStart() -> Start? {
         guard let hostId, let h = harness else { return nil }
-        let picked = folder.trimmingCharacters(in: .whitespaces)
+        let picked = fromGitHub ? "" : folder.trimmingCharacters(in: .whitespaces)
         var args: [String: JSONValue] = [
-            "sessionId": .string(sessionId), "harness": .string(h.rawValue), "cwd": .string(picked),
+            "sessionId": .string(sessionId), "harness": .string(h.rawValue), "cwd": .string(fromGitHub ? githubFolder : picked),
             "mode": .string(mode == "plan" ? "ask" : mode),
         ]
         if mode == "plan" { args["plan"] = .bool(true) }
-        if worktree { args["worktree"] = .object(["branch": .string(branch), "from": .string(source), "background": .bool(true)]) }
+        if fromGitHub {
+            args["worktree"] = .object(["branch": .string(branch), "from": .string(githubBase), "background": .bool(true),
+                                        "github": .string(githubRepo)])
+        } else if worktree {
+            args["worktree"] = .object(["branch": .string(branch), "from": .string(source), "background": .bool(true)])
+        }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { args["title"] = .string(title) }
         let chosenModel = model.trimmingCharacters(in: .whitespaces)
@@ -428,9 +503,11 @@ final class NewSessionModel {
     private static let lastFolderKey = "outpost.lastFolder"
 
     private func remember(_ start: Start) {
-        var folders = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey) ?? [:]
-        folders[start.hostId] = start.folder
-        UserDefaults.standard.set(folders, forKey: Self.lastFolderKey)
+        if !start.folder.isEmpty {
+            var folders = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey) ?? [:]
+            folders[start.hostId] = start.folder
+            UserDefaults.standard.set(folders, forKey: Self.lastFolderKey)
+        }
         guard (defaultModels[start.harness.rawValue] ?? "") != start.model else { return }
         defaultModels[start.harness.rawValue] = start.model
         let merged = JSONValue.object(defaultModels.mapValues(JSONValue.string))

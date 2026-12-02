@@ -57,6 +57,8 @@ extension OPIcon {
     static let gitBranch = OPIcon.symbol("arrow.triangle.branch")
     static let gitCommitHorizontal = OPIcon.asset("lucide.git-commit-horizontal")
     static let gitFork = OPIcon.asset("lucide.git-fork")
+    static let plug = OPIcon.asset("lucide.plug")
+    static let unplug = OPIcon.asset("lucide.unplug")
     static let gitMerge = OPIcon.symbol("arrow.triangle.merge")
     static let gitPullRequestArrow = OPIcon.symbol("arrow.triangle.pull")
     static let globe = OPIcon.symbol("globe")

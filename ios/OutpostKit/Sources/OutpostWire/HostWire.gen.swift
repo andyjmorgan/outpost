@@ -324,6 +324,7 @@ public enum AnswerBy: Codable, Hashable, Sendable {
 /// How far a worktree's preparation has got.
 public enum PreparationPhase: Codable, Hashable, Sendable {
     case preparing
+    case clone
     case fetch
     case `import`
     case checkout
@@ -336,6 +337,7 @@ public enum PreparationPhase: Codable, Hashable, Sendable {
     public init(rawValue: String) {
         switch rawValue {
         case "preparing": self = .preparing
+        case "clone": self = .clone
         case "fetch": self = .fetch
         case "import": self = .`import`
         case "checkout": self = .checkout
@@ -350,6 +352,7 @@ public enum PreparationPhase: Codable, Hashable, Sendable {
     public var rawValue: String {
         switch self {
         case .preparing: "preparing"
+        case .clone: "clone"
         case .fetch: "fetch"
         case .`import`: "import"
         case .checkout: "checkout"
@@ -4393,6 +4396,57 @@ public struct HostWakeClearParams: Codable, Hashable, Sendable {
     }
 }
 
+public struct GithubTokenParams: Codable, Hashable, Sendable {
+    /// owner/name of the repository the token is for.
+    public var repo: String
+
+    enum CodingKeys: String, CodingKey {
+        case repo
+    }
+
+    public init(repo: String) {
+        self.repo = repo
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.repo = try c.decode(String.self, forKey: .repo)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(repo, forKey: .repo)
+    }
+}
+
+public struct GithubTokenResult: Codable, Hashable, Sendable {
+    public var token: String
+    /// The GitHub account the token belongs to.
+    public var login: String
+
+    enum CodingKeys: String, CodingKey {
+        case token
+        case login
+    }
+
+    public init(token: String, login: String) {
+        self.token = token
+        self.login = login
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.token = try c.decode(String.self, forKey: .token)
+        self.login = try c.decode(String.self, forKey: .login)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(token, forKey: .token)
+        try c.encode(login, forKey: .login)
+    }
+}
+
 public struct HostWakeDueParams: Codable, Hashable, Sendable {
     /// A notification with more than 32, or one arriving while the last is still being processed, is ignored; undelivered timers come again.
     public var ids: [String]
@@ -5072,7 +5126,7 @@ public struct Command: Codable, Hashable, Sendable {
     public var sessionId: String?
     /// session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }. session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
@@ -5262,6 +5316,8 @@ public struct SessionPreparation: Codable, Hashable, Sendable {
     public var reportedAt: String
     public var error: String?
     public var fetchFailed: Bool?
+    /// owner/name when the worktree is made from a GitHub repository the machine clones into its own folder; from is then that repository's branch.
+    public var github: String?
 
     enum CodingKeys: String, CodingKey {
         case phase
@@ -5277,9 +5333,10 @@ public struct SessionPreparation: Codable, Hashable, Sendable {
         case reportedAt
         case error
         case fetchFailed
+        case github
     }
 
-    public init(phase: PreparationPhase, operation: String? = nil, done: Int? = nil, total: Int? = nil, commit: String? = nil, key: String, attempt: String, branch: String, from: String, startedAt: String, reportedAt: String, error: String? = nil, fetchFailed: Bool? = nil) {
+    public init(phase: PreparationPhase, operation: String? = nil, done: Int? = nil, total: Int? = nil, commit: String? = nil, key: String, attempt: String, branch: String, from: String, startedAt: String, reportedAt: String, error: String? = nil, fetchFailed: Bool? = nil, github: String? = nil) {
         self.phase = phase
         self.operation = operation
         self.done = done
@@ -5293,6 +5350,7 @@ public struct SessionPreparation: Codable, Hashable, Sendable {
         self.reportedAt = reportedAt
         self.error = error
         self.fetchFailed = fetchFailed
+        self.github = github
     }
 
     public init(from decoder: Decoder) throws {
@@ -5310,6 +5368,7 @@ public struct SessionPreparation: Codable, Hashable, Sendable {
         self.reportedAt = try c.decode(String.self, forKey: .reportedAt)
         self.error = try c.decodeIfPresent(String.self, forKey: .error)
         self.fetchFailed = try c.decodeIfPresent(Bool.self, forKey: .fetchFailed)
+        self.github = try c.decodeIfPresent(String.self, forKey: .github)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -5327,6 +5386,7 @@ public struct SessionPreparation: Codable, Hashable, Sendable {
         try c.encode(reportedAt, forKey: .reportedAt)
         try c.encodeIfPresent(error, forKey: .error)
         try c.encodeIfPresent(fetchFailed, forKey: .fetchFailed)
+        try c.encodeIfPresent(github, forKey: .github)
     }
 }
 
@@ -6981,62 +7041,120 @@ public struct AgentsSetWakeParams: Codable, Hashable, Sendable {
     public var sessionId: String
     /// null or absent with cancel.
     public var at: String?
+    /// With at: plain text delivered after the notification block, at most 4096 bytes. Absent or empty uses the fixed reminder.
+    public var message: String?
     /// Instead of at.
     public var cancel: Bool?
+    /// With cancel: the wake to remove. Absent removes every pending wake.
+    public var id: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionId
         case at
+        case message
         case cancel
+        case id
     }
 
-    public init(sessionId: String, at: String? = nil, cancel: Bool? = nil) {
+    public init(sessionId: String, at: String? = nil, message: String? = nil, cancel: Bool? = nil, id: String? = nil) {
         self.sessionId = sessionId
         self.at = at
+        self.message = message
         self.cancel = cancel
+        self.id = id
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.sessionId = try c.decode(String.self, forKey: .sessionId)
         self.at = try c.decodeIfPresent(String.self, forKey: .at)
+        self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.cancel = try c.decodeIfPresent(Bool.self, forKey: .cancel)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(sessionId, forKey: .sessionId)
         try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(message, forKey: .message)
         try c.encodeIfPresent(cancel, forKey: .cancel)
+        try c.encodeIfPresent(id, forKey: .id)
     }
 }
 
 public struct AgentsSetWakeResult: Codable, Hashable, Sendable {
+    /// The added wake's time; null after cancel.
     public var at: String?
+    /// The added wake's id.
+    public var id: String?
+    /// After cancel: how many wakes were removed.
+    public var cancelled: Int?
 
     enum CodingKeys: String, CodingKey {
         case at
+        case id
+        case cancelled
     }
 
-    public init(at: String? = nil) {
+    public init(at: String? = nil, id: String? = nil, cancelled: Int? = nil) {
         self.at = at
+        self.id = id
+        self.cancelled = cancelled
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.at = try c.decodeIfPresent(String.self, forKey: .at)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id)
+        self.cancelled = try c.decodeIfPresent(Int.self, forKey: .cancelled)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encodeIfPresent(cancelled, forKey: .cancelled)
+    }
+}
+
+public struct AgentWake: Codable, Hashable, Sendable {
+    public var id: String
+    public var at: String
+    /// Absent when the wake uses the fixed reminder.
+    public var message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case at
+        case message
+    }
+
+    public init(id: String, at: String, message: String? = nil) {
+        self.id = id
+        self.at = at
+        self.message = message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.message = try c.decodeIfPresent(String.self, forKey: .message)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(at, forKey: .at)
+        try c.encodeIfPresent(message, forKey: .message)
     }
 }
 
 public struct AgentScheduleSpec: Codable, Hashable, Sendable {
-    /// once | daily | interval
+    /// daily | interval
     public var kind: String
-    /// First run for once and interval, in RFC 3339.
+    /// interval: first run, in RFC 3339.
     public var at: String?
     /// Elapsed hours between interval runs.
     public var hours: Int?
@@ -7129,19 +7247,24 @@ public struct AgentScheduleState: Codable, Hashable, Sendable {
     public var schedule: AgentScheduleSpec?
     public var nextAt: String?
     public var revision: String
+    /// Pending wakes, soonest first. Hosts from before several wakes leave it out and send only wakeAt.
+    public var wakes: [AgentWake]
+    /// Sent only by hosts from before several wakes: their one pending wake.
     public var wakeAt: String?
 
     enum CodingKeys: String, CodingKey {
         case schedule
         case nextAt
         case revision
+        case wakes
         case wakeAt
     }
 
-    public init(schedule: AgentScheduleSpec? = nil, nextAt: String? = nil, revision: String, wakeAt: String? = nil) {
+    public init(schedule: AgentScheduleSpec? = nil, nextAt: String? = nil, revision: String, wakes: [AgentWake], wakeAt: String? = nil) {
         self.schedule = schedule
         self.nextAt = nextAt
         self.revision = revision
+        self.wakes = wakes
         self.wakeAt = wakeAt
     }
 
@@ -7150,6 +7273,7 @@ public struct AgentScheduleState: Codable, Hashable, Sendable {
         self.schedule = try c.decodeIfPresent(AgentScheduleSpec.self, forKey: .schedule)
         self.nextAt = try c.decodeIfPresent(String.self, forKey: .nextAt)
         self.revision = try c.decode(String.self, forKey: .revision)
+        self.wakes = try c.decodeLossyArray(AgentWake.self, forKey: .wakes) ?? []
         self.wakeAt = try c.decodeIfPresent(String.self, forKey: .wakeAt)
     }
 
@@ -7158,6 +7282,7 @@ public struct AgentScheduleState: Codable, Hashable, Sendable {
         try c.encodeIfPresent(schedule, forKey: .schedule)
         try c.encodeIfPresent(nextAt, forKey: .nextAt)
         try c.encode(revision, forKey: .revision)
+        try c.encode(wakes, forKey: .wakes)
         try c.encodeIfPresent(wakeAt, forKey: .wakeAt)
     }
 }

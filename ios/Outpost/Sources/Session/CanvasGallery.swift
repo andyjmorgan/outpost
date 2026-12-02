@@ -194,7 +194,7 @@ struct CanvasGallery: View {
 
     static func preparation(_ phase: String, from: String = "published origin/main", operation: String? = nil,
                             done: Int? = nil, total: Int? = nil, error: String? = nil, fetchFailed: Bool? = nil,
-                            quietFor: TimeInterval = 4) -> SessionPreparation {
+                            quietFor: TimeInterval = 4, github: String? = nil) -> SessionPreparation {
         let now = Date()
         var json: [String: JSONValue] = [
             "phase": .string(phase), "key": "k", "attempt": .string("a-\(phase)"), "branch": "claude/session-67d3d7",
@@ -207,10 +207,14 @@ struct CanvasGallery: View {
         if let total { json["total"] = .number(Double(total)) }
         if let error { json["error"] = .string(error) }
         if let fetchFailed { json["fetchFailed"] = .bool(fetchFailed) }
+        if let github { json["github"] = .string(github) }
         return try! JSONValue.object(json).decode(SessionPreparation.self)
     }
 
     static let preparations: [(String, SessionPreparation, Bool)] = [
+        ("clone from GitHub", preparation("clone", from: "main", github: "acme/outpost"), true),
+        ("clone from GitHub, with progress", preparation("clone", from: "main", operation: "Receiving objects", done: 812, total: 3336,
+                                                         github: "acme/outpost"), true),
         ("fetch", preparation("fetch", operation: "Receiving objects", done: 1234, total: 3336), true),
         ("checkout, local branch", preparation("checkout", from: "main", operation: "Updating files", done: 5, total: 10), true),
         ("no progress for 2 minutes", preparation("checkout", operation: "Updating files", done: 5, total: 10, quietFor: 130), true),

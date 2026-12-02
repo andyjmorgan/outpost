@@ -129,11 +129,11 @@ public enum HostMethods {
     public static let agentsReadDefinition = HostMethod<AgentIdParams, AgentProfile>("agents.readDefinition", scope: "admin")
     /// Remove a named agent: its definition file, permanent session, profile and pending timers.
     public static let agentsDelete = HostMethod<AgentIdParams, EmptyResult>("agents.delete", scope: "admin")
-    /// Schedule (at) or cancel one future turn for a named agent's session. The machine registers an opaque timer with the control plane (host.wake.set). Reachable by the Outpost MCP key.
+    /// Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
     public static let agentsSetWake = HostMethod<AgentsSetWakeParams, AgentsSetWakeResult>("agents.setWake", scope: "steer")
-    /// A named agent's scheduled assignment. Reachable by the Outpost MCP key.
+    /// A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.
     public static let agentsGetSchedule = HostMethod<SessionIdParams, AgentScheduleState>("agents.getSchedule", scope: "steer")
-    /// Set or cancel a named agent's scheduled assignment. revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
+    /// Set or cancel a named agent's recurring assignment (daily or interval; a one-off run is a wake). revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
     public static let agentsSetSchedule = HostMethod<AgentsSetScheduleParams, AgentScheduleState>("agents.setSchedule", scope: "steer")
     /// A harness's model picker (cached). Reachable by the Outpost MCP key.
     public static let modelsList = HostMethod<HarnessParams, ModelsListResult>("models.list", scope: "view")

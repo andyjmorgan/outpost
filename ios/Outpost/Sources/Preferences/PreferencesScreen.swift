@@ -19,7 +19,9 @@ struct PreferencesScreen: View {
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
                            loadShapes: { try await app.transport.relay.reportedShapes() },
-                           account: AnyView(AccountSection(app: app))) {
+                           account: AnyView(AccountSection(app: app)),
+                           integrations: AnyView(GitHubSection(relay: app.transport.relay, server: app.transport.server,
+                                                               toasts: app.toasts))) {
             #if DEBUG
             OPFormSection(title: "Developer") {
                 OPSettingsCard {
@@ -58,6 +60,7 @@ struct PreferencesContent<Developer: View>: View {
     var machineName: (RelayHost) -> String = { $0.name ?? $0.hostId }
     var loadShapes: (() async throws -> [ReportedShape])?
     var account: AnyView?
+    var integrations: AnyView?
     @ViewBuilder var developer: Developer
 
     @Environment(\.layoutIsRegular) private var regular
@@ -105,6 +108,7 @@ struct PreferencesContent<Developer: View>: View {
                             options: [("steer", "Steer it in"), ("queue", "Queue for after")])
                 }
             }
+            if let integrations { integrations }
             MCPSection(mcp: mcp, machineName: machineName, refused: refuse)
             OPFormSection(title: "Help improve Outpost") {
                 OPSettingsCard {

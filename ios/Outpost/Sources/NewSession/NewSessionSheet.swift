@@ -40,10 +40,17 @@ struct NewSessionSheet: View {
             .navigationTitle("New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .navigationDestination(for: String.self) { _ in
-                FolderPicker(model: model) { chosen in
-                    model.choose(folder: chosen)
-                    path.removeLast()
+            .navigationDestination(for: String.self) { page in
+                if page == "github" {
+                    GitHubRepoPicker(model: model) { repo in
+                        model.choose(repo: repo)
+                        path.removeLast()
+                    }
+                } else {
+                    FolderPicker(model: model) { chosen in
+                        model.choose(folder: chosen)
+                        path.removeLast()
+                    }
                 }
             }
         }
@@ -59,6 +66,7 @@ struct NewSessionSheet: View {
             await model.loadUsage()
             await model.loadModels()
         }
+        .task(id: model.githubRepo) { await model.loadBranches() }
         .task(id: "\(model.connected)\(model.folder)") {
             try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled else { return }
@@ -109,10 +117,18 @@ struct NewSessionSheet: View {
             hairline
             permissionsRow
             hairline
-            folderRow
-            if model.repoRoot != nil {
+            if model.githubOffered {
+                originRow
                 hairline
-                worktreeRows
+            }
+            if model.fromGitHub {
+                githubRows
+            } else {
+                folderRow
+                if model.repoRoot != nil {
+                    hairline
+                    worktreeRows
+                }
             }
             hairline
             modelRow
@@ -232,6 +248,86 @@ struct NewSessionSheet: View {
             }
             .disabled(model.harness == nil)
             .accessibilityLabel("Permissions")
+        }
+    }
+
+    private var originRow: some View {
+        line("Work in") {
+            HStack(spacing: 0) {
+                ForEach([NewSessionModel.Origin.folder, .github], id: \.self) { origin in
+                    let selected = model.origin == origin
+                    Button {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        withAnimation(.easeInOut(duration: 0.15)) { model.origin = origin }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if origin == .github {
+                                OPIcon.github.view(size: 12)
+                            }
+                            Text(origin == .folder ? "Folder" : "GitHub").opFont(selected ? .footnoteMedium : .footnote).lineLimit(1)
+                        }
+                        .foregroundStyle(selected ? c.foreground : c.mutedForeground)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 24)
+                        .background(selected ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                        .contentShape(Rectangle().inset(by: -6))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(2)
+            .opBorder(c.border, radius: OPRadius.md)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Work in")
+        }
+    }
+
+    @ViewBuilder private var githubRows: some View {
+        if model.github?.connected != true {
+            callout("Connect GitHub under Preferences → Integrations.", danger: false)
+        } else {
+            line("Repository") {
+                Button { path.append("github") } label: {
+                    HStack(spacing: 4) {
+                        Text(model.githubRepo.isEmpty ? "Choose" : model.githubRepo).opFont(.monoSmall).foregroundStyle(c.foreground)
+                            .lineLimit(1).truncationMode(.middle)
+                        OPIcon.chevronRight.view(size: 11).foregroundStyle(c.faintForeground)
+                    }
+                    .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Repository")
+                .accessibilityValue(model.githubRepo.isEmpty ? "None" : model.githubRepo)
+            }
+            if !model.githubRepo.isEmpty {
+                hairline
+                line("Start from", hint: model.githubBranchError, hintDanger: true) {
+                    if let branches = model.githubBranches {
+                        Menu {
+                            Picker("Start from", selection: $model.githubBase) {
+                                ForEach(branches, id: \.self) { Text($0).tag($0) }
+                            }
+                            .pickerStyle(.inline)
+                        } label: {
+                            menuValue(model.githubBase.isEmpty ? "—" : model.githubBase, mono: true)
+                        }
+                        .accessibilityLabel("Start from")
+                    } else if model.githubBranchError == nil {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
+                hairline
+                line("New branch", hint: model.branchValid ? "Starts in \(model.githubWorktreePath)" : "That is not a branch name git would take.",
+                     hintDanger: !model.branchValid) {
+                    TextField("", text: $model.branch)
+                        .opFont(.monoSmall).foregroundStyle(c.foreground)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
+                        .submitLabel(.go).onSubmit(create)
+                        .accessibilityLabel("New branch")
+                }
+            }
         }
     }
 

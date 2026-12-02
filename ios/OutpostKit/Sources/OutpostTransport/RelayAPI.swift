@@ -44,6 +44,13 @@ public struct GitHubStatus: Codable, Equatable, Sendable {
     public let connected: Bool
     public let login: String?
     public let connectedAt: String?
+
+    public init(available: Bool, connected: Bool, login: String? = nil, connectedAt: String? = nil) {
+        self.available = available
+        self.connected = connected
+        self.login = login
+        self.connectedAt = connectedAt
+    }
 }
 
 public struct GitHubRepo: Codable, Equatable, Sendable, Identifiable {
@@ -128,6 +135,12 @@ public actor RelayAPI {
 
     public func githubStatus() async throws -> GitHubStatus {
         try JSONDecoder().decode(GitHubStatus.self, from: try await request("GET", "api/v1/github"))
+    }
+
+    /// Forgets the account's GitHub sign-in; false when GitHub did not confirm revoking the grant.
+    public func disconnectGitHub() async throws -> Bool {
+        struct Body: Decodable { let revoked: Bool }
+        return try JSONDecoder().decode(Body.self, from: try await request("DELETE", "api/v1/github")).revoked
     }
 
     /// Recently pushed repositories, or those matching `query`.

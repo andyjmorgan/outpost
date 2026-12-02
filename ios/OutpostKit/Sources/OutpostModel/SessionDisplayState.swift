@@ -47,6 +47,7 @@ public struct SessionDisplayState: Equatable, Sendable {
     static func setupLabel(_ prep: SessionPreparation) -> String {
         let base: String = switch prep.phase {
         case "preparing": "Preparing worktree"
+        case "clone": "Cloning"
         case "fetch": "Fetching"
         case "import": "Importing objects"
         case "checkout": "Checking out files"

@@ -169,6 +169,7 @@ struct WorktreeSetup: View {
             return "\(op) · \(done.formatted()) of \(total.formatted())"
         }
         switch prep.phase {
+        case "clone": return prep.github.map { "Cloning \($0)…" } ?? "Cloning…"
         case "fetch": return "Fetching…"
         case "import": return "Importing objects…"
         case "checkout": return "Checking out files…"
