@@ -257,14 +257,14 @@ func (s *Service) Observe(harness string, limits []Limit) {
 // Register adds models.list and usage.read to a router.
 func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodModelsList, rpc.Typed(func(c *rpc.Call, p *wire.HarnessParams) (any, error) {
-		res, err := s.Models(c.Ctx, p.Harness)
+		res, err := s.Models(c.Ctx, string(p.Harness))
 		if err != nil {
 			return nil, wireErr(err)
 		}
 		return res.wire(), nil
 	}), false)
 	r.Handle(wire.MethodUsageRead, rpc.Typed(func(c *rpc.Call, p *wire.HarnessParams) (any, error) {
-		res, err := s.Usage(c.Ctx, p.Harness)
+		res, err := s.Usage(c.Ctx, string(p.Harness))
 		if err != nil {
 			return nil, wireErr(err)
 		}

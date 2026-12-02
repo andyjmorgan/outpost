@@ -7,6 +7,12 @@ this document and the code disagree, the code is right and this document is out 
 `claude.*` / `codex.*` methods in `wire/host.openrpc.json` are older than this contract and are not
 part of it.
 
+The closed sets of values below (harness, mode, the session, turn, item and request statuses, the
+request kind, `answer` and the preparation phase) are JSON Schema enums in `wire/host.openrpc.json`, so
+the generated Go and TypeScript types name them. Enums are open: a newer host may send a value an
+older client does not list. The client must take it as one it does not know and carry on, so neither
+generated side validates a value when it decodes one.
+
 Sources: the Claude and Codex protocols as Fabric learned them, Fabric's session and event model, and
 T3 Code's orchestration contract. Where a rule is borrowed, the origin is noted. Protocol facts still
 open are listed in section 13. A part that is not built yet says so.

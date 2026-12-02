@@ -707,7 +707,7 @@ type SessionRead struct {
 }
 
 func sessionRow(h relayHost, hs hostSession) Session {
-	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.updated,
+	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: string(hs.Harness), Cwd: hs.Cwd, Status: string(hs.Status), UpdatedAt: hs.updated,
 		ArchivedAt: hs.archived, BackgroundN: len(hs.BackgroundTasks)}
 	if hs.Title != nil {
 		row.Title = *hs.Title
@@ -716,13 +716,13 @@ func sessionRow(h relayHost, hs hostSession) Session {
 		row.Branch = *hs.Git.Branch
 	}
 	if hs.Preparation != nil {
-		row.SetupPhase, row.Branch, row.LastError = hs.Preparation.Phase, hs.Preparation.Branch, wire.Val(hs.Preparation.Error, "")
+		row.SetupPhase, row.Branch, row.LastError = string(hs.Preparation.Phase), hs.Preparation.Branch, wire.Val(hs.Preparation.Error, "")
 	}
 	if hs.Model != nil {
 		row.Model = *hs.Model
 	}
 	if hs.PendingRequest != nil {
-		row.NeedsYou = hs.PendingRequest.Kind
+		row.NeedsYou = string(hs.PendingRequest.Kind)
 	}
 	if hs.LastError != nil {
 		row.LastError = hs.LastError.Message
@@ -807,8 +807,8 @@ func readOf(h relayHost, res wire.SessionRecent, level string) (SessionRead, err
 		if err != nil {
 			return SessionRead{}, err
 		}
-		out.WaitingOn = &SessionWaiting{ID: w.ID, Kind: w.Kind, Title: w.Title, Tool: wire.Val(w.Tool, ""), Command: wire.Val(w.Command, ""),
-			Paths: w.Paths, Plan: wire.Val(w.Plan, ""), Detail: wire.Val(w.Detail, ""), AnswerBy: wire.Val(w.AnswerBy, ""),
+		out.WaitingOn = &SessionWaiting{ID: w.ID, Kind: string(w.Kind), Title: w.Title, Tool: wire.Val(w.Tool, ""), Command: wire.Val(w.Command, ""),
+			Paths: w.Paths, Plan: wire.Val(w.Plan, ""), Detail: wire.Val(w.Detail, ""), AnswerBy: string(wire.Val(w.AnswerBy, "")),
 			Options: waitingOptions(w.Options), Questions: waitingQuestions(w.Questions), CreatedAt: created}
 	}
 	return out, nil
@@ -1033,8 +1033,8 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 			}
 			f.Git = f.Git || git
 			f.Sessions++
-			if !slices.Contains(f.Agents, hs.Harness) {
-				f.Agents = append(f.Agents, hs.Harness)
+			if !slices.Contains(f.Agents, string(hs.Harness)) {
+				f.Agents = append(f.Agents, string(hs.Harness))
 			}
 			if hs.updated.After(f.LastUsed) {
 				f.LastUsed = hs.updated

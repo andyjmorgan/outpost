@@ -17,9 +17,7 @@ import { refusal } from '../outpost/sessions'
 import { cn } from '../lib'
 
 /** The profile as the editor holds it: the wire's fields all set, plus where it runs and its effort. */
-export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision' | 'harness' | 'mode'>> & {
-  harness: Harness
-  mode: Mode
+export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision'>> & {
   machine: string
   effort?: string
 }
