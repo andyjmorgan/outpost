@@ -1781,6 +1781,28 @@ for (const engine of engines) {
     await edit(renamed)
     await scheduleTab.click()
     ok('Cancel discards the schedule draft', await agentDialog.getByLabel('Repeat').inputValue() === 'daily')
+    await agentDialog.getByLabel('Repeat').selectOption('interval')
+    await agentDialog.getByRole('button', { name: 'Tomorrow', exact: true }).click()
+    await agentDialog.getByLabel('Interval in hours').fill('5')
+    await agentDialog.getByRole('button', { name: 'More hours' }).click()
+    await agentDialog.getByLabel('Time', { exact: true }).fill('2pm')
+    const upcoming = agentDialog.getByRole('list', { name: 'Upcoming runs' })
+    ok('the editable interval previews the overnight run', await upcoming.getByRole('listitem').count() === 3 && await upcoming.getByText('02:00', { exact: true }).isVisible())
+    await agentDialog.getByRole('button', { name: 'Date…' }).click()
+    const calendar = page.getByRole('dialog', { name: 'Choose a date' })
+    await calendar.getByRole('button', { name: 'Next month' }).click()
+    await calendar.locator('button[aria-pressed]').nth(14).click()
+    await calendar.waitFor({ state: 'detached' })
+    await agentDialog.getByRole('button', { name: 'Save changes' }).click()
+    await agentDialog.waitFor({ state: 'detached' })
+    await page.reload()
+    await edit(renamed)
+    await scheduleTab.click()
+    ok('the interval, calendar date and typed time survive a reload', await agentDialog.getByLabel('Interval in hours').inputValue() === '6'
+      && await agentDialog.getByLabel('Time', { exact: true }).inputValue() === '14:00'
+      && await agentDialog.getByRole('button', { name: 'Date…' }).getAttribute('aria-pressed') === 'true'
+      && await agentDialog.getByRole('list', { name: 'Upcoming runs' }).locator('time').first().evaluate(t => new Date(t.dateTime).getDate()) === 15)
+
     await agentDialog.getByLabel('Repeat').selectOption('off')
     await agentDialog.getByRole('button', { name: 'Save changes' }).click()
     await agentDialog.waitFor({ state: 'detached' })

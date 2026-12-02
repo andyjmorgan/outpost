@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { scheduleChange, scheduleDraft, type AgentSchedule } from './ScheduleFields'
+import { clockTime, upcomingRuns, scheduleChange, scheduleDraft, type AgentSchedule } from './schedule'
 
 it('leaves untouched schedules under their original grant when the profile is saved', () => {
   for (const saved of [null, { kind: 'daily', time: '02:00', zone: 'Europe/Dublin' }, { kind: 'once', at: '2020-03-11T00:00:11.123Z' }] as const) {
@@ -12,4 +12,24 @@ it('preserves the exact stored instant on assignment-only edits and treats Off a
   const draft = { ...scheduleDraft(saved), task: 'Write the report.' }
   expect(scheduleChange(draft, saved)).toEqual({ ...saved, task: draft.task })
   expect(scheduleChange({ ...draft, kind: 'off' }, saved)).toBeNull()
+})
+
+it('accepts typed clock times and rejects invalid or ambiguous text', () => {
+  for (const [input, expected] of [['2pm', '14:00'], ['2:15 PM', '14:15'], ['12am', '00:00'], ['1430', '14:30'], ['930', '09:30'], ['9', '09:00']]) {
+    expect(clockTime(input)).toBe(expected)
+  }
+  for (const input of ['', '24:00', '13pm', '2:80', '2:3', '90', 'now']) expect(clockTime(input)).toBeUndefined()
+})
+
+it('preserves a running interval on edits and previews the anchored slots after downtime', () => {
+  const saved = { kind: 'interval', hours: 6, at: '2026-03-28T22:00:40.123456Z', task: 'Review' } as const
+  const now = Date.parse('2026-03-29T04:30:00Z')
+  const draft = scheduleDraft(saved)
+  expect(scheduleChange(draft, saved, now)).toBeUndefined()
+  expect(scheduleChange({ ...draft, hours: '5' }, saved, now)).toEqual({ ...saved, hours: 5 })
+  expect(upcomingRuns(saved, now).map(at => at.toISOString())).toEqual([
+    '2026-03-29T10:00:40.123Z', '2026-03-29T16:00:40.123Z', '2026-03-29T22:00:40.123Z',
+  ])
+  expect(() => scheduleChange(draft, null, now)).toThrow('future')
+  for (const hours of ['0', '-1', '1.5', '', '1e8']) expect(() => scheduleChange({ ...draft, hours }, saved, now)).toThrow('whole number')
 })
