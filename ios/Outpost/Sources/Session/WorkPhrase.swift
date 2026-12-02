@@ -32,7 +32,9 @@ struct WorkPhrase: View {
     private static let hold: TimeInterval = 20
 
     var body: some View {
-        Group {
+        // An empty view never starts its task, so a zero-height placeholder holds the line's place.
+        ZStack(alignment: .leading) {
+            Color.clear.frame(height: 0)
             if !text.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(text).lineLimit(1).truncationMode(.tail)

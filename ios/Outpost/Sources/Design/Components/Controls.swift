@@ -18,7 +18,8 @@ struct OPFocusRing<S: InsettableShape>: ViewModifier {
 
 // MARK: - Button
 
-enum OPButtonVariant { case primary, secondary, outline, ghost, danger, link }
+/// `accentOutline` and `dangerOutline` carry their colour in the text and the outline, never a fill (owner's call).
+enum OPButtonVariant { case primary, secondary, outline, ghost, danger, link, accentOutline, dangerOutline }
 
 enum OPButtonSize {
     case regular, small, large, icon, iconSmall
@@ -80,6 +81,8 @@ struct OPButtonStyle: ButtonStyle {
                     switch variant {
                     case .secondary, .outline: shape.strokeBorder(c.border, lineWidth: 1)
                     case .danger: shape.strokeBorder(c.danger.opacity(0.20), lineWidth: 1)
+                    case .accentOutline: shape.strokeBorder(c.accent.opacity(0.55), lineWidth: 1)
+                    case .dangerOutline: shape.strokeBorder(c.danger.opacity(0.45), lineWidth: 1)
                     default: EmptyView()
                     }
                 }
@@ -97,6 +100,8 @@ struct OPButtonStyle: ButtonStyle {
             case .outline, .ghost: active ? c.elevated : .clear
             case .danger: c.danger.opacity(active ? 0.20 : 0.10)
             case .link: .clear
+            case .accentOutline: active ? c.accent.opacity(0.12) : .clear
+            case .dangerOutline: active ? c.danger.opacity(0.12) : .clear
             }
         }
 
@@ -105,8 +110,9 @@ struct OPButtonStyle: ButtonStyle {
             case .primary: c.onAccent
             case .secondary, .outline: c.foreground
             case .ghost: active ? c.foreground : c.mutedForeground
-            case .danger: c.danger
+            case .danger, .dangerOutline: c.danger
             case .link: active ? c.accent : c.foreground
+            case .accentOutline: c.accent
             }
         }
     }

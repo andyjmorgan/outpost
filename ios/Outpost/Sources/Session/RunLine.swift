@@ -15,7 +15,7 @@ struct RunLine: View {
 
     var body: some View {
         let expanded = open.contains(key)
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let summary = RunSummary(items, working: working, now: context.date)
                 Button {
@@ -58,6 +58,7 @@ struct RunLine: View {
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
                 .padding(.leading, 5)
+                .padding(.top, 4)
                 .transition(.opacity)
             }
         }

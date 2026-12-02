@@ -535,10 +535,12 @@ struct RequestCard: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 Task { await model.answer(request, decision: option.decision, answers: isAccept ? answers : nil) }
             } label: {
-                Text(option.label).lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
+                Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop" : option.label)
+                    .lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
                     .frame(maxWidth: stacked ? .infinity : nil)
             }
-            .opStyle(isAccept ? .primary : option.decision == "accept_session" ? .secondary : .outline, size: .small)
+            .opStyle(isAccept || option.decision == "accept_session" ? .accentOutline
+                     : option.decision == "cancel" ? .dangerOutline : .outline, size: .small)
             .disabled(sent || !model.canSteer || blocked)
             .accessibilityHint(option.warning ?? "")
             .keyboardShortcut(pinned && isAccept ? KeyboardShortcut("y", modifiers: []) : nil)
