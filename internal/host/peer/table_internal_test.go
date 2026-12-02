@@ -37,7 +37,7 @@ func (a *answers) last(t *testing.T) *wire.Message {
 }
 
 // testPeer is a channel whose key is rec, served by a table that describes the host with info.
-func testPeer(t *testing.T, rec *Record, info func() any) (*Peer, *answers) {
+func testPeer(t *testing.T, rec *Record, info func() wire.HostHelloParams) (*Peer, *answers) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -98,7 +98,9 @@ func TestLegacyGrantRefused(t *testing.T) {
 // host.info describes the machine only to a key that may read it. A steer-only grant still
 // learns its own scopes, which is what it needs to go on.
 func TestHostInfoNeedsView(t *testing.T) {
-	info := func() any { return map[string]string{"hostname": "box", "user": "me", "home": "/home/me"} }
+	info := func() wire.HostHelloParams {
+		return wire.HostHelloParams{Hostname: "box", User: "me", Home: "/home/me"}
+	}
 	for _, c := range []struct {
 		scopes   []string
 		wantHost bool

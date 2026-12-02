@@ -222,6 +222,34 @@ func TestRemovingADeviceDropsItsSocket(t *testing.T) {
 	}
 }
 
+func TestRenamingADeviceSurvivesEnrollingAgain(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","name":"studio-mbp"}`)
+	for _, c := range []struct {
+		token, body string
+		want        int
+	}{
+		{"host:alice", `{"displayName":"Studio Mac"}`, 401},
+		{"web:bob", `{"displayName":"Studio Mac"}`, 404},
+		{"web:alice", `{}`, 400},
+		{"web:alice", `{"displayName":"` + strings.Repeat("x", 65) + `"}`, 400},
+		{"web:alice", `{"displayName":"a\nb"}`, 400},
+		{"web:alice", `{"displayName":"  Studio Mac  "}`, 204},
+	} {
+		if code, body := h.do("PATCH", "/api/v1/devices/box1", c.token, c.body); code != c.want {
+			t.Fatalf("%s renaming with %s: %d %s", c.token, c.body, code, body)
+		}
+	}
+	h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","name":"studio-mbp"}`)
+	if _, body := h.do("GET", "/api/v1/hosts", "web:alice", ""); !strings.Contains(body, `"displayName":"Studio Mac"`) || !strings.Contains(body, `"name":"studio-mbp"`) {
+		t.Fatalf("after enrolling again: %s", body)
+	}
+	h.do("PATCH", "/api/v1/devices/box1", "web:alice", `{"displayName":""}`)
+	if _, body := h.do("GET", "/api/v1/hosts", "web:alice", ""); strings.Contains(body, "displayName") {
+		t.Fatalf("clearing the name: %s", body)
+	}
+}
+
 // OIDCAuth against a stand-in issuer: real discovery, real keys, real signatures.
 func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
@@ -341,6 +369,7 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		{"GET", "/api/v1/hosts", 200},
 		{"POST", "/api/v1/ws-ticket", 200},
 		{"DELETE", "/api/v1/devices/m1", 401},
+		{"PATCH", "/api/v1/devices/m1", 401},
 		{"PUT", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/mcp-access", 200},
@@ -439,15 +468,15 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	}
 	// The MCP service reads the Outpost MCP setting: off until turned on, and steering only
 	// counts while MCP itself is on.
-	if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || body != `{"enabled":false,"steer":false}`+"\n" {
+	if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || body != `{"enabled":false,"fullAccess":false,"steer":false}`+"\n" {
 		t.Fatalf("mcp access by default: %d %s", code, body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":false,"steer":false}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":false,"fullAccess":false,"steer":false}`+"\n" {
 		t.Fatalf("steer without mcp: %s", body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":true,"steer":true}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":true,"fullAccess":false,"steer":true}`+"\n" {
 		t.Fatalf("mcp and steer: %s", body)
 	}
 	_, before := h.do("GET", "/api/v1/preferences", "web:alice", "")
@@ -465,7 +494,36 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":"yes"}`); code != 422 {
 		t.Fatalf("a bad mcp setting: %d", code)
 	}
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:bob", ""); body != `{"enabled":false,"steer":false}`+"\n" {
+	// Full access needs MCP and steering on; turning either off turns it off, and each change
+	// moves the revision on so machines take it.
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true,"mcpSteer":false}`); code != 422 {
+		t.Fatalf("full access without steering: %d", code)
+	}
+	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":"yes"}`); code != 422 {
+		t.Fatalf("a bad full access setting: %d", code)
+	}
+	if code, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true}`); code != 200 || !strings.Contains(body, `"mcpFullAccess":true`) {
+		t.Fatalf("full access with steering: %d %s", code, body)
+	}
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":true,"fullAccess":true,"steer":true}`+"\n" {
+		t.Fatalf("mcp access with full access: %s", body)
+	}
+	_, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":false}`)
+	var b3 struct{ McpRevision int64 }
+	json.Unmarshal([]byte(body), &b3)
+	if !strings.Contains(body, `"mcpFullAccess":false`) || b3.McpRevision <= b2.McpRevision {
+		t.Fatalf("turning steering off left full access, or the revision: %s", body)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":true}`)
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"enabled":true,"fullAccess":false,"steer":true}`+"\n" {
+		t.Fatalf("full access came back with steering: %s", body)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true}`)
+	if _, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":false}`); !strings.Contains(body, `"mcpFullAccess":false`) {
+		t.Fatalf("turning MCP off left full access: %s", body)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true}`)
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:bob", ""); body != `{"enabled":false,"fullAccess":false,"steer":false}`+"\n" {
 		t.Fatalf("bob's mcp access: %s", body)
 	}
 	// A value a known key cannot have is refused, and null puts a key back to its default.

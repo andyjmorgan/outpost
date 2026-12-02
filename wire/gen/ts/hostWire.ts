@@ -854,6 +854,20 @@ export interface ClaudeHistoryParams {
     sessionId: string;
 }
 
+export interface ClaudeAgentHistoryParams {
+    agentId: string;
+    /**
+     * A message's uuid: the page is the limit messages just before it in the session's history.
+     * Absent or empty: the newest messages. 404 when no message has it.
+     */
+    before?: string;
+    /**
+     * Default 200, at most 1000.
+     */
+    limit?:    number;
+    sessionId: string;
+}
+
 export interface ClaudeHistoryResult {
     messages:  ClaudeHistoryMessage[];
     sessionId: string;
@@ -1074,6 +1088,13 @@ export interface ToolVersion {
 export interface McpSetting {
     enabled: boolean;
     /**
+     * With steer: the MCP key also holds the terminal scope, so it may start sessions in
+     * full-access mode and move sessions into it. Left out (a browser from before it), the
+     * machine keeps what the key holds. A machine that predates it ignores it and grants view
+     * and steer only.
+     */
+    fullAccess?: boolean;
+    /**
      * Assigned by the server on each change; a machine refuses one older than the last it took.
      */
     revision?: number;
@@ -1124,6 +1145,10 @@ export interface McpState {
     configured: boolean;
     enabled:    boolean;
     /**
+     * The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+     */
+    fullAccess?: boolean;
+    /**
      * The last setting revision the machine took.
      */
     revision: number;
@@ -1165,30 +1190,20 @@ export interface Session {
     /**
      * Other clients can drive it (Codex's shared daemon).
      */
-    external:    boolean;
-    forkedFrom?: SessionForkedFrom;
-    git:         null | SessionGit;
-    /**
-     * claude | codex
-     */
-    harness:   string;
-    id:        string;
-    lastError: null | SessionFailure;
-    /**
-     * ask | accept-edits | auto | full-access
-     */
-    mode:           string;
+    external:       boolean;
+    forkedFrom?:    SessionForkedFrom;
+    git:            null | SessionGit;
+    harness:        Harness;
+    id:             string;
+    lastError:      null | SessionFailure;
+    mode:           SessionMode;
     model:          null | string;
     nativeId:       null | string;
     pendingRequest: null | PendingRequest;
     plan:           boolean;
     preparation?:   SessionPreparation;
-    /**
-     * idle | starting | running | waiting | failed: of the latest turn. Also waiting, with no
-     * active turn, while a question a restart left open (answer: message) is pending.
-     */
-    status: string;
-    title:  null | string;
+    status:         SessionStatus;
+    title:          null | string;
     /**
      * prompt, harness or user.
      */
@@ -1241,6 +1256,11 @@ export interface SessionGit {
     worktree: null | string;
 }
 
+/**
+ * The coding agent a session runs.
+ */
+export type Harness = "claude" | "codex";
+
 export interface SessionFailure {
     /**
      * usage_limit | provider | transport | permission | unknown
@@ -1250,11 +1270,21 @@ export interface SessionFailure {
     resetAt?: string;
 }
 
+/**
+ * A session's permission mode, the same four for both harnesses.
+ */
+export type SessionMode = "ask" | "accept-edits" | "auto" | "full-access";
+
 export interface PendingRequest {
     createdAt: string;
     id:        string;
-    kind:      string;
+    kind:      RequestKind;
 }
+
+/**
+ * What a request asks the user for.
+ */
+export type RequestKind = "command" | "file_change" | "tool" | "question" | "elicitation" | "plan";
 
 /**
  * A worktree being prepared for the session (session.start with worktree.background).
@@ -1269,14 +1299,23 @@ export interface SessionPreparation {
     from:         string;
     key:          string;
     operation?:   string;
-    /**
-     * preparing, fetch, checkout, import, finalizing, failed or cancelled.
-     */
-    phase:      string;
-    reportedAt: string;
-    startedAt:  string;
-    total?:     number;
+    phase:        PreparationPhase;
+    reportedAt:   string;
+    startedAt:    string;
+    total?:       number;
 }
+
+/**
+ * How far a worktree's preparation has got.
+ */
+export type PreparationPhase = "preparing" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
+
+/**
+ * A session's status: that of its latest turn. waiting is on the user, for an approval or
+ * an answer; also, with no active turn, while a question a restart left open (answer:
+ * message) is pending.
+ */
+export type SessionStatus = "idle" | "starting" | "running" | "waiting" | "failed";
 
 export interface SessionSubscribeParams {
     /**
@@ -1358,11 +1397,8 @@ export interface SessionItem {
     parentItemId: null | string;
     sessionId:    string;
     startedAt:    string;
-    /**
-     * running | waiting | completed | failed | interrupted | declined
-     */
-    status: string;
-    turnId: string;
+    status:       ItemStatus;
+    turnId:       string;
     /**
      * user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
      * subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or
@@ -1373,35 +1409,37 @@ export interface SessionItem {
 }
 
 /**
+ * An item's status.
+ */
+export type ItemStatus = "running" | "waiting" | "completed" | "failed" | "interrupted" | "declined";
+
+/**
  * Something the harness waits on the person for.
  */
 export interface SessionRequest {
-    /**
-     * live | message | none: how a reply can be delivered.
-     */
-    answer:    string;
+    answer:    AnswerBy;
     createdAt: string;
     /**
      * { command?, cwd?, paths?, tool?, input? }
      */
-    detail: { [key: string]: unknown };
-    id:     string;
-    itemId: string;
-    /**
-     * command | file_change | tool | question | elicitation | plan
-     */
-    kind:       string;
+    detail:     { [key: string]: unknown };
+    id:         string;
+    itemId:     string;
+    kind:       RequestKind;
     options:    SessionRequestOption[];
     questions:  SessionQuestion[];
     resolution: null | SessionResolution;
     sessionId:  string;
-    /**
-     * pending | resolved | expired | cancelled
-     */
-    status: string;
-    title:  string;
-    turnId: string;
+    status:     RequestStatus;
+    title:      string;
+    turnId:     string;
 }
+
+/**
+ * How a request can be answered. live: the agent is waiting for a decision; message: only
+ * by sending the session a message; none: it cannot be answered.
+ */
+export type AnswerBy = "live" | "message" | "none";
 
 export interface SessionRequestOption {
     /**
@@ -1463,6 +1501,11 @@ export interface SessionResolution {
     via?: string;
 }
 
+/**
+ * A request's status.
+ */
+export type RequestStatus = "pending" | "resolved" | "expired" | "cancelled";
+
 export interface SessionTurn {
     continuationOf: null | string;
     endedAt:        null | string;
@@ -1472,16 +1515,18 @@ export interface SessionTurn {
     ordinal:        number;
     sessionId:      string;
     startedAt:      string;
-    /**
-     * queued | starting | running | waiting | completed | interrupted | failed
-     */
-    status: string;
+    status:         TurnStatus;
     /**
      * user | steer | background | continuation
      */
     trigger: string;
     usage:   null | SessionUsage;
 }
+
+/**
+ * A turn's status.
+ */
+export type TurnStatus = "queued" | "starting" | "running" | "waiting" | "completed" | "interrupted" | "failed";
 
 /**
  * Tokens.
@@ -1556,9 +1601,12 @@ export interface Command {
      * branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
      * queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
      * request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
-     * via? } (409 when already answered, with data.resolution). task.stop { taskId }. A named
-     * agent's session refuses rename, archive and delete; one preparing a worktree accepts only
-     * worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+     * via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
+     * images? } and subagent.stop { itemId } target a Codex child card belonging to this
+     * session. A send steers its active turn or starts another in the same child. task.stop {
+     * taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
+     * one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
+     * archive or delete once setup has stopped.
      */
     args?: { [key: string]: unknown };
     /**
@@ -1568,7 +1616,8 @@ export interface Command {
     /**
      * session.start, session.rename, session.configure, session.archive, session.delete,
      * session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
-     * message.send_now, message.remove, request.answer or task.stop. Anything else is 422.
+     * message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
+     * task.stop. Anything else is 422.
      */
     op: string;
     /**
@@ -1625,10 +1674,7 @@ export interface SessionRecentEntry {
 }
 
 export interface SessionRecentRequest {
-    /**
-     * live | message | none
-     */
-    answerBy?: string;
+    answerBy?: AnswerBy;
     command?:  string;
     createdAt: string;
     /**
@@ -1636,7 +1682,7 @@ export interface SessionRecentRequest {
      */
     detail?:    string;
     id:         string;
-    kind:       string;
+    kind:       RequestKind;
     options?:   SessionRequestOption[];
     paths?:     string[];
     plan?:      string;
@@ -1768,10 +1814,7 @@ export interface AgentIdParams {
  * answers only id and prompt for a standalone definition.
  */
 export interface AgentProfile {
-    /**
-     * claude | codex
-     */
-    harness?: string;
+    harness?: Harness;
     /**
      * http or https.
      */
@@ -1781,7 +1824,7 @@ export interface AgentProfile {
      */
     id?:    string;
     job?:   string;
-    mode?:  string;
+    mode?:  SessionMode;
     model?: string;
     name?:  string;
     plan?:  boolean;
@@ -1859,10 +1902,7 @@ export interface AgentScheduleState {
 }
 
 export interface HarnessParams {
-    /**
-     * claude | codex
-     */
-    harness: string;
+    harness: Harness;
 }
 
 export interface ModelsListResult {
@@ -2101,6 +2141,7 @@ export interface HostMethods {
     "claude.sessions.hostList": { params: ClaudeHostListParams; result: ClaudeHostListResult };
     "claude.sessions.import": { params: ClaudeImportParams; result: ClaudeSessionResult };
     "claude.sessions.history": { params: ClaudeHistoryParams; result: ClaudeHistoryResult };
+    "claude.sessions.agentHistory": { params: ClaudeAgentHistoryParams; result: ClaudeHistoryResult };
     "claude.sessions.remove": { params: ClaudeRemoveParams; result: ClaudeRemoveResult };
     "host.openUrl": { params: HostOpenUrlParams; result: void };
     "http.loopbackGet": { params: HttpLoopbackGetParams; result: HttpLoopbackGetResult };

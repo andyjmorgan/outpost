@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 func TestWakeNeedsItsLocalPermitAndOnlyQueuesOnce(t *testing.T) {
@@ -119,7 +117,7 @@ func TestDeletingANamedAgentTakesItsProfileAndWake(t *testing.T) {
 	if err := r.svc.SetWake(r.ctx, id, &later, ""); err != nil {
 		t.Fatal(err)
 	}
-	daily := &wire.AgentSchedule{Kind: "daily", Time: "09:00", Zone: "Europe/Dublin", Task: "Review."}
+	daily := &AgentSchedule{Kind: "daily", Time: "09:00", Zone: "Europe/Dublin", Task: "Review."}
 	if _, err := r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: daily}, ""); err != nil {
 		t.Fatal(err)
 	}

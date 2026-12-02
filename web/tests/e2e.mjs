@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { createServer as createHttp } from 'node:http'
@@ -169,7 +169,7 @@ for (const engine of engines) {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`) }))
+  const shot = async (name, options = {}) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`), ...options }))
   try {
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
@@ -178,7 +178,7 @@ for (const engine of engines) {
       const page = context.pages()[0]
 
       await page.goto(base + '/activity')
-      await page.getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
       await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByLabel('Folder path').fill(home)
@@ -273,11 +273,15 @@ for (const engine of engines) {
     await page.getByText(`curl -fsSL ${base}/install.sh | sh`).waitFor()
     ok('adding a machine is one command', true)
     await page.getByRole('button', { name: 'Done' }).click()
+    const sidebarStart = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' })
+    await sidebarStart.click()
+    await page.getByRole('dialog', { name: 'New session' }).getByRole('button', { name: 'Cancel' }).click()
+    ok('the sidebar can start a session from Machines and cancel in place', page.url().endsWith('/machines'))
     await page.getByRole('link', { name: 'Activity' }).click()
 
     // New session: the machine is already chosen, the agent is detected, and the folder is
     // picked by browsing the machine, not by typing a path.
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
     ok('the dialog shows the machine and both agents installed on it', await page.getByRole('radio', { name: /Codex/ }).isEnabled())
     const agentQuota = page.locator('#new-session-agent-usage')
@@ -309,7 +313,9 @@ for (const engine of engines) {
     await page.getByLabel('Permissions').selectOption('ask')
     await page.getByLabel('First prompt').fill('what is in this folder?')
     await shot('3b-new-session')
-    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByLabel('First prompt').press('Enter')
+    ok('Enter adds a newline in the first prompt', (await page.getByLabel('First prompt').inputValue()).endsWith('\n'))
+    await page.getByLabel('First prompt').press('Meta+Enter')
     await page.getByText('Looking at what is in this folder?').waitFor()
     await page.getByText('Run a command').first().waitFor()
     await page.locator('[data-session-status="waiting"]').waitFor()
@@ -411,6 +417,7 @@ for (const engine of engines) {
     await fp.getByRole('button', { name: 'Open navigation' }).click()
     await fp.waitForFunction(() => document.querySelector('aside').contains(document.activeElement))
     const opened = await drawer()
+    ok('the phone drawer leaves New session on the Activity page', await fp.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' }).count() === 0)
     await fp.keyboard.press('Escape')
     await fp.waitForFunction(() => document.querySelector('aside').inert)
     ok('the closed drawer cannot be reached, and opening it moves focus in', closed.inert && closed.hidden === 'true' && !opened.inert && opened.hidden === null && opened.focusIn && (await fp.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Open navigation', JSON.stringify({ closed, opened }))
@@ -652,7 +659,7 @@ for (const engine of engines) {
     await page.locator('main').getByText(/work/).first().waitFor({ state: 'attached' })
     ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
@@ -684,6 +691,14 @@ for (const engine of engines) {
     // On a desktop the details, changes and files are tabs of a pane beside the conversation,
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
+    await side.getByRole('tab', { name: 'Details' }).click()
+    const workspace = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Workspace' }) })
+    await workspace.getByText('claude/e2e-' + engine, { exact: true }).waitFor()
+    ok('details start with the machine, working path, branch and main checkout',
+      await side.locator('section').first().getByRole('heading', { name: 'Workspace' }).isVisible()
+      && await workspace.getByText(hostname(), { exact: true }).isVisible()
+      && await workspace.getByText(join(repo, '.claude/worktrees', 'e2e-' + engine), { exact: true }).isVisible()
+      && await workspace.getByText(repo, { exact: true }).isVisible())
     await side.getByRole('tab', { name: /Changes/ }).click()
     await page.getByText('Nothing has changed since the last commit.').waitFor()
     ok('the side pane opens the changes on a clean repository', true)
@@ -792,7 +807,7 @@ for (const engine of engines) {
     await Promise.all([saved(), debugSwitch.click()])
     await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
     await page.getByRole('link', { name: 'Activity' }).click()
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
     await page.getByRole('radio', { name: /Claude Code/ }).click()
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Model One' }).waitFor({ state: 'attached' })
@@ -800,7 +815,7 @@ for (const engine of engines) {
     ok('the lowest-usage choice can be overridden for this session', await page.getByRole('radio', { name: /Claude Code/ }).isChecked())
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.reload()
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
     await agentQuota.getByText('61% remaining', { exact: true }).waitFor()
     ok('Codex shows only its overall quota', (await agentQuota.textContent()) === '61% remaining')
@@ -857,6 +872,100 @@ for (const engine of engines) {
     await phoneWire.getByRole('button', { name: 'Close' }).click()
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.getByRole('tab', { name: 'Details', exact: true }).click()
+
+    const debugSession = page.url()
+    await quiet(true)
+    await page.goto(base + '/activity')
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
+    await pick('work')
+    await page.getByLabel('First prompt').fill('Review the agent cards')
+    await page.getByRole('button', { name: 'Create' }).click()
+    const openChild = 'Open Trace tool counts'
+    const mainCard = page
+      .locator('[data-shape="subagent"]')
+      .filter({ has: page.getByRole('button', { name: openChild }) })
+      .first()
+    await mainCard.getByLabel('3 tool calls').waitFor()
+    await side.getByRole('tab', { name: 'Details' }).click()
+    await workspace.getByText(join(home, 'work'), { exact: true }).waitFor()
+    ok('a workspace outside Git has only the machine and path', (await workspace.locator('dt').allTextContents()).join(',') === 'Machine,Path')
+    await page.getByRole('tab', { name: /^Agents/ }).click()
+    const agentPane = side.getByRole('tabpanel', { name: 'Agents', exact: true })
+    await agentPane.getByLabel('1 turn', { exact: true }).first().waitFor()
+    const jobsTab = side.getByRole('tab', { name: 'Background jobs', exact: true })
+    await jobsTab.getByText('1', { exact: true }).waitFor()
+    await shot('subagents-web-list', { animations: 'disabled' })
+    await jobsTab.click()
+    const jobsPane = side.getByRole('tabpanel', { name: 'Background jobs', exact: true })
+    await jobsPane.getByText('go test ./...', { exact: true }).waitFor()
+    ok('the selected jobs tab stays icon-only and titles its own panel',
+      (await jobsTab.innerText()).trim() === '1' && await jobsPane.getByRole('heading', { name: 'Background jobs' }).isVisible()
+      && await jobsPane.getByRole('button', { name: openChild }).count() === 0)
+    if (shots) await side.screenshot({ path: join(shots, `${engine}-background-jobs.png`) })
+    // The overlapping animated icons are part of the card's navigation target.
+    const toolChip = await mainCard.locator('[data-tool]').first().boundingBox()
+    await page.mouse.click(toolChip.x + toolChip.width / 2, toolChip.y + toolChip.height / 2)
+    const canvas = page.getByTestId('subagent-canvas')
+    await canvas.getByText('Quiet mode').waitFor()
+    await canvas.getByText('The child thread reports tool calls with stable item IDs.').waitFor()
+    await shot('subagents-web-child', { animations: 'disabled' })
+    await canvas.getByRole('button', { name: 'Close' }).click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await mainCard.scrollIntoViewIfNeeded()
+    await shot('subagents-phone-parent', { animations: 'disabled' })
+    await page
+      .getByTestId('agents-pill')
+      .getByRole('button', { name: /sub-agents working/ })
+      .click()
+    await page.getByRole('tabpanel').getByRole('button', { name: openChild }).waitFor()
+    await shot('subagents-phone-list', { animations: 'disabled' })
+    await page.getByRole('tabpanel').getByRole('button', { name: openChild }).click()
+    await canvas.getByRole('textbox').waitFor()
+    await shot('subagents-phone-child', { animations: 'disabled' })
+    await canvas.getByRole('textbox').fill('Try this child message.')
+    await canvas.getByRole('button', { name: 'Send to Trace tool counts' }).click()
+    await canvas.getByRole('alert').filter({ hasText: 'Child input temporarily unavailable' }).waitFor()
+    ok('a child refusal preserves the addressed draft', (await canvas.getByRole('textbox').inputValue()) === 'Try this child message.')
+    await canvas
+      .locator('input[type=file]')
+      .setInputFiles({
+        name: 'child.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+      })
+    await canvas.getByRole('textbox').fill('Check what survives completion.')
+    await canvas.getByRole('button', { name: 'Send to Trace tool counts' }).click()
+    await canvas.getByText('The count is saved on the completed card.').waitFor()
+    await canvas.getByRole('img', { name: 'Attached image' }).waitFor()
+    await canvas.getByRole('img', { name: 'Complete' }).waitFor()
+    await canvas.getByRole('textbox').fill('Check the idle follow-up.')
+    await canvas.getByRole('button', { name: 'Send to Trace tool counts' }).click()
+    await canvas.getByText('Check the idle follow-up.').waitFor()
+    await canvas.getByRole('button', { name: 'Close' }).click()
+    await page.getByRole('tabpanel').getByLabel('2 turns').waitFor()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await mainCard.getByLabel('2 turns').waitFor()
+    ok(
+      'both agent entries open the same canvas and target only the child for active and idle sends',
+      (await page.getByText('Check the idle follow-up.', { exact: true }).count()) === 0,
+    )
+    await mainCard.getByRole('button', { name: openChild }).click()
+    await canvas.getByRole('textbox').fill('Wait for my next message.')
+    await canvas.getByRole('button', { name: 'Send to Trace tool counts' }).click()
+    await canvas.getByRole('button', { name: 'Stop Trace tool counts' }).click()
+    await canvas.getByRole('img', { name: 'Stopped' }).waitFor()
+    await canvas.getByRole('button', { name: 'Close' }).click()
+    await page
+      .getByTestId('agents-pill')
+      .getByRole('button', { name: /background task running/ })
+      .click()
+    await page.getByRole('button', { name: 'Stop go test ./...' }).click()
+    await page.getByRole('dialog').getByTestId('task-ended').getByText('go test ./...').waitFor()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await quiet(false)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(debugSession)
 
     // The session's sheet: what fills its context and which tool servers it has, asked of the
     // machine when the sheet opens. The context wheel opens it.
@@ -935,9 +1044,20 @@ for (const engine of engines) {
 
     // An image an agent points at in its reply is fetched from the machine and shown inline.
     writeFileSync(join(home, 'work', 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
-    await page.getByPlaceholder('Message Codex…').fill('![the chart](chart.png) and ![elsewhere](https://example.invalid/x.png)')
+    const releaseUrl = 'https://example.test/notes_(preview)?x=1&y=2'
+    await page.getByPlaceholder('Message Codex…').fill(`See \`${releaseUrl}\`. ![the chart](chart.png) and ![elsewhere](https://example.invalid/x.png)`)
     await page.getByRole('button', { name: 'Send' }).click()
     await page.getByRole('img', { name: 'the chart' }).waitFor()
+    const promptLink = page.locator('[data-shape="user_message"]').getByRole('link', { name: releaseUrl, exact: true })
+    const codeLink = page.locator('[data-shape="assistant_message"] code').getByRole('link', { name: releaseUrl, exact: true })
+    ok('URLs in prompts and inline code preserve the destination', await promptLink.getAttribute('href') === releaseUrl && await codeLink.getAttribute('href') === releaseUrl)
+    await page.context().route(releaseUrl, (route) => route.fulfill({ contentType: 'text/plain', body: 'Release notes' }))
+    const openedRelease = page.waitForEvent('popup')
+    await promptLink.click()
+    const release = await openedRelease
+    await release.waitForLoadState()
+    ok('a canvas link opens the destination in a new tab', release.url() === releaseUrl)
+    await release.close()
     ok('an image in a reply is read from the machine and shown', (await page.getByRole('img', { name: 'the chart' }).evaluate((el) => el.naturalWidth)) === 1 && (await page.getByRole('link', { name: 'elsewhere' }).count()) === 1)
     await page.getByRole('button', { name: 'Allow', exact: true }).click().catch(() => {})
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -998,6 +1118,8 @@ for (const engine of engines) {
     await page.getByTestId('side-pane').getByRole('tab', { name: /Details/ }).click()
     await page.getByTestId('context-parts').waitFor()
     const claudeSheet = await page.getByTestId('session-details').innerText()
+    const workspaceFields = await workspace.locator('dl').innerText()
+    if (shots) await side.screenshot({ path: join(shots, `${engine}-workspace-details.png`) })
     ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
     // A tool server that needs signing in is signed in from here: the page opens from the
     // details, and its link (with the paste-back for its localhost callback) lands in the
@@ -1028,7 +1150,11 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Session menu' }).click()
     await page.getByRole('menuitem', { name: 'Details' }).click()
     await page.getByTestId('session-sheet').waitFor()
-    ok('a phone keeps the details in the session menu, as a sheet', true)
+    const phoneDetails = page.getByTestId('session-sheet')
+    const phoneWorkspace = phoneDetails.locator('section').first()
+    ok('phone details open with the same workspace as desktop',
+      await phoneWorkspace.getByRole('heading', { name: 'Workspace' }).isVisible()
+      && await phoneWorkspace.locator('dl').innerText() === workspaceFields)
     await page.getByTestId('session-sheet').getByRole('button', { name: 'Close' }).click()
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(base + '/activity')
@@ -1100,7 +1226,7 @@ for (const engine of engines) {
     }
     await prefs('ask', 'codex')
     await page.reload()
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, disabled: false }).waitFor()
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
     await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.value === 'gpt-fake')
@@ -1194,6 +1320,7 @@ for (const engine of engines) {
     await shot('5e-usage')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
+    ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
     ok('collapsed, usage is a wheel per account', (await page.getByTestId('usage-wheel').count()) === 2 && !(await page.getByTestId('usage-card').first().isVisible()))
     ok('with a ring for each limit', (await page.getByTestId('usage-wheel').first().locator('[data-ring]').count()) === 2)
     await page.waitForTimeout(300)
@@ -1243,6 +1370,9 @@ for (const engine of engines) {
       ok('the named chat retains its messages', await gallery.getByText('Watch the next build.', { exact: true }).isVisible())
     }
     await page.getByRole('heading', { name: 'Recorded sessions' }).waitFor()
+    const search = page.locator('[data-shape="web_search"]').filter({ hasText: 'noise protocol IK vs KK' }).first()
+    await search.getByRole('button').click()
+    ok('a search result opens its source', await search.getByRole('link', { name: /The Noise Protocol Framework/ }).getAttribute('href') === 'https://noiseprotocol.org/noise.html')
     const drawn = await page.evaluate(() => ({
       shapes: [...new Set([...document.querySelectorAll('[data-shape]')].map((e) => e.getAttribute('data-shape')))],
       kinds: [...new Set([...document.querySelectorAll('[data-shape="request"]')].map((e) => e.getAttribute('data-kind')))],
@@ -1306,25 +1436,37 @@ for (const engine of engines) {
       const card = [...document.querySelectorAll('[data-shape="subagent"]')].find((c) => c.textContent.includes('Fetch Irish weather'))
       return card?.querySelector('time')?.textContent !== previous
     }, { previous: firstTime })
-    const statusBox = await subagentCard.getByText('Working', { exact: true }).boundingBox()
-    const timeBox = await timer.boundingBox()
-    ok('elapsed time advances beneath the right-aligned status', timeBox.y >= statusBox.y + statusBox.height && Math.abs(timeBox.x + timeBox.width - statusBox.x - statusBox.width) < 1)
+    ok('the card identifies Working and opens its own canvas', await subagentCard.getByRole('img', {name:'Working'}).isVisible())
+    await subagentCard.getByRole('button', {name:'Open Fetch Irish weather'}).click()
+    await page.getByTestId('subagent-canvas').getByRole('button',{name:'Close'}).click()
     ok('a completed card shows its final duration', await page.locator('[data-shape="subagent"]').filter({ hasText: 'Audit the scope table' }).first().locator('time').innerText() === '48.0s')
     const codexCard = page.locator('[data-recording="codex subagent"] [data-shape="subagent"]')
     ok('a Codex card shows the OpenAI mark and the model once', await codexCard.getByText('gpt-6-astra', { exact: true }).isVisible() && await codexCard.locator('img[src*="/harness/openai"]:visible').count() === 1)
     const pill = page.getByTestId('agents-pill')
-    ok('the floating control counts sub-agents working and background tasks', (await pill.innerText()).replace(/\s+/g, ' ').trim() === '1 2')
+    ok('the floating control counts sub-agents working and background tasks', (await pill.innerText()).replace(/\s+/g, ' ').trim() === '2 2')
     await pill.getByRole('button', { name: /sub-agents working/ }).click()
-    ok('the sub-agent list shows the same model and role', await page.getByRole('tabpanel').getByText(identity, { exact: true }).isVisible())
     ok('it opens on the sub-agents tab', (await page.getByRole('tab', { name: /Sub-agents/ }).getAttribute('aria-selected')) === 'true' && (await page.getByRole('tabpanel').innerText()).includes('Fetch Irish weather'))
+    const agentsPanel = page.getByRole('tabpanel')
+    ok('linked and task-only agents each count once', await page.getByRole('tab', { name: /Sub-agents 4/ }).isVisible() && await agentsPanel.getByText('Fetch Irish weather', { exact: true }).count() === 1 && await agentsPanel.getByText('Trace agent updates', { exact: true }).count() === 1)
+    await agentsPanel.getByRole('button',{name:'Open Trace agent updates'}).click()
+    await page.getByTestId('subagent-canvas').getByRole('button',{name:'Close'}).click()
+    ok('a background agent shows its progress', await agentsPanel.getByLabel('12 tool calls').isVisible())
+    await agentsPanel.getByRole('button', { name: 'Stop Trace agent updates' }).click()
+    ok('a task-only agent can be stopped', (await page.getByTestId('gallery-answer').innerText()).includes('stop: agent2'))
+    await agentsPanel.getByTestId('task-ended').getByText('Trace agent updates').waitFor()
+    ok('a finished agent stays on the agents tab', await agentsPanel.getByText('Just finished').isVisible())
+    await agentsPanel.getByRole('button', { name: 'Stop Fetch Irish weather' }).click()
+    ok('a linked agent is stopped by its task ID', (await page.getByTestId('gallery-answer').innerText()).includes('stop: agent1'))
     // A sub-agent opens in a panel of its own; the conversation behind does not move.
-    await page.getByRole('tabpanel').getByText('Fetch Irish weather').click()
+    await agentsPanel.getByRole('button',{name:'Open Fetch Irish weather'}).click()
     await page.getByTestId('subagent-canvas').waitFor()
     ok('the open sub-agent shows its model and role', await page.getByTestId('subagent-canvas').getByText(identity, { exact: true }).isVisible())
+    const folded = page.getByTestId('subagent-canvas').locator('[data-shape="work"] button').first()
+    if (await folded.count()) await folded.click()
     ok('a sub-agent opens as its own canvas', (await page.getByTestId('subagent-canvas').innerText()).includes('Check the forecast and weather warnings for Ireland.') && (await page.getByTestId('subagent-canvas').locator('[data-shape="command"]').count()) === 1)
     await page.getByTestId('subagent-canvas').getByRole('button', { name: 'Close' }).click()
-    await pill.getByRole('button', { name: /sub-agents working/ }).click()
     await page.getByRole('tab', { name: /Background tasks/ }).click()
+    ok('only commands appear under background tasks', await page.getByRole('tab', { name: /Background tasks 2/ }).isVisible() && await agentsPanel.getByRole('listitem').count() === 2 && await agentsPanel.getByText('Trace agent updates').count() === 0)
     await page.getByRole('button', { name: 'Stop npm run dev' }).click()
     ok('a background task is stopped from its tab', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
@@ -1402,9 +1544,53 @@ for (const engine of engines) {
       await page.reload()
       await machine.getByText('Read and steer', { exact: true }).waitFor()
       ok('the MCP setting survives a reload', (await allow.getAttribute('aria-checked')) === 'true' && (await steer.getAttribute('aria-checked')) === 'true')
+
+      // Full access is a third grant, in a danger zone of its own. Turning it on asks first;
+      // cancelling leaves it off; turning it off does not ask.
+      const danger = page.getByTestId('danger-zone')
+      const full = danger.getByRole('switch', { name: 'Allow full access' })
+      const confirm = page.getByRole('dialog', { name: 'Allow full access?' })
+      await full.scrollIntoViewIfNeeded()
+      ok('the danger zone renders below Outpost MCP, off', (await danger.getByRole('heading', { name: 'Danger zone' }).isVisible()) && (await full.getAttribute('aria-checked')) === 'false' && !(await full.isDisabled()))
+      await full.click()
+      await confirm.waitFor()
+      ok('allowing full access asks first, plainly', (await confirm.innerText()).includes('as much as a shell'))
+      if (shots) {
+        await page.waitForTimeout(400) // the dialog's entry animation
+        await shot('11-danger-zone-confirm-phone-dark')
+      }
+      await confirm.getByRole('button', { name: 'Cancel' }).click()
+      await confirm.waitFor({ state: 'hidden' })
+      ok('cancelling leaves full access off', (await full.getAttribute('aria-checked')) === 'false' && /view\+steer \(/.test(mcpLine()), trusted())
+      await full.click()
+      await confirm.getByRole('button', { name: 'Allow full access' }).click()
+      await machine.getByText('Full access', { exact: true }).waitFor()
+      ok('allowing full access gives the MCP key the terminal scope', (await full.getAttribute('aria-checked')) === 'true' && await waitFor('terminal', () => /view\+steer\+terminal/.test(mcpLine())), trusted())
+      ok('the danger zone fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
+      if (shots) {
+        for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['desktop', { width: 1280, height: 800 }]]) {
+          await page.setViewportSize(viewport)
+          for (const theme of ['light', 'dark']) {
+            await page.evaluate((t) => localStorage.setItem('outpost-theme', t), theme)
+            await page.reload()
+            await machine.getByText('Full access', { exact: true }).waitFor()
+            await danger.scrollIntoViewIfNeeded()
+            await shot(`11-danger-zone-${size}-${theme}`)
+          }
+        }
+        await page.setViewportSize({ width: 390, height: 844 })
+      }
+      await full.click()
+      await machine.getByText('Read and steer', { exact: true }).waitFor()
+      ok('turning full access off needs no confirmation and takes the scope away', !(await confirm.isVisible()) && (await full.getAttribute('aria-checked')) === 'false' && await waitFor('no terminal', () => /view\+steer \(/.test(mcpLine())), trusted())
+      // Turning steering off turns full access off too, and it cannot be turned on without it.
+      await full.click()
+      await confirm.getByRole('button', { name: 'Allow full access' }).click()
+      await machine.getByText('Full access', { exact: true }).waitFor()
       await steer.click()
       await machine.getByText('Read only', { exact: true }).waitFor()
       ok('turning steering off makes it read-only again', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
+      ok('turning steering off turns full access off, and disables it', (await full.getAttribute('aria-checked')) === 'false' && (await full.isDisabled()))
       await allow.click()
       await machine.getByText('Off', { exact: true }).waitFor()
       ok('turning MCP off forgets the key on the machine', await waitFor('off', () => !mcpLine()) && (await steer.isDisabled()), trusted())
@@ -1430,7 +1616,7 @@ for (const engine of engines) {
       await shot('6-sessions-light')
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('7-sessions-phone')
-      await page.getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
       await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
       await page.waitForTimeout(500)
       await shot('8-new-session-phone')

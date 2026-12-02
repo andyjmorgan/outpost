@@ -19,6 +19,8 @@ export interface GitState {
   branch?: string
   /** The repository's top folder: the files' paths are relative to it. */
   root?: string
+  /** The main checkout, including when the session is in a linked worktree. */
+  mainWorktree?: string
   worktree?: boolean
   files: ChangedFile[]
   additions: number
@@ -37,7 +39,7 @@ async function read(conn: HostConnection, cwd: string): Promise<GitState> {
   const [diff, info] = await Promise.all([
     // Against HEAD, so staged and unstaged changes both count.
     conn.call('git.diff', { ...args, base: 'HEAD', stat: true, maxBytes: 1 }).catch(() => ({ files: [] })),
-    conn.call('git.info', { path: cwd, allowOutsideHome: true }).catch(() => ({ worktree: null })),
+    conn.call('git.info', { path: cwd, allowOutsideHome: true }).catch(() => null),
   ])
   const lines = new Map((diff.files ?? []).map((f) => [f.path, f]))
   const files = (status.files ?? []).map((f) => ({ path: f.path, kind: kindOf(f.index, f.worktree), additions: lines.get(f.path)?.additions ?? 0, deletions: lines.get(f.path)?.deletions ?? 0 }))
@@ -45,7 +47,8 @@ async function read(conn: HostConnection, cwd: string): Promise<GitState> {
     isRepo: true,
     branch: status.branch,
     root: status.root,
-    worktree: !!info.worktree,
+    mainWorktree: info?.mainWorktree,
+    worktree: !!info?.worktree,
     files,
     additions: files.reduce((n, f) => n + f.additions, 0),
     deletions: files.reduce((n, f) => n + f.deletions, 0),

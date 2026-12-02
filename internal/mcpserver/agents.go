@@ -57,7 +57,9 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 	defer c.Close()
 	// The MCP service handles the private prompt, then sends it over the encrypted channel.
 	// Machine selection is already complete and the host derives the permanent ID.
-	var created hostSession
+	var created wire.Session
+	// A map rather than wire.AgentProfile: that writes its fields in the schema's order, and this
+	// request has always gone with its keys sorted. The host reads either.
 	args := map[string]string{"name": in.Name, "job": in.Job, "harness": in.Harness, "prompt": in.Prompt, "iconUrl": in.IconURL, "requestKey": in.RequestKey}
 	if err := c.Call(ctx, wire.MethodAgentsCreate, args, &created); err != nil {
 		var rpcErr *wire.Error

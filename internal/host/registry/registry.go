@@ -520,13 +520,30 @@ func (r *Registry) Remove(id string, deleteTranscript bool) (removed, transcript
 // transcript has no messages; a before that names none is a 404. The index of the transcripts
 // is kept between calls, so a later call reads only what they gained.
 func (r *Registry) History(id string, limit int, before string) (wire.ClaudeHistoryResult, error) {
+	return r.history(id, "", limit, before)
+}
+
+// AgentHistory reads only the selected agent's transcript. Its native task ID identifies
+// the file even when the launch card or its metadata is missing.
+func (r *Registry) AgentHistory(id, agentID string, limit int, before string) (wire.ClaudeHistoryResult, error) {
+	if !SessionID.MatchString(agentID) {
+		return wire.ClaudeHistoryResult{}, wire.Errorf(wire.CodeBadParams, "invalid Claude agent id")
+	}
+	return r.history(id, agentID, limit, before)
+}
+
+func (r *Registry) history(id, agentID string, limit int, before string) (wire.ClaudeHistoryResult, error) {
 	if !SessionID.MatchString(id) {
 		return wire.ClaudeHistoryResult{}, wire.Errorf(wire.CodeBadParams, "sessionId is not a Claude session id")
 	}
 	res := wire.ClaudeHistoryResult{SessionID: id, Messages: []wire.ClaudeHistoryMessage{}}
 	var err error
 	if path := r.transcript(id); path != "" {
-		res.Messages, res.Truncated, err = r.transcripts.page(path, limit, before)
+		src := source{path: path}
+		if agentID != "" {
+			src = source{path: filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents", "agent-"+agentID+".jsonl"), standaloneAgent: true}
+		}
+		res.Messages, res.Truncated, err = r.transcripts.page(src, limit, before)
 	} else {
 		r.transcripts.forgetSession(id)
 		if before != "" {

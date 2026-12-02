@@ -14,6 +14,9 @@ import (
 // so a client knows it may ask for details unasked without starting a dormant harness.
 const InspectIfRunningCapability = "session.inspect.ifRunning"
 
+// SubagentControlCapability advertises commands addressed to a stored child card.
+const SubagentControlCapability = "session.subagent.control"
+
 // The scopes (peer.ScopeTerminal and peer.ScopeFiles) a command's arguments can need beyond
 // the steer scope that reaches it.
 const (
@@ -113,12 +116,12 @@ func (s *Service) Register(r *rpc.Router) {
 		id := newID("sub")
 		follow(c, id, wire.MethodSessionEvents, sub)
 		if snap != nil {
-			return wire.SessionSubscribeResult{Mode: wire.Snapshot, Snapshot: snap.wire(), Sub: id}, nil
+			return wire.SessionSubscribeResult{Mode: wire.ModeSnapshot, Snapshot: snap.wire(), Sub: id}, nil
 		}
 		if events == nil {
 			events = []Event{}
 		}
-		return wire.SessionSubscribeResult{Events: wire.Each(events, Event.wire), Mode: wire.Replay, Sub: id}, nil
+		return wire.SessionSubscribeResult{Events: wire.Each(events, Event.wire), Mode: wire.ModeReplay, Sub: id}, nil
 	}), false)
 
 	r.Handle(wire.MethodSubscriptionCancel, rpc.Typed(func(c *rpc.Call, p *wire.SubscriptionCancelParams) (any, error) {

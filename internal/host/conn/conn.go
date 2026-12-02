@@ -152,11 +152,12 @@ func (c *Client) ChangeWake(ctx context.Context, id string, at *time.Time) error
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	method := wire.MethodHostWakeSet
+	var err error
 	if at == nil {
-		method = wire.MethodHostWakeClear
+		_, err = s.call(ctx, wire.MethodHostWakeClear, wire.HostWakeClearParams{ID: id})
+	} else {
+		_, err = s.call(ctx, wire.MethodHostWakeSet, wire.HostWakeSetParams{At: wire.Time(*at), ID: id})
 	}
-	_, err := s.call(ctx, method, map[string]any{"id": id, "at": at})
 	return err
 }
 

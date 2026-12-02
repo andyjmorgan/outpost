@@ -70,7 +70,7 @@ func start(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	table := &peer.Table{HostID: "host-e2e", Static: static, Store: store, Router: a.Router, Info: func() any { return a.Hello() }, Logf: t.Logf,
+	table := &peer.Table{HostID: "host-e2e", Static: static, Store: store, Router: a.Router, Info: a.Hello, Logf: t.Logf,
 		Owner: "alice", Verifier: fakeIssuer{}}
 	ws := "ws" + strings.TrimPrefix(hs.URL, "http")
 	// The production wiring: no Router for the control plane, clients through Peers.

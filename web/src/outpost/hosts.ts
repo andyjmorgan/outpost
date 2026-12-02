@@ -16,6 +16,8 @@ export interface RelayHost {
   hostId: string
   online: boolean
   name?: string
+  /** What the owner renamed it to; wins over every other name. */
+  displayName?: string
   hostKey?: string
   connectedAt?: string
   enrolledAt?: string
@@ -29,6 +31,59 @@ export interface RelayHost {
  * has; a machine from before a field was added leaves it out.
  */
 export type HostInfo = Omit<HostInfoResult, 'host'> & { host: Partial<HostHelloParams> }
+
+/**
+ * What to call a machine: the owner's rename, then the machine's own hostname, then the name it
+ * enrolled with.
+ */
+export function machineLabel(relay: Pick<RelayHost, 'displayName' | 'name'> | undefined, hostname?: string): string {
+  return relay?.displayName || hostname || relay?.name || 'Unnamed machine'
+}
+
+/** Renames a machine for this account. An empty name goes back to the machine's own. */
+export async function renameMachine(hostId: string, displayName: string): Promise<void> {
+  const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName }),
+  })
+  if (!res.ok) throw new Error(res.status === 400 ? 'A name is at most 64 characters.' : `the server answered ${res.status}`)
+}
+
+/**
+ * Removes a machine from this account: the server forgets it and disconnects it, and this
+ * browser drops its connection and forgets the key it pinned.
+ */
+export async function removeMachine(hostId: string): Promise<void> {
+  // Before asking: the server drops the machine's socket while it answers, and nothing may try
+  // to reconnect, or say it could not, from then on.
+  removed.set(hostId, Infinity)
+  try {
+    const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}`, { method: 'DELETE' })
+    if (!res.ok && res.status !== 404) throw new Error(`the server answered ${res.status}`)
+    removed.set(hostId, Date.now())
+  } catch (e) {
+    removed.delete(hostId)
+    throw e
+  }
+  const pending = open.get(hostId)
+  open.delete(hostId)
+  clearTimeout(recovering.get(hostId)?.timer)
+  recovering.delete(hostId)
+  gaveUp.delete(hostId)
+  unwatch(hostId)
+  names.delete(hostId)
+  toast.dismiss('connection-' + hostId)
+  // Closed by this page, so nothing tries to reconnect.
+  pending?.then((c) => c.close(), () => {})
+  await unpinHost(hostId)
+}
+
+/**
+ * Machines removed from this browser, and when the server confirmed it (Infinity while it is
+ * being asked): never reconnected to, unless a listing asked for afterwards has them again.
+ */
+const removed = new Map<string, number>()
 
 let listing: Promise<RelayHost[]> | undefined
 
@@ -44,6 +99,7 @@ export function listRelayHosts(): Promise<RelayHost[]> {
 }
 
 async function readRelayHosts(): Promise<RelayHost[]> {
+  const asked = Date.now()
   const res = await api('/api/v1/hosts', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
   if (!res.ok) {
     if (res.status >= 500) relayDisconnected()
@@ -51,9 +107,13 @@ async function readRelayHosts(): Promise<RelayHost[]> {
     if (res.status === 401) throw new ChannelClosed('signed_out')
     throw new Error(`the server answered ${res.status}`)
   }
-  const { hosts } = await res.json()
+  const { hosts } = (await res.json()) as { hosts: RelayHost[] }
+  // A removed machine enrolled again comes back with the same id: reach it again. Only a
+  // listing asked for after the removal can say so.
+  for (const h of hosts) if ((removed.get(h.hostId) ?? Infinity) < asked) removed.delete(h.hostId)
   relayReconnected()
-  return hosts
+  // One asked for before the removal still lists it: leave it out.
+  return hosts.filter((h) => !removed.has(h.hostId))
 }
 
 /** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
@@ -77,7 +137,7 @@ async function dial(hostId: string): Promise<HostConnection> {
   const known = pinned.find((h) => h.hostId === hostId)
   const listed = relay.find((h) => h.hostId === hostId)
   if (!listed) throw new ChannelClosed('not_yours')
-  names.set(hostId, listed.name || known?.name || '')
+  names.set(hostId, listed.displayName || listed.name || known?.name || '')
   const recovery = recovering.get(hostId)
   if (recovery && !relayPoll && (!recovery.afterRelay || recovery.attempt > 1)) {
     recovery.afterRelay = false
@@ -190,6 +250,7 @@ function unwatch(hostId: string) {
  * so. Only name the machine once the relay has answered.
  */
 export async function recover(hostId: string, now = false) {
+  if (removed.has(hostId)) return
   let state = recovering.get(hostId)
   if (state && (!now || state.running)) return
   if (!state) {
@@ -207,10 +268,15 @@ export async function recover(hostId: string, now = false) {
   try {
     await connect(hostId)
     recovering.delete(hostId)
+    if (removed.has(hostId)) return
     if (!state.afterRelay && !relayPoll) {
       toast.success(`Reconnected to ${names.get(hostId) || 'your machine'}`, { id, classNames: connectionToastClasses, description: undefined, duration: 2000, action: undefined })
     }
   } catch (e) {
+    if (removed.has(hostId)) {
+      recovering.delete(hostId)
+      return
+    }
     if (relayPoll) return
     const reason = reasonOf(e)
     if (FINAL.has(reason)) {

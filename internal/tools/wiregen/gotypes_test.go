@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -73,5 +74,32 @@ func TestGoTypesSource(t *testing.T) {
 	}
 	if _, err := goTypesSource([]byte("package wire\n\ntype A struct {\n\t// " + omitzeroMark + "\n\tList []string `json:\"list\"`\n}\n")); err == nil {
 		t.Fatal("omitzero on a required field was accepted")
+	}
+}
+
+func TestEnumConstantsAreNamedAfterTheirType(t *testing.T) {
+	in := "package wire\n\ntype SessionMode string\n\nconst (\n\tAcceptEdits SessionMode = \"accept-edits\"\n\tAsk         SessionMode = \"ask\"\n)\n\n" +
+		"type RequestKind string\n\nconst (\n\tFileChange         RequestKind = \"file_change\"\n\tRequestKindCommand RequestKind = \"command\"\n)\n"
+	out, err := goTypesSource([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\tSessionModeAcceptEdits SessionMode = \"accept-edits\"\n", "\tSessionModeAsk SessionMode = \"ask\"\n",
+		"\tRequestKindFileChange RequestKind = \"file_change\"\n", "\tRequestKindCommand RequestKind = \"command\"\n"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+}
+
+// Enums are open: a value the schema does not list still decodes, so an older client takes a
+// newer host's value as one it does not know. No generated type may have a decoder of its own.
+func TestGeneratedEnumsDecodeAnyValue(t *testing.T) {
+	src, err := os.ReadFile("../../host/wire/types.gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), "func (") {
+		t.Fatal("types.gen.go has methods: an enum with its own UnmarshalJSON would refuse a value it does not list")
 	}
 }

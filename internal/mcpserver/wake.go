@@ -52,7 +52,11 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 		return nil, result, err
 	}
 	defer c.Close()
-	err = c.Call(ctx, wire.MethodAgentsSetWake, map[string]any{"sessionId": in.Session, "at": at, "cancel": in.Cancel}, &result)
+	var set wire.AgentsSetWakeResult
+	err = c.Call(ctx, wire.MethodAgentsSetWake, wire.AgentsSetWakeParams{At: wire.TimePtr(at), Cancel: wire.Ptr(in.Cancel), SessionID: in.Session}, &set)
+	if err == nil {
+		result.At, err = readTimePtr(set.At)
+	}
 	if err != nil {
 		var rpcErr *wire.Error
 		if needsSteer(err) {

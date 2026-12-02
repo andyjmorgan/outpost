@@ -240,14 +240,14 @@ func acts(destructive bool) *mcp.ToolAnnotations {
 func (s *Server) mcp() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "outpost", Title: "Outpost", Version: s.cfg.Version, WebsiteURL: s.cfg.WebURL, Icons: brandIcons}, &mcp.ServerOptions{
 		Instructions: "Outpost reaches coding sessions on the user's own machines. The user turns this on, and decides whether it may " +
-			"steer or only read, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
+			"steer or only read, and whether sessions may be started in full access, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
 			"Reading is free. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement.",
 	})
 	if s.extend != nil {
 		s.extend(srv)
 	}
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
-		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}), s.whoami)
+		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP, steering and full-access sessions."}), s.whoami)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
 		Description: "The user's machines: whether each is online, and what this service may do there."}), s.machinesList)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
@@ -272,6 +272,7 @@ func (s *Server) mcp() *mcp.Server {
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code or Codex) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
+			"full-access is refused unless the user has turned on Allow full access in Outpost Preferences (whoami's fullAccess says whether they have): pick another mode then, or tell them. " +
 			"Pass branch to give the session a git worktree of its own on a new branch, leaving the folder's checkout untouched. " +
 			"Answers with the new session; follow it with session_read."}), s.sessionStart)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
@@ -301,8 +302,9 @@ type WhoAmI struct {
 	Username string `json:"username,omitempty"`
 	KeyID    string `json:"keyId" jsonschema:"the id machines list this service's key under"`
 	// MCP and Steer are the account's Outpost MCP setting (Preferences).
-	MCP   bool `json:"mcp" jsonschema:"the account allows Outpost MCP"`
-	Steer bool `json:"steer" jsonschema:"the account allows steering; otherwise sessions can only be read"`
+	MCP        bool `json:"mcp" jsonschema:"the account allows Outpost MCP"`
+	Steer      bool `json:"steer" jsonschema:"the account allows steering; otherwise sessions can only be read"`
+	FullAccess bool `json:"fullAccess" jsonschema:"the account allows starting sessions in full-access mode"`
 }
 
 func (s *Server) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, WhoAmI, error) {
@@ -318,13 +320,14 @@ func (s *Server) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*
 	if err != nil {
 		return nil, WhoAmI{}, err
 	}
-	return nil, WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username, KeyID: ClientID(key), MCP: a.Enabled, Steer: a.Steer}, nil
+	return nil, WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username, KeyID: ClientID(key), MCP: a.Enabled, Steer: a.Steer, FullAccess: a.FullAccess}, nil
 }
 
 // relayHost is a row of the server's GET /api/v1/hosts.
 type relayHost struct {
 	ID           string `json:"hostId"`
 	Name         string `json:"name"`
+	DisplayName  string `json:"displayName"`
 	OS           string `json:"os"`
 	Arch         string `json:"arch"`
 	AgentVersion string `json:"agentVersion"`
@@ -353,6 +356,10 @@ func (s *Server) hosts(ctx context.Context, u user) ([]relayHost, error) {
 		return nil, err
 	}
 	for i := range out.Hosts {
+		// The name the owner gave it in the web app wins.
+		if out.Hosts[i].DisplayName != "" {
+			out.Hosts[i].Name = out.Hosts[i].DisplayName
+		}
 		if out.Hosts[i].Name == "" {
 			out.Hosts[i].Name = out.Hosts[i].ID
 		}
@@ -452,9 +459,7 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		}
 		if c != nil {
 			defer c.Close()
-			var info struct {
-				Scopes []string `json:"scopes"`
-			}
+			var info wire.HostInfoResult
 			if err := c.Call(ctx, wire.MethodHostInfo, nil, &info); err != nil {
 				m.Access, m.Error = AccessError, err.Error()
 			}
@@ -520,32 +525,36 @@ type Sessions struct {
 	Skipped []Machine `json:"skipped,omitempty"`
 }
 
-// hostSession is the part of the host's session row this tool reads (docs/contract.md, section 3).
+// hostSession is a host's session row, with its times read.
 type hostSession struct {
-	Preparation *struct {
-		Phase  string
-		Branch string
-		Error  string
-	} `json:"preparation"`
-	ID      string  `json:"id"`
-	Harness string  `json:"harness"`
-	Title   *string `json:"title"`
-	Cwd     string  `json:"cwd"`
-	Git     *struct {
-		Repo   string  `json:"repo"`
-		Branch *string `json:"branch"`
-	} `json:"git"`
-	Model          *string `json:"model"`
-	Status         string  `json:"status"`
-	PendingRequest *struct {
-		Kind string `json:"kind"`
-	} `json:"pendingRequest"`
-	BackgroundTasks []json.RawMessage `json:"backgroundTasks"`
-	LastError       *struct {
-		Message string `json:"message"`
-	} `json:"lastError"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	ArchivedAt *time.Time `json:"archivedAt"`
+	wire.Session
+	updated  time.Time
+	archived *time.Time
+}
+
+func hostSessionOf(w wire.Session) (hostSession, error) {
+	updated, err := readTime(w.UpdatedAt)
+	if err != nil {
+		return hostSession{}, err
+	}
+	archived, err := readTimePtr(w.ArchivedAt)
+	return hostSession{Session: w, updated: updated, archived: archived}, err
+}
+
+// readTime reads a date-time as encoding/json reads a time.Time.
+func readTime(s string) (time.Time, error) {
+	var t time.Time
+	quoted, _ := json.Marshal(s)
+	err := t.UnmarshalJSON(quoted)
+	return t, err
+}
+
+func readTimePtr(s *string) (*time.Time, error) {
+	if s == nil {
+		return nil, nil
+	}
+	t, err := readTime(*s)
+	return &t, err
 }
 
 // watched is one machine's session rows, or why it was not asked.
@@ -580,15 +589,22 @@ func (s *Server) watchAll(ctx context.Context, u user, machine string) ([]watche
 			return watched{h: h, skipped: m}
 		}
 		defer c.Close()
-		var res struct {
-			Sub      string        `json:"sub"`
-			Sessions []hostSession `json:"sessions"`
+		var res wire.SessionsWatchResult
+		err = c.Call(ctx, wire.MethodSessionsWatch, nil, &res)
+		var sessions []hostSession
+		for _, w := range res.Sessions {
+			if err != nil {
+				break
+			}
+			var hs hostSession
+			hs, err = hostSessionOf(w)
+			sessions = append(sessions, hs)
 		}
-		if err := c.Call(ctx, wire.MethodSessionsWatch, nil, &res); err != nil {
+		if err != nil {
 			return watched{h: h, skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
 		}
-		_ = c.Call(ctx, wire.MethodSubscriptionCancel, map[string]string{"sub": res.Sub}, nil)
-		return watched{h: h, sessions: res.Sessions}
+		_ = c.Call(ctx, wire.MethodSubscriptionCancel, wire.SubscriptionCancelParams{Sub: res.Sub}, nil)
+		return watched{h: h, sessions: sessions}
 	}), nil
 }
 
@@ -617,7 +633,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 	out := Sessions{Sessions: []Session{}, Skipped: skippedOf(results)}
 	for _, r := range results {
 		for _, hs := range r.sessions {
-			if hs.ArchivedAt == nil || in.Archived {
+			if hs.archived == nil || in.Archived {
 				out.Sessions = append(out.Sessions, sessionRow(r.h, hs))
 			}
 		}
@@ -654,9 +670,35 @@ type SessionWaiting struct {
 	Plan      string            `json:"plan,omitempty" jsonschema:"the plan to approve, for a request of kind plan"`
 	Detail    string            `json:"detail,omitempty" jsonschema:"with steer access, the whole of what is asked about"`
 	AnswerBy  string            `json:"answerBy,omitempty" jsonschema:"live: the agent is waiting for a decision; message: it can only be answered by sending the session a message; none: it cannot be answered"`
-	Options   []json.RawMessage `json:"options,omitempty"`
-	Questions []json.RawMessage `json:"questions,omitempty"`
+	Options   []WaitingOption   `json:"options,omitempty" jsonschema:"the answers the request offers; pass one's decision to session_answer"`
+	Questions []WaitingQuestion `json:"questions,omitempty" jsonschema:"for a request of kind question or elicitation: what to answer, each by its id"`
 	CreatedAt time.Time         `json:"createdAt"`
+}
+
+// WaitingOption is one answer a request offers.
+type WaitingOption struct {
+	Decision string `json:"decision" jsonschema:"the decision to pass to session_answer to choose it: accept, accept_session, decline or cancel"`
+	Label    string `json:"label"`
+	Warning  string `json:"warning,omitempty" jsonschema:"what to know before choosing it"`
+}
+
+// WaitingQuestion is one question a request asks.
+type WaitingQuestion struct {
+	ID       string           `json:"id" jsonschema:"the key of this question's answer in session_answer's answers"`
+	Text     string           `json:"text"`
+	Header   string           `json:"header,omitempty"`
+	Options  []QuestionChoice `json:"options" jsonschema:"the choices; null for a question answered only in the user's own words"`
+	Multi    bool             `json:"multi" jsonschema:"more than one choice may be given"`
+	FreeText bool             `json:"freeText" jsonschema:"the user's own words may be given instead of a choice"`
+	Optional bool             `json:"optional,omitempty" jsonschema:"the question may be left out of the answers"`
+	Default  []string         `json:"default,omitzero" jsonschema:"what the answer starts as: choice labels or typed text. [] is none chosen; absent is no default"`
+	Input    string           `json:"input,omitempty" jsonschema:"integer or number: a typed answer must be one"`
+}
+
+// QuestionChoice is one choice a question offers.
+type QuestionChoice struct {
+	Label       string `json:"label" jsonschema:"what to put in the question's answers to choose it"`
+	Description string `json:"description,omitempty"`
 }
 
 // SessionRead is session_read's answer.
@@ -672,8 +714,8 @@ type SessionRead struct {
 }
 
 func sessionRow(h relayHost, hs hostSession) Session {
-	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.UpdatedAt,
-		ArchivedAt: hs.ArchivedAt, BackgroundN: len(hs.BackgroundTasks)}
+	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: string(hs.Harness), Cwd: hs.Cwd, Status: string(hs.Status), UpdatedAt: hs.updated,
+		ArchivedAt: hs.archived, BackgroundN: len(hs.BackgroundTasks)}
 	if hs.Title != nil {
 		row.Title = *hs.Title
 	}
@@ -681,13 +723,13 @@ func sessionRow(h relayHost, hs hostSession) Session {
 		row.Branch = *hs.Git.Branch
 	}
 	if hs.Preparation != nil {
-		row.SetupPhase, row.Branch, row.LastError = hs.Preparation.Phase, hs.Preparation.Branch, hs.Preparation.Error
+		row.SetupPhase, row.Branch, row.LastError = string(hs.Preparation.Phase), hs.Preparation.Branch, wire.Val(hs.Preparation.Error, "")
 	}
 	if hs.Model != nil {
 		row.Model = *hs.Model
 	}
 	if hs.PendingRequest != nil {
-		row.NeedsYou = hs.PendingRequest.Kind
+		row.NeedsYou = string(hs.PendingRequest.Kind)
 	}
 	if hs.LastError != nil {
 		row.LastError = hs.LastError.Message
@@ -731,13 +773,8 @@ func (s *Server) reachGated(ctx context.Context, u user, machine string) (*clien
 // gets the summary. Without full (the account is read-only) it is the summary whatever the
 // machine's key may do: a machine that missed the change to read-only still holds steer.
 func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session string, messages int, full bool) (SessionRead, error) {
-	var res struct {
-		Session   hostSession     `json:"session"`
-		WaitingOn *SessionWaiting `json:"waitingOn"`
-		Entries   []SessionEntry  `json:"entries"`
-		HasMore   bool            `json:"hasMore"`
-	}
-	args := map[string]any{"sessionId": session, "limit": messages}
+	var res wire.SessionRecent
+	args := wire.SessionRecentParams{SessionID: session, Limit: wire.Ptr(int64(messages))}
 	level := "full"
 	var err error
 	if full {
@@ -754,10 +791,53 @@ func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session 
 		}
 		return SessionRead{}, err
 	}
-	if res.Entries == nil {
-		res.Entries = []SessionEntry{}
+	return readOf(h, res, level)
+}
+
+// readOf is session_read's answer from what the machine sent.
+func readOf(h relayHost, res wire.SessionRecent, level string) (SessionRead, error) {
+	hs, err := hostSessionOf(res.Session)
+	if err != nil {
+		return SessionRead{}, err
 	}
-	return SessionRead{Session: sessionRow(h, res.Session), WaitingOn: res.WaitingOn, Entries: res.Entries, HasMore: res.HasMore, Detail: level}, nil
+	out := SessionRead{Session: sessionRow(h, hs), Entries: make([]SessionEntry, len(res.Entries)), HasMore: res.HasMore, Detail: level}
+	for i, e := range res.Entries {
+		at, err := readTime(e.At)
+		if err != nil {
+			return SessionRead{}, err
+		}
+		out.Entries[i] = SessionEntry{Kind: e.Kind, At: at, Text: e.Text, Status: wire.Val(e.Status, ""), Detail: wire.Val(e.Detail, ""),
+			Clipped: wire.Val(e.Clipped, false)}
+	}
+	if w := res.WaitingOn; w != nil {
+		created, err := readTime(w.CreatedAt)
+		if err != nil {
+			return SessionRead{}, err
+		}
+		out.WaitingOn = &SessionWaiting{ID: w.ID, Kind: string(w.Kind), Title: w.Title, Tool: wire.Val(w.Tool, ""), Command: wire.Val(w.Command, ""),
+			Paths: w.Paths, Plan: wire.Val(w.Plan, ""), Detail: wire.Val(w.Detail, ""), AnswerBy: string(wire.Val(w.AnswerBy, "")),
+			Options: waitingOptions(w.Options), Questions: waitingQuestions(w.Questions), CreatedAt: created}
+	}
+	return out, nil
+}
+
+// waitingOptions is a request's options as session_read tells them.
+func waitingOptions(in []wire.SessionRequestOption) []WaitingOption {
+	return wire.Each(in, func(o wire.SessionRequestOption) WaitingOption {
+		return WaitingOption{Decision: o.Decision, Label: o.Label, Warning: wire.Val(o.Warning, "")}
+	})
+}
+
+// waitingQuestions is a request's questions as session_read tells them.
+func waitingQuestions(in []wire.SessionQuestion) []WaitingQuestion {
+	return wire.Each(in, func(q wire.SessionQuestion) WaitingQuestion {
+		out := WaitingQuestion{ID: q.ID, Text: q.Text, Header: wire.Val(q.Header, ""), Multi: q.Multi, FreeText: q.FreeText,
+			Optional: wire.Val(q.Optional, false), Default: q.Default, Input: string(wire.Val(q.Input, ""))}
+		out.Options = wire.Each(q.Options, func(o wire.Option) QuestionChoice {
+			return QuestionChoice{Label: o.Label, Description: wire.Val(o.Description, "")}
+		})
+		return out
+	})
 }
 
 func (s *Server) sessionRead(ctx context.Context, req *mcp.CallToolRequest, in SessionReadInput) (*mcp.CallToolResult, SessionRead, error) {
@@ -802,8 +882,7 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 		return nil, early, err
 	}
 	defer c.Close()
-	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "sessionId": session, "op": op, "args": args}
-	if err := c.Call(ctx, wire.MethodCommand, cmd, nil); err != nil {
+	if err := c.Call(ctx, wire.MethodCommand, command(session, op, args), nil); err != nil {
 		if needsSteer(err) {
 			return nil, SessionRead{}, readOnlyOn(h)
 		}
@@ -820,6 +899,16 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 		return nil, SessionRead{Entries: []SessionEntry{}, Error: "done, but the session could not be read back: " + err.Error()}, nil
 	}
 	return nil, out, nil
+}
+
+// command is a command for the host, with a fresh idempotency key.
+func command(session, op string, args map[string]any) wire.Command {
+	raw, _ := json.Marshal(args)
+	cmd := wire.Command{ID: "mcp-" + hex.EncodeToString(randomBytes(12)), Op: op, Args: raw}
+	if session != "" {
+		cmd.SessionID = &session
+	}
+	return cmd
 }
 
 func randomBytes(n int) []byte {
@@ -951,11 +1040,11 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 			}
 			f.Git = f.Git || git
 			f.Sessions++
-			if !slices.Contains(f.Agents, hs.Harness) {
-				f.Agents = append(f.Agents, hs.Harness)
+			if !slices.Contains(f.Agents, string(hs.Harness)) {
+				f.Agents = append(f.Agents, string(hs.Harness))
 			}
-			if hs.UpdatedAt.After(f.LastUsed) {
-				f.LastUsed = hs.UpdatedAt
+			if hs.updated.After(f.LastUsed) {
+				f.LastUsed = hs.updated
 			}
 		}
 		for _, f := range byPath {
@@ -974,7 +1063,7 @@ type SessionStartInput struct {
 	Folder      string `json:"folder" jsonschema:"the full path of the folder to work in, such as one from folders_list"`
 	Prompt      string `json:"prompt" jsonschema:"the first message, in the user's words: what the session is to do"`
 	Name        string `json:"name,omitempty" jsonschema:"a title for the session; left out, it is named from the prompt"`
-	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access"`
+	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access; full-access only when the user has allowed it in Outpost Preferences"`
 	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code only)"`
 	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; the folder must be in a git repository"`
 	From        string `json:"from,omitempty" jsonschema:"with branch: a local revision such as main, or 'published main' to fetch main's upstream before branching; defaults to the current commit"`
@@ -1009,7 +1098,14 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // a worktree of a large repository takes a while
 	defer cancel()
-	c, h, early, err := s.reach(ctx, u, in.Machine, true)
+	a, err := s.gate(ctx, u, true)
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
+	if in.Permissions == "full-access" && !a.FullAccess {
+		return nil, SessionRead{}, ErrNoFullAccess
+	}
+	c, h, early, err := s.reachGated(ctx, u, in.Machine)
 	if c == nil {
 		return nil, early, err
 	}
@@ -1029,10 +1125,12 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.Branch = strings.TrimSpace(in.Branch); in.Branch != "" {
 		args["worktree"] = map[string]any{"branch": in.Branch, "from": strings.TrimSpace(in.From), "background": true}
 	}
-	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
-	if err := c.Call(ctx, wire.MethodCommand, cmd, nil); err != nil {
+	if err := c.Call(ctx, wire.MethodCommand, command("", "session.start", args), nil); err != nil {
 		if needsSteer(err) {
 			return nil, SessionRead{}, readOnlyOn(h)
+		}
+		if needsTerminal(err) {
+			return nil, SessionRead{}, noFullAccessOn(h)
 		}
 		return nil, SessionRead{}, err
 	}

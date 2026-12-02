@@ -438,6 +438,16 @@
       "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }]
     },
     {
+      "name": "claude.sessions.agentHistory",
+      "summary": "Read one Claude sub-agent transcript by its native session and agent IDs. Pages are ordered within that agent and include its tool calls and results.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClaudeAgentHistoryParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ClaudeHistoryResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }]
+    },
+    {
       "name": "claude.sessions.remove",
       "summary": "Drop a session from the registry; delete its transcript (~/.claude/projects/<slug>/<id>.jsonl) only when deleteTranscript is true. Refused (409) while a process of this agent runs it or it is live in a terminal.",
       "x-direction": "plane",
@@ -579,7 +589,7 @@
     },
     {
       "name": "mcp.set",
-      "summary": "Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.",
+      "summary": "Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.",
       "x-direction": "plane",
       "x-scope": "admin",
       "paramStructure": "by-name",
@@ -894,6 +904,15 @@
       "Unavailable": { "code": 503, "message": "unavailable (the host is shutting down, or has no wake scheduler)" }
     },
     "schemas": {
+      "Harness": { "type": "string", "enum": ["claude", "codex"], "description": "The coding agent a session runs." },
+      "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, the same four for both harnesses." },
+      "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "A session's status: that of its latest turn. waiting is on the user, for an approval or an answer; also, with no active turn, while a question a restart left open (answer: message) is pending." },
+      "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
+      "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined"], "description": "An item's status." },
+      "RequestKind": { "type": "string", "enum": ["command", "file_change", "tool", "question", "elicitation", "plan"], "description": "What a request asks the user for." },
+      "RequestStatus": { "type": "string", "enum": ["pending", "resolved", "expired", "cancelled"], "description": "A request's status." },
+      "AnswerBy": { "type": "string", "enum": ["live", "message", "none"], "description": "How a request can be answered. live: the agent is waiting for a decision; message: only by sending the session a message; none: it cannot be answered." },
+      "PreparationPhase": { "type": "string", "enum": ["preparing", "fetch", "import", "checkout", "finalizing", "cancelling", "cancelled", "failed"], "description": "How far a worktree's preparation has got." },
       "ChannelId": { "type": "integer", "minimum": 1, "description": "Odd when the agent opened the channel, even when the client did." },
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
@@ -1818,6 +1837,17 @@
         "required": ["sessionId"],
         "additionalProperties": false
       },
+      "ClaudeAgentHistoryParams": {
+        "type": "object",
+        "properties": {
+          "agentId": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "description": "Default 200, at most 1000." },
+          "before": { "type": "string", "description": "A message's uuid: the page is the limit messages just before it in the session's history. Absent or empty: the newest messages. 404 when no message has it." }
+        },
+        "required": ["sessionId", "agentId"],
+        "additionalProperties": false
+      },
       "ClaudeHistoryMessage": {
         "type": "object",
         "properties": {
@@ -2078,6 +2108,7 @@
         "properties": {
           "enabled": { "type": "boolean" },
           "steer": { "type": "boolean", "description": "The MCP key may steer; otherwise it only reads (view)." },
+          "fullAccess": { "type": "boolean", "description": "With steer: the MCP key also holds the terminal scope, so it may start sessions in full-access mode and move sessions into it. Left out (a browser from before it), the machine keeps what the key holds. A machine that predates it ignores it and grants view and steer only." },
           "revision": { "type": "integer", "description": "Assigned by the server on each change; a machine refuses one older than the last it took." }
         },
         "required": ["enabled", "steer"]
@@ -2088,6 +2119,7 @@
         "properties": {
           "enabled": { "type": "boolean" },
           "steer": { "type": "boolean" },
+          "fullAccess": { "type": "boolean", "description": "The MCP key holds the terminal scope. Left out by a machine that predates the setting." },
           "clientId": { "type": "string", "description": "The MCP key's client id, while enabled." },
           "revision": { "type": "integer", "description": "The last setting revision the machine took." },
           "configured": { "type": "boolean", "description": "False on a machine with no Outpost MCP service to fetch the key from." }
@@ -2191,8 +2223,8 @@
         "properties": {
           "id": { "type": "string", "description": "The client's id for the command (a UUID): its idempotency key." },
           "sessionId": { "type": "string", "description": "The session acted on; absent only for session.start, which names its session in args." },
-          "op": { "type": "string", "description": "session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer or task.stop. Anything else is 422." },
-          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }. session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). task.stop { taskId }. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
+          "op": { "type": "string", "description": "session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422." },
+          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }. session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
         },
         "required": ["id", "op"]
       },
@@ -2245,7 +2277,7 @@
         "x-go-ordered": true,
         "description": "A worktree being prepared for the session (session.start with worktree.background).",
         "properties": {
-          "phase": { "type": "string", "description": "preparing, fetch, checkout, import, finalizing, failed or cancelled." },
+          "phase": { "$ref": "#/components/schemas/PreparationPhase" },
           "operation": { "type": "string" },
           "done": { "type": "integer" },
           "total": { "type": "integer" },
@@ -2299,7 +2331,7 @@
           "preparation": { "$ref": "#/components/schemas/SessionPreparation" },
           "id": { "type": "string" },
           "agent": { "$ref": "#/components/schemas/SessionAgent" },
-          "harness": { "type": "string", "description": "claude | codex" },
+          "harness": { "$ref": "#/components/schemas/Harness" },
           "nativeId": { "type": ["string", "null"] },
           "title": { "type": ["string", "null"] },
           "titleBy": { "type": "string", "description": "prompt, harness or user." },
@@ -2307,11 +2339,11 @@
           "git": { "oneOf": [{ "$ref": "#/components/schemas/SessionGit" }, { "type": "null" }] },
           "model": { "type": ["string", "null"] },
           "effort": { "type": ["string", "null"] },
-          "mode": { "type": "string", "description": "ask | accept-edits | auto | full-access" },
+          "mode": { "$ref": "#/components/schemas/SessionMode" },
           "plan": { "type": "boolean" },
-          "status": { "type": "string", "description": "idle | starting | running | waiting | failed: of the latest turn. Also waiting, with no active turn, while a question a restart left open (answer: message) is pending." },
+          "status": { "$ref": "#/components/schemas/SessionStatus", "description": "Of the latest turn. Also waiting, with no active turn, while a question a restart left open (answer: message) is pending." },
           "activeTurnId": { "type": ["string", "null"] },
-          "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
+          "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "$ref": "#/components/schemas/RequestKind" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
           "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "null or empty when there are none." },
           "lastError": { "oneOf": [{ "$ref": "#/components/schemas/SessionFailure" }, { "type": "null" }] },
           "contextUsage": { "oneOf": [{ "type": "object", "properties": { "used": { "type": "integer" }, "window": { "type": "integer" } }, "required": ["used", "window"] }, { "type": "null" }] },
@@ -2330,7 +2362,7 @@
           "id": { "type": "string" },
           "sessionId": { "type": "string" },
           "ordinal": { "type": "integer" },
-          "status": { "type": "string", "description": "queued | starting | running | waiting | completed | interrupted | failed" },
+          "status": { "$ref": "#/components/schemas/TurnStatus" },
           "trigger": { "type": "string", "description": "user | steer | background | continuation" },
           "nativeId": { "type": ["string", "null"] },
           "continuationOf": { "type": ["string", "null"] },
@@ -2352,7 +2384,7 @@
           "parentItemId": { "type": ["string", "null"] },
           "ordinal": { "type": "integer" },
           "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can." },
-          "status": { "type": "string", "description": "running | waiting | completed | failed | interrupted | declined" },
+          "status": { "$ref": "#/components/schemas/ItemStatus" },
           "startedAt": { "type": "string", "format": "date-time" },
           "endedAt": { "type": ["string", "null"], "format": "date-time" },
           "nativeId": { "type": ["string", "null"] },
@@ -2408,13 +2440,13 @@
           "sessionId": { "type": "string" },
           "turnId": { "type": "string" },
           "itemId": { "type": "string" },
-          "kind": { "type": "string", "description": "command | file_change | tool | question | elicitation | plan" },
-          "status": { "type": "string", "description": "pending | resolved | expired | cancelled" },
+          "kind": { "$ref": "#/components/schemas/RequestKind" },
+          "status": { "$ref": "#/components/schemas/RequestStatus" },
           "title": { "type": "string" },
           "detail": { "type": "object", "description": "{ command?, cwd?, paths?, tool?, input? }" },
           "options": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequestOption" } },
           "questions": { "type": "array", "items": { "$ref": "#/components/schemas/SessionQuestion" } },
-          "answer": { "type": "string", "description": "live | message | none: how a reply can be delivered." },
+          "answer": { "$ref": "#/components/schemas/AnswerBy" },
           "resolution": { "oneOf": [{ "$ref": "#/components/schemas/SessionResolution" }, { "type": "null" }] },
           "createdAt": { "type": "string", "format": "date-time" }
         },
@@ -2476,14 +2508,14 @@
         "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
-          "kind": { "type": "string" },
+          "kind": { "$ref": "#/components/schemas/RequestKind" },
           "title": { "type": "string" },
           "tool": { "type": "string" },
           "command": { "type": "string" },
           "paths": { "type": "array", "items": { "type": "string" } },
           "plan": { "type": "string" },
           "detail": { "type": "string", "description": "In session.read only." },
-          "answerBy": { "type": "string", "description": "live | message | none" },
+          "answerBy": { "$ref": "#/components/schemas/AnswerBy" },
           "options": { "type": "array", "items": { "$ref": "#/components/schemas/SessionRequestOption" } },
           "questions": { "type": "array", "items": { "$ref": "#/components/schemas/SessionQuestion" } },
           "createdAt": { "type": "string", "format": "date-time" }
@@ -2618,9 +2650,9 @@
           "name": { "type": "string" },
           "job": { "type": "string" },
           "iconUrl": { "type": "string", "description": "http or https." },
-          "harness": { "type": "string", "description": "claude | codex" },
+          "harness": { "$ref": "#/components/schemas/Harness" },
           "revision": { "type": "string", "description": "The revision an edit read." },
-          "mode": { "type": "string" },
+          "mode": { "$ref": "#/components/schemas/SessionMode" },
           "plan": { "type": "boolean" },
           "model": { "type": "string" },
           "requestKey": { "type": "string", "description": "agents.create only: the caller's creation key." }
@@ -2676,7 +2708,7 @@
       },
       "HarnessParams": {
         "type": "object",
-        "properties": { "harness": { "type": "string", "description": "claude | codex" } },
+        "properties": { "harness": { "$ref": "#/components/schemas/Harness" } },
         "required": ["harness"]
       },
       "CatalogModel": {

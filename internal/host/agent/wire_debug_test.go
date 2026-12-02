@@ -9,7 +9,18 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/channel"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/host/wire/sametest"
 )
+
+func TestDebugPageWritesWhatItDid(t *testing.T) {
+	at := time.Date(2026, 12, 2, 10, 11, 12, 5, time.UTC)
+	for _, p := range []debugPage{
+		{First: 1, Last: 2, Frames: []wireFrame{{Seq: 1, At: at, Direction: "in", Raw: `{"b":1, "a":2}`, Omitted: 7}, {Seq: 2, At: at, Direction: "out"}}},
+		{Frames: []wireFrame{}},
+	} {
+		sametest.JSON(t, "debug page", p, p.wire())
+	}
+}
 
 func TestWireDebugCapture(t *testing.T) {
 	d := &wireDebug{captures: make(map[debugKey]*capture)}
@@ -19,14 +30,14 @@ func TestWireDebugCapture(t *testing.T) {
 	browser, other := channel.NewMux(nil), channel.NewMux(nil)
 	defer browser.Close()
 	defer other.Close()
-	call := func(mux *channel.Mux, id, action string, after int64) debugPage {
+	call := func(mux *channel.Mux, id, action string, after int64) wire.SessionDebugPage {
 		t.Helper()
 		params, _ := json.Marshal(map[string]any{"sessionId": id, "action": action, "after": after})
 		out, err := handler(&rpc.Call{Mux: mux, Params: params})
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, _ := out.(debugPage)
+		page, _ := out.(wire.SessionDebugPage)
 		return page
 	}
 
@@ -60,7 +71,7 @@ func TestWireDebugCapture(t *testing.T) {
 	}
 	d.record("a", "in", bytes.Repeat([]byte("x"), debugBytes+1))
 	page = call(browser, "a", "read", 0)
-	if len(page.Frames) != 1 || page.Frames[0].Omitted != 1 || len(page.Frames[0].Raw) != debugBytes {
+	if len(page.Frames) != 1 || wire.Val(page.Frames[0].Omitted, 0) != 1 || len(page.Frames[0].Raw) != debugBytes {
 		t.Fatal("oversize frame was not identified")
 	}
 

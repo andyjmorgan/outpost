@@ -4,7 +4,8 @@ import { cn } from '../lib'
 
 // The harness marks ship with the web client.
 
-export type Harness = 'claude' | 'codex'
+import type { Harness } from '@wire/hostWire'
+export type { Harness }
 
 const TINT: Record<Harness, string> = {
   claude: 'bg-plum/10 text-plum',

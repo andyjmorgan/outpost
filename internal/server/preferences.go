@@ -26,10 +26,12 @@ const maxPreferences = 16 << 10
 // What an account has before it changes anything. Full access is the default mode because that
 // is how this is used; it is shown and changeable for every session.
 //
-// mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
-// not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
+// mcp, mcpSteer and mcpFullAccess are the Outpost MCP setting: off until the person turns it on.
+// Machines do not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
+// mcpFullAccess needs the other two: the server refuses it without them, and clears it when
+// either is turned off.
 var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
-	"mcp": false, "mcpSteer": false}
+	"mcp": false, "mcpSteer": false, "mcpFullAccess": false}
 
 // validPreference says whether a known key has a value this server understands. Keys it does not know
 // are kept as they are, so an older server or client never erases a newer one's settings.
@@ -47,7 +49,7 @@ func validPreference(key string, v any) bool {
 	case "followUp":
 		s, _ := v.(string)
 		return s == "steer" || s == "queue"
-	case "quiet", "wireDebug", "shapeTelemetry", "workPhrases", "mcp", "mcpSteer":
+	case "quiet", "wireDebug", "shapeTelemetry", "workPhrases", "mcp", "mcpSteer", "mcpFullAccess":
 		_, ok := v.(bool)
 		return ok
 	case "defaultModel":
@@ -149,9 +151,11 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mcpRevision is set by the server", http.StatusUnprocessableEntity)
 		return
 	}
-	_, mcpChanged := patch["mcp"]
-	if _, ok := patch["mcpSteer"]; ok {
-		mcpChanged = true
+	mcpChanged := false
+	for _, k := range []string{"mcp", "mcpSteer", "mcpFullAccess"} {
+		if _, ok := patch[k]; ok {
+			mcpChanged = true
+		}
 	}
 	for k, v := range patch {
 		if v == nil {
@@ -163,6 +167,15 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		saved[k] = v
+	}
+	// Full access rides on steering: asking for it without steering on is refused, and turning
+	// MCP or steering off turns it off too.
+	if saved["mcpFullAccess"] == true && (saved["mcp"] != true || saved["mcpSteer"] != true) {
+		if patch["mcpFullAccess"] == true {
+			http.Error(w, "mcpFullAccess needs mcp and mcpSteer on", http.StatusUnprocessableEntity)
+			return
+		}
+		saved["mcpFullAccess"] = false
 	}
 	if mcpChanged {
 		n, _ := saved["mcpRevision"].(json.Number)
@@ -215,7 +228,7 @@ func (p *PostgresStore) SetPreferences(ctx context.Context, owner string, doc js
 }
 
 // getMCPAccess tells the MCP service, forwarding the person's own token, whether the account
-// allows Outpost MCP and steering, so its tools can say so plainly. It is read-only: only the
+// allows Outpost MCP, steering and full access, so its tools can say so plainly. It is read-only: only the
 // web client can change preferences. Machines enforce the setting themselves.
 func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	owner, ok := s.relayClient(w, r)
@@ -228,5 +241,6 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enabled := prefs["mcp"] == true
-	writeJSON(w, map[string]bool{"enabled": enabled, "steer": enabled && prefs["mcpSteer"] == true})
+	steer := enabled && prefs["mcpSteer"] == true
+	writeJSON(w, map[string]bool{"enabled": enabled, "steer": steer, "fullAccess": steer && prefs["mcpFullAccess"] == true})
 }

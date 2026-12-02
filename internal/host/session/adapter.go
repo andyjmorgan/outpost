@@ -145,6 +145,7 @@ type ItemUpdate struct {
 
 // RequestOpen describes something the harness is waiting for.
 type RequestOpen struct {
+	ParentKey string // a request opened by a child agent
 	Key       string
 	Kind      string
 	Title     string

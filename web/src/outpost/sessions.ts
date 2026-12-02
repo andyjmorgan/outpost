@@ -7,15 +7,14 @@ import { ChannelClosed, RpcError, type HostConnection } from './connection'
 import { connect } from './hosts'
 import { getPreferences } from '../preferences'
 
-// The wire types are generated from wire/host.openrpc.json. The schema gives these fields as
-// plain strings, naming the values in their descriptions; the UI narrows them to those values.
-export type Harness = 'claude' | 'codex'
-export type Mode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
-export type SessionStatus = 'idle' | 'starting' | 'running' | 'waiting' | 'failed'
-type TurnStatus = 'queued' | 'starting' | 'running' | 'waiting' | 'completed' | 'interrupted' | 'failed'
-export type ItemStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined'
-type RequestStatus = 'pending' | 'resolved' | 'expired' | 'cancelled'
-type PreparationPhase = 'preparing' | 'fetch' | 'import' | 'checkout' | 'finalizing' | 'cancelling' | 'cancelled' | 'failed'
+// The wire types are generated from wire/host.openrpc.json, its enums included. Enums are open
+// (docs/contract.md): a newer machine may send a value not listed, which the UI shows as one it
+// does not know.
+export type Harness = wire.Harness
+export type Mode = wire.SessionMode
+export type SessionStatus = wire.SessionStatus
+type TurnStatus = wire.TurnStatus
+export type ItemStatus = wire.ItemStatus
 
 /** T with the fields in K left optional: what the gallery and tests build by hand may leave them out. */
 type Loose<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>
@@ -23,15 +22,9 @@ type Loose<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>
 /** class: usage_limit, provider, transport, permission, unknown, or one this browser does not know. */
 export type Failure = wire.SessionFailure
 
-export type Preparation = Omit<wire.SessionPreparation, 'phase' | 'key'> & Partial<Pick<wire.SessionPreparation, 'key'>> & { phase: PreparationPhase }
+export type Preparation = Loose<wire.SessionPreparation, 'key'>
 
-export type Session = Omit<wire.Session, 'harness' | 'mode' | 'status' | 'preparation' | 'nativeId'> &
-  Partial<Pick<wire.Session, 'nativeId'>> & {
-    harness: Harness
-    mode: Mode
-    status: SessionStatus
-    preparation?: Preparation
-  }
+export type Session = Omit<wire.Session, 'preparation' | 'nativeId'> & Partial<Pick<wire.Session, 'nativeId'>> & { preparation?: Preparation }
 
 /**
  * Whether a session needs the person: it is waiting on them, or has a request open whatever its
@@ -46,23 +39,20 @@ export type BackgroundTask = wire.SessionBackgroundTask
 export const chatPath = (hostId: string, session: Pick<Session, 'id' | 'agent'>) =>
   session.agent ? `/agents/${encodeURIComponent(hostId)}/${encodeURIComponent(session.id)}` : `/machines/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(session.id)}`
 
-export type Turn = Loose<Omit<wire.SessionTurn, 'status'>, 'nativeId' | 'continuationOf'> & { status: TurnStatus }
+export type Turn = Loose<wire.SessionTurn, 'nativeId' | 'continuationOf'>
 
 /**
  * body holds the fields of the item's type (docs/contract.md, section 3, Item). The schema
  * leaves it an open object, so the UI reads it loosely.
  */
-export type Item = Loose<Omit<wire.SessionItem, 'status' | 'body'>, 'sessionId' | 'turnId' | 'ordinal' | 'startedAt' | 'endedAt' | 'nativeId'> & {
-  status: ItemStatus
+export type Item = Loose<Omit<wire.SessionItem, 'body'>, 'sessionId' | 'turnId' | 'ordinal' | 'startedAt' | 'endedAt' | 'nativeId'> & {
   body: any
 }
 
 export type Question = wire.SessionQuestion
 
 /** detail is an open object in the schema ({ command?, cwd?, paths?, tool?, input? }), read loosely. */
-export type Request = Loose<Omit<wire.SessionRequest, 'status' | 'answer' | 'detail'>, 'sessionId' | 'turnId' | 'itemId' | 'createdAt'> & {
-  status: RequestStatus
-  answer: 'live' | 'message' | 'none'
+export type Request = Loose<Omit<wire.SessionRequest, 'detail'>, 'sessionId' | 'turnId' | 'itemId' | 'createdAt'> & {
   detail: any
 }
 

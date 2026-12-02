@@ -256,23 +256,41 @@ func (s *Service) Observe(harness string, limits []Limit) {
 
 // Register adds models.list and usage.read to a router.
 func (s *Service) Register(r *rpc.Router) {
-	type params struct {
-		Harness string `json:"harness"`
-	}
-	r.Handle(wire.MethodModelsList, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
-		res, err := s.Models(c.Ctx, p.Harness)
+	r.Handle(wire.MethodModelsList, rpc.Typed(func(c *rpc.Call, p *wire.HarnessParams) (any, error) {
+		res, err := s.Models(c.Ctx, string(p.Harness))
 		if err != nil {
 			return nil, wireErr(err)
 		}
-		return res, nil
+		return res.wire(), nil
 	}), false)
-	r.Handle(wire.MethodUsageRead, rpc.Typed(func(c *rpc.Call, p *params) (any, error) {
-		res, err := s.Usage(c.Ctx, p.Harness)
+	r.Handle(wire.MethodUsageRead, rpc.Typed(func(c *rpc.Call, p *wire.HarnessParams) (any, error) {
+		res, err := s.Usage(c.Ctx, string(p.Harness))
 		if err != nil {
 			return nil, wireErr(err)
 		}
-		return res, nil
+		return res.wire(), nil
 	}), false)
+}
+
+// The catalog's types are what the providers report and the service caches; each converts to
+// its wire type, writing the same JSON (wire_test.go).
+
+func (r ModelsResult) wire() wire.ModelsListResult {
+	return wire.ModelsListResult{Models: wire.Each(r.Models, Model.wire), FetchedAt: r.FetchedAt}
+}
+
+func (m Model) wire() wire.CatalogModel {
+	return wire.CatalogModel{ID: m.ID, Label: m.Label, Description: wire.Opt(m.Description), Efforts: m.Efforts,
+		Default: wire.Opt(m.Default), Resolved: wire.Opt(m.Resolved)}
+}
+
+func (r UsageResult) wire() wire.UsageReadResult {
+	return wire.UsageReadResult{Limits: wire.Each(r.Limits, Limit.wire), Plan: wire.Opt(r.Plan), Reason: wire.Opt(r.Reason), FetchedAt: r.FetchedAt}
+}
+
+func (l Limit) wire() wire.CatalogLimit {
+	return wire.CatalogLimit{ID: l.ID, Label: l.Label, UsedPercent: l.UsedPercent, ResetsAt: wire.Opt(l.ResetsAt),
+		WindowSeconds: wire.Opt(l.WindowSeconds)}
 }
 
 func wireErr(err error) error {

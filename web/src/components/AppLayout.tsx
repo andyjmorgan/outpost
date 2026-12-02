@@ -25,6 +25,7 @@ import { SessionIcon } from './HarnessIcon'
 import { SidebarUsage } from './SidebarUsage'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
+import { NewSessionButton } from '../pages/NewSessionDialog'
 
 
 type NavItem = { name: string; href: string; icon: typeof Server; color: string }
@@ -188,7 +189,7 @@ function useKeyboardViewport() {
   }, [])
 }
 
-export function AppLayout({ children }: { children: ReactNode }) {
+export function AppLayout({ children, onNewSession }: { children: ReactNode; onNewSession: () => void }) {
   const { pathname } = useLocation()
   const fill = /\/sessions\/[^/]+$|^\/terminals\/|^\/agents\/[^/]+\/[^/]+$/.test(pathname)
   useEffect(() => {
@@ -240,16 +241,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </Button>
         </div>
         <nav className={cn('flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')} aria-label="Main">
-          <NavLink
-            to={ACTIVITY.href}
-            onClick={() => setOpen(false)}
-            title={collapsed ? ACTIVITY.name : undefined}
-            aria-label={ACTIVITY.name}
-            className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive || (fill && collapsed && !pathname.startsWith('/agents/')) ? 'bg-elevated text-foreground' : ROW_REST)}
-          >
-            <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
-            <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
-          </NavLink>
+          <div className="flex items-center gap-1">
+            <NavLink
+              to={ACTIVITY.href}
+              onClick={() => setOpen(false)}
+              title={collapsed ? ACTIVITY.name : undefined}
+              aria-label={ACTIVITY.name}
+              className={({ isActive }) => cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0', isActive || (fill && collapsed && !pathname.startsWith('/agents/')) ? 'bg-elevated text-foreground' : ROW_REST)}
+            >
+              <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
+              <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
+            </NavLink>
+            {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
+          </div>
           <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           {collapsed && <div aria-hidden className="mx-2 !my-3 hidden border-t border-border md:block" />}
           <NavLink to="/agents" onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"

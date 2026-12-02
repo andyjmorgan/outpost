@@ -688,6 +688,16 @@ type ClaudeHistoryParams struct {
 	SessionID string `json:"sessionId"`
 }
 
+type ClaudeAgentHistoryParams struct {
+	AgentID string `json:"agentId"`
+	// A message's uuid: the page is the limit messages just before it in the session's history.
+	// Absent or empty: the newest messages. 404 when no message has it.
+	Before *string `json:"before,omitempty"`
+	// Default 200, at most 1000.
+	Limit     *int64 `json:"limit,omitempty"`
+	SessionID string `json:"sessionId"`
+}
+
 type ClaudeHistoryResult struct {
 	Messages  []ClaudeHistoryMessage `json:"messages"`
 	SessionID string                 `json:"sessionId"`
@@ -849,6 +859,11 @@ type MCPSetting struct {
 	Enabled bool `json:"enabled"`
 	// The MCP key may steer; otherwise it only reads (view).
 	Steer bool `json:"steer"`
+	// With steer: the MCP key also holds the terminal scope, so it may start sessions in
+	// full-access mode and move sessions into it. Left out (a browser from before it), the
+	// machine keeps what the key holds. A machine that predates it ignores it and grants view
+	// and steer only.
+	FullAccess *bool `json:"fullAccess,omitempty"`
 	// Assigned by the server on each change; a machine refuses one older than the last it took.
 	Revision *int64 `json:"revision,omitempty"`
 }
@@ -880,6 +895,8 @@ type ClientGrant struct {
 type MCPState struct {
 	Enabled bool `json:"enabled"`
 	Steer   bool `json:"steer"`
+	// The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+	FullAccess *bool `json:"fullAccess,omitempty"`
 	// The MCP key's client id, while enabled.
 	ClientID *string `json:"clientId,omitempty"`
 	// The last setting revision the machine took.
@@ -906,22 +923,18 @@ type Session struct {
 	Preparation *SessionPreparation `json:"preparation,omitempty"`
 	ID          string              `json:"id"`
 	Agent       *SessionAgent       `json:"agent,omitempty"`
-	// claude | codex
-	Harness  string  `json:"harness"`
-	NativeID *string `json:"nativeId"`
-	Title    *string `json:"title"`
+	Harness     Harness             `json:"harness"`
+	NativeID    *string             `json:"nativeId"`
+	Title       *string             `json:"title"`
 	// prompt, harness or user.
-	TitleBy *string     `json:"titleBy,omitempty"`
-	Cwd     string      `json:"cwd"`
-	Git     *SessionGit `json:"git"`
-	Model   *string     `json:"model"`
-	Effort  *string     `json:"effort"`
-	// ask | accept-edits | auto | full-access
-	Mode string `json:"mode"`
-	Plan bool   `json:"plan"`
-	// idle | starting | running | waiting | failed: of the latest turn. Also waiting, with no
-	// active turn, while a question a restart left open (answer: message) is pending.
-	Status         string          `json:"status"`
+	TitleBy        *string         `json:"titleBy,omitempty"`
+	Cwd            string          `json:"cwd"`
+	Git            *SessionGit     `json:"git"`
+	Model          *string         `json:"model"`
+	Effort         *string         `json:"effort"`
+	Mode           SessionMode     `json:"mode"`
+	Plan           bool            `json:"plan"`
+	Status         SessionStatus   `json:"status"`
 	ActiveTurnID   *string         `json:"activeTurnId"`
 	PendingRequest *PendingRequest `json:"pendingRequest"`
 	// null or empty when there are none.
@@ -985,27 +998,26 @@ type SessionFailure struct {
 }
 
 type PendingRequest struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	CreatedAt string `json:"createdAt"`
+	ID        string      `json:"id"`
+	Kind      RequestKind `json:"kind"`
+	CreatedAt string      `json:"createdAt"`
 }
 
 // A worktree being prepared for the session (session.start with worktree.background).
 type SessionPreparation struct {
-	// preparing, fetch, checkout, import, finalizing, failed or cancelled.
-	Phase       string  `json:"phase"`
-	Operation   *string `json:"operation,omitempty"`
-	Done        *int64  `json:"done,omitempty"`
-	Total       *int64  `json:"total,omitempty"`
-	Commit      *string `json:"commit,omitempty"`
-	Key         string  `json:"key"`
-	Attempt     string  `json:"attempt"`
-	Branch      string  `json:"branch"`
-	From        string  `json:"from"`
-	StartedAt   string  `json:"startedAt"`
-	ReportedAt  string  `json:"reportedAt"`
-	Error       *string `json:"error,omitempty"`
-	FetchFailed *bool   `json:"fetchFailed,omitempty"`
+	Phase       PreparationPhase `json:"phase"`
+	Operation   *string          `json:"operation,omitempty"`
+	Done        *int64           `json:"done,omitempty"`
+	Total       *int64           `json:"total,omitempty"`
+	Commit      *string          `json:"commit,omitempty"`
+	Key         string           `json:"key"`
+	Attempt     string           `json:"attempt"`
+	Branch      string           `json:"branch"`
+	From        string           `json:"from"`
+	StartedAt   string           `json:"startedAt"`
+	ReportedAt  string           `json:"reportedAt"`
+	Error       *string          `json:"error,omitempty"`
+	FetchFailed *bool            `json:"fetchFailed,omitempty"`
 }
 
 type SessionSubscribeParams struct {
@@ -1061,12 +1073,11 @@ type SessionItem struct {
 	// subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or
 	// unknown (a native message no adapter maps); a client draws a type it does not know as
 	// best it can.
-	Type string `json:"type"`
-	// running | waiting | completed | failed | interrupted | declined
-	Status    string  `json:"status"`
-	StartedAt string  `json:"startedAt"`
-	EndedAt   *string `json:"endedAt"`
-	NativeID  *string `json:"nativeId"`
+	Type      string     `json:"type"`
+	Status    ItemStatus `json:"status"`
+	StartedAt string     `json:"startedAt"`
+	EndedAt   *string    `json:"endedAt"`
+	NativeID  *string    `json:"nativeId"`
 	// The fields of its type (docs/contract.md, section 3, Item): e.g. user_message { text,
 	// images, intent }, assistant_message { text, streaming, phase }, command { command, cwd,
 	// exitCode, output, outputTruncated, background }, file_change { changes }, tool { name,
@@ -1076,23 +1087,20 @@ type SessionItem struct {
 
 // Something the harness waits on the person for.
 type SessionRequest struct {
-	ID        string `json:"id"`
-	SessionID string `json:"sessionId"`
-	TurnID    string `json:"turnId"`
-	ItemID    string `json:"itemId"`
-	// command | file_change | tool | question | elicitation | plan
-	Kind string `json:"kind"`
-	// pending | resolved | expired | cancelled
-	Status string `json:"status"`
-	Title  string `json:"title"`
+	ID        string        `json:"id"`
+	SessionID string        `json:"sessionId"`
+	TurnID    string        `json:"turnId"`
+	ItemID    string        `json:"itemId"`
+	Kind      RequestKind   `json:"kind"`
+	Status    RequestStatus `json:"status"`
+	Title     string        `json:"title"`
 	// { command?, cwd?, paths?, tool?, input? }
-	Detail    json.RawMessage        `json:"detail"`
-	Options   []SessionRequestOption `json:"options"`
-	Questions []SessionQuestion      `json:"questions"`
-	// live | message | none: how a reply can be delivered.
-	Answer     string             `json:"answer"`
-	Resolution *SessionResolution `json:"resolution"`
-	CreatedAt  string             `json:"createdAt"`
+	Detail     json.RawMessage        `json:"detail"`
+	Options    []SessionRequestOption `json:"options"`
+	Questions  []SessionQuestion      `json:"questions"`
+	Answer     AnswerBy               `json:"answer"`
+	Resolution *SessionResolution     `json:"resolution"`
+	CreatedAt  string                 `json:"createdAt"`
 }
 
 type SessionRequestOption struct {
@@ -1137,11 +1145,10 @@ type SessionResolution struct {
 }
 
 type SessionTurn struct {
-	ID        string `json:"id"`
-	SessionID string `json:"sessionId"`
-	Ordinal   int64  `json:"ordinal"`
-	// queued | starting | running | waiting | completed | interrupted | failed
-	Status string `json:"status"`
+	ID        string     `json:"id"`
+	SessionID string     `json:"sessionId"`
+	Ordinal   int64      `json:"ordinal"`
+	Status    TurnStatus `json:"status"`
 	// user | steer | background | continuation
 	Trigger        string          `json:"trigger"`
 	NativeID       *string         `json:"nativeId"`
@@ -1210,15 +1217,19 @@ type Command struct {
 	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
 	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
 	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
-	// via? } (409 when already answered, with data.resolution). task.stop { taskId }. A named
-	// agent's session refuses rename, archive and delete; one preparing a worktree accepts only
-	// worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+	// via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
+	// images? } and subagent.stop { itemId } target a Codex child card belonging to this
+	// session. A send steers its active turn or starts another in the same child. task.stop {
+	// taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
+	// one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
+	// archive or delete once setup has stopped.
 	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
 	// session.start, session.rename, session.configure, session.archive, session.delete,
 	// session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
-	// message.send_now, message.remove, request.answer or task.stop. Anything else is 422.
+	// message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
+	// task.stop. Anything else is 422.
 	Op string `json:"op"`
 	// The session acted on; absent only for session.start, which names its session in args.
 	SessionID *string `json:"sessionId,omitempty"`
@@ -1256,17 +1267,16 @@ type SessionRecentEntry struct {
 }
 
 type SessionRecentRequest struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	Title   string   `json:"title"`
-	Tool    *string  `json:"tool,omitempty"`
-	Command *string  `json:"command,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-	Plan    *string  `json:"plan,omitempty"`
+	ID      string      `json:"id"`
+	Kind    RequestKind `json:"kind"`
+	Title   string      `json:"title"`
+	Tool    *string     `json:"tool,omitempty"`
+	Command *string     `json:"command,omitempty"`
+	Paths   []string    `json:"paths,omitempty"`
+	Plan    *string     `json:"plan,omitempty"`
 	// In session.read only.
-	Detail *string `json:"detail,omitempty"`
-	// live | message | none
-	AnswerBy  *string                `json:"answerBy,omitempty"`
+	Detail    *string                `json:"detail,omitempty"`
+	AnswerBy  *AnswerBy              `json:"answerBy,omitempty"`
 	Options   []SessionRequestOption `json:"options,omitempty"`
 	Questions []SessionQuestion      `json:"questions,omitempty"`
 	CreatedAt string                 `json:"createdAt"`
@@ -1375,14 +1385,13 @@ type AgentProfile struct {
 	Name   *string `json:"name,omitempty"`
 	Job    *string `json:"job,omitempty"`
 	// http or https.
-	IconURL *string `json:"iconUrl,omitempty"`
-	// claude | codex
-	Harness *string `json:"harness,omitempty"`
+	IconURL *string  `json:"iconUrl,omitempty"`
+	Harness *Harness `json:"harness,omitempty"`
 	// The revision an edit read.
-	Revision *string `json:"revision,omitempty"`
-	Mode     *string `json:"mode,omitempty"`
-	Plan     *bool   `json:"plan,omitempty"`
-	Model    *string `json:"model,omitempty"`
+	Revision *string      `json:"revision,omitempty"`
+	Mode     *SessionMode `json:"mode,omitempty"`
+	Plan     *bool        `json:"plan,omitempty"`
+	Model    *string      `json:"model,omitempty"`
 	// agents.create only: the caller's creation key.
 	RequestKey *string `json:"requestKey,omitempty"`
 }
@@ -1429,8 +1438,7 @@ type AgentScheduleState struct {
 }
 
 type HarnessParams struct {
-	// claude | codex
-	Harness string `json:"harness"`
+	Harness Harness `json:"harness"`
 }
 
 type ModelsListResult struct {
@@ -1579,34 +1587,136 @@ type RPCError struct {
 	Message string      `json:"message"`
 }
 
+// The coding agent a session runs.
+type Harness string
+
+const (
+	HarnessClaude Harness = "claude"
+	HarnessCodex  Harness = "codex"
+)
+
+// A session's permission mode, the same four for both harnesses.
+type SessionMode string
+
+const (
+	SessionModeAcceptEdits SessionMode = "accept-edits"
+	SessionModeAsk         SessionMode = "ask"
+	SessionModeAuto        SessionMode = "auto"
+	SessionModeFullAccess  SessionMode = "full-access"
+)
+
+// What a request asks the user for.
+type RequestKind string
+
+const (
+	RequestKindElicitation RequestKind = "elicitation"
+	RequestKindFileChange  RequestKind = "file_change"
+	RequestKindPlan        RequestKind = "plan"
+	RequestKindQuestion    RequestKind = "question"
+	RequestKindCommand     RequestKind = "command"
+	RequestKindTool        RequestKind = "tool"
+)
+
+// How far a worktree's preparation has got.
+type PreparationPhase string
+
+const (
+	PreparationPhaseCancelling PreparationPhase = "cancelling"
+	PreparationPhaseCheckout   PreparationPhase = "checkout"
+	PreparationPhaseFetch      PreparationPhase = "fetch"
+	PreparationPhaseFinalizing PreparationPhase = "finalizing"
+	PreparationPhaseImport     PreparationPhase = "import"
+	PreparationPhaseCancelled  PreparationPhase = "cancelled"
+	PreparationPhaseFailed     PreparationPhase = "failed"
+	PreparationPhasePreparing  PreparationPhase = "preparing"
+)
+
+// A session's status: that of its latest turn. waiting is on the user, for an approval or
+// an answer; also, with no active turn, while a question a restart left open (answer:
+// message) is pending.
+type SessionStatus string
+
+const (
+	SessionStatusIdle     SessionStatus = "idle"
+	SessionStatusFailed   SessionStatus = "failed"
+	SessionStatusRunning  SessionStatus = "running"
+	SessionStatusStarting SessionStatus = "starting"
+	SessionStatusWaiting  SessionStatus = "waiting"
+)
+
 type Mode string
 
 const (
-	Replay   Mode = "replay"
-	Snapshot Mode = "snapshot"
+	ModeReplay   Mode = "replay"
+	ModeSnapshot Mode = "snapshot"
+)
+
+// An item's status.
+type ItemStatus string
+
+const (
+	ItemStatusDeclined    ItemStatus = "declined"
+	ItemStatusCompleted   ItemStatus = "completed"
+	ItemStatusFailed      ItemStatus = "failed"
+	ItemStatusInterrupted ItemStatus = "interrupted"
+	ItemStatusRunning     ItemStatus = "running"
+	ItemStatusWaiting     ItemStatus = "waiting"
+)
+
+// How a request can be answered. live: the agent is waiting for a decision; message: only
+// by sending the session a message; none: it cannot be answered.
+type AnswerBy string
+
+const (
+	AnswerByLive    AnswerBy = "live"
+	AnswerByMessage AnswerBy = "message"
+	AnswerByNone    AnswerBy = "none"
 )
 
 // A typed answer must be a number or a whole number.
 type Input string
 
 const (
-	Integer Input = "integer"
-	Number  Input = "number"
+	InputInteger Input = "integer"
+	InputNumber  Input = "number"
+)
+
+// A request's status.
+type RequestStatus string
+
+const (
+	RequestStatusExpired   RequestStatus = "expired"
+	RequestStatusPending   RequestStatus = "pending"
+	RequestStatusCancelled RequestStatus = "cancelled"
+	RequestStatusResolved  RequestStatus = "resolved"
+)
+
+// A turn's status.
+type TurnStatus string
+
+const (
+	TurnStatusQueued      TurnStatus = "queued"
+	TurnStatusCompleted   TurnStatus = "completed"
+	TurnStatusFailed      TurnStatus = "failed"
+	TurnStatusInterrupted TurnStatus = "interrupted"
+	TurnStatusRunning     TurnStatus = "running"
+	TurnStatusStarting    TurnStatus = "starting"
+	TurnStatusWaiting     TurnStatus = "waiting"
 )
 
 type Action string
 
 const (
-	Close Action = "close"
-	Open  Action = "open"
-	Prime Action = "prime"
-	Read  Action = "read"
+	ActionClose Action = "close"
+	ActionOpen  Action = "open"
+	ActionPrime Action = "prime"
+	ActionRead  Action = "read"
 )
 
 // in: from the CLI; out: to it.
 type Direction string
 
 const (
-	In  Direction = "in"
-	Out Direction = "out"
+	DirectionIn  Direction = "in"
+	DirectionOut Direction = "out"
 )

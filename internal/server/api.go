@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Handler is the server's routes.
@@ -21,6 +23,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/agents/stable-prompt", agentStablePrompt)
 	mux.HandleFunc("GET /api/v1/hosts", s.listHosts)
 	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
+	mux.HandleFunc("PATCH /api/v1/devices/{id}", s.renameDevice)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
 	mux.HandleFunc("GET /api/v1/preferences", s.getPreferences)
@@ -211,6 +214,43 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if h != nil && h.owner == owner {
 		s.revoke(h)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// maxDisplayName is the longest name a machine can be renamed to, in characters.
+const maxDisplayName = 64
+
+// renameDevice sets the name the owner sees for a machine. An empty name goes back to the
+// machine's own. Only the web client may: renaming is an account change.
+func (s *Server) renameDevice(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	if !jsonRequest(w, r) {
+		return
+	}
+	var body struct {
+		DisplayName *string `json:"displayName"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil || body.DisplayName == nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(*body.DisplayName)
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxDisplayName || strings.ContainsFunc(name, unicode.IsControl) {
+		http.Error(w, "a name is at most 64 characters, without control characters", http.StatusBadRequest)
+		return
+	}
+	found, err := s.Devices.Rename(r.Context(), owner, r.PathValue("id"), name)
+	if err != nil {
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

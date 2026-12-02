@@ -140,12 +140,14 @@ func (c *capture) page(after int64) debugPage {
 	return page
 }
 
+func (p debugPage) wire() wire.SessionDebugPage {
+	return wire.SessionDebugPage{First: p.First, Last: p.Last, Frames: wire.Each(p.Frames, func(f wireFrame) wire.Frame {
+		return wire.Frame{Seq: f.Seq, At: wire.Time(f.At), Direction: wire.Direction(f.Direction), Raw: f.Raw, Omitted: wire.Opt(int64(f.Omitted))}
+	})}
+}
+
 func (d *wireDebug) register(r *rpc.Router) {
-	r.Handle(wire.MethodSessionDebug, rpc.Typed(func(call *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-		Action    string `json:"action"`
-		After     int64  `json:"after"`
-	}) (any, error) {
+	r.Handle(wire.MethodSessionDebug, rpc.Typed(func(call *rpc.Call, p *wire.SessionDebugParams) (any, error) {
 		if p.SessionID == "" || len(p.SessionID) > 256 {
 			return nil, wire.Errorf(wire.CodeBadParams, "invalid session id")
 		}
@@ -153,15 +155,15 @@ func (d *wireDebug) register(r *rpc.Router) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		switch p.Action {
-		case "close":
+		case wire.ActionClose:
 			d.drop(k)
-		case "open", "prime":
-			d.open(k, p.Action == "prime")
-		case "read":
-			return d.captures[k].page(p.After), nil
+		case wire.ActionOpen, wire.ActionPrime:
+			d.open(k, p.Action == wire.ActionPrime)
+		case wire.ActionRead:
+			return d.captures[k].page(wire.Val(p.After, 0)).wire(), nil
 		default:
 			return nil, wire.Errorf(wire.CodeBadParams, "invalid debug action")
 		}
-		return struct{}{}, nil
+		return wire.EmptyResult{}, nil
 	}), true) // Ordered: close/open on the same connection takes effect in the order sent.
 }

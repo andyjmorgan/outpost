@@ -56,6 +56,9 @@ var (
 	StepTimeout      = 60 * time.Second
 	HandshakeTimeout = 15 * time.Second
 	ConnectAttempts  = 12
+	// ExitGrace is how long an app-server may take to exit once its stdout closed, or after a
+	// detach, before it is killed (or, for an error message, no longer waited for).
+	ExitGrace = 3 * time.Second
 )
 
 // Service holds the open attachments.
@@ -94,6 +97,10 @@ type attachment struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	once   sync.Once
+	// reapOnce starts the one cmd.Wait; exited closes when it returns, after exec has copied the
+	// last of stderr into the tail.
+	reapOnce sync.Once
+	exited   chan struct{}
 	// revoke drops a private app-server's login-link token.
 	revoke func()
 }
@@ -249,7 +256,7 @@ func start(bin string, args []string, cwd string, env []string) (*attachment, er
 	if err != nil {
 		return nil, err
 	}
-	a := &attachment{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64*1024), stderr: &tail{}}
+	a := &attachment{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64*1024), stderr: &tail{}, exited: make(chan struct{})}
 	cmd.Stderr = a.stderr
 	if err := cmd.Start(); err != nil {
 		return nil, wire.Errorf(wire.CodeAgentError, "starting codex: %v", err)
@@ -299,7 +306,16 @@ func (a *attachment) kill() {
 		_ = syscall.Kill(-a.cmd.Process.Pid, syscall.SIGKILL)
 		_ = a.cmd.Process.Kill()
 	}
-	_ = a.cmd.Wait()
+	<-a.reap()
+}
+
+// reap waits for the exec once, in the background, and returns a channel closed when it has
+// exited. Call it only after the last read from stdout: Wait closes that pipe.
+func (a *attachment) reap() <-chan struct{} {
+	a.reapOnce.Do(func() {
+		go func() { _ = a.cmd.Wait(); close(a.exited) }()
+	})
+	return a.exited
 }
 
 func (a *attachment) send(frameOrLine []byte) error {
@@ -321,6 +337,13 @@ func (s *Service) run(a *attachment, mux *channel.Mux) {
 	go s.inbound(a)
 	err := s.outbound(a)
 	if errors.Is(err, io.EOF) {
+		// stdout closed: the app-server is exiting. exec copies its stderr on its own goroutine
+		// until Wait returns, so wait for the exit before reading the tail, or the reason can
+		// miss the app-server's last words.
+		select {
+		case <-a.reap():
+		case <-time.After(ExitGrace):
+		}
 		err = errors.New("codex app-server exited")
 	}
 	msg := err.Error()
@@ -427,13 +450,11 @@ func (s *Service) stop(a *attachment, reason string) {
 				_ = a.send(maskFrame(nil, opClose))
 			}
 			_ = a.stdin.Close()
-			exited := make(chan struct{})
-			go func() { _ = a.cmd.Wait(); close(exited) }()
 			select {
-			case <-exited:
-			case <-time.After(3 * time.Second):
+			case <-a.reap():
+			case <-time.After(ExitGrace):
 				_ = syscall.Kill(-a.cmd.Process.Pid, syscall.SIGKILL)
-				<-exited
+				<-a.reap()
 			}
 			if a.revoke != nil {
 				a.revoke()
