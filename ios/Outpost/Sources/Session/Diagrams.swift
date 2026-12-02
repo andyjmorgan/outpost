@@ -285,6 +285,7 @@ struct DiagramView: View {
                 Button { big = true } label: {
                     Image(uiImage: drawn.image)
                         .resizable()
+                        .accessibilityIgnoresInvertColors()
                         .aspectRatio(drawn.size, contentMode: .fit)
                         .frame(maxWidth: drawn.size.width, maxHeight: kind == .svg ? 384 : nil)
                         .frame(maxWidth: .infinity)

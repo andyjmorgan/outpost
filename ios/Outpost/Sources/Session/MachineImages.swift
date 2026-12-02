@@ -27,6 +27,7 @@ struct MachineImage: View {
                 Button { big = true } label: {
                     Image(uiImage: image)
                         .resizable()
+                        .accessibilityIgnoresInvertColors()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: min(image.size.width, wide ? .infinity : 240), maxHeight: wide ? 320 : 160)
                         .clipShape(RoundedRectangle(cornerRadius: OPRadius.sm))
