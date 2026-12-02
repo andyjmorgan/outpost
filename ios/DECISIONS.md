@@ -99,3 +99,12 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - The key-changed callout is two short lines ("This machine's key has changed" / "Expected if you reinstalled the agent. If you didn't, don't connect.") and "Connect anyway" in a red outline, then a confirm sheet, as the spec's iOS addition asks.
   - The Add sheet keeps one hint line and one footnote instead of the three steps; Copy and Share are icons beside the command.
   - The machine page leaves out Files and Terminal until those screens exist.
+- **Preferences, owner's calls and mine:**
+  - Mode stays on this device with Match system, Dark and Light and no hint (owner). There is no Server section, transport check, design catalog, Sign out row or version line; Sign out stays in the account menu.
+  - The palette is now the account's, as the spec says. The store writes it to `outpost.palette`, which the root already reads, so the first frame after launch uses the last value.
+  - Hints are one line or none: "One line for each stretch of work.", "Goes into the turn under way." / "Waits for the turn to end.", "MCP clients you sign in with can reach your machines.", "Read only." / "Can start, message, answer and stop sessions." The MCP note drops its second sentence.
+  - Switches are a small sage outline (30 × 18) and the whole row toggles, instead of the system's 51 pt switch. Pickers draw their value in the app's 13 pt type, as the composer's settings rows do.
+  - MCP machine rows have no server icon. A small spinner beside the section title shows while a change is applied.
+  - "Show wire debug view" is left out: the spec's reference build has no such row and iOS has no Debug tab.
+  - The reported outlines open in place, as on the web, rather than on a pushed screen.
+  - Developer › Preferences gallery draws a refused save and every machine status from fixed data.
