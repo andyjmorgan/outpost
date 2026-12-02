@@ -13,6 +13,7 @@ struct NewSessionSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -21,17 +22,20 @@ struct NewSessionSheet: View {
                         }
                         rows.disabled(model.locked)
                         promptBlock.disabled(model.locked).padding(.top, 16)
+                            .frame(maxHeight: .infinity, alignment: .top)
                         if let error = model.linkError { callout(error, danger: true).padding(.top, 12) }
                         if let error = model.startError {
                             callout(error, danger: true).padding(.top, 12).id("startError")
                         }
                     }
                     .padding(16)
+                    .frame(minHeight: geo.size.height, alignment: .top)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.startError) { _, error in
                     if error != nil { withAnimation { proxy.scrollTo("startError") } }
                 }
+            }
             }
             .background(c.background)
             .navigationTitle("New session")
@@ -349,9 +353,10 @@ struct NewSessionSheet: View {
             }
             HStack(alignment: .top, spacing: 8) {
                 TextField("", text: $model.prompt, prompt: Text("First prompt").foregroundStyle(c.faintForeground), axis: .vertical)
-                    .lineLimit(3...8)
+                    .lineLimit(3...)
                     .opFont(.footnote).foregroundStyle(c.foreground)
                     .focused($promptFocused)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
                     .accessibilityLabel("First prompt")
                 PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .images) {
                     Image(systemName: "photo.badge.plus").font(.system(size: 13)).foregroundStyle(c.mutedForeground)
@@ -363,8 +368,11 @@ struct NewSessionSheet: View {
                 .accessibilityLabel("Attach an image")
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(minHeight: 96, maxHeight: .infinity, alignment: .top)
             .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
             .opBorder(promptFocused ? c.accent : c.border, radius: OPRadius.md)
+            .contentShape(Rectangle())
+            .onTapGesture { promptFocused = true }
             if model.imageFailed {
                 Text("An image could not be sent to the machine. Remove it to start.").opFont(.caption).foregroundStyle(c.danger)
             }
