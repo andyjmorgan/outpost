@@ -281,6 +281,35 @@ final class SessionScreenModel {
         }
     }
 
+    @ObservationIgnored private var images: [String: Task<UIImage, Error>] = [:]
+
+    /// A path as an agent writes it: absolute, in the home folder, or relative to the session's folder.
+    func loadImage(_ given: String) async throws -> UIImage {
+        var path = given.replacingOccurrences(of: "^file://", with: "", options: .regularExpression)
+        path = path.removingPercentEncoding ?? path
+        if path.hasPrefix("~/"), let home { path = home + path.dropFirst() }
+        else if !path.hasPrefix("/"), let cwd = session?.cwd {
+            path = cwd.replacingOccurrences(of: "/+$", with: "", options: .regularExpression) + "/"
+                + path.replacingOccurrences(of: "^\\./", with: "", options: .regularExpression)
+        }
+        if let hit = images[path] { return try await hit.value }
+        let manager = manager, hostId = hostId
+        let task = Task<UIImage, Error> { @MainActor in
+            let conn = try await manager.connect(hostId)
+            let file = try await conn.call(HostMethods.filesRead,
+                                           FilesReadParams(path: path, maxBytes: 8 << 20, encoding: "base64", allowOutsideHome: true),
+                                           timeout: .seconds(60))
+            guard file.exists, !file.truncated, let data = Data(base64Encoded: file.content) else { throw CancellationError() }
+            if let image = UIImage(data: data) { return image }
+            if path.lowercased().hasSuffix(".svg"), let text = String(data: data, encoding: .utf8) {
+                return try await DiagramRenderer.shared.rasterize(svg: text).image
+            }
+            throw CancellationError()
+        }
+        images[path] = task
+        do { return try await task.value } catch { images[path] = nil; throw error }
+    }
+
     func worktreeDraft() async throws -> WorktreeDraft {
         let conn = try await manager.connect(hostId)
         return try await conn.call(HostMethods.sessionWorktreeDraft, SessionIdParams(sessionId: sessionId))

@@ -283,10 +283,107 @@ struct CanvasGallery: View {
         Done.
         """
 
+    static let diagrams = #"""
+        The *relay* forwards ciphertext; only the ends hold keys. ![Screenshot](missing/screenshot.png)
+
+        ```mermaid
+        sequenceDiagram
+            participant A as Alice's phone
+            participant R as Relay
+            participant B as Bob's phone
+            A->>A: Encrypt with the session key
+            A->>R: Send ciphertext
+            R->>B: Forward ciphertext
+            B->>B: Verify and decrypt
+        ```
+
+        ```svg
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90" width="240"><rect x="4" y="4" width="232" height="82" rx="10" fill="#e0f2fe" stroke="#0369a1"/><text x="120" y="52" text-anchor="middle" font-size="16" fill="#0c4a6e">Meet at noon</text></svg>
+        ```
+
+        ```json
+        { "message": "Meet at noon", "encrypted": true, "counter": 42, "tag": null }
+        ```
+
+        ```diff
+        @@ -1,2 +1,2 @@
+        -let nonce = counter
+        +let nonce = counter + 1
+        ```
+
+        ```go
+        func Seal(key []byte, msg string) (string, error) {
+            // nonces advance only on success
+            return hex.EncodeToString(out), nil
+        }
+        ```
+
+        ```sql
+        -- sessions still waiting on a reply
+        SELECT s.id, s.title, COUNT(r.id) AS pending
+        FROM sessions s LEFT JOIN requests r ON r.session_id = s.id AND r.status = 'pending'
+        WHERE s.updated_at > now() - interval '7 days'
+        GROUP BY s.id HAVING COUNT(r.id) > 0 ORDER BY pending DESC LIMIT 20;
+        ```
+
+        ```python
+        @dataclass
+        class Record:
+            counter: int = 0
+            def seal(self, key: bytes, text: str) -> bytes:
+                """Advance only on success."""
+                return aead.encrypt(key, self.counter.to_bytes(12, "big"), text.encode(), None)
+        ```
+
+        ```bash
+        # build and ship
+        export TEAM="NYG9V7955H"
+        for f in ios/*.yml; do echo "checking $f"; done
+        xcodebuild -scheme Outpost archive || exit 1
+        ```
+
+        ```typescript
+        export async function load(path: string): Promise<Blob | null> {
+          const r = await conn.call('files.read', { path, encoding: 'base64' })
+          return r.exists ? new Blob([r.content]) : null // gone
+        }
+        ```
+
+        ```yaml
+        targets:
+          Outpost:
+            platform: iOS
+            deploymentTarget: "18.0" # minimum
+            enabled: true
+        ```
+
+        ```html
+        <!-- the drawing -->
+        <div class="card" data-part="drawing"><img src="a.svg" alt="A drawing"></div>
+        ```
+
+        ```rust
+        pub fn seal(&mut self, msg: &[u8]) -> Result<Vec<u8>, Error> {
+            let nonce = self.counter.to_be_bytes(); // 8 bytes
+            self.counter += 1;
+            Ok(cipher.encrypt(&nonce.into(), msg)?)
+        }
+        ```
+
+        ```swift
+        struct Record: Sendable {
+            var counter: UInt64 = 0
+            mutating func seal(_ text: String) throws -> Data { counter += 1; return Data(text.utf8) }
+        }
+        ```
+        """#
+
     static let items: [SessionItem] = [
         item(1, "user_message", .object(["text": "Why does the handshake fail on Safari?", "intent": "start"])),
         item(2, "reasoning", .object(["text": "Looking at the prologue construction first."])),
         item(3, "assistant_message", .object(["text": .string(markdown)])),
+        item(80, "assistant_message", .object(["text": .string(diagrams)])),
+        item(81, "assistant_message", .object(["text": "Drawing the flow:\n\n```mermaid\nflowchart LR\n  A --> B"]), status: "running"),
         item(4, "command", .object(["command": "go test ./internal/securechannel/...", "output": "ok  \tgithub.com/andyjmorgan/outpost/internal/securechannel\t0.412s", "exitCode": 0])),
         item(5, "command", .object(["command": "npm run build", "output": "error TS2339: Property 'seal' does not exist", "exitCode": 2]), status: "failed"),
         item(6, "command", .object(["command": "make test"]), status: "running"),

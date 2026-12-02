@@ -4,13 +4,17 @@ import SwiftUI
 /// Assistant prose: blocks laid out with the web's collapsing margins, inline Markdown inside each.
 struct MarkdownView: View {
     let text: String
+    var streaming = false
     @Environment(\.op) private var c
 
     var body: some View {
         let blocks = Markdown.blocks(text)
+        // While a reply is still being written its last fence may be half there; a diagram waits for its close.
+        let fences = streaming ? text.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { let t = $0.drop { $0 == " " || $0 == "\t" }; return t.hasPrefix("```") || t.hasPrefix("~~~") }.count : 0
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                BlockView(block: block)
+                BlockView(block: block, unfinished: fences % 2 == 1 && index == blocks.count - 1)
                     .padding(.top, index == 0 ? 0 : Self.gap(blocks[index - 1], block))
             }
         }
@@ -34,6 +38,7 @@ struct MarkdownView: View {
 
 private struct BlockView: View {
     let block: MarkdownBlock
+    var unfinished = false
     @Environment(\.op) private var c
 
     var body: some View {
@@ -47,14 +52,33 @@ private struct BlockView: View {
                 .foregroundStyle(c.foreground)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            InlineText(text: text).opFont(.prose).foregroundStyle(c.foreground)
+            let parts = ReplyImages.split(text)
+            if parts.count == 1, case .text(let only) = parts[0] {
+                InlineText(text: only).opFont(.prose).foregroundStyle(c.foreground)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                        switch part {
+                        case .text(let t): InlineText(text: t).opFont(.prose).foregroundStyle(c.foreground)
+                        case .image(let alt, let src):
+                            if ReplyImages.isRemote(src) {
+                                InlineText(text: "[\(alt.isEmpty ? src : alt)](\(src))").opFont(.prose).foregroundStyle(c.foreground)
+                            } else {
+                                MachineImage(path: src, label: alt, wide: true)
+                            }
+                        }
+                    }
+                }
+            }
         case .list(let ordered, let start, let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(ordered ? "\(start + index)." : "•").opFont(.prose).foregroundStyle(c.mutedForeground)
-                            .frame(width: 20, alignment: ordered ? .trailing : .leading)
-                            .padding(.trailing, 4)
+                        if ordered || item.task == nil {
+                            Text(ordered ? "\(start + index)." : "•").opFont(.prose).foregroundStyle(c.mutedForeground)
+                                .frame(width: 20, alignment: ordered ? .trailing : .leading)
+                                .padding(.trailing, 4)
+                        }
                         if let done = item.task {
                             Image(systemName: done ? "checkmark.square.fill" : "square")
                                 .font(.system(size: 12)).foregroundStyle(done ? c.accent : c.borderStrong)
@@ -78,21 +102,15 @@ private struct BlockView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let language, let text):
-            if language == "mermaid" || language == "svg" {
-                DiagramPlaceholder(language: language ?? "", source: text)
+            let lang = language?.lowercased()
+            if unfinished, lang == "mermaid" || lang == "svg" {
+                DrawingPending(label: "Drawing…")
+            } else if lang == "mermaid" {
+                DiagramView(kind: .mermaid, source: text)
+            } else if lang == "svg", text.range(of: #"<svg[\s>][\s\S]*</svg>"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                DiagramView(kind: .svg, source: text)
             } else {
-                HorizontalOverflow {
-                    Text(verbatim: text).opFont(.mono).foregroundStyle(c.codeForeground)
-                        .fixedSize(horizontal: true, vertical: true)
-                        .padding(.horizontal, 12).padding(.vertical, 10)
-                }
-                .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
-                .contextMenu {
-                    Button("Copy code", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                    ShareLink(item: text)
-                }
-                .accessibilityLabel("Code")
-                .accessibilityValue(text)
+                FencedCode(language: language, text: text)
             }
         case .table(let header, let alignments, let rows):
             HorizontalOverflow {
@@ -132,6 +150,15 @@ private struct BlockView: View {
 private struct InlineText: View {
     let text: String
     @Environment(\.op) private var c
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Plex italic isn't bundled, so emphasis slants the upright face, as a browser synthesises it.
+    static func slanted(strong: Bool, size: DynamicTypeSize) -> Font {
+        let base = (strong ? OPFont.bodyStrong : OPFont.prose)
+            .uiFont(for: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        let descriptor = base.fontDescriptor.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0))
+        return Font(UIFont(descriptor: descriptor, size: OPFont.prose.uiFont(for: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))).pointSize))
+    }
 
     var body: some View {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -140,6 +167,9 @@ private struct InlineText: View {
             if let intent = run.inlinePresentationIntent, intent.contains(.code) {
                 attributed[run.range].font = .custom(OPFont.Face.mono, size: 13 * 0.875, relativeTo: .footnote)
                 attributed[run.range].backgroundColor = c.code
+            }
+            if let intent = run.inlinePresentationIntent, intent.contains(.emphasized) {
+                attributed[run.range].font = Self.slanted(strong: intent.contains(.stronglyEmphasized), size: dynamicTypeSize)
             }
             if run.link != nil {
                 attributed[run.range].underlineStyle = .single
@@ -151,17 +181,72 @@ private struct InlineText: View {
     }
 }
 
-/// Diagrams are drawn per the Diagrams note in a later slice; until then the source shows as code.
-private struct DiagramPlaceholder: View {
-    let language: String
-    let source: String
+/// A fenced block: its language and a copy button above, the code coloured by token.
+private struct FencedCode: View {
+    let language: String?
+    let text: String
     @Environment(\.op) private var c
+    @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(language == "mermaid" ? "Mermaid diagram" : "SVG image").opFont(.footnote).foregroundStyle(c.mutedForeground)
-            CodeBlock(text: source)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(language.map(Highlight.label) ?? "").opFont(.monoMicro).foregroundStyle(c.faintForeground)
+                Spacer(minLength: 0)
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11)).foregroundStyle(copied ? c.success : c.mutedForeground)
+                        .frame(width: 24, height: 20)
+                        .contentShape(Rectangle().inset(by: -10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copied ? "Copied" : "Copy code")
+            }
+            .padding(.leading, 12).padding(.trailing, 6).padding(.top, 4)
+            HorizontalOverflow {
+                Text(Highlight.attributed(text, language: language, colors: c)).opFont(.mono).foregroundStyle(c.codeForeground)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 10)
+            }
         }
+        .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+        .contextMenu {
+            Button("Copy code", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+            ShareLink(item: text)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(language.map { "\(Highlight.label($0)) code" } ?? "Code")
+    }
+}
+
+/// Images written into a paragraph as Markdown, pulled out to be drawn as images.
+enum ReplyImages {
+    enum Part { case text(String), image(alt: String, src: String) }
+
+    nonisolated(unsafe) private static let pattern = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/
+
+    static func split(_ text: String) -> [Part] {
+        guard text.contains("![") else { return [.text(text)] }
+        var parts: [Part] = []
+        var rest = text[...]
+        while let match = rest.firstMatch(of: pattern) {
+            let before = rest[..<match.range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !before.isEmpty { parts.append(.text(before)) }
+            parts.append(.image(alt: String(match.1), src: String(match.2)))
+            rest = rest[match.range.upperBound...]
+        }
+        let tail = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty { parts.append(.text(tail)) }
+        return parts.isEmpty ? [.text(text)] : parts
+    }
+
+    /// The app takes images from nowhere but the machine; an address on the web stays a link.
+    static func isRemote(_ src: String) -> Bool {
+        src.range(of: #"^(https?:)?//"#, options: [.regularExpression, .caseInsensitive]) != nil || src.hasPrefix("data:")
     }
 }
 

@@ -12,6 +12,10 @@ struct SessionScreen: View {
         Group {
             if let model {
                 SessionContent(app: app, model: model)
+                    .environment(\.machineImages, MachineImageLoader { [weak model] path in
+                        guard let model else { throw CancellationError() }
+                        return try await model.loadImage(path)
+                    })
             } else {
                 ProgressView()
             }

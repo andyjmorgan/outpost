@@ -124,6 +124,15 @@ struct UserMessageView: View {
     var body: some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
         VStack(alignment: .trailing, spacing: 4) {
+            if case .array(let images)? = item.body["images"], !images.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(images.compactMap(\.stringValue).enumerated()), id: \.offset) { _, path in
+                        MachineImage(path: path)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            if !(item.text("text") ?? "").isEmpty {
             Text(verbatim: item.text("text") ?? "")
                 .opFont(.prose)
                 .foregroundStyle(c.foreground)
@@ -139,6 +148,7 @@ struct UserMessageView: View {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text("text") }
                     ShareLink(item: item.text("text") ?? "")
                 }
+            }
             HStack(spacing: 8) {
                 if queued { Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground) }
                 if canManageQueued {
@@ -172,7 +182,7 @@ struct AssistantMessageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MarkdownView(text: item.text("text") ?? "")
+            MarkdownView(text: item.text("text") ?? "", streaming: item.status == "running")
             if item.status == "running" {
                 RoundedRectangle(cornerRadius: 1).fill(c.accent).frame(width: 6, height: 14).pulsing()
             } else if item.status == "interrupted" {
@@ -190,21 +200,10 @@ struct AssistantMessageView: View {
     }
 }
 
-/// Markdown prose: inline formatting now; block rendering (lists, code, tables) per the Markdown note.
 struct ProseText: View {
     let text: String
-    @Environment(\.op) private var c
 
-    var body: some View {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let attributed = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-        Text(attributed)
-            .opFont(.prose)
-            .foregroundStyle(c.foreground)
-            .tint(c.accent)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    var body: some View { MarkdownView(text: text) }
 }
 
 // MARK: - Step row
