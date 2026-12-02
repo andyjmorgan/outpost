@@ -5,12 +5,15 @@ struct PreferencesScreen: View {
     let app: AppModel
     let navigation: AppNavigation
     @State private var mcp: MCPAccess
+    @State private var github: GitHubIntegration
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.op) private var c
 
     init(app: AppModel, navigation: AppNavigation) {
         self.app = app
         self.navigation = navigation
         _mcp = State(initialValue: MCPAccess(app: app))
+        _github = State(initialValue: GitHubIntegration { app.transport.relay })
     }
 
     var body: some View {
@@ -20,8 +23,7 @@ struct PreferencesScreen: View {
                            },
                            loadShapes: { try await app.transport.relay.reportedShapes() },
                            account: AnyView(AccountSection(app: app)),
-                           integrations: AnyView(GitHubSection(relay: app.transport.relay, server: app.transport.server,
-                                                               toasts: app.toasts))) {
+                           integrations: AnyView(GitHubSection(github: github, server: app.transport.server, toasts: app.toasts))) {
             #if DEBUG
             OPFormSection(title: "Developer") {
                 OPSettingsCard {
@@ -49,6 +51,8 @@ struct PreferencesScreen: View {
             }
             #endif
         }
+        .task { await github.load() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await github.load() } } }
     }
 }
 
