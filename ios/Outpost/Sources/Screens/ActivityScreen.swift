@@ -103,13 +103,15 @@ struct ActivityScreen: View {
             .accessibilityValue(open ? "expanded" : "collapsed")
             .accessibilityAddTraits(.isHeader)
             if open {
-                OPListCard {
-                    ForEach(rows) { row in
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
                         ActivityRowView(app: app, row: row, now: now) {
                             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
                         }
                     }
                 }
+                .padding(.horizontal, -12)
                 .transition(.opacity)
             }
         }
@@ -298,7 +300,7 @@ private struct SwipeActions: ViewModifier {
             content
         } else {
             content
-                .background(c.card)
+                .background(c.background)
                 .overlay {
                     if settled < 0 { Color.clear.contentShape(Rectangle()).onTapGesture { snap(to: 0) } }
                 }
