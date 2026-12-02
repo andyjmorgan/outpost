@@ -327,6 +327,18 @@ func (t *Translator) Line(raw []byte) (res Result) {
 	if l.ParentToolUseID != nil && *l.ParentToolUseID != "" {
 		parent = "tool:" + *l.ParentToolUseID
 	}
+	// Child messages identify the actual model, including when the Agent call omitted it.
+	reportChildModel := func(model string) {
+		if l.ParentToolUseID == nil || model == "" || model == "<synthetic>" {
+			return
+		}
+		id := *l.ParentToolUseID
+		tl := cmp.Or(t.tools[id], t.detached[id])
+		if tl != nil && tl.kind == "subagent" && tl.body["model"] != model {
+			tl.body["model"] = model
+			emit(tl.event(session.ItemRunning))
+		}
+	}
 
 	switch l.Type {
 	case "system":
@@ -398,8 +410,12 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				if l.ToolUseID != "" {
 					in.Key = "tool:" + l.ToolUseID
 					t.taskOf[l.ToolUseID] = l.TaskID
-					if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "subagent" && in.AgentType == "" {
-						in.AgentType, _ = tl.body["agentType"].(string)
+					if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "subagent" {
+						in.AgentType = cmp.Or(started.AgentType, str(tl.body["agentType"]))
+						if in.AgentType != tl.body["agentType"] {
+							tl.body["agentType"] = in.AgentType
+							emit(tl.event(session.ItemRunning))
+						}
 					}
 				}
 			}
@@ -482,7 +498,8 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				Thinking string `json:"thinking"`
 			} `json:"delta"`
 			Message struct {
-				ID string `json:"id"`
+				ID    string `json:"id"`
+				Model string `json:"model"`
 			} `json:"message"`
 		}
 		_ = json.Unmarshal(l.Event, &ev)
@@ -492,6 +509,8 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		}
 		m := t.message(id)
 		switch ev.Type {
+		case "message_start":
+			reportChildModel(ev.Message.Model)
 		case "content_block_start":
 			if ev.ContentBlock.Type == "text" || ev.ContentBlock.Type == "thinking" {
 				m.blocks = append(m.blocks, &block{index: ev.Index, kind: ev.ContentBlock.Type})
@@ -511,6 +530,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		working()
 		var m struct {
 			ID      string `json:"id"`
+			Model   string `json:"model"`
 			Content []struct {
 				Type     string          `json:"type"`
 				Text     string          `json:"text"`
@@ -521,6 +541,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			} `json:"content"`
 		}
 		_ = json.Unmarshal(l.Message, &m)
+		reportChildModel(m.Model)
 		msg := t.message(cmp.Or(m.ID, l.UUID))
 		for _, c := range m.Content {
 			switch c.Type {
@@ -537,7 +558,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 					emit(textItem(cmp.Or(m.ID, l.UUID), b, parent, false))
 				}
 			case "tool_use":
-				emit(t.toolUse(c.ID, c.Name, c.Input, parent))
+				emit(t.toolUse(c.ID, c.Name, c.Input, parent, m.Model))
 			case "redacted_thinking", "server_tool_use", "web_search_tool_result", "image", "document":
 			default:
 				t.unknown("claude content/"+c.Type, raw)
@@ -832,7 +853,7 @@ func str(v any) string {
 }
 
 // toolUse turns a tool call into the item for what it does.
-func (t *Translator) toolUse(id, name string, input json.RawMessage, parent string) session.AdapterEvent {
+func (t *Translator) toolUse(id, name string, input json.RawMessage, parent, parentModel string) session.AdapterEvent {
 	var in map[string]any
 	_ = json.Unmarshal(input, &in)
 	tl := &tool{id: id, name: name, parent: parent}
@@ -854,6 +875,13 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent stri
 	case "Agent", "Task":
 		tl.kind = "subagent"
 		tl.body = map[string]any{"title": str(in["description"]), "agentType": str(in["subagent_type"]), "prompt": str(in["prompt"]), "result": "", "childSessionId": nil}
+		model := str(in["model"])
+		if model == "inherit" {
+			model = parentModel
+		}
+		if model != "" && model != "<synthetic>" {
+			tl.body["model"] = model
+		}
 	case "TodoWrite":
 		tl.kind = "plan"
 		var todos []struct {
@@ -947,6 +975,20 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 	}
 	delete(t.tools, id)
 	text, cut := tail(contentText(content))
+	if tl.kind == "subagent" {
+		var result struct {
+			ResolvedModel string `json:"resolvedModel"`
+			AgentType     string `json:"agentType"`
+		}
+		if json.Unmarshal(structured, &result) == nil {
+			if result.ResolvedModel != "" {
+				tl.body["model"] = result.ResolvedModel
+			}
+			if result.AgentType != "" {
+				tl.body["agentType"] = result.AgentType
+			}
+		}
+	}
 	if t.taskOpen[id] {
 		// The call came back and its task is still going: it was sent to the background (a
 		// sub-agent, a command, a monitor). What came back is only "it has started", so the

@@ -9,10 +9,8 @@ import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import {
-  Bot,
   Check,
   ChevronRight,
-  Circle,
   CircleDashed,
   CircleDot,
   Copy,
@@ -35,6 +33,7 @@ import {
 } from 'lucide-react'
 import { toolIcon, type IconComponent } from './toolIcons'
 import { gitActivity } from './gitActivity'
+import { SubagentHeader } from './SubagentHeader'
 import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
@@ -770,25 +769,11 @@ function Subagent({ item, ctx }: { item: Item; ctx: Ctx }) {
   // spoken to again, and whatever it said first would then be wrong.
   const has = !!b.prompt || kids.length > 0
   const now = [...kids].reverse().find((k) => k.status === 'running')
-  const state = { running: 'Working', waiting: 'Waiting', completed: 'Completed', failed: 'Failed', interrupted: 'Stopped', declined: 'Denied' }[item.status]
-  const line = item.status === 'running' ? (now ? describe(now) : 'Working') : ''
+  const line = item.status === 'running' && now ? describe(now) : ''
   return (
-    <div data-shape="subagent" data-status={item.status} className="rounded-lg border border-border bg-card text-[13px]">
-      <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('flex w-full items-center gap-2.5 px-2.5 py-2 text-left', has && 'cursor-pointer')}>
-        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-plum/10 text-plum">
-          <Bot className="size-3.5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <Circle
-              className={cn('size-1.5 shrink-0 fill-current', item.status === 'running' ? 'animate-pulse text-info' : item.status === 'completed' ? 'text-success' : item.status === 'failed' ? 'text-danger' : 'text-faint-foreground')}
-            />
-            <span className="truncate font-semibold">{str(b.title) || 'Sub-agent'}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">{state}</span>
-          </span>
-          <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">{[str(b.agentType), line].filter(Boolean).join(' · ')}</span>
-        </span>
-        {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
+    <div data-shape="subagent" data-status={item.status} className="rounded-[9px] border border-border-strong bg-card text-[13px]">
+      <button type="button" disabled={!has} aria-expanded={has ? open : undefined} onClick={() => setOpen((o) => !o)} className={cn('block w-full px-3.5 py-3 text-left', has && 'cursor-pointer')}>
+        <SubagentHeader item={item} activity={line} expanded={has ? open : undefined} />
       </button>
       {has && open && (
         <div className="space-y-2 border-t border-border px-3 py-2.5">
@@ -816,7 +801,7 @@ export function describe(item: Item): string {
   const b = item.body ?? {}
   switch (item.type) {
     case 'command':
-      return 'Running ' + firstLine(str(b.command))
+      return firstLine(str(b.description)) || 'Running ' + firstLine(str(b.command))
     case 'file_change':
       return 'Editing ' + (b.changes?.[0]?.path ?? 'a file')
     case 'web_search':

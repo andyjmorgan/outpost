@@ -310,7 +310,7 @@ func TestASubAgent(t *testing.T) {
 		t.Fatalf("sub-agents: %+v", agents)
 	}
 	b := body(t, agents[0].Body)
-	if b["title"] != "Count to five" || b["result"] != "1, 2, 3, 4, 5" || b["agentType"] == "" {
+	if b["title"] != "Count to five" || b["result"] != "1, 2, 3, 4, 5" || b["model"] != "gpt-6-astra" || b["agentType"] != b["model"] {
 		t.Fatalf("the card: %v", b)
 	}
 	var inside, outside int

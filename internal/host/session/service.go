@@ -1231,6 +1231,9 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 		if terminal(item.Status) && item.EndedAt == nil {
 			item.EndedAt = &now
+		} else if item.Type == "subagent" && !terminal(item.Status) {
+			// A later message can put the same sub-agent back to work.
+			item.EndedAt = nil
 		}
 		w.Changes = append(w.Changes, item)
 

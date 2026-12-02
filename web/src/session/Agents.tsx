@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
-import { ChevronRight, Square, SquareTerminal, Users, X } from 'lucide-react'
+import { Square, SquareTerminal, Users, X } from 'lucide-react'
 import type { BackgroundTask, Item } from '../outpost/sessions'
 import { cn } from '../lib'
 import { describe, ItemControl, UserBubble, type Ctx } from './controls'
 import { revealItem } from './Conversation'
+import { SubagentHeader, SubagentIdentity } from './SubagentHeader'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the
 // tasks it left running in the background. A small pill floats over the conversation while
@@ -141,11 +142,7 @@ export function Agents({
                 {shown === 'agents' && agents.length === 0 && <li className="px-4 py-6 text-center text-xs text-muted-foreground">No sub-agents in this session.</li>}
                 {shown === 'tasks' && tasks.length === 0 && <li className="px-4 py-6 text-center text-xs text-muted-foreground">Nothing is running in the background.</li>}
                 {shown === 'agents' && agents.map((a) => {
-                  const st = STATE[a.status] ?? STATE.completed
-                  const start = Date.parse(a.startedAt ?? '')
-                  const end = a.endedAt ? Date.parse(a.endedAt) : now
-                  const took = Number.isFinite(start) && Number.isFinite(end) ? clock(end - start) : ''
-                  const line = [a.body?.agentType, a.status === 'running' ? doing(a) : ''].filter(Boolean).join(' · ')
+                  const line = a.status === 'running' ? doing(a) : ''
                   return (
                     <li key={a.id}>
                       <button
@@ -156,16 +153,7 @@ export function Agents({
                         }}
                         className="flex w-full cursor-pointer items-center gap-2.5 px-4 py-2 text-left hover:bg-elevated/70"
                       >
-                        <span className={cn('size-1.5 shrink-0 rounded-full', st.dot)} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline gap-2 text-[13px]">
-                            <span className="truncate font-medium">{a.body?.title || 'Sub-agent'}</span>
-                            <span className={cn('shrink-0 text-[11px]', st.tone)}>{st.word}</span>
-                          </span>
-                          {line && <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">{line}</span>}
-                        </span>
-                        <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{took}</span>
-                        <ChevronRight className="size-3 shrink-0 text-faint-foreground" />
+                        <SubagentHeader item={a} activity={line} expanded={false} />
                       </button>
                     </li>
                   )
@@ -174,17 +162,18 @@ export function Agents({
                   tasks.map((t) => {
                     const line =
                       t.kind === 'subagent'
-                        ? [t.agentType || 'Sub-agent', t.tools ? `${t.tools} ${t.tools === 1 ? 'tool' : 'tools'}` : '', t.lastTool].filter(Boolean).join(' · ')
+                        ? [t.tools ? `${t.tools} ${t.tools === 1 ? 'tool' : 'tools'}` : '', t.lastTool].filter(Boolean).join(' · ')
                         : t.output
                     return (
                       <li key={t.id} className="flex items-center gap-2.5 px-4 py-2">
                         <TaskRow task={t} onGo={go}>
-                          <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-info" />
+                          {t.kind !== 'subagent' && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-info" />}
                           <span className="min-w-0 flex-1">
                             <span className="flex items-baseline gap-2 text-[13px]">
                               <span className={cn('truncate font-medium', t.kind !== 'subagent' && 'font-mono text-xs')}>{t.title || 'Background task'}</span>
                               <span className="shrink-0 text-[11px] text-info">Running</span>
                             </span>
+                            {t.kind === 'subagent' && <SubagentIdentity item={agents.find((a) => a.id === t.itemId)} fallbackRole={t.agentType} />}
                             {line && <span className={cn('block truncate text-[11.5px] leading-4 text-muted-foreground', t.kind !== 'subagent' && 'font-mono text-[11px] text-foreground/80')}>{line}</span>}
                           </span>
                           <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{since(t)}</span>
@@ -213,12 +202,13 @@ export function Agents({
                     return (
                       <li key={'ended-' + t.id} data-testid="task-ended" className="flex items-center gap-2.5 px-4 py-2 opacity-80">
                         <TaskRow task={t} onGo={go}>
-                          <span className={cn('size-1.5 shrink-0 rounded-full', st.dot)} />
+                          {t.kind !== 'subagent' && <span className={cn('size-1.5 shrink-0 rounded-full', st.dot)} />}
                           <span className="min-w-0 flex-1">
                             <span className="flex items-baseline gap-2 text-[13px]">
                               <span className={cn('truncate font-medium', t.kind !== 'subagent' && 'font-mono text-xs')}>{t.title || 'Background task'}</span>
                               <span className={cn('shrink-0 text-[11px]', st.tone)}>{st.word}</span>
                             </span>
+                            {t.kind === 'subagent' && <SubagentIdentity item={card} fallbackRole={t.agentType} />}
                             {result && <span className={cn('block truncate text-[11.5px] leading-4', outcome(t) === 'failed' ? 'text-danger' : 'text-muted-foreground', t.kind !== 'subagent' && 'font-mono text-[11px]')}>{result}</span>}
                           </span>
                           <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{clock(now - at)} ago</span>
@@ -281,7 +271,6 @@ export function Agents({
       {(() => {
         const a = viewing ? agents.find((x) => x.id === viewing) : undefined
         if (!a) return null
-        const st = STATE[a.status] ?? STATE.completed
         const steps = items.filter((i) => i.parentItemId === a.id)
         return (
           <DialogPrimitive.Root open onOpenChange={(o) => !o && setViewing(null)}>
@@ -294,13 +283,9 @@ export function Agents({
                 className="fixed inset-0 z-[60] flex flex-col bg-background shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-2xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
               >
                 <div className="flex items-center gap-2.5 border-b border-border py-2 pl-4 pr-2">
-                  <span className={cn('size-1.5 shrink-0 rounded-full', st.dot)} />
                   <div className="min-w-0 flex-1">
-                    <DialogPrimitive.Title className="truncate text-sm font-semibold leading-5">{a.body?.title || 'Sub-agent'}</DialogPrimitive.Title>
-                    <p className="truncate text-[11px] leading-4 text-muted-foreground">
-                      <span className={st.tone}>{st.word}</span>
-                      {a.body?.agentType ? ` · ${a.body.agentType}` : ''}
-                    </p>
+                    <DialogPrimitive.Title className="sr-only">{a.body?.title || 'Sub-agent'}</DialogPrimitive.Title>
+                    <SubagentHeader item={a} />
                   </div>
                   <DialogPrimitive.Close aria-label="Close" className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
                     <X className="size-3.5" />

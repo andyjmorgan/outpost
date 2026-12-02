@@ -200,14 +200,16 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
 
 const sub = (status: ItemStatus, body: object) => item('subagent', status, { title: 'Outline the event sink', agentType: 'Explore', prompt: 'Find every caller of EventSink and list what each one sends.', result: '', childSessionId: null, ...body })
 const SUBAGENTS: { parent: Item; kids: Item[] }[] = (() => {
-  const running = sub('running', {})
+  const running = sub('running', { title: 'Fetch Irish weather', model: 'claude-opus-5-5', agentType: 'general-purpose', prompt: 'Check the forecast and weather warnings for Ireland.' })
+  running.startedAt = new Date(Date.now() - 8200).toISOString()
   const done = sub('completed', { title: 'Audit the scope table', result: 'All 41 methods have a scope. Two are view-only that should need steer:\n\n- `files.write`\n- `git.worktree.add`' })
+  done.startedAt = '2026-11-30T12:00:00Z'
+  done.endedAt = '2026-11-30T12:00:48Z'
   return [
     {
       parent: running,
       kids: [
-        item('tool', 'completed', { name: 'Grep', server: null, input: { pattern: 'EventSink' }, output: '12 matches', isError: false }, running.id),
-        item('command', 'running', { command: 'go doc ./internal/host/session EventSink', description: '', background: false, output: '', outputTruncated: false, exitCode: null }, running.id),
+        item('command', 'running', { command: 'python forecast.py', description: 'Fetching Met Éireann forecasts, warnings, and Open-Meteo data', background: false, output: '', outputTruncated: false, exitCode: null }, running.id),
       ],
     },
     { parent: done, kids: [item('tool', 'completed', { name: 'Read', server: null, input: { file_path: 'internal/host/peer/scopes.go' }, output: '…', isError: false }, done.id)] },
@@ -389,9 +391,9 @@ function Beside({ onStop }: { onStop: (id: string) => void }) {
       <div className="relative h-11 rounded-lg border border-dashed border-border">
         <Agents
           items={[
-            { ...SUBAGENTS[0].parent, startedAt: '2026-11-30T12:00:00Z' },
+            SUBAGENTS[0].parent,
             ...SUBAGENTS[0].kids,
-            { ...SUBAGENTS[1].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:00:48Z' },
+            SUBAGENTS[1].parent,
             { ...SUBAGENTS[2].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:02:10Z' },
             build,
           ]}

@@ -160,7 +160,7 @@ type / body:
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
     | 'tool'           { name, server: string | null, input, output, isError, icon? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry
     | 'plan'           { steps: { text, status }[] }
-    | 'subagent'       { title, agentType, prompt, result, childSessionId: string | null, background? }
+    | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, background? }
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
@@ -174,8 +174,9 @@ best it can and never fails on it.
 
 - `notice`: Claude's notices carry `level` (`info` or `warning`). Notices from Codex and from the host
   itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
-- `subagent`: Claude's `childSessionId` is always null. Codex's is its own thread id, not an Outpost
-  session, and its `agentType` holds the model name.
+- A `subagent` carries its delegated `model` when the harness reports it. Claude's `agentType`
+  holds the role and its `childSessionId` is null. Codex also stores the model in `agentType` for
+  older clients. Its `childSessionId` identifies the native Codex thread.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
 

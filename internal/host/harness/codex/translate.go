@@ -65,6 +65,9 @@ type agent struct {
 
 func (a *agent) event() session.AdapterEvent {
 	b := map[string]any{"title": a.title, "agentType": a.model, "prompt": a.prompt, "result": a.result, "childSessionId": strings.TrimPrefix(a.key, "agent:")}
+	if a.model != "" {
+		b["model"] = a.model
+	}
 	if a.background {
 		b["background"] = true
 	}
@@ -720,10 +723,10 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		Receivers []string `json:"receiverThreadIds"`
 		Review    string   `json:"review"`
 		// subAgentActivity
-		Kind          string  `json:"kind"`
-		AgentThreadID string  `json:"agentThreadId"`
-		AgentPath     string  `json:"agentPath"`
-		Model         *string `json:"model"`
+		Kind          string `json:"kind"`
+		AgentThreadID string `json:"agentThreadId"`
+		AgentPath     string `json:"agentPath"`
+		Model         string `json:"model"`
 	}
 	if err := json.Unmarshal(raw, &it); err != nil {
 		// A field of a shape this code does not expect. The item is still shown, as a tool
@@ -873,11 +876,9 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 				return session.AdapterEvent{}, false
 			}
 			ag = &agent{key: "agent:" + it.AgentThreadID, title: agentTitle(it.AgentPath), status: session.ItemRunning}
-			if it.Model != nil {
-				ag.model = *it.Model
-			}
 			t.agents[it.AgentThreadID] = ag
 		}
+		ag.model = cmp.Or(it.Model, ag.model)
 		switch it.Kind {
 		case "completed":
 			ag.status = session.ItemCompleted
@@ -896,11 +897,9 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		ag := t.agents[it.Receivers[0]]
 		if ag == nil {
 			ag = &agent{key: "agent:" + it.Receivers[0], title: "Sub-agent", status: session.ItemRunning}
-			if it.Model != nil {
-				ag.model = *it.Model
-			}
 			t.agents[it.Receivers[0]] = ag
 		}
+		ag.model = cmp.Or(ag.model, it.Model)
 		if it.Prompt != nil {
 			ag.prompt = *it.Prompt
 		}
