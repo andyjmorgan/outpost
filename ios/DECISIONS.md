@@ -79,7 +79,7 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **Composer (owner's calls):** the status line is back as the spec draws it (agent mark, model, effort, mode, context ring). Send and Stop are outlines, not fills. There is no focus ring. The box is one line until the field is selected; selected, the text takes the full top row and Attach, Settings, Stop and Send sit on a row below.
 - **The soft keyboard's Return is a newline; Send sends** (the spec's prescribed deviation from the web). A hardware Return or ⌘Return sends, and Shift-Return is a newline.
 - **Composer Stop shows only while the session is starting or running (owner's call).** The spec also shows it while waiting; a waiting session's request card has Stop instead.
-- **The session ⋯ menu leaves out Details, Files and Changes until those screens exist.** "Show every step" is kept on this device for now; the spec makes it the account `quiet` preference, which lands with Preferences.
+- **The session ⋯ menu opens Details, Changes and Files as sheets**, on iPad as well, until there is an inspector pane. "Show every step" follows the account `quiet` preference.
 - **The composer has one + that opens a fly-up panel instead of Attach and a settings cog (owner's call).** The panel holds a Photos tile, then Model, Reasoning and Permissions rows with pickers that apply at once; it replaces the settings sheet.
 - **Permission hints are one short line each (owner's wording),** not the spec's sentences: "Tools run without approval", "Asks only when unsure", "Edits run, other tools ask", "Asks before changing things", "Plans only, changes nothing".
 - **New session, to the design direction:**
@@ -92,7 +92,7 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **Machines, owner's calls and mine:**
   - Rename and Remove are in the row's long-press menu and the machine page's ⋯ menu; the spec has neither because the web has neither.
   - Remove calls `DELETE /api/v1/devices/{id}` after a small sheet ("Remove {name}?", one line, Cancel and a red-outlined Remove). It closes the connection without the reconnect cycle and forgets the pinned key and local name.
-  - Rename is kept on this device only (`outpost.machineNames`), because the server has no rename. It wins over the hostname everywhere the app names the machine, Activity rows included, and clearing the field goes back to the hostname.
+  - Rename goes to the server (`PATCH /api/v1/devices/{id}`), as the web's does, so the name follows the account. It shows here at once and goes back if the server refuses it; a name set by an older build stays on this device until the machine is renamed again. Clearing the field goes back to the hostname.
   - The list and the page are plain rows with hairlines, not cards; the row mark is a bare server symbol in sage or faint, with no tile. Section titles are small uppercase words with no icon.
   - Software shows `2.1.333 → 2.1.334` beside a sage-outlined "Update" instead of "Update to 2.1.334".
   - While a chart is scrubbed, the tile's headline shows the value and how long ago in place of the readout chip the spec puts over the chart.
