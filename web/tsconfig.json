@@ -8,7 +8,10 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    // The host wire's generated types (go generate ./internal/host/wire). Types only: import
+    // them with `import type`; Vite has no alias for it, so a value import fails the build.
+    "paths": { "@wire/*": ["../wire/gen/ts/*"] }
   },
   "include": ["src", "vite.config.ts"]
 }

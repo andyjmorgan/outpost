@@ -99,7 +99,7 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
     forced.current = false
     setAsking(true)
     setFailed(false)
-    conn.call<SessionDetails>('session.inspect', { sessionId: session.id, ifRunning: !!inline && !force }, 60000).then(
+    conn.call('session.inspect', { sessionId: session.id, ifRunning: !!inline && !force }, 60000).then(
       (d) => live && setDetails(d),
       () => live && setFailed(true),
     ).finally(() => live && setAsking(false))

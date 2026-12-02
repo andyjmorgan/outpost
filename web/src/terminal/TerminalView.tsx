@@ -78,7 +78,7 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
             void attach()
           },
         })
-        const offExit = c.on('process.exited', (p: { id: string }) => {
+        const offExit = c.on('process.exited', (p) => {
           if (p.id !== shell.id || exited) return
           exited = true
           onExit()

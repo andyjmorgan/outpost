@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, Circle, Clock3, GitBranch, LoaderCircle } from 'lucide-react'
+import type { WorktreeDraft } from '@wire/hostWire'
 import type { HostConnection } from '../outpost/connection'
 import { command, refusal, type Preparation } from '../outpost/sessions'
 import { Button } from '../ui/components/button'
@@ -28,7 +29,7 @@ export function useLingeringSetup(p: Preparation | undefined): { setup?: Prepara
 }
 const halted = (p: Preparation) => p.phase === 'failed' || p.phase === 'cancelled'
 
-type Draft = { text: string; images: string[] | null }
+type Draft = Pick<WorktreeDraft, 'text' | 'images'>
 
 export function WorktreePreparation({ setup: p, ready = false, sessionId, hostId, conn, canSteer, machine }: {
   setup: Preparation; ready?: boolean; sessionId: string; hostId: string; conn?: HostConnection; canSteer: boolean; machine?: string
@@ -61,7 +62,7 @@ function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
   useEffect(() => {
     if (!conn || !stopped) return
     let live = true
-    conn.call<Draft>('session.worktreeDraft', { sessionId }).then((d) => {
+    conn.call('session.worktreeDraft', { sessionId }).then((d) => {
       if (live) setDraft((edited) => edited ?? d)
     }, (e) => { if (live) setError(refusal(e)) })
     return () => { live = false }

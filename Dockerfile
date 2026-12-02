@@ -9,6 +9,8 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+# The generated wire types the web client type-checks against (@wire/hostWire).
+COPY wire/gen/ts/ /src/wire/gen/ts/
 RUN npm run build
 
 FROM golang:1.26-alpine AS build
