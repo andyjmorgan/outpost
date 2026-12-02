@@ -9,7 +9,8 @@ import { inputClassName } from '../ui/components/input'
 import { listModels, modelOf, type Model, type Models } from '../outpost/catalog'
 import { getPreferences } from '../preferences'
 import { effortLabel } from '../session/SessionSettings'
-import { ScheduleFields, scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './ScheduleFields'
+import { ScheduleFields } from './ScheduleFields'
+import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
 import { MODES } from '../session/modes'
 import type { Mode } from '../outpost/sessions'
 import { AgentIcon } from './AgentIcon'
@@ -183,7 +184,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           <DialogFooter>
             {onDelete && <Button variant="danger" className="mr-auto" disabled={saving} onClick={onDelete}>Delete agent</Button>}
             <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create agent'}</Button>
+            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : scheduleOnly ? 'Save schedule' : editing ? 'Save changes' : 'Create agent'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

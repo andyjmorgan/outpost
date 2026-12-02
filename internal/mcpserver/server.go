@@ -263,7 +263,7 @@ func (s *Server) mcp() *mcp.Server {
 		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
 			"A folder not listed can still be used with session_start by its full path."}), s.foldersList)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_schedule", Title: "Manage a named agent schedule", Annotations: acts(false),
-		Description: "Read, set or cancel a named agent's standing assignment. Schedule it once or every day at a local time in an IANA zone. Outpost runs it in the permanent chat and maintains recurrence even when the previous turn has finished. Temporary agent_wake checks are independent. Needs steer access."}), s.agentSchedule)
+		Description: "Read, set or cancel a named agent's standing assignment. Schedule it once, every X hours from a first run, or daily at a local time in an IANA zone. Outpost runs it in the permanent chat and maintains recurrence even when the previous turn has finished. Temporary agent_wake checks are independent. Needs steer access."}), s.agentSchedule)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_wake", Title: "Schedule a named agent wake", Annotations: acts(false),
 		Description: "Register or cancel the next wake for a named agent on one of the user's machines, then end the current turn. Outpost resumes its permanent conversation when due, including after downtime. The latest registration replaces the previous one. Needs steer access."}), s.agentWake)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),

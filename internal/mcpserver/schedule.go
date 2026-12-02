@@ -16,17 +16,18 @@ type AgentScheduleInput struct {
 	Machine  string    `json:"machine" jsonschema:"home machine ID or name"`
 	Session  string    `json:"session" jsonschema:"permanent named-agent session ID"`
 	Action   string    `json:"action" jsonschema:"get to read the schedule and temporary wake; set to save a schedule; cancel to remove the schedule"`
-	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"for set: kind once with RFC3339 at, or daily with time HH:MM and IANA zone; optional task is the assignment to run"`
+	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use once with RFC3339 at, interval with at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment."`
 	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
 }
 
 // Schedule is a named agent's standing assignment.
 type Schedule struct {
-	Kind string `json:"kind"`
-	At   string `json:"at,omitempty"`
-	Time string `json:"time,omitempty"`
-	Zone string `json:"zone,omitempty"`
-	Task string `json:"task,omitempty"`
+	Kind  string `json:"kind"`
+	At    string `json:"at,omitempty"`
+	Hours int64  `json:"hours,omitempty"`
+	Time  string `json:"time,omitempty"`
+	Zone  string `json:"zone,omitempty"`
+	Task  string `json:"task,omitempty"`
 }
 
 // ScheduleState is a named agent's schedule and its temporary wake.
@@ -77,6 +78,9 @@ func (s *Server) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in
 		return nil, result, readOnlyOn(h)
 	}
 	var rpcErr *wire.Error
+	if in.Schedule != nil && in.Schedule.Kind == "interval" && errors.As(err, &rpcErr) && strings.Contains(rpcErr.Message, "choose once or daily") {
+		return nil, result, fmt.Errorf("update Outpost on %s to use hourly schedules", h.Name)
+	}
 	if errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
 		return nil, result, fmt.Errorf("update Outpost on %s to manage agent schedules", h.Name)
 	}
@@ -87,14 +91,14 @@ func (sc *Schedule) wire() *wire.AgentScheduleSpec {
 	if sc == nil {
 		return nil
 	}
-	return &wire.AgentScheduleSpec{Kind: sc.Kind, At: wire.Opt(sc.At), Time: wire.Opt(sc.Time), Zone: wire.Opt(sc.Zone), Task: wire.Opt(sc.Task)}
+	return &wire.AgentScheduleSpec{Kind: sc.Kind, At: wire.Opt(sc.At), Hours: wire.Opt(sc.Hours), Time: wire.Opt(sc.Time), Zone: wire.Opt(sc.Zone), Task: wire.Opt(sc.Task)}
 }
 
 // scheduleStateOf reads a schedule's state as the host sent it.
 func scheduleStateOf(w wire.AgentScheduleState) (ScheduleState, error) {
 	out := ScheduleState{Revision: w.Revision}
 	if sc := w.Schedule; sc != nil {
-		out.Schedule = &Schedule{Kind: sc.Kind, At: wire.Val(sc.At, ""), Time: wire.Val(sc.Time, ""), Zone: wire.Val(sc.Zone, ""), Task: wire.Val(sc.Task, "")}
+		out.Schedule = &Schedule{Kind: sc.Kind, At: wire.Val(sc.At, ""), Hours: wire.Val(sc.Hours, 0), Time: wire.Val(sc.Time, ""), Zone: wire.Val(sc.Zone, ""), Task: wire.Val(sc.Task, "")}
 	}
 	var err error
 	if out.NextAt, err = readTimePtr(w.NextAt); err != nil {

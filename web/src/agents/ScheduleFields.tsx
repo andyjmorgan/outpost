@@ -1,71 +1,76 @@
-import type { AgentScheduleSpec, AgentScheduleState } from '@wire/hostWire'
+import { Clock3, Minus, Plus } from 'lucide-react'
 import { format } from 'date-fns'
-import { cn } from '../lib'
-import { Pick, Row, plain } from '../components/SettingsList'
+import { Pick, Row } from '../components/SettingsList'
+import { Button } from '../ui/components/button'
 import { inputClassName } from '../ui/components/input'
+import { clockTime, localZone, scheduleChange, upcomingRuns, type ScheduleDraft, type ScheduleState } from './schedule'
+import { ScheduleDate } from './ScheduleDate'
 
-// The schema's schedule spec, narrowed by kind to the fields each kind needs.
-type Spec = Required<AgentScheduleSpec>
-export type AgentSchedule = ({ kind: 'once'; at: Spec['at'] } | { kind: 'daily'; time: Spec['time']; zone: Spec['zone'] }) & { task?: Spec['task'] }
-export type ScheduleState = Omit<AgentScheduleState, 'schedule'> & { schedule: AgentSchedule | null }
-
-const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const zones = Intl.supportedValuesOf?.('timeZone') ?? []
-const localInput = (at: Date) => format(at, "yyyy-MM-dd'T'HH:mm")
+const localTime = (at: string) => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 
-type Draft = { kind: 'off' | 'once' | 'daily'; at: string; time: string; zone: string; task: string }
-
-export function scheduleDraft(saved?: AgentSchedule | null): Draft {
-  return {
-    kind: saved?.kind ?? 'off',
-    at: localInput(saved?.kind === 'once' ? new Date(saved.at) : new Date(Date.now() + 10 * 60_000)),
-    time: saved?.kind === 'daily' ? saved.time : '09:00',
-    zone: saved?.kind === 'daily' ? saved.zone : localZone,
-    task: saved?.task ?? '',
+function IntervalPreview({ draft, state }: { draft: ScheduleDraft; state: ScheduleState }) {
+  const now = Date.now()
+  let runs: Date[]
+  try {
+    const schedule = scheduleChange(draft, state.schedule, now) ?? state.schedule
+    if (schedule?.kind !== 'interval') return null
+    runs = upcomingRuns(schedule, now)
+  } catch (error) {
+    return <p className="px-4 py-3 text-xs text-danger">{(error as Error).message}</p>
   }
+  return <div className="space-y-2 px-4 py-3">
+    <h3 className="text-[13px] font-medium">Upcoming runs</h3>
+    <ol aria-label="Upcoming runs" aria-live="polite" className="grid grid-cols-3 divide-x divide-border">
+      {runs.map(at => <li key={+at} className="min-w-0 px-2.5 first:pl-0">
+        <time dateTime={at.toISOString()} title={localTime(at.toISOString())}>
+          <span className="block text-xs text-muted-foreground">{at.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+          <span className="text-lg font-medium tabular-nums">{format(at, 'HH:mm')}</span>
+        </time>
+      </li>)}
+    </ol>
+  </div>
 }
 
-// undefined means the user left the saved schedule alone. In particular, saving a
-// profile must never take over a schedule an MCP client set: saved from here, it
-// would run as the owner's.
-export function scheduleChange(draft: Draft, saved: AgentSchedule | null): AgentSchedule | null | undefined {
-  if (draft.kind === 'off') return saved ? null : undefined
-  const sameTask = draft.task === (saved?.task ?? '')
-  if (draft.kind === 'daily') {
-    if (saved?.kind === 'daily' && sameTask && draft.time === saved.time && draft.zone === saved.zone) return undefined
-    return { kind: 'daily', time: draft.time, zone: draft.zone, task: draft.task }
-  }
-  // Preserve the original precision and offset, including the second occurrence
-  // of a repeated local time, when the user has only edited the assignment.
-  const sameTime = saved?.kind === 'once' && draft.at === localInput(new Date(saved.at))
-  if (sameTime && sameTask) return undefined
-  const at = sameTime ? new Date(saved.at) : new Date(draft.at)
-  if (!(at.getTime() > Date.now())) throw new Error('Choose a time in the future.')
-  return { kind: 'once', at: sameTime ? saved.at : at.toISOString(), task: draft.task }
-}
-
-export function ScheduleFields({ draft, onChange, state }: { draft: Draft; onChange: (draft: Draft) => void; state: ScheduleState }) {
-  const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch })
-  const localTime = (at: string) => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
-  return (
-    <>
-      <div className="divide-y divide-border rounded-lg border border-border [&>div:focus-within]:bg-elevated">
-        <Row label="Repeat"><Pick label="Repeat" value={draft.kind} options={[['off', 'Off'], ['once', 'Once'], ['daily', 'Every day']]} onChange={(v) => change({ kind: v as Draft['kind'] })} /></Row>
-        {draft.kind === 'once' && <Row label="Run at" hint={localZone}>
-          <input aria-label="Run at" required type="datetime-local" value={draft.at} className={cn(plain, 'w-auto max-w-full')} onChange={(e) => change({ at: e.target.value })} />
-        </Row>}
-        {draft.kind === 'daily' && <>
-          <Row label="Time"><input aria-label="Time" type="time" required value={draft.time} className={cn(plain, 'w-auto max-w-full')} onChange={(e) => change({ time: e.target.value })} /></Row>
-          <Row label="Time zone"><Pick label="Time zone" value={draft.zone} options={[...new Set([draft.zone, localZone, 'UTC', ...zones])].map((s) => [s, s])} onChange={(zone) => change({ zone })} /></Row>
-        </>}
-      </div>
-      {draft.kind !== 'off' && <label className="block space-y-1.5 text-[13px] font-medium">
-        <span>Assignment</span>
-        <textarea rows={3} className={inputClassName + ' min-h-20 resize-y py-2 font-normal'} value={draft.task} onChange={(e) => change({ task: e.target.value })} placeholder="Use the agent’s standing prompt" />
-      </label>}
-      {state.nextAt && state.schedule?.kind === 'daily' && draft.kind === 'daily' && draft.time === state.schedule.time && draft.zone === state.schedule.zone &&
-        <p className="text-xs text-muted-foreground">Next run · {localTime(state.nextAt)}</p>}
-      {state.wakeAt && <p className="text-xs text-muted-foreground">Temporary wake · {localTime(state.wakeAt)}</p>}
-    </>
-  )
+export function ScheduleFields({ draft, onChange, state }: { draft: ScheduleDraft; onChange: (draft: ScheduleDraft) => void; state: ScheduleState }) {
+  const change = (patch: Partial<ScheduleDraft>) => onChange({ ...draft, ...patch })
+  const daily = draft.kind === 'daily'
+  const time = daily ? draft.time : draft.firstTime
+  const changeTime = (value: string) => change(daily ? { time: value } : { firstTime: value })
+  const hours = Number(draft.hours)
+  const step = (amount: number) => change({ hours: String(Math.max(1, (Number.isSafeInteger(hours) ? hours : 0) + amount)) })
+  return <>
+    <div className="divide-y divide-border rounded-lg border border-border">
+      <Row label="Repeat"><Pick label="Repeat" value={draft.kind} options={[['off', 'Off'], ['once', 'Once'], ['daily', 'Every day'], ['interval', 'Every X hours']]} onChange={v => change({ kind: v as ScheduleDraft['kind'] })} /></Row>
+      {draft.kind === 'interval' && <Row label="Interval">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center rounded-lg border border-border-strong">
+            <Button variant="ghost" size="icon" className="h-10 w-9" aria-label="Fewer hours" disabled={hours <= 1} onClick={() => step(-1)}><Minus /></Button>
+            <input aria-label="Interval in hours" required inputMode="numeric" pattern="[0-9]+" value={draft.hours}
+              className="h-10 w-12 border-x border-border bg-background px-1 text-center text-base tabular-nums" onChange={e => change({ hours: e.target.value })} />
+            <Button variant="ghost" size="icon" className="h-10 w-9" aria-label="More hours" onClick={() => step(1)}><Plus /></Button>
+          </div>
+          <span>{hours === 1 ? 'hour' : 'hours'}</span>
+        </div>
+      </Row>}
+      {(draft.kind === 'interval' || draft.kind === 'once') && <ScheduleDate date={draft.date} onChange={date => change({ date })} />}
+      {draft.kind !== 'off' && <Row label="Time" hint={daily ? undefined : localZone}>
+        <label className="flex h-10 items-center gap-2 rounded-lg border border-border-strong px-2.5 focus-within:outline-2 focus-within:outline-accent">
+          <Clock3 aria-hidden="true" className="size-4 text-muted-foreground" />
+          <input aria-label="Time" required autoComplete="off" spellCheck={false} value={time} onChange={e => changeTime(e.target.value)}
+            onBlur={() => { const normalized = clockTime(time); if (normalized) changeTime(normalized) }}
+            className="w-[7ch] bg-transparent text-base tabular-nums outline-none" />
+        </label>
+      </Row>}
+      {daily && <Row label="Time zone"><Pick label="Time zone" value={draft.zone} options={[...new Set([draft.zone, localZone, 'UTC', ...zones])].map(s => [s, s])} onChange={zone => change({ zone })} /></Row>}
+      {draft.kind === 'interval' && <IntervalPreview draft={draft} state={state} />}
+    </div>
+    {draft.kind !== 'off' && <label className="block space-y-1.5 text-[13px] font-medium">
+      <span>Assignment</span>
+      <textarea rows={3} className={inputClassName + ' min-h-20 resize-y py-2 font-normal'} value={draft.task} onChange={e => change({ task: e.target.value })} placeholder="Use the agent’s standing prompt" />
+    </label>}
+    {state.nextAt && state.schedule?.kind === 'daily' && daily && clockTime(draft.time) === state.schedule.time && draft.zone === state.schedule.zone &&
+      <p className="text-xs text-muted-foreground">Next run · {localTime(state.nextAt)}</p>}
+    {state.wakeAt && <p className="text-xs text-muted-foreground">Temporary wake · {localTime(state.wakeAt)}</p>}
+  </>
 }

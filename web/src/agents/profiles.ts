@@ -1,5 +1,5 @@
-import { command, type Session } from '../outpost/sessions'
-import type { AgentSchedule, ScheduleState } from './ScheduleFields'
+import { command, refusal, type Session } from '../outpost/sessions'
+import type { AgentSchedule, ScheduleState } from './schedule'
 import { connect } from '../outpost/hosts'
 import type { AgentProfile } from './AgentProfileDialog'
 
@@ -35,7 +35,15 @@ export async function readSchedule(machine: string, sessionId: string) {
 }
 
 export async function saveSchedule(machine: string, sessionId: string, schedule: AgentSchedule | null, revision: string) {
-  return (await connect(machine)).call('agents.setSchedule', { sessionId, schedule, cancel: !schedule, revision }, 30_000) as Promise<ScheduleState>
+  const connection = await connect(machine)
+  try {
+    return await connection.call('agents.setSchedule', { sessionId, schedule, cancel: !schedule, revision }, 30_000) as ScheduleState
+  } catch (error) {
+    if (schedule?.kind === 'interval' && refusal(error).includes('choose once or daily')) {
+      throw new Error('Update the Outpost host on this machine to use hourly schedules.')
+    }
+    throw error
+  }
 }
 
 export async function deleteAgent(machine: string, id: string) {
