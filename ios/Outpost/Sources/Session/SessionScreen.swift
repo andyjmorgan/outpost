@@ -40,6 +40,8 @@ private struct SessionContent: View {
     @State private var renaming = false
     @State private var newTitle = ""
     @State private var deleting = false
+    @State private var panes: SessionPanes?
+    @State private var pane: SessionPanes.Pane?
     private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
 
@@ -47,6 +49,15 @@ private struct SessionContent: View {
 
     private var sessionMenu: some View {
         Menu {
+            Section {
+                Button("Details", systemImage: "gauge.with.dots.needle.33percent") { pane = .details }
+                if panes?.git?.isRepo == true {
+                    Button("Changes", systemImage: "plus.forwardslash.minus") { pane = .changes }
+                }
+                if isConnected {
+                    Button("Files", systemImage: "folder") { pane = .files }
+                }
+            }
             Button(quiet ? "Show every step" : "Fold the steps",
                    systemImage: quiet ? "list.bullet.indent" : "list.bullet") {
                 let next = !quiet
@@ -136,6 +147,17 @@ private struct SessionContent: View {
             .background(c.background)
             }
         }
+        .onAppear {
+            if panes == nil { panes = SessionPanes(sessionId: model.sessionId) { [model] in try await model.channel() } }
+        }
+        .onDisappear { panes?.stop() }
+        .task(id: gitKey) {
+            guard isConnected, let cwd = model.session?.cwd else { return }
+            panes?.refreshGit(cwd: cwd)
+        }
+        .sheet(item: $pane) { which in
+            if let panes, let session = model.session { paneSheet(which, panes: panes, session: session) }
+        }
         .onChange(of: app.preferences.followUp, initial: true) { _, value in model.followUp = value }
         .onChange(of: app.preferences.workPhrases, initial: true) { _, value in model.workPhrases = value }
         .navigationTitle(title)
@@ -177,6 +199,33 @@ private struct SessionContent: View {
             guard id != nil, let request = model.pinnedRequest else { return }
             UIAccessibility.post(notification: .announcement, argument: "Needs you: \(request.title)")
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
+    }
+
+    // MARK: Panes
+
+    private var gitKey: String {
+        [model.session?.cwd ?? "", model.session?.updatedAt ?? "", String(model.view.state.items.count), String(isConnected)]
+            .joined(separator: "|")
+    }
+
+    private func workspace(_ session: Session) -> [(String, String)] {
+        let branch = session.git?.branch ?? panes?.git?.branch
+        let repo = session.git?.repo
+        return [("Machine", model.hostname ?? row?.machine), ("Path", session.cwd), ("Branch", branch),
+                ("Repository", repo == session.cwd ? nil : repo)]
+            .compactMap { label, value in value.flatMap { $0.isEmpty ? nil : (label, $0) } }
+    }
+
+    @ViewBuilder private func paneSheet(_ which: SessionPanes.Pane, panes: SessionPanes, session: Session) -> some View {
+        switch which {
+        case .details:
+            DetailsSheet(panes: panes, model: model, workspace: workspace(session))
+                .presentationDetents([.medium, .large])
+        case .changes:
+            ChangesSheet(panes: panes, cwd: session.cwd)
+        case .files:
+            FilesSheet(start: session.cwd, home: model.home, list: { try await panes.list($0) }, read: { await panes.read($0) })
         }
     }
 
