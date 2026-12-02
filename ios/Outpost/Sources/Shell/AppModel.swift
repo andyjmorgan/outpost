@@ -9,6 +9,7 @@ import SwiftUI
 final class AppModel {
     let transport: Transport
     private(set) var activity: ActivityStore
+    let preferences: AccountPreferences
     private(set) var dev = true
     /// Names given to machines on this device; the server has no rename.
     private(set) var machineNames: [String: String]
@@ -19,6 +20,7 @@ final class AppModel {
     init(transport: Transport) {
         self.transport = transport
         activity = ActivityStore(backend: transport.manager)
+        preferences = AccountPreferences(transport: transport)
         machineNames = namesStore.all
         activity.renamed = machineNames
     }
@@ -33,6 +35,7 @@ final class AppModel {
 
     func resume() {
         activity.resume()
+        Task { await preferences.refresh() }
         Task { dev = (try? await RelayAPI.config(server: transport.server).dev) ?? dev }
     }
 
