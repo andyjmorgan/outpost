@@ -18,9 +18,12 @@ import (
 
 // Defaults baked into the binary; flags and OUTPOST_ISSUER / OUTPOST_CONTROL_PLANE override them.
 const (
-	DefaultIssuer       = "https://auth.donkeywork.dev/realms/Agents"
-	DefaultControlPlane = "https://outpost.andrewmorgan.ai"
-	DefaultClientID     = "outpost-host"
+	DefaultIssuer       = "https://auth.agentoutpost.app/realms/outpost"
+	DefaultControlPlane = "https://dash.agentoutpost.app"
+	// LegacyControlPlane is the control plane's earlier address. It still routes to the same
+	// service, so machines enrolled against it keep working.
+	LegacyControlPlane = "https://outpost.andrewmorgan.ai"
+	DefaultClientID    = "outpost-host"
 	// DefaultWebClientID is the OAuth client browsers sign in with. A browser proves it belongs
 	// to this machine's owner with an identity token issued to that client.
 	DefaultWebClientID = "outpost"
