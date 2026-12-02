@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -72,12 +73,19 @@ func TestAgentRelease(t *testing.T) {
 	amd = []byte("the next linux/amd64 agent, longer")
 	os.WriteFile(filepath.Join(dir, "outpost-host-linux-amd64"), amd, 0o755)
 	os.WriteFile(filepath.Join(dir, "VERSION"), []byte("v0.1.13\n"), 0o644)
+	// The release's signed SHA256SUMS, as the image build puts it beside the binaries.
+	_, key, _ := ed25519.GenerateKey(nil)
+	amdSum := sha256.Sum256(amd)
+	sums := []byte(hex.EncodeToString(amdSum[:]) + "  outpost-host-linux-amd64\n")
+	os.WriteFile(filepath.Join(dir, "SHA256SUMS"), sums, 0o644)
+	os.WriteFile(filepath.Join(dir, "SHA256SUMS.sig"), update.Sign(key, "v0.1.13", sums), 0o644)
 
-	// The agent's side of the same contract: it finds the release and installs it.
+	// The agent's side of the same contract: it finds the release, checks its signature and installs it.
 	binary := filepath.Join(t.TempDir(), "outpost-host")
 	os.WriteFile(binary, []byte("old"), 0o755)
 	u := &update.Updater{Current: "v0.1.12", Binary: binary, GOOS: "linux", GOARCH: "amd64",
 		Source: &update.ServerSource{ControlPlane: srv.URL, HTTP: update.Client(), UserAgent: "test"},
+		Keys:   []update.ReleaseKey{{Name: "current", Key: key.Public().(ed25519.PublicKey)}},
 		Probe:  func(context.Context, string) (string, error) { return "v0.1.13", nil }}
 	found, newer, err := u.Check(context.Background())
 	if err != nil || !newer || found.Version != "v0.1.13" {
@@ -90,8 +98,13 @@ func TestAgentRelease(t *testing.T) {
 		t.Fatalf("installed %q", got)
 	}
 
-	// Nothing but agent binaries leaves through /download.
-	for _, path := range []string{"/download/VERSION", "/download/SHA256SUMS", "/download/notes.txt", "/download/..%2Fx"} {
+	// Nothing but agent binaries and the signed checksums leaves through /download.
+	for path, want := range map[string][]byte{"/download/SHA256SUMS": sums, "/download/SHA256SUMS.sig": update.Sign(key, "v0.1.13", sums)} {
+		if code, body := get(path); code != http.StatusOK || string(body) != string(want) {
+			t.Errorf("%s: status %d, %q", path, code, body)
+		}
+	}
+	for _, path := range []string{"/download/VERSION", "/download/notes.txt", "/download/..%2Fx", "/download/SHA256SUMS.asc"} {
 		if code, _ := get(path); code != http.StatusNotFound {
 			t.Errorf("%s: status %d", path, code)
 		}

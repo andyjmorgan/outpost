@@ -1,0 +1,161 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+)
+
+// fileVersion stands in for running "<path> version": the test binaries are text files.
+func fileVersion(_ context.Context, path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	s := string(b)
+	for _, p := range []string{"new agent ", "old agent "} {
+		if strings.HasPrefix(s, p) {
+			return strings.TrimPrefix(s, p), nil
+		}
+	}
+	return "", errors.New("exec format error")
+}
+
+// updated is a machine just after an update from v0.1.7 to v0.1.8: the new binary in place, the
+// old one beside it, and v0.1.8 on probation.
+func updated(t *testing.T) (*fixture, *Updater) {
+	f := newFixture(t, "v0.1.8")
+	os.WriteFile(f.binary, []byte("old agent v0.1.7"), 0o755)
+	u := f.updater("v0.1.7")
+	u.Probe = fileVersion
+	rel, newer, err := u.Check(context.Background())
+	if err != nil || !newer {
+		t.Fatalf("Check = %v, %v", newer, err)
+	}
+	if err := u.Apply(context.Background(), rel); err != nil {
+		t.Fatal(err)
+	}
+	return f, u
+}
+
+func (f *fixture) guard(u *Updater) *Guard {
+	return &Guard{StateDir: u.StateDir, Binary: f.binary, Current: "v0.1.8", Probe: fileVersion}
+}
+
+func TestRollbackWhenTheNewVersionKeepsCrashing(t *testing.T) {
+	f, u := updated(t)
+	// The service manager starts the new version, which dies before it connects, again and again.
+	for i := 1; i <= DefaultMaxStarts; i++ {
+		if f.guard(u).Start() {
+			t.Fatalf("rolled back after %d starts", i)
+		}
+	}
+	g := f.guard(u)
+	if !g.Start() {
+		t.Fatal("not rolled back after too many starts")
+	}
+	if got := f.installed(); got != "old agent v0.1.7" {
+		t.Fatalf("binary is %q", got)
+	}
+	st, _ := LoadState(u.StateDir)
+	if st.Pending != nil || st.Result != ResultRolledBack || st.RolledBack != "v0.1.8" || st.RolledBackTo != "v0.1.7" ||
+		!strings.Contains(st.RollbackReason, "started 3 times without connecting") {
+		t.Fatalf("state: %+v", st)
+	}
+
+	// The version put back does not take the same release again by itself...
+	u.Current = "v0.1.7"
+	if _, newer, err := u.Check(context.Background()); err != nil || newer {
+		t.Fatalf("Check after a rollback = %v, %v", newer, err)
+	}
+	if st, _ := LoadState(u.StateDir); st.Result != ResultHeld {
+		t.Errorf("result %q, want %q", st.Result, ResultHeld)
+	}
+	// ...but a person can ask for it.
+	u.Retry = true
+	if _, newer, err := u.Check(context.Background()); err != nil || !newer {
+		t.Fatalf("Check with Retry = %v, %v", newer, err)
+	}
+}
+
+func TestRollbackWhenTheNewVersionDoesNotConnect(t *testing.T) {
+	f, u := updated(t)
+	g := f.guard(u)
+	if g.Start() || !g.Watching() {
+		t.Fatal("the first start is on probation")
+	}
+	if !g.Fail("v0.1.8 did not connect within 5m0s of starting") {
+		t.Fatal("not rolled back")
+	}
+	if got := f.installed(); got != "old agent v0.1.7" {
+		t.Fatalf("binary is %q", got)
+	}
+	// It happens once.
+	if g.Fail("again") {
+		t.Error("rolled back twice")
+	}
+}
+
+func TestAHealthyUpdateStays(t *testing.T) {
+	f, u := updated(t)
+	g := f.guard(u)
+	g.Start()
+	g.Healthy()
+	if g.Fail("too late") {
+		t.Error("rolled back after it connected")
+	}
+	if got := f.installed(); got != "new agent v0.1.8" {
+		t.Fatalf("binary is %q", got)
+	}
+	st, _ := LoadState(u.StateDir)
+	if st.Pending != nil || st.RolledBack != "" {
+		t.Fatalf("state: %+v", st)
+	}
+	// Later starts are not on probation, however many there are.
+	for range DefaultMaxStarts + 2 {
+		if g := f.guard(u); g.Start() || g.Watching() {
+			t.Fatal("on probation after it connected")
+		}
+	}
+	// The previous binary is still there for a rollback by hand, which needs no network.
+	f.srv.Close()
+	back, err := Rollback(context.Background(), u.StateDir, f.binary, "v0.1.8", "by hand", fileVersion)
+	if err != nil || back != "v0.1.7" {
+		t.Fatalf("Rollback = %q, %v", back, err)
+	}
+	if got := f.installed(); got != "old agent v0.1.7" {
+		t.Fatalf("binary is %q", got)
+	}
+	// Nothing left to go back to.
+	if _, err := Rollback(context.Background(), u.StateDir, f.binary, "v0.1.7", "by hand", fileVersion); err == nil {
+		t.Error("rolled back to the same version")
+	}
+}
+
+func TestRollbackNeedsAWorkingPreviousBinary(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	dir := t.TempDir()
+	if _, err := Rollback(context.Background(), dir, f.binary, "v0.1.8", "x", fileVersion); !errors.Is(err, ErrNoPrevious) {
+		t.Fatalf("Rollback without a previous binary = %v", err)
+	}
+	os.WriteFile(PrevPath(f.binary), []byte("garbage"), 0o755)
+	if _, err := Rollback(context.Background(), dir, f.binary, "v0.1.8", "x", fileVersion); err == nil {
+		t.Fatal("put back a binary that does not run")
+	}
+	if got := f.installed(); got != "old agent" {
+		t.Fatalf("binary is %q", got)
+	}
+}
+
+func TestProbationEndsWhenAnotherVersionRuns(t *testing.T) {
+	f, u := updated(t)
+	g := &Guard{StateDir: u.StateDir, Binary: f.binary, Current: "v0.1.7", Probe: fileVersion}
+	if g.Start() || g.Watching() {
+		t.Fatal("v0.1.7 is not the version on probation")
+	}
+	if st, _ := LoadState(u.StateDir); st.Pending != nil {
+		t.Fatalf("pending: %+v", st.Pending)
+	}
+}

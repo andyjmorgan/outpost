@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -100,21 +101,45 @@ func digest(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-// fixture is a server shipping one binary, and an installed agent to update.
+// fixture is a server shipping one signed binary, and an installed agent to update.
 type fixture struct {
 	t        *testing.T
 	body     []byte // what /download serves
 	sum      string // what the manifest claims
 	version  string
+	sums     []byte // what /download/SHA256SUMS serves
+	sig      []byte // what /download/SHA256SUMS.sig serves; nil answers 404
+	key      ed25519.PrivateKey
+	trusted  []ReleaseKey
 	binary   string
 	srv      *httptest.Server
 	download atomic.Int32
 }
 
+func testKey(t *testing.T) ed25519.PrivateKey {
+	_, k, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func pub(k ed25519.PrivateKey) ed25519.PublicKey { return k.Public().(ed25519.PublicKey) }
+
 func newFixture(t *testing.T, version string) *fixture {
-	f := &fixture{t: t, body: []byte("new agent " + version), version: version}
+	f := &fixture{t: t, body: []byte("new agent " + version), version: version, key: testKey(t)}
+	f.trusted = []ReleaseKey{{"current", pub(f.key)}}
 	f.sum = digest(f.body)
+	f.signRelease()
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /download/SHA256SUMS", func(w http.ResponseWriter, r *http.Request) { w.Write(f.sums) })
+	mux.HandleFunc("GET /download/SHA256SUMS.sig", func(w http.ResponseWriter, r *http.Request) {
+		if f.sig == nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(f.sig)
+	})
 	mux.HandleFunc("GET /api/v1/agent/latest", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(Manifest{Version: f.version, Assets: []ManifestAsset{{Name: "outpost-host-linux-amd64", OS: "linux", Arch: "amd64", SHA256: f.sum}}})
 	})
@@ -131,8 +156,14 @@ func newFixture(t *testing.T, version string) *fixture {
 	return f
 }
 
+// signRelease publishes SHA256SUMS for the real body (and another file), signed with f.key.
+func (f *fixture) signRelease() {
+	f.sums = []byte(digest(f.body) + "  outpost-host-linux-amd64\n" + digest([]byte("server")) + "  outpost-linux-amd64\n")
+	f.sig = Sign(f.key, f.version, f.sums)
+}
+
 func (f *fixture) updater(current string) *Updater {
-	return &Updater{Current: current, Binary: f.binary, GOOS: "linux", GOARCH: "amd64", StateDir: f.t.TempDir(),
+	return &Updater{Current: current, Binary: f.binary, GOOS: "linux", GOARCH: "amd64", StateDir: f.t.TempDir(), Keys: f.trusted,
 		Source: &ServerSource{ControlPlane: f.srv.URL, HTTP: Client(), UserAgent: "test"},
 		// The stand-in binary is not a program: say what a real one would print.
 		Probe: func(_ context.Context, path string) (string, error) {
@@ -149,12 +180,12 @@ func (f *fixture) installed() string {
 	return string(b)
 }
 
-// leftovers are files beside the binary that are not the binary.
+// leftovers are files beside the binary that are not the binary or the previous one.
 func (f *fixture) leftovers() []string {
 	entries, _ := os.ReadDir(filepath.Dir(f.binary))
 	var out []string
 	for _, e := range entries {
-		if e.Name() != filepath.Base(f.binary) {
+		if e.Name() != filepath.Base(f.binary) && e.Name() != filepath.Base(PrevPath(f.binary)) {
 			out = append(out, e.Name())
 		}
 	}
@@ -191,6 +222,12 @@ func TestApplyReplacesTheBinary(t *testing.T) {
 	st, _ := LoadState(u.StateDir)
 	if st == nil || st.Result != ResultUpdated || st.UpdatedFrom != "v0.1.7" || st.Source != "server" {
 		t.Fatalf("state after apply: %+v", st)
+	}
+	if st.Pending == nil || st.Pending.Version != "v0.1.8" || st.Pending.From != "v0.1.7" {
+		t.Fatalf("the new version is not on probation: %+v", st.Pending)
+	}
+	if prev, _ := os.ReadFile(PrevPath(f.binary)); string(prev) != "old agent" {
+		t.Fatalf("the previous binary is %q", prev)
 	}
 }
 
@@ -351,7 +388,13 @@ func TestGitHubSource(t *testing.T) {
 		}
 		fmt.Fprintf(w, `{"tag_name":"v0.3.1","assets":[
 			{"name":"outpost-host-darwin-arm64","url":"%[1]s/assets/1"},
-			{"name":"SHA256SUMS","url":"%[1]s/assets/2"}]}`, srv.URL)
+			{"name":"SHA256SUMS","url":"%[1]s/assets/2"},
+			{"name":"SHA256SUMS.sig","url":"%[1]s/assets/3"}]}`, srv.URL)
+	})
+	key := testKey(t)
+	sums := []byte(digest(body) + "  outpost-host-darwin-arm64\n")
+	mux.HandleFunc("GET /assets/3", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(Sign(key, "v0.3.1", sums))
 	})
 	mux.HandleFunc("GET /assets/1", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(r) || r.Header.Get("Accept") != "application/octet-stream" {
@@ -362,7 +405,7 @@ func TestGitHubSource(t *testing.T) {
 		http.Redirect(w, r, strings.Replace(storage.URL, "127.0.0.1", "localhost", 1)+"/blob", http.StatusFound)
 	})
 	mux.HandleFunc("GET /assets/2", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "%s  outpost-host-darwin-arm64\n", digest(body))
+		w.Write(sums)
 	})
 	srv = httptest.NewServer(mux)
 	defer srv.Close()
@@ -370,7 +413,7 @@ func TestGitHubSource(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "outpost-host")
 	os.WriteFile(binary, []byte("old agent"), 0o755)
 	src := &GitHubSource{Repo: "o/r", Token: "s3cret", API: srv.URL, HTTP: Client(), UserAgent: "test"}
-	u := &Updater{Current: "v0.3.0", Binary: binary, GOOS: "darwin", GOARCH: "arm64", Source: src,
+	u := &Updater{Current: "v0.3.0", Binary: binary, GOOS: "darwin", GOARCH: "arm64", Source: src, Keys: []ReleaseKey{{"current", pub(key)}},
 		Probe: func(context.Context, string) (string, error) { return "v0.3.1", nil }}
 	rel, newer, err := u.Check(context.Background())
 	if err != nil || !newer {

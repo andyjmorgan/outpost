@@ -16,48 +16,137 @@ A release carries:
 - `outpost-host-{linux,darwin}-{amd64,arm64}`: the agent
 - `outpost-linux-amd64` and `outpost-web.tar.gz`: the server and the web client it serves
 - `SHA256SUMS`: a SHA-256 of each of the above
+- `SHA256SUMS.sig`: the release key's signature over `SHA256SUMS` and the version (see below)
 
-Releases hold binaries only. The server image is built from the `Dockerfile` with
-`--build-arg VERSION=v0.1.N`, which stamps the same version into the server, the agents it
-serves under `/download/`, and the `VERSION` file beside them in the image (`/downloads/VERSION`).
+The server image is built from the `Dockerfile` with `--build-arg VERSION=v0.1.N`, after CI has
+published that release. The build compiles the server and stamps it with the version. It does
+not compile agents: it downloads the release's four `outpost-host-*` binaries, `SHA256SUMS` and
+`SHA256SUMS.sig` from GitHub, checks the signature and the checksums, and puts them in
+`/downloads` with a `VERSION` file. The build fails if the release doesn't exist (yet), or isn't
+signed. The server serves those files under `/download/`, so an agent following the server gets
+exactly the bytes CI built and signed.
+
+    docker build --build-arg VERSION=v0.1.N .
+
+## Signed releases
+
+The release job signs each release with an Ed25519 key. The signature covers this message, so a
+`SHA256SUMS` signed for one version can't be offered as another:
+
+    outpost-release v1\n<version>\n<the exact bytes of SHA256SUMS>
+
+`SHA256SUMS.sig` is four lines of text: `outpost-release v1`, `version <version>`,
+`key <base64 public key>` and `signature <base64 signature>`. The key line only names the key;
+the agent checks the signature against the keys built into it, never the one in the file.
+
+`internal/tools/releasesign` makes and checks signatures. It isn't shipped. CI runs it after
+`SHA256SUMS`, then checks the new signature with the built-in `current` key before it publishes.
+A missing or wrong secret fails the release job instead of every machine's next update.
+
+### Where the keys live
+
+The agent trusts three public keys, in `internal/host/update/sign.go`. The README lists their
+fingerprints, and `outpost-host status` prints them on its `release keys:` line.
+
+| Key | Purpose | Seed |
+| --- | --- | --- |
+| `current` | signs every release | GitHub Actions secret `OUTPOST_RELEASE_SIGNING_KEY`, and offline |
+| `next` | the planned rotation | offline only |
+| `recovery` | for when `current` and `next` are both lost or leaked | offline only |
+
+The secret holds the base64 of the key's 32-byte Ed25519 seed. All three seeds are kept offline
+in the owner's Bifrost as `outpost-release-signing-current`, `outpost-release-signing-next` and
+`outpost-release-signing-recovery`. Only `current` is in GitHub.
+
+### Rotating the signing key
+
+Rotate on a schedule, or straight away if the `current` seed may have leaked.
+
+1. Make a fresh key pair. Store its seed in Bifrost as the new `outpost-release-signing-next`,
+   after moving the old `next` seed to `outpost-release-signing-current`.
+2. In one pull request, change the built-in set in `internal/host/update/sign.go`: the old `next`
+   becomes `current`, the fresh key becomes `next`, `recovery` stays and the retired key goes.
+   Update the README table and the expected keys in `sign_test.go`.
+3. Set `OUTPOST_RELEASE_SIGNING_KEY` to the old `next` seed, then merge.
+
+Releases from then on are signed with the old `next` key. Machines still on earlier builds
+already trust it, so they take the new release, and from then on they no longer accept the
+retired key.
+
+Use `recovery` only when `current` and `next` are both compromised or lost. Sign with it the same
+way, in a release whose built-in set replaces both lost keys with fresh ones. Then make a new
+recovery key in the next rotation.
+
+### Moving from unsigned releases
+
+Agents built before signing (every release before the first signed one) don't check
+signatures. They take one last update the old way, trusting the server's checksum, to the first
+build that verifies. From then on every update must be signed. The first signed release needs
+a server image built from it before machines move to it.
 
 ## How the agent updates
 
 A release build of `outpost-host` checks for something newer about 45 seconds after it starts
 and then every four hours, give or take 20%. When there is, it
 
-1. waits until no session is in the middle of a turn (for up to 12 hours; a session waiting on
+1. downloads `SHA256SUMS` and `SHA256SUMS.sig`, and refuses the release unless the signature
+   is from a built-in key for exactly the version offered,
+2. waits until no session is in the middle of a turn (for up to 12 hours; a session waiting on
    you does not count),
-2. downloads the binary for its platform to a temporary file beside itself,
-3. checks its SHA-256 against the published one, and that it starts and reports the expected version,
-4. renames it over the running binary and restarts into it, in place, under the same service.
+3. downloads the binary for its platform to a temporary file beside itself,
+4. checks its SHA-256 against the signed `SHA256SUMS`, and that it starts and reports the
+   expected version,
+5. keeps the running binary as `outpost-host.prev`, renames the new one over it and restarts
+   into it, in place, under the same service.
 
 Sessions carry on after the restart. It never installs an older or equal version, and a
-development build (version `dev`, or a commit hash) never updates itself.
+development build (version `dev`, or a commit hash) never updates itself. A refused release is
+logged, and the `updates:` line of `outpost-host status` says why (for example
+`refusing v0.1.250: release signature: SHA256SUMS.sig is missing`).
 
-    outpost-host update --check    # is there something newer?
-    outpost-host update            # install it now and restart the service
-    outpost-host status            # the "updates:" line says what happened last
+    outpost-host update --check     # is there something newer?
+    outpost-host update             # install it now and restart the service
+    outpost-host update --rollback  # put back the binary the last update replaced
+    outpost-host status             # the "updates:" line says what happened last
+
+### Rollback
+
+A new version is on probation until it connects to the control plane. The previous binary is
+put back, without the network, when the new one
+
+- starts more than three times without connecting (it keeps crashing, and systemd or launchd
+  restarts it every 10 seconds), or
+- hasn't connected within five minutes of starting.
+
+The probation record and the reason for a rollback are in `update.json` in the state directory,
+and on the `updates:` line of `outpost-host status`. Automatic updates then skip the version that
+was taken out until a newer one is published; `outpost-host update` installs it again if you
+ask. `outpost-host update --rollback` does the same by hand at any time, from
+`outpost-host.prev`.
+
+A network outage during probation also counts as not connecting. The rollback is then harmless:
+the previous version keeps running, and the next release updates it as usual.
 
 ### Where updates come from
 
 By default the agent follows the server it is enrolled with: `GET /api/v1/agent/latest` on the
-server lists the version and SHA-256 of the agent binaries it ships, and the agent downloads
-from `/download/…` as the install script does. A machine therefore runs what its server was
-deployed with, and needs no token. Deploying a newer server image updates every machine.
+server names the version of the agent binaries it ships, and the agent downloads from
+`/download/…` as the install script does, together with `/download/SHA256SUMS` and
+`/download/SHA256SUMS.sig`. A machine therefore runs what its server was deployed with, and
+needs no token. Deploying a newer server image updates every machine.
 
 The agent can read GitHub Releases directly instead:
 
     OUTPOST_UPDATE_SOURCE=github           # set before `outpost-host install`
     OUTPOST_UPDATE_REPO=owner/name         # default andyjmorgan/outpost
 
-While the repository is private this needs a token that can read it, in
-`~/.config/outpost-host/github-token` (mode 0600) or `OUTPOST_UPDATE_GITHUB_TOKEN`. A public
-repository needs none.
+A private repository needs a token that can read it, in `~/.config/outpost-host/github-token`
+(mode 0600) or `OUTPOST_UPDATE_GITHUB_TOKEN`. A public repository needs none.
 
-Either way the checksum comes from the same place as the binary: it catches a damaged download,
-not a dishonest source. Whoever controls the source can run code on the machines that follow it.
-Releases are not signed yet.
+Either way the signature decides. A server or repository can choose which signed release a
+machine runs, but it can't make the agent install something the release key didn't sign. The
+install script is the exception: it trusts the server it's fetched from. The README lists the
+key fingerprints to check a first install against.
 
 ### Turning it off
 
