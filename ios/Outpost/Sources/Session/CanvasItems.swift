@@ -19,7 +19,7 @@ struct CanvasItemView: View {
         case "assistant_message": AssistantMessageView(item: item)
         case "reasoning":
             StepRow(item: item, icon: .brain, label: item.status == "running" ? "Thinking" : "Thought",
-                    summary: item.text("text").map(firstLine) ?? "", mono: false, open: $open) {
+                    summary: item.text("text").map(firstLine) ?? "", mono: false, open: $open, showsLabel: false) {
                 if let text = item.text("text"), !text.isEmpty { ProseText(text: text) }
             }
         case "command":
@@ -35,17 +35,27 @@ struct CanvasItemView: View {
             StepRow(item: item, icon: .filePen, label: "Edited", summary: changedPaths, mono: true, open: $open) {
                 if case .array(let changes)? = item.body["changes"] {
                     ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
-                        CodeBlock(text: change["diff"]?.stringValue ?? change["path"]?.stringValue ?? "")
+                        if let diff = change["diff"]?.stringValue, !diff.isEmpty {
+                            DiffView(path: change["path"]?.stringValue, diff: diff)
+                        } else {
+                            CodeBlock(text: change["path"]?.stringValue ?? "")
+                        }
                     }
                 }
             }
         case "web_search":
             StepRow(item: item, icon: .globe, label: "Searched", summary: item.text("query") ?? "", mono: false, open: $open) {
-                EmptyView()
+                if case .array(let results)? = item.body["results"] {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(results.enumerated()), id: \.offset) { _, result in
+                            SearchResultRow(title: result["title"]?.stringValue, url: result["url"]?.stringValue)
+                        }
+                    }
+                }
             }
         case "tool":
             StepRow(item: item, icon: .wrench, label: item.text("name") ?? "Tool",
-                    summary: item.body["input"].map(compactJSON) ?? "", mono: true, open: $open) {
+                    summary: toolSummary(item.body["input"]), mono: true, open: $open) {
                 if let input = item.body["input"] { CodeBlock(text: compactJSON(input)) }
                 if let output = item.body["output"], output != .null { CodeBlock(text: output.stringValue ?? compactJSON(output)) }
             }
@@ -174,6 +184,7 @@ struct StepRow<Detail: View>: View {
     let mono: Bool
     @Binding var open: Set<String>
     var startsOpen = false
+    var showsLabel = true
     @ViewBuilder var detail: Detail
     @Environment(\.op) private var c
 
@@ -188,7 +199,9 @@ struct StepRow<Detail: View>: View {
             } label: {
                 HStack(spacing: 8) {
                     icon.view(size: 14).foregroundStyle(failed ? c.danger : c.faintForeground)
-                    Text(label).opFont(.footnoteMedium).foregroundStyle(failed ? c.danger : c.foreground)
+                    if showsLabel {
+                        Text(label).opFont(.footnoteMedium).foregroundStyle(failed ? c.danger : c.foreground)
+                    }
                     Text(summary).opFont(mono ? .monoCode : .footnote).foregroundStyle(c.mutedForeground)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
@@ -452,6 +465,27 @@ struct RequestCard: View {
             if let message = request.detail["message"]?.stringValue {
                 Text(message).opFont(.prose).foregroundStyle(c.foreground).padding(.top, 8)
             }
+            if request.kind == "plan", let plan = request.detail["plan"]?.stringValue {
+                ScrollView { MarkdownView(text: plan).padding(12) }
+                    .frame(maxHeight: 240)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(c.background, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                    .opBorder(c.border, radius: OPRadius.sm)
+                    .padding(.top, 12)
+            }
+            if request.kind == "elicitation", let link = request.detail["url"]?.stringValue, let url = URL(string: link) {
+                Link(destination: url) {
+                    HStack(spacing: 6) {
+                        OPIcon.symbol("arrow.up.right.square").view(size: 14)
+                        Text(link).opFont(.mono).lineLimit(1).truncationMode(.middle)
+                    }
+                    .foregroundStyle(c.accent)
+                }
+                .padding(.top, 12)
+            }
+            if request.kind == "tool", let input = request.detail["input"], request.detail["command"] == nil {
+                CodeBlock(text: compactJSON(input)).padding(.top, 12)
+            }
             ForEach(request.questions, id: \.id) { question in
                 questionBlock(question, sent: sent).padding(.top, 12)
             }
@@ -580,5 +614,126 @@ struct RequestCard: View {
 extension Array where Element == String {
     mutating func toggle(_ value: String) {
         if let i = firstIndex(of: value) { remove(at: i) } else { append(value) }
+    }
+}
+
+/// A tool row's summary is the input's most telling field; raw JSON only when it has none of them.
+func toolSummary(_ input: JSONValue?) -> String {
+    guard let input else { return "" }
+    for key in ["file_path", "path", "pattern", "url", "query", "description"] {
+        if let value = input[key]?.stringValue, !value.isEmpty { return value }
+    }
+    return compactJSON(input)
+}
+
+/// A unified diff in git's colours: additions green, removals red, hunk headers blue.
+struct DiffView: View {
+    let path: String?
+    let diff: String
+    @Environment(\.op) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let path {
+                Text(path).opFont(.monoSmall).foregroundStyle(c.mutedForeground)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+            }
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(diff.split(separator: "\n", omittingEmptySubsequences: false).enumerated()), id: \.offset) { _, line in
+                        let (fg, bg) = colours(line)
+                        Text(verbatim: line.isEmpty ? " " : String(line))
+                            .opFont(.mono).foregroundStyle(fg)
+                            .fixedSize(horizontal: true, vertical: true)
+                            .padding(.horizontal, 12).padding(.vertical, 1)
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            .background(bg)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+        .clipShape(RoundedRectangle(cornerRadius: OPRadius.sm))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Diff\(path.map { " of " + $0 } ?? "")")
+        .accessibilityValue(diff)
+    }
+
+    private func colours(_ line: Substring) -> (Color, Color) {
+        if line.hasPrefix("+++") || line.hasPrefix("---") { return (c.mutedForeground, .clear) }
+        if line.hasPrefix("+") { return (c.success, c.success.opacity(0.12)) }
+        if line.hasPrefix("-") { return (c.danger, c.danger.opacity(0.12)) }
+        if line.hasPrefix("@@") { return (c.info, c.info.opacity(0.08)) }
+        return (c.codeForeground, .clear)
+    }
+}
+
+/// A search result: the site's own favicon, the title, the address; tapping opens it.
+struct SearchResultRow: View {
+    let title: String?
+    let url: String?
+    @Environment(\.op) private var c
+    @Environment(\.openURL) private var openURL
+
+    private var link: URL? {
+        guard let url, let u = URL(string: url), ["http", "https"].contains(u.scheme ?? "") else { return nil }
+        return u
+    }
+
+    var body: some View {
+        Button { if let link { openURL(link) } } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Favicon(site: link).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title?.isEmpty == false ? title! : (url ?? "")).fontWeight(.semibold)
+                        .foregroundStyle(c.foreground).lineLimit(1)
+                    if let url {
+                        Text(url).opFont(.monoSmall).foregroundStyle(c.faintForeground).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .opFont(.footnote)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(link == nil)
+        .contextMenu {
+            if let link {
+                Button("Open", systemImage: "safari") { openURL(link) }
+                Button("Copy link", systemImage: "doc.on.doc") { UIPasteboard.general.url = link }
+                ShareLink(item: link)
+            }
+        }
+        .accessibilityLabel("\(title ?? url ?? ""), link")
+    }
+}
+
+/// Fetched from the site itself rather than a favicon service, so searches aren't shared with a third party.
+struct Favicon: View {
+    let site: URL?
+    @Environment(\.op) private var c
+
+    private var icon: URL? {
+        guard let site, let host = site.host() else { return nil }
+        return URL(string: "\(site.scheme ?? "https")://\(host)/favicon.ico")
+    }
+
+    var body: some View {
+        AsyncImage(url: icon) { phase in
+            if case .success(let image) = phase {
+                image.resizable().interpolation(.high).scaledToFit()
+            } else {
+                OPIcon.globe.view(size: 12).foregroundStyle(c.faintForeground)
+            }
+        }
+        .frame(width: 14, height: 14)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .accessibilityHidden(true)
     }
 }

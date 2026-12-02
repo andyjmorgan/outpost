@@ -22,6 +22,14 @@ struct CanvasGallery: View {
                             .opFont(.overline).foregroundStyle(c.faintForeground)
                         CanvasItemView(item: item, model: model, open: $open)
                     }
+                    ForEach(Self.pending, id: \.id) { request in
+                        Text("request · \(request.kind)").opFont(.overline).foregroundStyle(c.faintForeground)
+                        RequestCard(request: request, model: model, pinned: false)
+                    }
+                    Text("request · pinned elsewhere").opFont(.overline).foregroundStyle(c.faintForeground)
+                    WaitingMarker(request: Self.pending[0])
+                    Text("request · resolved").opFont(.overline).foregroundStyle(c.faintForeground)
+                    ForEach(Self.resolved, id: \.id) { ResolvedRequestRow(request: $0) }
                 }
                 .padding(16)
             }
@@ -38,6 +46,57 @@ struct CanvasGallery: View {
         SessionItem(id: "g\(n)", sessionId: "gallery", turnId: "t", ordinal: n, type: type, status: status,
                     startedAt: "2026-12-01T00:00:00Z", body: body)
     }
+
+    static func request(_ id: String, _ kind: String, _ title: String, detail: JSONValue = [:],
+                        options: [(String, String)] = [("cancel", "Deny and stop"), ("decline", "Deny"), ("accept", "Allow")],
+                        questions: JSONValue = [], status: String = "pending", resolution: JSONValue? = nil) -> SessionRequest {
+        var json: [String: JSONValue] = [
+            "id": .string(id), "sessionId": "gallery", "turnId": "t", "itemId": "i", "kind": .string(kind), "status": .string(status),
+            "title": .string(title), "detail": detail,
+            "options": .array(options.map { .object(["decision": .string($0.0), "label": .string($0.1)]) }),
+            "questions": questions, "answer": "live", "createdAt": "2026-12-01T00:00:00Z",
+        ]
+        if let resolution { json["resolution"] = resolution }
+        return try! JSONValue.object(json).decode(SessionRequest.self)
+    }
+
+    static let pending: [SessionRequest] = [
+        request("r1", "command", "Run a command", detail: ["command": "rm -rf build && make release", "cwd": "~/src/outpost"]),
+        request("r2", "file_change", "Change 2 files", detail: ["paths": ["internal/server/server.go", "internal/server/conn.go"],
+                                                              "message": "Wants to write outside the workspace.", "blockedPath": "/etc/outpost"]),
+        request("r3", "tool", "Use WebFetch", detail: ["tool": "WebFetch", "input": ["url": "https://noiseprotocol.org/noise.html"]]),
+        request("r4", "question", "Claude has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+            ["id": "q0", "text": "Which database should the sessions table live in?", "header": "Database",
+             "options": [["label": "Postgres", "description": "Already running on the host"], ["label": "SQLite"]],
+             "multi": false, "freeText": true],
+        ]),
+        request("r5", "question", "Codex has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+            ["id": "q0", "text": "Which platforms?", "options": [["label": "iPhone"], ["label": "iPad"], ["label": "Mac"]], "multi": true, "freeText": false],
+            ["id": "q1", "text": "Anything else?", "options": [], "multi": false, "freeText": true, "optional": true],
+        ]),
+        request("r6", "plan", "Approve the plan", detail: ["plan": "1. Port the record layer\n2. Add the **KK** handshake\n3. Run the vectors"],
+                options: [("decline", "Keep planning"), ("accept", "Approve")]),
+        request("r7", "elicitation", "GitHub needs your input", detail: ["message": "Sign in to GitHub to continue.", "server": "GitHub",
+                                                                       "url": "https://github.com/login/device"],
+                options: [("cancel", "Cancel"), ("decline", "Decline"), ("accept", "I've signed in")]),
+    ]
+
+    static func resolution(_ decision: String, by: String = "user", answers: JSONValue? = nil) -> JSONValue {
+        var r: [String: JSONValue] = ["decision": .string(decision), "by": .string(by), "at": "2026-12-01T00:01:00Z"]
+        if let answers { r["answers"] = answers }
+        return .object(r)
+    }
+
+    static let resolved: [SessionRequest] = [
+        request("d1", "command", "Run a command", detail: ["command": "go test ./..."], status: "resolved", resolution: resolution("accept")),
+        request("d2", "command", "Run a command", detail: ["command": "git push --force"], status: "resolved", resolution: resolution("decline")),
+        request("d3", "file_change", "Change a file", detail: ["paths": ["README.md"]], status: "resolved", resolution: resolution("accept_session")),
+        request("d4", "question", "Claude has a question", status: "resolved", resolution: resolution("accept", answers: ["q0": ["Postgres"]])),
+        request("d5", "plan", "Approve the plan", status: "resolved", resolution: resolution("accept")),
+        request("d6", "command", "Run a command", detail: ["command": "make deploy"], status: "resolved", resolution: resolution("decline", by: "host")),
+        request("d7", "command", "Run a command", detail: ["command": "ls"], status: "expired"),
+        request("d8", "tool", "Use WebFetch", status: "cancelled"),
+    ]
 
     static let markdown = """
         ## Why the handshake fails
@@ -74,8 +133,25 @@ struct CanvasGallery: View {
         item(5, "command", .object(["command": "npm run build", "output": "error TS2339: Property 'seal' does not exist", "exitCode": 2]), status: "failed"),
         item(6, "command", .object(["command": "make test"]), status: "running"),
         item(7, "tool", .object(["name": "Read", "input": ["path": "/srv/outpost/README.md"], "output": "# Outpost"])),
-        item(8, "file_change", .object(["changes": [["path": "internal/server/server.go", "diff": "@@ -385,4 +385,6 @@\n-\tcase <-c.done:\n+\tcase msg := <-c.out:"]]])),
-        item(9, "web_search", .object(["query": "swift cryptokit chacha20 nonce"])),
+        item(8, "file_change", .object(["changes": [["path": "internal/server/server.go", "diff": """
+            --- a/internal/server/server.go
+            +++ b/internal/server/server.go
+            @@ -385,7 +385,9 @@ func (c *conn) pump() {
+             \tfor {
+             \t\tselect {
+            -\t\tcase <-c.done:
+            -\t\t\treturn
+            +\t\tcase msg := <-c.out:
+            +\t\t\tif err := c.write(msg); err != nil {
+            +\t\t\t\treturn
+            +\t\t\t}
+             \t\t}
+            """]]])),
+        item(9, "web_search", .object(["query": "swift cryptokit chacha20 nonce", "results": [
+            ["title": "ChaChaPoly | Apple Developer Documentation", "url": "https://developer.apple.com/documentation/cryptokit/chachapoly"],
+            ["title": "RFC 8439: ChaCha20 and Poly1305 for IETF Protocols", "url": "https://www.rfc-editor.org/rfc/rfc8439"],
+            ["title": "Noise Protocol Framework", "url": "https://noiseprotocol.org/noise.html"],
+        ]])),
         item(10, "notice", .object(["text": "The model was switched to Model One for this turn."])),
         item(11, "compaction", .object([:])),
         item(12, "assistant_message", .object(["text": "Starting on the record layer"]), status: "interrupted"),

@@ -69,7 +69,7 @@ struct ToolStack: View {
     var body: some View {
         let groups = Self.groups(items)
         HStack(spacing: -4) {
-            ForEach(Array(groups.prefix(4).enumerated()), id: \.offset) { _, group in
+            ForEach(groups, id: \.key) { group in
                 group.icon.view(size: 11)
                     .foregroundStyle(group.failed ? c.danger : c.mutedForeground)
                     .frame(width: 18, height: 18)
@@ -80,28 +80,28 @@ struct ToolStack: View {
         .accessibilityHidden(true)
     }
 
-    struct Group { var icon: OPIcon; var failed: Bool }
+    struct Group { var key: String; var icon: OPIcon; var failed: Bool; var count: Int; var first: Int }
 
+    /// Most used first, ties to the one used first; three at most.
     static func groups(_ items: [SessionItem]) -> [Group] {
         var seen: [String: Int] = [:]
         var out: [Group] = []
-        for item in items where item.type != "request" {
+        for (n, item) in items.enumerated() where item.type != "request" && item.type != "reasoning" && item.type != "plan" {
             let (key, icon): (String, OPIcon) = switch item.type {
-            case "reasoning": ("reasoning", .brain)
             case "file_change": ("file", .filePen)
             case "web_search": ("web", .globe)
-            case "plan": ("plan", .listChecks)
             case "tool": ("tool:" + (item.body["name"]?.stringValue ?? ""), .wrench)
             default: ("command", .squareTerminal)
             }
             if let i = seen[key] {
+                out[i].count += 1
                 if item.status == "failed" { out[i].failed = true }
             } else {
                 seen[key] = out.count
-                out.append(Group(icon: icon, failed: item.status == "failed"))
+                out.append(Group(key: key, icon: icon, failed: item.status == "failed", count: 1, first: n))
             }
         }
-        return out
+        return Array(out.sorted { $0.count != $1.count ? $0.count > $1.count : $0.first < $1.first }.prefix(3))
     }
 }
 
