@@ -119,7 +119,7 @@ func (s *Service) queueScheduled(ctx context.Context, id, text string, w Write) 
 }
 
 func (s *Service) registerWake(r *rpc.Router) {
-	r.Handle("agents.setWake", rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodAgentsSetWake, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string     `json:"sessionId"`
 		At        *time.Time `json:"at"`
 		Cancel    bool       `json:"cancel"`

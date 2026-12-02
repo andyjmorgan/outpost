@@ -19,13 +19,6 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-const (
-	// MethodUpdate asks the machine to update one of its CLIs.
-	MethodUpdate = "tools.update"
-	// MethodCheck asks which of its CLIs have a newer version out.
-	MethodCheck = "tools.check"
-)
-
 // Where each CLI's latest version is published. Both ship through npm, whichever way they were
 // installed, so the registry is the one place that names the newest of each.
 var packages = map[string]string{
@@ -85,10 +78,10 @@ type Result struct {
 }
 
 func (s *Service) Register(r *rpc.Router) {
-	r.Handle(MethodCheck, func(c *rpc.Call) (any, error) {
+	r.Handle(wire.MethodToolsCheck, func(c *rpc.Call) (any, error) {
 		return map[string]any{"tools": s.Check(c.Ctx)}, nil
 	}, false)
-	r.Handle(MethodUpdate, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodToolsUpdate, rpc.Typed(func(c *rpc.Call, p *struct {
 		Tool string `json:"tool"`
 	}) (any, error) {
 		return s.Update(c.Ctx, p.Tool)

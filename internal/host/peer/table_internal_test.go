@@ -65,12 +65,12 @@ func grantRecord(scopes []string) *Record {
 // channel that opened with it, and the channel closes.
 func TestLegacyGrantRefused(t *testing.T) {
 	p, out := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}), nil)
-	if err := p.allow("sessions.watch"); err != nil {
+	if err := p.allow(wire.MethodSessionsWatch); err != nil {
 		t.Fatalf("the MCP grant was refused: %v", err)
 	}
 	p.rec.Load().Grant.ID = "sid-from-an-old-sign-in"
 	var we *wire.Error
-	if err := p.allow("sessions.watch"); !errors.As(err, &we) || we.Code != CodeForbidden {
+	if err := p.allow(wire.MethodSessionsWatch); !errors.As(err, &we) || we.Code != CodeForbidden {
 		t.Fatalf("an expired grant was allowed: %v", err)
 	}
 	select {
@@ -82,7 +82,7 @@ func TestLegacyGrantRefused(t *testing.T) {
 		t.Fatal("the channel was not closed")
 	}
 	// The methods the channel answers itself are refused too.
-	if !p.local(request(t, MethodHostInfo)) {
+	if !p.local(request(t, wire.MethodHostInfo)) {
 		t.Fatal("host.info fell through")
 	}
 	if got := out.last(t); got.Error == nil || got.Error.Code != CodeForbidden {
@@ -90,7 +90,7 @@ func TestLegacyGrantRefused(t *testing.T) {
 	}
 	// A browser's key has no deadline.
 	b, _ := testPeer(t, &Record{ClientID: "browser", Scopes: AllScopes}, nil)
-	if err := b.allow("sessions.watch"); err != nil {
+	if err := b.allow(wire.MethodSessionsWatch); err != nil {
 		t.Fatalf("browser: %v", err)
 	}
 }
@@ -108,7 +108,7 @@ func TestHostInfoNeedsView(t *testing.T) {
 		{[]string{ScopeView, ScopeSteer}, true},
 	} {
 		p, out := testPeer(t, grantRecord(c.scopes), info)
-		if !p.local(request(t, MethodHostInfo)) {
+		if !p.local(request(t, wire.MethodHostInfo)) {
 			t.Fatal("host.info fell through")
 		}
 		got := out.last(t)

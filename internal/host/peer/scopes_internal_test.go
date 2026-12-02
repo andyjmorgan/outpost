@@ -32,10 +32,10 @@ func TestProcessMethodsNeedWhatOpeningNeeded(t *testing.T) {
 
 // Updating a CLI changes the machine's installed software; checking for one is a read.
 func TestToolsUpdateNeedsAdmin(t *testing.T) {
-	if got := ScopeFor("tools.update"); got != ScopeAdmin {
+	if got := ScopeFor(wire.MethodToolsUpdate); got != ScopeAdmin {
 		t.Errorf("tools.update needs %q; want admin", got)
 	}
-	if got := ScopeFor("tools.check"); got != ScopeView {
+	if got := ScopeFor(wire.MethodToolsCheck); got != ScopeView {
 		t.Errorf("tools.check needs %q; want view", got)
 	}
 }

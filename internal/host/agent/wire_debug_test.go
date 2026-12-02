@@ -8,13 +8,14 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/channel"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 func TestWireDebugCapture(t *testing.T) {
 	d := &wireDebug{captures: make(map[debugKey]*capture)}
 	r := rpc.NewRouter()
 	d.register(r)
-	handler, _, _ := r.Lookup("session.debug")
+	handler, _, _ := r.Lookup(wire.MethodSessionDebug)
 	browser, other := channel.NewMux(nil), channel.NewMux(nil)
 	defer browser.Close()
 	defer other.Close()

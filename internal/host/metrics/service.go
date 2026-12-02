@@ -29,9 +29,6 @@ const (
 	HistoryInterval = 5 * time.Second
 )
 
-// MethodHistory returns what the machine remembers, oldest first.
-const MethodHistory = "host.metrics.history"
-
 // Service holds the subscriptions, and the last few minutes of samples so that a page opened
 // now starts with a chart rather than an empty one.
 type Service struct {
@@ -181,7 +178,7 @@ func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodHostMetricsSubscribe, rpc.Typed(s.Subscribe), false)
 	r.Handle(wire.MethodHostMetricsUnsubscribe, rpc.Typed(s.Unsubscribe), false)
 	r.Handle(wire.MethodHostMetricsSnapshot, rpc.Typed(s.Snapshot), false)
-	r.Handle(MethodHistory, func(*rpc.Call) (any, error) {
+	r.Handle(wire.MethodHostMetricsHistory, func(*rpc.Call) (any, error) {
 		return map[string]any{"samples": s.History()}, nil
 	}, false)
 }

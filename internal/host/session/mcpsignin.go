@@ -6,13 +6,6 @@ import (
 	"strings"
 )
 
-// MethodSessionMCPSignIn starts the sign-in of one of a session's tool servers;
-// MethodSessionMCPReconnect connects one again.
-const (
-	MethodSessionMCPSignIn    = "session.mcpSignIn"
-	MethodSessionMCPReconnect = "session.mcpReconnect"
-)
-
 // MCPSignIn is a tool server's sign-in, as its harness started it: the page to open, and whether
 // it ends by calling back to the machine (a localhost address) or on the provider's own site.
 type MCPSignIn struct {

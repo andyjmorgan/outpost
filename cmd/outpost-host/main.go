@@ -446,7 +446,7 @@ func cmdRun(args []string) error {
 		// The machine's public key, so browsers can open a channel to it. They pin it on first
 		// use; the control plane could lie about it once, and never unnoticed after that.
 		Announce: func(notify func(string, any) error) {
-			_ = notify(peer.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
+			_ = notify(wire.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
 		},
 		Fatal: func(err error) bool { return errors.Is(err, enrol.ErrRevoked) || errors.Is(err, config.ErrNoToken) },
 		Logf:  log.Printf,

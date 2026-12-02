@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // shapeLog records the outline of every message shape an adapter did not know, once each, in
@@ -103,7 +104,7 @@ func (s *shapeLog) list() []Shape {
 // register serves shapes.list: the outlines this machine has recorded. A client whose account
 // has chosen to share them passes them on; the machine never sends them anywhere itself.
 func (s *shapeLog) register(r *rpc.Router) {
-	r.Handle("shapes.list", func(*rpc.Call) (any, error) {
+	r.Handle(wire.MethodShapesList, func(*rpc.Call) (any, error) {
 		return map[string]any{"shapes": s.list()}, nil
 	}, false)
 }

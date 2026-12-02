@@ -239,13 +239,13 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 }
 
 func (s *Service) registerSchedules(r *rpc.Router) {
-	r.Handle("agents.getSchedule", rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodAgentsGetSchedule, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 	}) (any, error) {
 		state, err := s.schedule(c.Ctx, p.SessionID, nil, "")
 		return state, WireError(err)
 	}), false)
-	r.Handle("agents.setSchedule", rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodAgentsSetSchedule, rpc.Typed(func(c *rpc.Call, p *struct {
 		SessionID string `json:"sessionId"`
 		scheduleEdit
 	}) (any, error) {

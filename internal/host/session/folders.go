@@ -10,10 +10,6 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// MethodSessionsFolders answers where sessions have worked on this machine, most recent first:
-// the New session dialog's recent folders.
-const MethodSessionsFolders = wire.MethodSessionsFolders
-
 const (
 	foldersDefault = 10
 	foldersMax     = 50
@@ -73,7 +69,7 @@ func (s *Service) Folders(ctx context.Context, limit int) ([]FolderUse, error) {
 }
 
 func (s *Service) registerFolders(r *rpc.Router) {
-	r.Handle(MethodSessionsFolders, rpc.Typed(func(c *rpc.Call, p *struct {
+	r.Handle(wire.MethodSessionsFolders, rpc.Typed(func(c *rpc.Call, p *struct {
 		Limit int `json:"limit"`
 	}) (any, error) {
 		folders, err := s.Folders(c.Ctx, p.Limit)

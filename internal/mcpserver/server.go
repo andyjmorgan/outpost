@@ -455,7 +455,7 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 			var info struct {
 				Scopes []string `json:"scopes"`
 			}
-			if err := c.Call(ctx, peer.MethodHostInfo, nil, &info); err != nil {
+			if err := c.Call(ctx, wire.MethodHostInfo, nil, &info); err != nil {
 				m.Access, m.Error = AccessError, err.Error()
 			}
 			m.Scopes = info.Scopes

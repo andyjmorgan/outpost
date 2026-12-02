@@ -23,12 +23,12 @@ func (r *rig) commandAs(scopes []string, cmd Command) (int64, error) {
 	r.t.Helper()
 	router := rpc.NewRouter()
 	r.svc.Register(router)
-	h, _, ok := router.Lookup(MethodCommand)
+	h, _, ok := router.Lookup(wire.MethodCommand)
 	if !ok {
 		r.t.Fatal("command is not routed")
 	}
 	raw, _ := json.Marshal(cmd)
-	res, err := h(&rpc.Call{Ctx: r.ctx, Method: MethodCommand, Params: raw, Caller: rpc.Caller{Scopes: scopes, Delegated: true}})
+	res, err := h(&rpc.Call{Ctx: r.ctx, Method: wire.MethodCommand, Params: raw, Caller: rpc.Caller{Scopes: scopes, Delegated: true}})
 	if err != nil {
 		return 0, err
 	}
@@ -131,19 +131,19 @@ func TestOnlyItsOwnConnectionCancelsASubscription(t *testing.T) {
 	mine, theirs := channel.NewMux(nowhere{}), channel.NewMux(nowhere{})
 	defer mine.Close()
 	defer theirs.Close()
-	sub := call(mine, MethodSessionsWatch, nil).(map[string]any)["sub"].(string)
+	sub := call(mine, wire.MethodSessionsWatch, nil).(map[string]any)["sub"].(string)
 	if open() != 1 {
 		t.Fatalf("%d subscriptions open", open())
 	}
-	unknown, _ := json.Marshal(call(theirs, MethodSubscriptionCancel, map[string]string{"sub": "sub-nope"}))
-	other, _ := json.Marshal(call(theirs, MethodSubscriptionCancel, map[string]string{"sub": sub}))
+	unknown, _ := json.Marshal(call(theirs, wire.MethodSubscriptionCancel, map[string]string{"sub": "sub-nope"}))
+	other, _ := json.Marshal(call(theirs, wire.MethodSubscriptionCancel, map[string]string{"sub": sub}))
 	if string(unknown) != string(other) {
 		t.Fatalf("someone else's subscription was answered %s, an unknown one %s", other, unknown)
 	}
 	if open() != 1 {
 		t.Fatal("another connection cancelled the subscription")
 	}
-	call(mine, MethodSubscriptionCancel, map[string]string{"sub": sub})
+	call(mine, wire.MethodSubscriptionCancel, map[string]string{"sub": sub})
 	if open() != 0 {
 		t.Fatal("its own connection could not cancel the subscription")
 	}

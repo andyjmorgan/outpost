@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
@@ -33,8 +34,8 @@ func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
 	root := t.TempDir()
 	router := rpc.NewRouter()
 	registerDefinitions(router, root, server.URL+"/api/v1/agents/stable-prompt", root, nil)
-	save, _, _ := router.Lookup("agents.saveDefinition")
-	read, _, _ := router.Lookup("agents.readDefinition")
+	save, _, _ := router.Lookup(wire.MethodAgentsSaveDefinition)
+	read, _, _ := router.Lookup(wire.MethodAgentsReadDefinition)
 	request := func(id, text string) *rpc.Call {
 		data, err := json.Marshal(definitionRequest{ID: id, Prompt: text})
 		if err != nil {

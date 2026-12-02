@@ -32,17 +32,17 @@ var errBrowserGrant = errors.New("that key is a browser's, not a service's")
 // opened. A grant reads a session through session.recent, or session.read when it may steer;
 // both tell only what they were written to tell, and neither a login link.
 var GrantMethods = map[string]bool{
-	"agents.create":       true, // create an idle permanent chat with Ask permissions
-	"agents.getSchedule":  true,
-	"agents.setSchedule":  true,
-	"agents.setWake":      true, // schedule a future turn for a named chat
-	"sessions.watch":      true,
-	"session.recent":      true,
-	"session.read":        true, // steer only, by its scope
-	"subscription.cancel": true,
-	"models.list":         true,
-	"usage.read":          true,
-	"command":             true, // steer only, by its scope
+	wire.MethodAgentsCreate:       true, // create an idle permanent chat with Ask permissions
+	wire.MethodAgentsGetSchedule:  true,
+	wire.MethodAgentsSetSchedule:  true,
+	wire.MethodAgentsSetWake:      true, // schedule a future turn for a named chat
+	wire.MethodSessionsWatch:      true,
+	wire.MethodSessionRecent:      true,
+	wire.MethodSessionRead:        true, // steer only, by its scope
+	wire.MethodSubscriptionCancel: true,
+	wire.MethodModelsList:         true,
+	wire.MethodUsageRead:          true,
+	wire.MethodCommand:            true, // steer only, by its scope
 }
 
 // MCPName is what machines list the Outpost MCP key as.
@@ -89,7 +89,7 @@ func (p *Peer) grants(msg *wire.Message) {
 	}
 	t := p.t
 	switch msg.Method {
-	case MethodGrantsList:
+	case wire.MethodGrantsList:
 		out := []Record{}
 		for _, r := range t.Store.List() {
 			if r.Grant != nil && r.Active(time.Now()) {
@@ -97,7 +97,7 @@ func (p *Peer) grants(msg *wire.Message) {
 			}
 		}
 		p.ep.Answer(msg, map[string]any{"grants": out, "mcp": t.mcpState()}, nil)
-	case MethodMCPSet:
+	case wire.MethodMcpSet:
 		var in MCPSetting
 		if json.Unmarshal(msg.Params, &in) != nil {
 			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "invalid MCP setting"))

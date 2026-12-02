@@ -148,7 +148,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	apply := func(enabled, steer bool) {
 		t.Helper()
 		var st peer.MCPState
-		must(t, b.Call(r.ctx, peer.MethodMCPSet, peer.MCPSetting{Enabled: enabled, Steer: steer}, &st))
+		must(t, b.Call(r.ctx, wire.MethodMcpSet, peer.MCPSetting{Enabled: enabled, Steer: steer}, &st))
 		if st.Enabled != enabled || (enabled && st.ClientID != who.KeyID) {
 			t.Fatalf("mcp.set: %+v", st)
 		}
@@ -312,15 +312,15 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	delegated, err := r.dial(key, "KK")
 	must(t, err)
-	for _, method := range []string{"agents.saveProfile", "agents.readDefinition", "agents.saveDefinition"} {
+	for _, method := range []string{wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition, wire.MethodAgentsSaveDefinition} {
 		if err := delegated.Call(r.ctx, method, map[string]string{"id": created.SessionID}, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("delegated key reached %s: %v", method, err)
 		}
 	}
-	if err := delegated.Call(r.ctx, "agents.create", map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
+	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
 		t.Fatal("create accepted a target ID and revision")
 	}
-	if err := delegated.Call(r.ctx, "agents.create", map[string]string{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "mode": "full-access"}, nil); code(err) != wire.CodeBadParams {
+	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "mode": "full-access"}, nil); code(err) != wire.CodeBadParams {
 		t.Fatalf("delegated creation accepted owner run settings: %v", err)
 	}
 	delegated.Close()
