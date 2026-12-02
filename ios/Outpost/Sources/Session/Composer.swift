@@ -44,23 +44,23 @@ struct ComposerBar: View {
 
     // MARK: Box
 
+    /// The field keeps one place in the tree whichever way the box is laid out: moving it would make
+    /// SwiftUI treat it as a new field, drop focus, close the box and loop.
     private var box: some View {
-        Group {
-            if open {
-                VStack(spacing: 2) {
-                    field
-                    HStack(spacing: 2) {
-                        attach
-                        gear
-                        Spacer(minLength: 0)
-                        trailing
-                    }
+        VStack(spacing: 2) {
+            HStack(spacing: 2) {
+                if !open {
+                    attach
+                    gear
                 }
-            } else {
+                field
+                if !open { trailing }
+            }
+            if open {
                 HStack(spacing: 2) {
                     attach
                     gear
-                    field
+                    Spacer(minLength: 0)
                     trailing
                 }
             }
