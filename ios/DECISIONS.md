@@ -108,3 +108,10 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - "Show wire debug view" is left out: the spec's reference build has no such row and iOS has no Debug tab.
   - The reported outlines open in place, as on the web, rather than on a pushed screen.
   - Developer › Preferences gallery draws a refused save and every machine status from fixed data.
+- **Diagrams, code and images in replies:**
+  - Mermaid 12.3 is bundled as `Resources/Diagrams/mermaid.min.js` (MIT, licence beside it) rather than fetched, so diagrams draw offline and no page can be swapped in.
+  - One offscreen WKWebView draws every diagram. It loads Mermaid only on first use, blocks all network loads with a content rule list, runs Mermaid in strict mode with HTML labels off, and refuses diagrams with image nodes, as the web does. An SVG is drawn only as an image, so none of it runs.
+  - Each diagram is rasterised once per source and theme to a PNG at screen scale and cached in memory and under Caches. Scrolling, re-rendering and relaunching show the cached bitmap, and nothing is drawn twice. A fence still being written shows "Drawing…" until it closes.
+  - Code is coloured by a small tokenizer in `Highlight.swift` (keywords, strings, numbers, comments, types, markup and diff lines) instead of a grammar engine, cached per block. The language label and copy icon sit above the code, small and muted.
+  - Images an agent points at, and images sent with a message, are read with `files.read` from the machine, as the web reads them. A web address stays a link.
+  - Plex italic isn't bundled, so emphasis slants the upright face.
