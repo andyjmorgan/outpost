@@ -35,6 +35,10 @@ struct PreferencesScreen: View {
                         OPSettingsRow(label: "Preferences gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
                     }
                     .buttonStyle(OPRowButtonStyle())
+                    NavigationLink { UsageGallery() } label: {
+                        OPSettingsRow(label: "Usage gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
+                    }
+                    .buttonStyle(OPRowButtonStyle())
                 }
             }
             #endif

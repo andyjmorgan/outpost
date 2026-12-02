@@ -10,6 +10,7 @@ final class AppModel {
     let transport: Transport
     private(set) var activity: ActivityStore
     let preferences: AccountPreferences
+    let usage: UsageStore
     private(set) var dev = true
     /// Names given to machines on this device; the server has no rename.
     private(set) var machineNames: [String: String]
@@ -21,25 +22,32 @@ final class AppModel {
         self.transport = transport
         activity = ActivityStore(backend: transport.manager)
         preferences = AccountPreferences(transport: transport)
+        usage = UsageStore(transport: transport)
         machineNames = namesStore.all
         activity.renamed = machineNames
+        usage.names = machineNames
     }
 
     func renameMachine(_ hostId: String, to name: String?) {
         namesStore.set(name, for: hostId)
         machineNames = namesStore.all
         activity.renamed = machineNames
+        usage.names = machineNames
     }
 
     var toasts: ToastCenter { transport.toasts }
 
     func resume() {
         activity.resume()
+        usage.start()
         Task { await preferences.refresh() }
         Task { dev = (try? await RelayAPI.config(server: transport.server).dev) ?? dev }
     }
 
-    func pause() { activity.pause() }
+    func pause() {
+        activity.pause()
+        usage.stop()
+    }
 
     /// Waiting sessions, unarchived, other than the one on screen, in store order.
     func waiting(excluding open: (hostId: String, sessionId: String)?) -> [ActivityRow] {
