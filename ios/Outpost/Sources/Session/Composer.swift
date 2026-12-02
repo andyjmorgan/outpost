@@ -76,7 +76,7 @@ struct ComposerBar: View {
         TextField("", text: Bindable(model).draft,
                   prompt: Text(model.placeholder).foregroundStyle(c.faintForeground), axis: .vertical)
             .lineLimit(open ? 1...8 : 1...1)
-            .opFont(.footnote)
+            .opFont(.prose)
             .foregroundStyle(c.foreground)
             .tint(c.accent)
             .focused(focused)
@@ -116,7 +116,7 @@ struct ComposerBar: View {
             .frame(width: 28, height: 28)
             .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.accent.opacity(0.55), lineWidth: 1))
             .opacity(model.canSend ? 1 : 0.5)
-            .opHitTarget()
+            .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(.plain)
         .disabled(!model.canSend)
@@ -152,7 +152,7 @@ struct ComposerBar: View {
         icon.view(size: 14).foregroundStyle(c.mutedForeground)
             .frame(width: 28, height: 28)
             .contentShape(Rectangle())
-            .opHitTarget()
+            .contentShape(Rectangle().inset(by: -8))
     }
 
     private func square(_ icon: OPIcon, tint: Color, label: String, action: @escaping () -> Void) -> some View {
@@ -160,7 +160,7 @@ struct ComposerBar: View {
             icon.view(size: 12).foregroundStyle(tint)
                 .frame(width: 28, height: 28)
                 .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(tint.opacity(0.45), lineWidth: 1))
-                .opHitTarget()
+                .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
