@@ -712,6 +712,7 @@ struct RequestCard: View {
                 answer(option.decision, isAccept ? answers : nil)
             } label: {
                 Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop"
+                     : request.kind == "elicitation" && isAccept && request.detail["url"]?.stringValue != nil ? "Done"
                      : wizard && isAccept ? "Submit" : option.label)
                     .lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
                     .frame(maxWidth: stacked ? .infinity : nil)

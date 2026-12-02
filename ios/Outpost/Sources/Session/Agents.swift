@@ -29,8 +29,13 @@ struct SubagentCard: View {
                         Text(identity).opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
                     }
                     HStack(spacing: 10) {
-                        ToolStack(items: children, animated: item.status == "running")
-                        counter(.wrench, item.body["toolCount"]?.intValue, label: "tool calls")
+                        HStack(spacing: 4) {
+                            ToolStack(items: children, animated: item.status == "running")
+                            Text(item.body["toolCount"]?.intValue.map(String.init) ?? "–")
+                                .opFont(.monoSmall).monospacedDigit().foregroundStyle(c.mutedForeground)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(item.body["toolCount"]?.intValue.map { "\($0) tool calls" } ?? "tool calls unavailable")
                         counter(.symbol("arrow.right.arrow.left"), item.body["turnCount"]?.intValue, label: "turns")
                         Spacer(minLength: 0)
                         if let task, item.status == "running", model.canSteer || preview {

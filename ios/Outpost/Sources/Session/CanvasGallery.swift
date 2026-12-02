@@ -74,10 +74,12 @@ struct CanvasGallery: View {
         .overlay(alignment: .bottomTrailing) {
             if showsJump {
                 Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: {
-                    Label("Jump to latest", systemImage: "arrow.down")
+                    OPIcon.symbol("arrow.down").view(size: 14)
                 }
-                .opStyle(.secondary, size: .small)
+                .opStyle(.secondary, size: .icon)
+                .clipShape(Circle())
                 .opShadow(.lg)
+                .accessibilityLabel("Jump to latest")
                 .padding(16)
             }
         }
