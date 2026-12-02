@@ -63,7 +63,8 @@ final class MCPAccess {
     }
 
     var setting: McpSetting {
-        McpSetting(enabled: preferences.mcp, steer: preferences.mcpSteer, revision: preferences.mcpRevision)
+        McpSetting(enabled: preferences.mcp, steer: preferences.mcpSteer, fullAccess: preferences.mcpFullAccess,
+                   revision: preferences.mcpRevision)
     }
 
     /// Re-reads the account's setting first, so a change made on another device is what reaches the machines.
@@ -75,11 +76,12 @@ final class MCPAccess {
         await sync(fresh ? setting : nil)
     }
 
-    func change(enabled: Bool, steer: Bool) async throws {
+    func change(enabled: Bool, steer: Bool, fullAccess: Bool = false) async throws {
         version += 1
         busy = true
         defer { busy = false }
-        try await preferences.save(["mcp": .bool(enabled), "mcpSteer": .bool(enabled && steer)])
+        try await preferences.save(["mcp": .bool(enabled), "mcpSteer": .bool(enabled && steer),
+                                    "mcpFullAccess": .bool(enabled && steer && fullAccess)])
         await sync(setting)
     }
 
