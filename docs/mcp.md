@@ -65,18 +65,28 @@ Steering answer one or send a message.
 | `session_send { machine, session, text }` | Sends a message (`turn.send`). |
 | `session_stop { machine, session }` | Stops the turn under way (`turn.interrupt`). |
 | `session_complete { machine, session, reopen? }` | Marks the session complete, as the web app's Complete does (`session.archive` with `archived: true`), or reopens it with `reopen: true`. Returns the session as it now stands; `archivedAt` is set while it is complete. A complete session shows in `sessions_list` only with `archived: true`. A named agent's permanent chat, or a session whose worktree is still being set up, is refused with a plain error. |
-| `agent_wake { machine, session, at?, cancel? }` | Set the next wake for a named agent at an RFC3339 timestamp, or pass `cancel: true` to remove it. Returns the accepted time. |
-| `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and any temporary wake. |
+| `agent_wake { machine, session, at?, message?, cancel?, id? }` | Adds a wake for a named agent at an RFC3339 timestamp, with an optional plain-text `message` of up to 4 KiB, and returns its `id` and time. `cancel: true` with an `id` removes that wake; without one it removes them all. The result's `cancelled` says how many. |
+| `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the recurring assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and the pending `wakes` (`id`, `at`, `message`). |
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
 | `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. `full-access` needs **Allow full access**. With `branch` the machine makes the session a worktree of its own on a new branch. |
 
 A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://outpost-mcp.andrewmorgan.ai/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in, which gives it the account's one MCP key.
 
-To wake again, call `agent_wake` with the home machine ID, permanent session ID and an absolute time, then end the turn. This replaces any previous wake for that agent. A connected home machine receives due wakes on its roughly 15-second heartbeat. An offline machine receives overdue wakes when it reconnects. A wake queues behind an active turn. The machine checks that the MCP key may still steer at delivery.
+To wake again, call `agent_wake` with the home machine ID, permanent session ID, an absolute time and a message saying what to do then, and end the turn. An agent may have up to 32 wakes pending; each is delivered as
 
-For a daily report, call `agent_schedule` with `action: "set"` and a schedule such as `{"kind":"daily","time":"09:00","zone":"Europe/Dublin","task":"Review the past 24 hours and report what shipped."}`. For a check every six hours starting at 14:00 UTC, use `{"kind":"interval","at":"2030-01-02T14:00:00Z","hours":6}`. Outpost registers each following occurrence. A one-time assignment takes `{"kind":"once","at":"2030-01-02T09:00:00Z"}`. Omitting `task` uses the agent’s standing job. Each agent can have one saved schedule alongside its temporary wake. In the web app, open **Agents**, choose **Edit** beside the agent, and select **Schedule**. Choose **Off** and save to cancel it.
+```
+<outpost-notification>
+This is a wake up call issued by outpost
+</outpost-notification>
 
-A daily schedule follows the chosen local time. If that time disappears when clocks move forward, it runs on the next matching date. Repeated local times run once. After downtime, the machine queues one missed assignment and resumes at the next future occurrence. If the MCP key may no longer steer at delivery (MCP turned off or read-only), the schedule is cleared.
+<message>
+```
+
+A wake without a message carries a fixed reminder to check the latest assignment. A connected home machine receives due wakes on its roughly 15-second heartbeat. An offline machine receives overdue wakes when it reconnects. A wake queues behind an active turn. The machine checks that the MCP key may still steer at delivery.
+
+For a daily report, call `agent_schedule` with `action: "set"` and a schedule such as `{"kind":"daily","time":"09:00","zone":"Europe/Dublin","task":"Review the past 24 hours and report what shipped."}`. For a check every six hours starting at 14:00 UTC, use `{"kind":"interval","at":"2030-01-02T14:00:00Z","hours":6}`. Outpost registers each following occurrence. Schedules repeat; for a one-time run, add a wake with the task as its message. Omitting `task` uses the agent’s standing job. Each agent can have one saved schedule alongside its wakes. In the web app, open **Agents**, choose **Edit** beside the agent, and select **Schedule**. Choose **Off** and save to cancel it. The same tab lists pending wakes with their messages; remove one and save to cancel it.
+
+A daily schedule follows the chosen local time. If that time disappears when clocks move forward, it runs on the next matching date. Repeated local times run once. After downtime, the machine queues one missed assignment and resumes at the next future occurrence. If the MCP key may no longer steer at delivery (MCP turned off or read-only), the schedule or wake is cleared.
 
 For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in Ask mode. Use `session_send` to give the agent its first assignment.
 

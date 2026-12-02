@@ -154,17 +154,10 @@ func (s *Service) DeleteAgent(ctx context.Context, id string, unpublish func() e
 	if sess.Preparation != nil && !sess.Preparation.stopped() {
 		return errf("conflict", "cancel worktree setup first")
 	}
-	// The cloud timers of its one-off wake and its schedule.
-	var tokens []string
-	for _, table := range []string{"agent_wakes", "agent_schedules"} {
-		var token string
-		err = s.store.db.QueryRowContext(ctx, "SELECT token FROM "+table+" WHERE session_id=?", id).Scan(&token)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if token != "" {
-			tokens = append(tokens, token)
-		}
+	// The cloud timers of its wakes and its schedule.
+	tokens, err := s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=? UNION ALL SELECT token FROM agent_schedules WHERE session_id=?", id, id)
+	if err != nil {
+		return err
 	}
 	doc, err := s.store.agentDocument(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

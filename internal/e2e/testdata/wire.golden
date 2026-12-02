@@ -165,31 +165,49 @@
 <- {"id":"<agent>","prompt":"Coordinate releases.","name":"Navi","job":"Releases","iconUrl":"","harness":"claude","revision":<n>,"mode":"auto","plan":true,"model":"m-1"}
 == agents.getSchedule (none)
 -> {"sessionId":"<agent>"}
-<- {"schedule":null,"revision":<n>}
+<- {"schedule":null,"revision":<n>,"wakes":[]}
 == agents.getSchedule (not an agent)
 -> {"sessionId":"ses_golden"}
 <- error {"code":404,"message":"choose a named agent's permanent session"}
 == agents.setSchedule (daily)
 -> {"schedule":{"kind":"daily","task":"Check the release.","time":"09:30","zone":"Europe/Dublin"},"sessionId":"<agent>"}
-<- {"schedule":{"kind":"daily","time":"09:30","zone":"Europe/Dublin","task":"Check the release."},"nextAt":"<time>Z","revision":<n>}
+<- {"schedule":{"kind":"daily","time":"09:30","zone":"Europe/Dublin","task":"Check the release."},"nextAt":"<time>Z","revision":<n>,"wakes":[]}
 == agents.getSchedule (daily)
 -> {"sessionId":"<agent>"}
-<- {"schedule":{"kind":"daily","time":"09:30","zone":"Europe/Dublin","task":"Check the release."},"nextAt":"<time>Z","revision":<n>}
+<- {"schedule":{"kind":"daily","time":"09:30","zone":"Europe/Dublin","task":"Check the release."},"nextAt":"<time>Z","revision":<n>,"wakes":[]}
 == agents.setSchedule (cancel)
 -> {"cancel":true,"sessionId":"<agent>"}
-<- {"schedule":null,"revision":<n>}
+<- {"schedule":null,"revision":<n>,"wakes":[]}
 == agents.setSchedule (neither)
 -> {"sessionId":"<agent>"}
 <- error {"code":422,"message":"pass a schedule or cancel"}
 == agents.setWake (set)
 -> {"at":"<time>+01:00","sessionId":"<agent>"}
-<- {"at":"<time>+01:00"}
-== agents.setWake (cancel)
+<- {"at":"<time>Z","id":"<uuid>"}
+== agents.setWake (with a message)
+-> {"at":"<time>Z","message":"Check the release.","sessionId":"<agent>"}
+<- {"at":"<time>Z","id":"<uuid>"}
+== agents.setWake (message with cancel)
+-> {"cancel":true,"message":"no","sessionId":"<agent>"}
+<- error {"code":422,"message":"pass a wake time (and optional message), or cancel (and optional id)"}
+== agents.getSchedule (two wakes)
+-> {"sessionId":"<agent>"}
+<- {"schedule":null,"revision":<n>,"wakes":[{"id":"<uuid>","at":"<time>Z"},{"id":"<uuid>","at":"<time>Z","message":"Check the release."}]}
+== agents.setWake (cancel one)
+-> {"cancel":true,"id":"<uuid>","sessionId":"<agent>"}
+<- {"at":null,"cancelled":1}
+== agents.setWake (cancel one again)
+-> {"cancel":true,"id":"<uuid>","sessionId":"<agent>"}
+<- error {"code":404,"message":"no pending wake has that id; it may have run already"}
+== agents.setSchedule (once is a wake now)
+-> {"schedule":{"at":"<time>Z","kind":"once"},"sessionId":"<agent>"}
+<- error {"code":422,"message":"choose daily or interval; a one-off run is a wake"}
+== agents.setWake (cancel all)
 -> {"cancel":true,"sessionId":"<agent>"}
-<- {"at":null}
+<- {"at":null,"cancelled":1}
 == agents.setWake (neither)
 -> {"sessionId":"<agent>"}
-<- error {"code":422,"message":"pass a wake time or cancel"}
+<- error {"code":422,"message":"pass a wake time (and optional message), or cancel (and optional id)"}
 == agents.delete ()
 -> {"id":"<agent>"}
 <- {}

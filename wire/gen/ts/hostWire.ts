@@ -1872,12 +1872,32 @@ export interface AgentsSetWakeParams {
     /**
      * Instead of at.
      */
-    cancel?:   boolean;
+    cancel?: boolean;
+    /**
+     * With cancel: the wake to remove. Absent removes every pending wake.
+     */
+    id?: null | string;
+    /**
+     * With at: plain text delivered after the notification block, at most 4096 bytes. Absent or
+     * empty uses the fixed reminder.
+     */
+    message?:  null | string;
     sessionId: string;
 }
 
 export interface AgentsSetWakeResult {
+    /**
+     * The added wake's time; null after cancel.
+     */
     at: null | string;
+    /**
+     * After cancel: how many wakes were removed.
+     */
+    cancelled?: number;
+    /**
+     * The added wake's id.
+     */
+    id?: string;
 }
 
 export interface AgentsSetScheduleParams {
@@ -1895,7 +1915,7 @@ export interface AgentsSetScheduleParams {
 
 export interface AgentScheduleSpec {
     /**
-     * First run for once and interval, in RFC 3339.
+     * interval: first run, in RFC 3339.
      */
     at?: string;
     /**
@@ -1903,7 +1923,7 @@ export interface AgentScheduleSpec {
      */
     hours?: number;
     /**
-     * once | daily | interval
+     * daily | interval
      */
     kind: string;
     /**
@@ -1924,7 +1944,24 @@ export interface AgentScheduleState {
     nextAt?:  string;
     revision: string;
     schedule: null | AgentScheduleSpec;
-    wakeAt?:  string;
+    /**
+     * Sent only by hosts from before several wakes: their one pending wake.
+     */
+    wakeAt?: string;
+    /**
+     * Pending wakes, soonest first. Hosts from before several wakes leave it out and send only
+     * wakeAt.
+     */
+    wakes: AgentWake[];
+}
+
+export interface AgentWake {
+    at: string;
+    id: string;
+    /**
+     * Absent when the wake uses the fixed reminder.
+     */
+    message?: string;
 }
 
 export interface HarnessParams {

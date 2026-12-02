@@ -1,6 +1,7 @@
 import { command, refusal, type Session } from '../outpost/sessions'
 import type { AgentSchedule, ScheduleState } from './schedule'
 import { connect } from '../outpost/hosts'
+import { RpcError } from '../outpost/connection'
 import type { AgentProfile } from './AgentProfileDialog'
 
 export async function readProfile(machine: string, session: Session) {
@@ -43,6 +44,15 @@ export async function saveSchedule(machine: string, sessionId: string, schedule:
       throw new Error('Update the Outpost host on this machine to use hourly schedules.')
     }
     throw error
+  }
+}
+
+/** Cancels one pending wake. One that has run or gone already is not an error. */
+export async function cancelWake(machine: string, sessionId: string, id: string) {
+  try {
+    await (await connect(machine)).call('agents.setWake', { sessionId, cancel: true, id }, 30_000)
+  } catch (error) {
+    if (!(error instanceof RpcError && error.code === 404)) throw error
   }
 }
 

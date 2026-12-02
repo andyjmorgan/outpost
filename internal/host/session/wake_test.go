@@ -2,79 +2,216 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestWakeNeedsItsLocalPermitAndOnlyQueuesOnce(t *testing.T) {
+const notice = "<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\n"
+
+// timers stands in for the control plane's wake timers.
+type timers map[string]time.Time
+
+func (tm timers) change(_ context.Context, token string, at *time.Time) error {
+	if at == nil {
+		delete(tm, token)
+	} else {
+		tm[token] = *at
+	}
+	return nil
+}
+
+func newAgent(t *testing.T, r *rig, id string) {
+	t.Helper()
+	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Check changes", Harness: "fake"}, "instructions"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *rig) tokenOf(wakeID string) string {
+	r.t.Helper()
+	var token string
+	if err := r.store.db.QueryRow("SELECT token FROM agent_pending_wakes WHERE id=?", wakeID).Scan(&token); err != nil {
+		r.t.Fatal(err)
+	}
+	return token
+}
+
+func (r *rig) makeDue(token string) {
+	r.t.Helper()
+	if _, err := r.store.db.Exec("UPDATE agent_pending_wakes SET due_at=? WHERE token=?", ts(time.Now().Add(-time.Minute)), token); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// texts are the messages in a chat, oldest first.
+func (r *rig) texts(id string) []string {
+	r.t.Helper()
+	items, err := r.store.Items(r.ctx, id, 0, 100)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for _, it := range items {
+		var m struct{ Text string }
+		if json.Unmarshal(it.Body, &m) == nil && m.Text != "" {
+			out = append(out, m.Text)
+		}
+	}
+	return out
+}
+
+func TestAWakeDeliversItsMessageAfterTheNotice(t *testing.T) {
 	r := newRig(t, true)
 	const id = "navi"
-	_, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Check changes", Harness: "fake"}, "instructions")
+	newAgent(t, r, id)
+	tm := timers{}
+	r.svc.ChangeWake = tm.change
+	at := time.Now().Add(time.Hour)
+	message := "Check the release.\n\n<b>Not markup</b> & **not markdown**"
+	with, err := r.svc.AddWake(r.ctx, id, at, message, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var last string
-	var fail bool
-	cloud := func(_ context.Context, token string, at *time.Time) error {
-		if fail {
-			return errors.New("cloud unavailable")
-		}
-		if at != nil {
-			last = token
-		}
-		return nil
-	}
-	r.svc.ChangeWake = cloud
-	r.svc.CanWake = func(key string) bool { return key == "granted" }
-	later := time.Now().Add(time.Hour)
-	if err := r.svc.SetWake(r.ctx, id, &later, "granted"); err != nil {
+	without, err := r.svc.AddWake(r.ctx, id, at.Add(time.Minute), "", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	first := last
-	if err := r.svc.DeliverWake(r.ctx, first); err == nil {
-		t.Fatal("the cloud could deliver an early wake")
+	for _, w := range []Wake{with, without} {
+		r.makeDue(r.tokenOf(w.ID))
 	}
-	at := later.Add(time.Hour)
-	fail = true
-	if err := r.svc.SetWake(r.ctx, id, &at, "granted"); err == nil {
-		t.Fatal("reported success before the cloud accepted")
-	}
-	fail = false
-	var token string
-	if err := r.store.db.QueryRow("SELECT token FROM agent_wakes WHERE session_id=?", id).Scan(&token); err != nil || token != first {
-		t.Fatal("failed replacement lost its previous wake", err)
-	}
-	if err := r.svc.SetWake(r.ctx, id, &at, "granted"); err != nil {
-		t.Fatal(err)
-	}
-	second := last
-	for _, key := range []string{"made-up", first} {
-		if err := r.svc.DeliverWake(r.ctx, key); err != nil {
+	for _, w := range []Wake{with, without} {
+		if err := r.svc.DeliverWake(r.ctx, r.tokenOf(w.ID)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := r.svc.SetWake(r.ctx, id, nil, "granted"); err != nil {
+	got := r.texts(id)
+	want := []string{notice + message, notice + wakeMessage}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("delivered %q, want %q", got, want)
+	}
+	if len(tm) != 2 {
+		t.Fatalf("cloud timers: %v", tm)
+	}
+	if _, err := r.svc.AddWake(r.ctx, id, at, strings.Repeat("x", MaxWakeMessage+1), ""); err == nil {
+		t.Fatal("accepted a message over 4 KiB")
+	}
+	if _, err := r.svc.AddWake(r.ctx, id, at, "\xff", ""); err == nil {
+		t.Fatal("accepted a message that is not text")
+	}
+	if _, err := r.svc.AddWake(r.ctx, id, at, strings.Repeat("é", MaxWakeMessage/2), ""); err != nil {
+		t.Fatal("refused a 4 KiB message", err)
+	}
+}
+
+func TestAnAgentKeepsSeveralWakes(t *testing.T) {
+	r := newRig(t, true)
+	const id = "navi"
+	newAgent(t, r, id)
+	tm := timers{}
+	var fail bool
+	r.svc.ChangeWake = func(ctx context.Context, token string, at *time.Time) error {
+		if fail {
+			return errors.New("cloud unavailable")
+		}
+		return tm.change(ctx, token, at)
+	}
+	base := time.Now().Add(time.Hour)
+	var added []Wake
+	for i, msg := range []string{"first", "second", "third"} {
+		w, err := r.svc.AddWake(r.ctx, id, base.Add(time.Duration(2-i)*time.Minute), msg, "granted")
+		if err != nil || w.ID == "" {
+			t.Fatal(err)
+		}
+		added = append(added, w)
+	}
+	if again, err := r.svc.AddWake(r.ctx, id, added[0].At, "first", "granted"); err != nil || again.ID != added[0].ID || len(tm) != 3 {
+		t.Fatal("a retried add made a second wake", err, again)
+	}
+	fail = true
+	if _, err := r.svc.AddWake(r.ctx, id, base, "fourth", "granted"); err == nil {
+		t.Fatal("reported success before the cloud accepted")
+	}
+	fail = false
+	state, err := r.svc.schedule(r.ctx, id, nil, "")
+	if err != nil || len(state.Wakes) != 3 || state.Wakes[0].ID != added[2].ID || state.Wakes[0].Message != "third" || state.Wakes[2].ID != added[0].ID {
+		t.Fatalf("listed soonest first: %+v, %v", state.Wakes, err)
+	}
+	// Cancelling one leaves the others and their timers.
+	gone := r.tokenOf(added[1].ID)
+	if n, err := r.svc.CancelWakes(r.ctx, id, added[1].ID); err != nil || n != 1 {
+		t.Fatal("cancel by id", n, err)
+	}
+	if _, ok := tm[gone]; ok || len(tm) != 2 {
+		t.Fatalf("cloud timers after cancelling one: %v", tm)
+	}
+	if _, err := r.svc.CancelWakes(r.ctx, id, added[1].ID); err == nil || !strings.Contains(err.Error(), "no pending wake") {
+		t.Fatal("cancelled a wake twice", err)
+	}
+	if err := r.svc.DeliverWake(r.ctx, gone); err != nil || len(r.texts(id)) != 0 {
+		t.Fatal("a cancelled wake ran", err)
+	}
+	// The cancelled wake's id is not another agent's to cancel.
+	const other = "scout"
+	newAgent(t, r, other)
+	if _, err := r.svc.CancelWakes(r.ctx, other, added[0].ID); err == nil {
+		t.Fatal("cancelled another agent's wake")
+	}
+	if n, err := r.svc.CancelWakes(r.ctx, id, ""); err != nil || n != 2 || len(tm) != 0 {
+		t.Fatal("cancel all", n, err, tm)
+	}
+	if n, err := r.svc.CancelWakes(r.ctx, id, ""); err != nil || n != 0 {
+		t.Fatal("cancel all with none pending", n, err)
+	}
+	if _, err := r.svc.AddWake(r.ctx, id, time.Now().Add(-time.Minute), "", ""); err == nil {
+		t.Fatal("accepted a past wake")
+	}
+	for i := range maxWakes {
+		if _, err := r.svc.AddWake(r.ctx, id, base.Add(time.Duration(i)*time.Second), "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.svc.AddWake(r.ctx, id, base.Add(time.Hour), "", ""); err == nil {
+		t.Fatal("accepted more than the pending limit")
+	}
+	if _, err := r.svc.AddWake(r.ctx, r.start(""), base, "", ""); err == nil || !strings.Contains(err.Error(), "named") {
+		t.Fatal("registered a wake on an ordinary session", err)
+	}
+}
+
+func TestWakesNeedTheirGrantAndRunOnceEach(t *testing.T) {
+	r := newRig(t, true)
+	const id = "navi"
+	newAgent(t, r, id)
+	tm := timers{}
+	r.svc.ChangeWake = tm.change
+	r.svc.CanWake = func(key string) bool { return key == "granted" }
+	later := time.Now().Add(time.Hour)
+	a, err := r.svc.AddWake(r.ctx, id, later, "from the granted key", "granted")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.svc.DeliverWake(r.ctx, second); err != nil {
+	b, err := r.svc.AddWake(r.ctx, id, later, "from a revoked key", "revoked")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.svc.SetWake(r.ctx, id, &at, "granted"); err != nil {
-		t.Fatal(err)
+	ta, tb := r.tokenOf(a.ID), r.tokenOf(b.ID)
+	if err := r.svc.DeliverWake(r.ctx, ta); err == nil {
+		t.Fatal("the cloud could deliver an early wake")
 	}
-	// Simulate disconnection, a host restart and delivery after the requested time.
+	// Simulate a host restart and delivery after the requested time, while a turn runs.
 	r.restart()
-	r.svc.ChangeWake = cloud
+	r.svc.ChangeWake = tm.change
 	r.svc.CanWake = func(key string) bool { return key == "granted" }
 	r.must(r.cmd(id, "turn.send", map[string]string{"text": "An in-flight assignment"}))
 	r.untilCalls(1)
-	if _, err := r.store.db.Exec("UPDATE agent_wakes SET due_at=? WHERE token=?", ts(time.Now().Add(-time.Minute)), last); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := r.svc.DeliverWake(r.ctx, last); err != nil {
+	r.makeDue(ta)
+	r.makeDue(tb)
+	for _, token := range []string{"made-up", ta, ta, tb, tb} {
+		if err := r.svc.DeliverWake(r.ctx, token); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,40 +219,83 @@ func TestWakeNeedsItsLocalPermitAndOnlyQueuesOnce(t *testing.T) {
 	if err != nil || len(turns) != 2 || turns[1].Trigger != "scheduled" || turns[1].Status != TurnQueued {
 		t.Fatalf("expected one queued wake: %+v, %v", turns, err)
 	}
-	r.svc.CanWake = func(string) bool { return false }
-	at = later
-	if err := r.svc.SetWake(r.ctx, id, &at, "revoked"); err != nil {
-		t.Fatal(err)
+	if got := r.texts(id); got[len(got)-1] != notice+"from the granted key" {
+		t.Fatalf("queued %q", got)
 	}
-	if _, err := r.store.db.Exec("UPDATE agent_wakes SET due_at=? WHERE token=?", ts(time.Now().Add(-time.Minute)), last); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.svc.DeliverWake(r.ctx, last); err != nil {
-		t.Fatal(err)
-	}
-	turns, err = r.store.Turns(r.ctx, id)
-	if err != nil || len(turns) != 2 {
-		t.Fatal("delivered a revoked grant", err)
-	}
-	if err := r.svc.SetWake(r.ctx, r.start(""), &later, "granted"); err == nil || !strings.Contains(err.Error(), "named") {
-		t.Fatal("registered a wake on an ordinary session", err)
+	if state, err := r.svc.schedule(r.ctx, id, nil, ""); err != nil || len(state.Wakes) != 0 {
+		t.Fatal("a delivered or revoked wake stayed pending", state.Wakes, err)
 	}
 }
 
-func TestDeletingANamedAgentTakesItsProfileAndWake(t *testing.T) {
-	r := newRig(t, true)
-	const id = "navi"
-	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Check changes", Harness: "fake"}, "instructions"); err != nil {
+// An earlier version kept one wake per agent and one-time schedules; both become wakes, under
+// the cloud timers already registered for them.
+func TestOldWakesAndOneTimeSchedulesMigrate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	store, err := Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	r := &rig{t: t, ctx: context.Background(), store: store, svc: New(store, &fake{steer: true}), fake: &fake{}}
+	newAgent(t, r, "navi")
+	newAgent(t, r, "scout")
+	due := ts(time.Now().Add(-time.Minute))
+	daily, _ := json.Marshal(AgentSchedule{Kind: "daily", Time: "09:00", Zone: "UTC"})
+	once, _ := json.Marshal(AgentSchedule{Kind: "once", At: due, Task: "Write the ship report."})
+	for _, q := range []string{
+		"CREATE TABLE agent_wakes (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, due_at TEXT NOT NULL, caller TEXT NOT NULL)",
+		"INSERT INTO agent_wakes VALUES ('navi','old-wake','" + due + "','granted')",
+		"INSERT INTO agent_schedules VALUES ('navi','old-once','granted','" + string(once) + "','" + due + "','r1')",
+		"INSERT INTO agent_schedules VALUES ('scout','daily','','" + string(daily) + "','" + ts(time.Now().Add(time.Hour)) + "','r2')",
+	} {
+		if _, err := store.db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	store.Close()
+	for range 2 { // opening again changes nothing more
+		if store, err = Open(path); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { store.Close() })
+	}
+	r.store = store
+	r.restart()
+	r.ctx = context.Background()
+	tm := timers{}
+	r.svc.ChangeWake = tm.change
+	r.svc.CanWake = func(key string) bool { return key == "granted" }
+	state, err := r.svc.schedule(r.ctx, "navi", nil, "")
+	if err != nil || state.Schedule != nil || len(state.Wakes) != 2 {
+		t.Fatalf("migrated: %+v, %v", state, err)
+	}
+	if scout, err := r.svc.schedule(r.ctx, "scout", nil, ""); err != nil || scout.Schedule == nil || scout.Schedule.Kind != "daily" || scout.Revision != "r2" {
+		t.Fatalf("a recurring schedule moved: %+v, %v", scout, err)
+	}
+	for _, token := range []string{"old-wake", "old-once"} {
+		if err := r.svc.DeliverWake(r.ctx, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := r.texts("navi")
+	if len(got) != 2 || got[0] != notice+wakeMessage || got[1] != notice+"Write the ship report." {
+		t.Fatalf("delivered %q", got)
+	}
+}
+
+func TestDeletingANamedAgentTakesItsProfileAndWakes(t *testing.T) {
+	r := newRig(t, true)
+	const id = "navi"
+	newAgent(t, r, id)
 	live := map[string]bool{}
 	r.svc.ChangeWake = func(_ context.Context, token string, at *time.Time) error {
 		live[token] = at != nil
 		return nil
 	}
 	later := time.Now().Add(time.Hour)
-	if err := r.svc.SetWake(r.ctx, id, &later, ""); err != nil {
-		t.Fatal(err)
+	for _, msg := range []string{"", "again"} {
+		if _, err := r.svc.AddWake(r.ctx, id, later, msg, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	daily := &AgentSchedule{Kind: "daily", Time: "09:00", Zone: "Europe/Dublin", Task: "Review."}
 	if _, err := r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: daily}, ""); err != nil {
@@ -134,14 +314,14 @@ func TestDeletingANamedAgentTakesItsProfileAndWake(t *testing.T) {
 	if sess, doc, err := r.svc.ReadAgent(r.ctx, id); err != nil || sess != nil || doc != "" {
 		t.Fatal("the profile survived", err)
 	}
-	for _, table := range []string{"agent_wakes", "agent_schedules"} {
+	for _, table := range []string{"agent_pending_wakes", "agent_schedules"} {
 		var n int
 		if err := r.store.db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE session_id=?", id).Scan(&n); err != nil || n != 0 {
 			t.Fatal(table, "survived", err)
 		}
 	}
-	if len(live) != 2 || live[""] {
-		t.Fatalf("expected two cloud timers: %v", live)
+	if len(live) != 3 || live[""] {
+		t.Fatalf("expected three cloud timers: %v", live)
 	}
 	for token, on := range live {
 		if on {

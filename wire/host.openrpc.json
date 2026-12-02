@@ -812,7 +812,7 @@
     },
     {
       "name": "agents.setWake",
-      "summary": "Schedule (at) or cancel one future turn for a named agent's session. The machine registers an opaque timer with the control plane (host.wake.set). Reachable by the Outpost MCP key.",
+      "summary": "Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
@@ -822,7 +822,7 @@
     },
     {
       "name": "agents.getSchedule",
-      "summary": "A named agent's scheduled assignment. Reachable by the Outpost MCP key.",
+      "summary": "A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
@@ -832,7 +832,7 @@
     },
     {
       "name": "agents.setSchedule",
-      "summary": "Set or cancel a named agent's scheduled assignment. revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.",
+      "summary": "Set or cancel a named agent's recurring assignment (daily or interval; a one-off run is a wake). revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
@@ -2688,21 +2688,37 @@
         "properties": {
           "sessionId": { "type": "string" },
           "at": { "type": ["string", "null"], "format": "date-time", "description": "null or absent with cancel." },
-          "cancel": { "type": "boolean", "description": "Instead of at." }
+          "message": { "type": ["string", "null"], "maxLength": 4096, "description": "With at: plain text delivered after the notification block, at most 4096 bytes. Absent or empty uses the fixed reminder." },
+          "cancel": { "type": "boolean", "description": "Instead of at." },
+          "id": { "type": ["string", "null"], "description": "With cancel: the wake to remove. Absent removes every pending wake." }
         },
         "required": ["sessionId"]
       },
       "AgentsSetWakeResult": {
         "type": "object",
-        "properties": { "at": { "type": ["string", "null"], "format": "date-time" } },
+        "properties": {
+          "at": { "type": ["string", "null"], "format": "date-time", "description": "The added wake's time; null after cancel." },
+          "id": { "type": "string", "description": "The added wake's id." },
+          "cancelled": { "type": "integer", "description": "After cancel: how many wakes were removed." }
+        },
         "required": ["at"]
+      },
+      "AgentWake": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string" },
+          "at": { "type": "string", "format": "date-time" },
+          "message": { "type": "string", "description": "Absent when the wake uses the fixed reminder." }
+        },
+        "required": ["id", "at"]
       },
       "AgentScheduleSpec": {
         "type": "object",
         "x-go-ordered": true,
         "properties": {
-          "kind": { "type": "string", "description": "once | daily | interval" },
-          "at": { "type": "string", "format": "date-time", "description": "First run for once and interval, in RFC 3339." },
+          "kind": { "type": "string", "description": "daily | interval" },
+          "at": { "type": "string", "format": "date-time", "description": "interval: first run, in RFC 3339." },
           "hours": { "type": "integer", "minimum": 1, "description": "Elapsed hours between interval runs." },
           "time": { "type": "string", "description": "daily: HH:MM local." },
           "zone": { "type": "string", "description": "daily: an IANA zone." },
@@ -2727,9 +2743,10 @@
           "schedule": { "oneOf": [{ "$ref": "#/components/schemas/AgentScheduleSpec" }, { "type": "null" }] },
           "nextAt": { "type": "string", "format": "date-time" },
           "revision": { "type": "string" },
-          "wakeAt": { "type": "string", "format": "date-time" }
+          "wakes": { "type": "array", "items": { "$ref": "#/components/schemas/AgentWake" }, "description": "Pending wakes, soonest first. Hosts from before several wakes leave it out and send only wakeAt." },
+          "wakeAt": { "type": "string", "format": "date-time", "description": "Sent only by hosts from before several wakes: their one pending wake." }
         },
-        "required": ["schedule", "revision"]
+        "required": ["schedule", "revision", "wakes"]
       },
       "HarnessParams": {
         "type": "object",

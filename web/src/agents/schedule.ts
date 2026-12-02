@@ -1,23 +1,32 @@
-import type { AgentScheduleSpec, AgentScheduleState } from '@wire/hostWire'
+import type { AgentScheduleSpec, AgentScheduleState, AgentWake } from '@wire/hostWire'
 import { format } from 'date-fns'
 
 type Spec = Required<AgentScheduleSpec>
+/** A recurring assignment. One-off runs are wakes. */
 export type AgentSchedule = (
-  | { kind: 'once'; at: Spec['at'] }
   | { kind: 'daily'; time: Spec['time']; zone: Spec['zone'] }
   | { kind: 'interval'; at: Spec['at']; hours: Spec['hours'] }
 ) & { task?: Spec['task'] }
-export type ScheduleState = Omit<AgentScheduleState, 'schedule'> & { schedule: AgentSchedule | null }
+export type ScheduleState = Omit<AgentScheduleState, 'schedule' | 'wakes'> & { schedule: AgentSchedule | null; wakes?: AgentWake[] }
 export type ScheduleDraft = ReturnType<typeof scheduleDraft>
 export const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const hourMs = 3_600_000
 const lastTimestamp = Date.UTC(9999, 11, 31, 23, 59, 59, 999)
 const localStamp = (at: Date) => format(at, "yyyy-MM-dd'T'HH:mm")
 
-export function scheduleDraft(saved?: AgentSchedule | null) {
-  const first = saved && saved.kind !== 'daily' ? new Date(saved.at) : new Date(Date.now() + 10 * 60_000)
+/** Pending wakes, soonest first. A host from before several wakes reports its one wake without an id. */
+export function pendingWakes(state: ScheduleState): AgentWake[] {
+  return state.wakes ?? (state.wakeAt ? [{ id: '', at: state.wakeAt }] : [])
+}
+
+// A machine from before recurring-only schedules may still hold a one-time schedule: it shows as Off.
+const recurring = (saved?: AgentSchedule | null) => saved?.kind === 'daily' || saved?.kind === 'interval' ? saved : undefined
+
+export function scheduleDraft(stored?: AgentSchedule | null) {
+  const saved = recurring(stored)
+  const first = saved?.kind === 'interval' ? new Date(saved.at) : new Date(Date.now() + 10 * 60_000)
   return {
-    kind: saved?.kind ?? 'off' as const,
+    kind: (saved?.kind ?? 'off') as 'off' | AgentSchedule['kind'],
     date: format(first, 'yyyy-MM-dd'),
     firstTime: format(first, 'HH:mm'),
     hours: String(saved?.kind === 'interval' ? saved.hours : 6),
@@ -40,7 +49,8 @@ export function clockTime(input: string): string | undefined {
 }
 
 // An untouched definition stays under its original scheduling grant.
-export function scheduleChange(draft: ScheduleDraft, saved: AgentSchedule | null, now = Date.now()): AgentSchedule | null | undefined {
+export function scheduleChange(draft: ScheduleDraft, stored: AgentSchedule | null, now = Date.now()): AgentSchedule | null | undefined {
+  const saved = recurring(stored) ?? null
   if (draft.kind === 'off') return saved ? null : undefined
   const time = clockTime(draft.kind === 'daily' ? draft.time : draft.firstTime)
   if (!time) throw new Error('Enter a time such as 14:30 or 2pm.')
@@ -52,21 +62,16 @@ export function scheduleChange(draft: ScheduleDraft, saved: AgentSchedule | null
 
   // Keep the original seconds and offset, including the second occurrence of a repeated local time.
   const stamp = draft.date + 'T' + time
-  const original = saved && saved.kind !== 'daily' && stamp === localStamp(new Date(saved.at)) ? saved.at : undefined
+  const original = saved?.kind === 'interval' && stamp === localStamp(new Date(saved.at)) ? saved.at : undefined
   const at = new Date(original ?? stamp)
   if (!Number.isFinite(+at) || localStamp(at) !== stamp) throw new Error('Choose a time that exists on this date in your time zone.')
   const hours = Number(draft.hours)
-  if (draft.kind === 'interval' && (!/^\d+$/.test(draft.hours) || hours < 1 || +at + hours * hourMs > lastTimestamp)) {
+  if (!/^\d+$/.test(draft.hours) || hours < 1 || +at + hours * hourMs > lastTimestamp) {
     throw new Error('Enter a positive whole number of hours within the supported date range.')
   }
-  if (sameTask && original && (draft.kind === 'once' && saved?.kind === 'once' ||
-    draft.kind === 'interval' && saved?.kind === 'interval' && hours === saved.hours)) return undefined
-  const keepAnchor = original && saved?.kind === 'interval' && draft.kind === 'interval'
-  if (+at <= now && !keepAnchor) throw new Error('Choose a first run in the future.')
-  const instant = original ?? at.toISOString()
-  return draft.kind === 'interval'
-    ? { kind: 'interval', at: instant, hours, task: draft.task }
-    : { kind: 'once', at: instant, task: draft.task }
+  if (sameTask && original && saved?.kind === 'interval' && hours === saved.hours) return undefined
+  if (+at <= now && !original) throw new Error('Choose a first run in the future.')
+  return { kind: 'interval', at: original ?? at.toISOString(), hours, task: draft.task }
 }
 
 export function upcomingRuns(schedule: Extract<AgentSchedule, { kind: 'interval' }>, now: number): Date[] {

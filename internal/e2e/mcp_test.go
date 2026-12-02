@@ -294,28 +294,73 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("daily assignment not confirmed: %+v", saved)
 	}
 	// A real MCP registration goes over the encrypted channel. The server delivers
-	// only the timer ID; the attributed turn and its fixed prompt originate on the device.
+	// only the timer ID; the attributed turn and its text originate on the device.
 	wakeInput.Session = created.SessionID
-	at := time.Now().UTC().Add(time.Second)
-	wakeInput.At = at.Format(time.RFC3339Nano)
-	wake := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", wakeInput)
-	if wake.At == nil || !wake.At.Equal(at) {
-		t.Fatalf("unconfirmed wake: %+v", wake)
+	later := func(d time.Duration, message string) mcpserver.AgentWakeResult {
+		t.Helper()
+		in := wakeInput
+		in.At, in.Message = time.Now().UTC().Add(d).Format(time.RFC3339Nano), message
+		w := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", in)
+		if w.ID == "" || w.At == nil {
+			t.Fatalf("unconfirmed wake: %+v", w)
+		}
+		return w
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	cancelWake := func(id string) int64 {
+		t.Helper()
+		w := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", mcpserver.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, Cancel: true, ID: id})
+		if w.Cancelled == nil {
+			t.Fatalf("cancel did not say how many: %+v", w)
+		}
+		return *w.Cancelled
+	}
+	soon := later(3*time.Second, "Check the release notes.\n\n<b>plain</b>")
+	later(3*time.Second, "")
+	keep, drop := later(time.Hour, "Look again in an hour."), later(2*time.Hour, "Look again in two hours.")
+	if msg := toolError(t, r.ctx, cs, "agent_wake", mcpserver.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, At: time.Now().Add(time.Hour).Format(time.RFC3339), Message: strings.Repeat("x", 4097)}); !strings.Contains(msg, "4 KiB") {
+		t.Fatalf("an oversized message: %q", msg)
+	}
+	pending := manage("get", nil, nil)
+	if len(pending.Wakes) != 4 || pending.Wakes[0].ID != soon.ID && pending.Wakes[1].ID != soon.ID || pending.Wakes[2].ID != keep.ID || pending.Wakes[2].Message != "Look again in an hour." || pending.Wakes[3].ID != drop.ID {
+		t.Fatalf("pending wakes: %+v", pending.Wakes)
+	}
+	if n := cancelWake(drop.ID); n != 1 {
+		t.Fatalf("cancel by id removed %d", n)
+	}
+	if msg := toolError(t, r.ctx, cs, "agent_wake", mcpserver.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, Cancel: true, ID: drop.ID}); !strings.Contains(msg, "no pending wake") {
+		t.Fatalf("cancelling a removed wake: %q", msg)
+	}
+	notice := "<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\n"
+	want := map[string]bool{notice + "Check the release notes.\n\n<b>plain</b>": false, notice + "Scheduled wake from Outpost. Check the latest assignment and any newer instructions in this chat. Continue only if there is work remaining.": false}
+	deadline := time.Now().Add(10 * time.Second)
 	for {
-		got := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
-		if len(got.Entries) > 0 && strings.Contains(got.Entries[0].Text, "Scheduled wake from Outpost") {
+		got := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]any{"machine": r.hostID, "session": created.SessionID, "messages": 20})
+		for _, e := range got.Entries {
+			if _, ok := want[e.Text]; ok {
+				want[e.Text] = true
+			}
+		}
+		arrived := 0
+		for _, seen := range want {
+			if seen {
+				arrived++
+			}
+		}
+		if arrived == len(want) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("scheduled turn did not arrive: %+v", got)
+			t.Fatalf("wakes did not arrive as written: %v in %+v", want, got.Entries)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	afterWake := manage("get", nil, nil)
-	if afterWake.WakeAt != nil || afterWake.Schedule == nil || *afterWake.Schedule != *daily || afterWake.Revision != saved.Revision {
-		t.Fatalf("wake disturbed the standing assignment: %+v", afterWake)
+	if len(afterWake.Wakes) != 1 || afterWake.Wakes[0].ID != keep.ID || afterWake.Schedule == nil || *afterWake.Schedule != *daily || afterWake.Revision != saved.Revision {
+		t.Fatalf("wakes disturbed the standing assignment, or stayed after running: %+v", afterWake)
+	}
+	later(3*time.Hour, "")
+	if n := cancelWake(""); n != 2 || len(manage("get", nil, nil).Wakes) != 0 {
+		t.Fatalf("cancel all removed %d", n)
 	}
 	if cleared := manage("cancel", nil, &saved.Revision); cleared.Schedule != nil || cleared.NextAt != nil {
 		t.Fatalf("cancel kept the schedule: %+v", cleared)
@@ -341,27 +386,9 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if edited := manage("set", interval, &confirmed.Revision); edited.NextAt == nil || !edited.NextAt.Equal(first.Add(5*time.Hour)) {
 		t.Fatalf("editing the assignment moved its next run: %+v", edited)
 	}
-	once := &mcpserver.Schedule{Kind: "once", At: time.Now().Add(time.Second).Format(time.RFC3339Nano), Task: "Write today's ship report."}
-	manage("set", once, nil)
-	deadline = time.Now().Add(5 * time.Second)
-	for {
-		if current := manage("get", nil, nil); current.Schedule == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("one-time assignment never settled")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	history := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
-	found := 0
-	for _, entry := range history.Entries {
-		if entry.Text == "Scheduled assignment from Outpost:\n\n"+once.Task {
-			found++
-		}
-	}
-	if found != 1 {
-		t.Fatalf("one-time assignment appeared %d times: %+v", found, history.Entries)
+	once := &mcpserver.Schedule{Kind: "once", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano), Task: "Write today's ship report."}
+	if msg := toolError(t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{Machine: r.hostID, Session: created.SessionID, Action: "set", Schedule: once}); !strings.Contains(msg, "agent_wake") {
+		t.Fatalf("a one-time schedule: %q", msg)
 	}
 	doc, err := os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", created.SessionID, "AGENT.md"))
 	must(t, err)
