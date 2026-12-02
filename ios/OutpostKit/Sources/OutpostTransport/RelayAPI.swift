@@ -1,0 +1,86 @@
+import Foundation
+
+public struct ServerConfig: Codable, Equatable, Sendable {
+    public let dev: Bool
+    public let issuer: String?
+    public let clientId: String?
+    public let authorizationEndpoint: String?
+    public let endSessionEndpoint: String?
+}
+
+public struct RelayHost: Codable, Equatable, Sendable {
+    public let hostId: String
+    public let name: String?
+    public let os: String?
+    public let arch: String?
+    public let agentVersion: String?
+    public let enrolledAt: String
+    public let online: Bool
+    public let connectedAt: String?
+    public let hostKey: String?
+
+    /// A machine listed online without a key is treated as offline.
+    public var dialableKey: Data? {
+        guard online, let hostKey else { return nil }
+        return Data(hex: hostKey, byteCount: 32)
+    }
+}
+
+/// A relay REST call answered with a status the caller must react to.
+public struct RelayStatusError: Error, Equatable, Sendable {
+    public let status: Int
+    public let body: String
+}
+
+/// Typed relay REST calls. Adds the bearer; never retries.
+public actor RelayAPI {
+    public let server: URL
+    private let accessToken: @Sendable () async throws -> String
+    private let session: URLSession
+
+    public init(server: URL, accessToken: @escaping @Sendable () async throws -> String) {
+        self.server = server
+        self.accessToken = accessToken
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForRequest = 15
+        session = URLSession(configuration: config)
+    }
+
+    public static func config(server: URL) async throws -> ServerConfig {
+        let (data, response) = try await URLSession.shared.data(from: server.appending(path: "api/v1/config"))
+        try check(response, data)
+        return try JSONDecoder().decode(ServerConfig.self, from: data)
+    }
+
+    public func hosts() async throws -> [RelayHost] {
+        struct Body: Decodable { let hosts: [RelayHost] }
+        let data = try await request("GET", "api/v1/hosts", timeout: 6)
+        return try JSONDecoder().decode(Body.self, from: data).hosts
+    }
+
+    public func ticket() async throws -> String {
+        struct Body: Decodable { let ticket: String }
+        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v1/ws-ticket")).ticket
+    }
+
+    private func request(_ method: String, _ path: String, timeout: TimeInterval = 15) async throws -> Data {
+        var request = URLRequest(url: server.appending(path: path))
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        try Self.check(response, data)
+        return data
+    }
+
+    private static func check(_ response: URLResponse, _ data: Data) throws {
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+            throw RelayStatusError(status: http.statusCode, body: body)
+        }
+    }
+}
