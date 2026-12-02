@@ -62,6 +62,9 @@ type Options struct {
 	Binary string
 }
 
+// probeEvery spaces out the looks for an agent CLI installed after startup.
+var probeEvery = 10 * time.Second
+
 // Agent is one agent run.
 type Agent struct {
 	opts       Options
@@ -76,6 +79,8 @@ type Agent struct {
 	Router     *rpc.Router
 	toolsMu    sync.Mutex // tools changes when a CLI is updated from a client
 	tools      map[string]string
+	probing    bool      // a background look for a missing CLI is running
+	probedAt   time.Time // when the last one started
 	tempDir    string
 	stop       context.CancelFunc
 	// OpenURL is the login-link service (nil when off).
@@ -274,34 +279,47 @@ func (a *Agent) Capabilities() []string {
 		wire.MethodStreamError, wire.MethodStreamAck, metrics.Capability, session.InspectIfRunningCapability}, methods...)
 }
 
-// probeMissing looks again for an agent CLI that was not there when the agent started, so one
-// installed since shows up without a restart. A tool still missing costs a PATH scan, no process.
+// probeMissing looks again, in the background, for an agent CLI that was not there when the
+// agent started, so one installed since shows up in a later hello without a restart. It never
+// blocks hello (a stalled `--version` would stall host.info), runs one probe at a time and at
+// most every probeEvery.
 func (a *Agent) probeMissing() {
 	if !a.opts.DetectTools {
 		return
 	}
-	var env []string
-	for _, tool := range []string{"codex", "claude"} {
-		a.toolsMu.Lock()
-		have := a.tools[tool] != ""
-		a.toolsMu.Unlock()
-		if have {
-			continue
-		}
-		if env == nil {
-			env = a.opts.Env()
-		}
-		if hostenv.LookPath(env, tool) == "" {
-			continue
-		}
-		if v := hostenv.Version(env, tool); v != "" {
-			a.toolsMu.Lock()
-			if a.tools[tool] == "" {
-				a.tools[tool] = v
-			}
-			a.toolsMu.Unlock()
-		}
+	a.toolsMu.Lock()
+	missing := a.tools["codex"] == "" || a.tools["claude"] == ""
+	due := missing && !a.probing && time.Since(a.probedAt) >= probeEvery
+	if due {
+		a.probing, a.probedAt = true, time.Now()
 	}
+	a.toolsMu.Unlock()
+	if !due {
+		return
+	}
+	go func() {
+		defer func() {
+			a.toolsMu.Lock()
+			a.probing = false
+			a.toolsMu.Unlock()
+		}()
+		env := a.opts.Env()
+		for _, tool := range []string{"codex", "claude"} {
+			a.toolsMu.Lock()
+			have := a.tools[tool] != ""
+			a.toolsMu.Unlock()
+			if have || hostenv.LookPath(env, tool) == "" {
+				continue
+			}
+			if v := hostenv.Version(env, tool); v != "" {
+				a.toolsMu.Lock()
+				if a.tools[tool] == "" {
+					a.tools[tool] = v
+				}
+				a.toolsMu.Unlock()
+			}
+		}
+	}()
 }
 
 // Hello builds host.hello.

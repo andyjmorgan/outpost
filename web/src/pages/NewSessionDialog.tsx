@@ -327,7 +327,7 @@ export function NewSessionDialog({
   const usageStatus = checkingUsage
     ? "Checking usage…"
     : noneInstalled
-      ? "Neither Claude Code nor Codex is installed on this machine"
+      ? "No agent installed"
       : "Usage unavailable";
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
   const usable = !!harnessId && harness.installed && harness.supported;

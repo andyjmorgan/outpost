@@ -538,7 +538,16 @@ func TestHelloFindsLateInstalledCLI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 9.8.7'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if h := a.Hello(); h.Codex == nil || h.Codex.Version != "9.8.7" {
-		t.Fatalf("codex after install = %+v", h.Codex)
+	agent.SetProbeEvery(t, 0)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h := a.Hello()
+		if h.Codex != nil && h.Codex.Version == "9.8.7" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("codex after install = %+v", h.Codex)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
