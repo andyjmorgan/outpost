@@ -566,6 +566,11 @@ func cmdUpdate(args []string) error {
 		if err := restartAllowed(dir, *noRestart, *force); err != nil {
 			return err
 		}
+		if d := runningAgent(dir); d != nil && update.Newer(version, d.Version) {
+			// Already put back, and the restart was held off: only the restart is left.
+			fmt.Printf("%s is already back at %s; the service still runs %s.\n", version, bin, d.Version)
+			return restartService(*noRestart, "the previous binary")
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		back, err := update.Rollback(ctx, dir, bin, version, "rolled back by hand (outpost-host update --rollback)", nil)
