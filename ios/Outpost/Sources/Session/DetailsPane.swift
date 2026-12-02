@@ -6,6 +6,7 @@ struct DetailsSheet: View {
     let panes: SessionPanes
     let model: SessionScreenModel
     let workspace: [(String, String)]
+    var inline = false
     @State private var details: SessionDetails?
     @State private var failed = false
     @State private var asking = false
@@ -26,39 +27,52 @@ struct DetailsSheet: View {
     private var waitingOnSignIn: Bool { signIns.values.contains { $0.live } }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                DetailsBody(details: details, phase: phase, workspace: workspace,
-                            canSignIn: model.canSteer && model.session?.harness == "claude",
-                            signIns: signIns, wake: { Task { await ask() } },
-                            signIn: { name in Task { await signIn(name) } },
-                            retry: { name in Task { await reconnect(name) } },
-                            open: { openURL($0) })
-            }
-            .refreshable { await ask() }
-            .background(c.background)
-            .navigationTitle("Session details")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    OPCloseButton()
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if model.canSteer {
-                    HStack {
-                        Spacer()
-                        Button(compacting ? "Compacting…" : "Compact") { Task { await compact() } }
-                            .opStyle(.outline, size: .small)
-                            .disabled(busy || compacting || !connected)
+        if inline {
+            panel
+        } else {
+            NavigationStack {
+                panel
+                    .navigationTitle("Session details")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            OPCloseButton()
+                        }
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .background(c.background)
-                    .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+            }
+        }
+    }
+
+    private var passive: Bool { inline && model.capabilities.contains("session.inspect.ifRunning") }
+
+    private var panel: some View {
+        ScrollView {
+            DetailsBody(details: details, phase: phase, workspace: workspace,
+                        canSignIn: model.canSteer && model.session?.harness == "claude",
+                        signIns: signIns, wake: { Task { await ask(ifRunning: false) } },
+                        signIn: { name in Task { await signIn(name) } },
+                        retry: { name in Task { await reconnect(name) } },
+                        open: { openURL($0) })
+        }
+        .refreshable { await ask() }
+        .background(c.background)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.canSteer {
+                HStack {
+                    Spacer()
+                    Button(compacting ? "Compacting…" : "Compact") { Task { await compact() } }
+                        .opStyle(.outline, size: .small)
+                        .disabled(busy || compacting || !connected)
                 }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(c.background)
+                .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
             }
         }
         .task(id: connected) { if connected { await ask() } }
+        .onChange(of: busy) { _, now in
+            if inline, !now, connected { Task { await ask() } }
+        }
         .task(id: waitingOnSignIn) {
             while waitingOnSignIn, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
@@ -74,12 +88,12 @@ struct DetailsSheet: View {
         return connected ? .asking : .waiting
     }
 
-    private func ask() async {
+    private func ask(ifRunning: Bool? = nil) async {
         guard !asking else { return }
         asking = true
         defer { asking = false }
         do {
-            let next = try await panes.inspect(ifRunning: false)
+            let next = try await panes.inspect(ifRunning: ifRunning ?? passive)
             details = next
             failed = false
             for server in next.mcpServers where server.status == "connected" {
@@ -116,7 +130,7 @@ struct DetailsSheet: View {
     private func compact() async {
         compacting = true
         defer { compacting = false }
-        if await model.compact() { dismiss() }
+        if await model.compact(), !inline { dismiss() }
     }
 }
 

@@ -2,6 +2,15 @@ import OutpostModel
 import OutpostTransport
 import SwiftUI
 
+@MainActor final class SubagentOpener {
+    let open: (String) -> Void
+    init(_ open: @escaping (String) -> Void) { self.open = open }
+}
+
+extension EnvironmentValues {
+    @Entry var openSubagent: SubagentOpener?
+}
+
 /// One card for a sub-agent, inline in the conversation and in the Sub-agents list; tapping opens its conversation.
 struct SubagentCard: View {
     let item: SessionItem
@@ -10,10 +19,11 @@ struct SubagentCard: View {
     let model: SessionScreenModel
     var preview = false
     @State private var opened = false
+    @Environment(\.openSubagent) private var openInPane
     @Environment(\.op) private var c
 
     var body: some View {
-        Button { opened = true } label: {
+        Button { if let openInPane, !preview { openInPane.open(item.id) } else { opened = true } } label: {
             HStack(alignment: .top, spacing: 10) {
                 SubagentStatus(item: item).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
@@ -114,12 +124,40 @@ struct ChildCanvas: View {
     let item: SessionItem
     let children: [SessionItem]
     let model: SessionScreenModel
+    var close: (@MainActor () -> Void)?
     @State private var open: Set<String> = []
     @Environment(\.op) private var c
 
+    private var title: String { item.body["title"]?.stringValue ?? item.body["agentType"]?.stringValue ?? "Sub-agent" }
+
     var body: some View {
+        if let close {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    SubagentStatus(item: item)
+                    Text(title).opFont(.footnoteStrong).foregroundStyle(c.foreground).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let task = model.session?.backgroundTasks.first(where: { $0.itemId == item.id }),
+                       item.status == "running", model.canSteer {
+                        StopSquare(label: "Stop \(title)") { Task { await model.stopTask(task.id) } }
+                    }
+                    OPCloseButton(action: close)
+                        .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+                canvas
+            }
+        } else {
+            canvas
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var canvas: some View {
         let conversation = Conversation(items: children, requests: model.view.state.requests)
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let prompt = item.body["prompt"]?.stringValue, !prompt.isEmpty {
                     Text(prompt).opFont(.prose).foregroundStyle(c.foreground)
@@ -147,8 +185,6 @@ struct ChildCanvas: View {
                 .padding(16)
                 .background(c.background)
         }
-        .navigationTitle(item.body["title"]?.stringValue ?? "Sub-agent")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -222,6 +258,7 @@ struct AgentsSheet: View {
     let childrenOf: (SessionItem) -> [SessionItem]
     let model: SessionScreenModel
     var preview = false
+    var inline = false
     @State private var tab = 0
     @Environment(\.op) private var c
 
@@ -231,34 +268,72 @@ struct AgentsSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("", selection: $tab) {
-                        Text("Sub-agents \(subagents.count)").tag(0)
-                        Text("Background tasks \(independent.count)").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.bottom, 8)
-                    if tab == 0 {
-                        if subagents.isEmpty { empty("No sub-agents in this session.") }
-                        ForEach(subagents, id: \.id) { agent in
-                            SubagentCard(item: agent, children: childrenOf(agent),
-                                         task: tasks.first { $0.itemId == agent.id }, model: model, preview: preview)
-                        }
-                    } else {
-                        if independent.isEmpty { empty("No background tasks running.") }
-                        ForEach(independent, id: \.id) { TaskRow(task: $0, model: model, preview: preview) }
-                    }
+        if inline {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    strip("Sub-agents", subagents.count, 0)
+                    strip("Background tasks", independent.count, 1)
+                    Spacer(minLength: 0)
                 }
-                .padding(16)
+                .padding(.horizontal, 12)
+                .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+                ScrollView { lists.padding(12) }
+                    .background(c.background)
             }
-            .background(c.background)
-            .navigationTitle("Agents")
-            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("", selection: $tab) {
+                            Text("Sub-agents \(subagents.count)").tag(0)
+                            Text("Background tasks \(independent.count)").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.bottom, 8)
+                        lists
+                    }
+                    .padding(16)
+                }
+                .background(c.background)
+                .navigationTitle("Agents")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+    }
+
+    private var lists: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if tab == 0 {
+                if subagents.isEmpty { empty("No sub-agents in this session.") }
+                ForEach(subagents, id: \.id) { agent in
+                    SubagentCard(item: agent, children: childrenOf(agent),
+                                 task: tasks.first { $0.itemId == agent.id }, model: model, preview: preview)
+                }
+            } else {
+                if independent.isEmpty { empty("No background tasks running.") }
+                ForEach(independent, id: \.id) { TaskRow(task: $0, model: model, preview: preview) }
+            }
+        }
+    }
+
+    private func strip(_ label: String, _ count: Int, _ value: Int) -> some View {
+        let on = tab == value
+        return Button { tab = value } label: {
+            HStack(spacing: 4) {
+                Text(label).opFont(.caption).fontWeight(.medium)
+                Text("\(count)").opFont(.monoMicro).monospacedDigit().foregroundStyle(c.faintForeground)
+            }
+            .foregroundStyle(on ? c.foreground : c.mutedForeground)
+            .padding(.horizontal, 6)
+            .frame(height: 34)
+            .overlay(alignment: .bottom) { Rectangle().fill(on ? c.foreground : .clear).frame(height: 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label), \(count)")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func empty(_ text: String) -> some View {

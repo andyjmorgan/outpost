@@ -7,22 +7,36 @@ struct FilesSheet: View {
     let home: String?
     let list: (String) async throws -> [FileEntry]
     let read: (String) async -> FileText
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.op) private var c
+    var inline = false
+    var stamp = 0
+    @State private var file: String?
 
     var body: some View {
-        NavigationStack {
-            FilesBrowser(start: start, home: home, list: list)
-                .navigationTitle("Files")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        OPCloseButton()
+        if inline {
+            ZStack {
+                FilesBrowser(start: start, home: home, list: list, openFile: { file = $0 }, stamp: stamp)
+                    .opacity(file == nil ? 1 : 0)
+                    .allowsHitTesting(file == nil)
+                    .accessibilityHidden(file != nil)
+                if let file {
+                    FilePanel(path: file, home: home, read: read, stamp: stamp) { self.file = nil }
+                        .id(file)
+                }
+            }
+        } else {
+            NavigationStack {
+                FilesBrowser(start: start, home: home, list: list)
+                    .navigationTitle("Files")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            OPCloseButton()
+                        }
                     }
-                }
-                .navigationDestination(for: FileRef.self) { ref in
-                    FileScreen(path: ref.path, home: home, read: read)
-                }
+                    .navigationDestination(for: FileRef.self) { ref in
+                        FileScreen(path: ref.path, home: home, read: read)
+                    }
+            }
         }
     }
 }
@@ -35,6 +49,8 @@ struct FilesBrowser: View {
     let start: String
     let home: String?
     let list: (String) async throws -> [FileEntry]
+    var openFile: ((String) -> Void)?
+    var stamp = 0
     @State private var root = ""
     @State private var field = ""
     @State private var selected = ""
@@ -63,6 +79,7 @@ struct FilesBrowser: View {
             selected = start
         }
         .task(id: root) { await load(root) }
+        .onChange(of: stamp) { _, _ in Task { await reload() } }
         .accessibilityLabel("Files under \(root)")
     }
 
@@ -132,6 +149,10 @@ struct FilesBrowser: View {
         let label = FileTreeRow(entry: entry, depth: depth, open: open.contains(entry.path), selected: selected == entry.path)
         if entry.isDir {
             Button { toggle(entry) } label: { label }
+                .buttonStyle(.plain)
+                .contextMenu { Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path } }
+        } else if let openFile {
+            Button { selected = entry.path; openFile(entry.path) } label: { label }
                 .buttonStyle(.plain)
                 .contextMenu { Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path } }
         } else {
@@ -268,6 +289,80 @@ struct FileScreen: View {
         }
         .task { file = await read(path) }
         .refreshable { file = await read(path) }
+    }
+}
+
+/// A file shown in place of the tree in the side pane, with its own back row instead of a navigation bar.
+struct FilePanel: View {
+    let path: String
+    let home: String?
+    let read: (String) async -> FileText
+    var stamp = 0
+    let back: () -> Void
+    @State private var file: FileText?
+    @State private var source = false
+    @Environment(\.op) private var c
+
+    private var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Button(action: back) {
+                    OPIcon.chevronLeft.view(size: OPSize.iconSmall).foregroundStyle(c.mutedForeground)
+                        .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
+                        .opHitTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to the files")
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name).opFont(.footnoteStrong).foregroundStyle(c.foreground).lineLimit(1)
+                    Text(PathText.tilde(path, home: home)).opFont(.monoMicro).foregroundStyle(c.faintForeground)
+                        .lineLimit(1).truncationMode(.head)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 4)
+                if let text = file?.text, FileContent.renders(path: path, text: text) {
+                    Button { source.toggle() } label: {
+                        OPIcon.symbol(source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                            .view(size: OPSize.iconSmall).foregroundStyle(c.mutedForeground)
+                            .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
+                            .opHitTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(source ? "Rendered" : "Source")
+                }
+                if let text = file?.text {
+                    ShareLink(item: text, preview: SharePreview(name)) {
+                        OPIcon.symbol("square.and.arrow.up").view(size: OPSize.iconSmall)
+                            .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
+                    }
+                    .tint(c.mutedForeground)
+                    .accessibilityLabel("Share")
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+            if let note = file?.note {
+                Text(note).opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+            }
+            if let text = file?.text {
+                FileContent(path: path, text: text, source: source)
+            } else if file == nil {
+                Text("Reading…").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            Spacer(minLength: 0)
+        }
+        .background(c.background)
+        .task(id: "\(path)|\(stamp)") {
+            let next = await read(path)
+            file = next
+        }
     }
 }
 

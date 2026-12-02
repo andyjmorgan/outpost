@@ -11,8 +11,29 @@ struct SessionPanesGallery: View {
         var id: String { rawValue }
     }
 
+    @State private var paneOpen = true
+    @State private var paneTab: SideTab = .details
+    @State private var paneWidth = SidePaneSize.standard
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            label("side pane · tap tabs, fold, drag the edge")
+            framed {
+                HStack(spacing: 0) {
+                    Color.clear.frame(maxWidth: .infinity)
+                    SidePane(tabs: SideTab.allCases, badges: [.changes: Self.changes.files.count, .agents: 2], tab: paneTab,
+                             open: $paneOpen, width: $paneWidth, row: 760, select: { paneTab = $0; paneOpen = true }) { tab in
+                        switch tab {
+                        case .details: ScrollView { DetailsBody(details: Self.claude, phase: .shown, workspace: Self.workspace) }
+                        case .changes: ScrollView { ChangesList(changes: Self.changes, diff: Self.diff, read: Self.read) }
+                        case .files: FilesSheet(start: "/Users/me/src/outpost", home: "/Users/me", list: Self.list, read: Self.read,
+                                                inline: true)
+                        case .agents: Text("No sub-agents in this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        }
+                    }
+                }
+                .frame(height: 420)
+            }
             label("details · claude code")
             framed { DetailsBody(details: Self.claude, phase: .shown, workspace: Self.workspace, canSignIn: true) }
             label("details · tool server sign-in open")

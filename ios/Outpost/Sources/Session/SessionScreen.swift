@@ -50,6 +50,13 @@ private struct SessionContent: View {
     @State private var toLatest = 0
     @State private var focusedOnce = false
     @State private var editingAgent = false
+    @State private var rowWidth: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var child: String?
+    @State private var filesStamp = 0
+    @SceneStorage("outpost.sidePane.open") private var paneOpen = true
+    @SceneStorage("outpost.sidePane.tab") private var paneTab: SideTab = .details
+    @SceneStorage("outpost.sidePane.width") private var paneWidth = SidePaneSize.standard
     private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
     @Environment(Auth.self) private var auth: Auth?
@@ -59,13 +66,15 @@ private struct SessionContent: View {
 
     private var sessionMenu: some View {
         Menu {
-            Section {
-                Button("Details", systemImage: "gauge.with.dots.needle.33percent") { pane = .details }
-                if panes?.git?.isRepo == true {
-                    Button("Changes", systemImage: "plus.forwardslash.minus") { pane = .changes }
-                }
-                if isConnected {
-                    Button("Files", systemImage: "folder") { pane = .files }
+            if !showsPane {
+                Section {
+                    Button("Details", systemImage: "gauge.with.dots.needle.33percent") { pane = .details }
+                    if panes?.git?.isRepo == true {
+                        Button("Changes", systemImage: "plus.forwardslash.minus") { pane = .changes }
+                    }
+                    if isConnected {
+                        Button("Files", systemImage: "folder") { pane = .files }
+                    }
                 }
             }
             Button(quiet ? "Show every step" : "Fold the steps",
@@ -121,6 +130,18 @@ private struct SessionContent: View {
     }
 
     var body: some View {
+        HStack(spacing: 0) {
+            column
+            if showsPane, let panes, let session = model.session { sidePane(panes: panes, session: session) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+        .environment(\.openSubagent, showsPane ? SubagentOpener { id in
+            child = id
+            show(.agents)
+        } : nil)
+    }
+
+    private var column: some View {
         VStack(spacing: 0) {
             if let prep = model.session?.preparation {
                 WorktreeSetup(prep: prep, model: model, connected: isConnected)
@@ -134,7 +155,7 @@ private struct SessionContent: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }
         .animation(.easeInOut(duration: 0.2), value: model.session?.preparation == nil)
         .onChange(of: model.detailsAsked) { _, asked in
-            if asked { pane = .details; model.detailsAsked = false }
+            if asked { present(.details); model.detailsAsked = false }
         }
         .onChange(of: model.session?.status) { _, status in
             if status == "failed" { UINotificationFeedbackGenerator().notificationOccurred(.error) }
@@ -268,7 +289,11 @@ private struct SessionContent: View {
             if model.canSteer { keys.focusComposer = { composerFocused = true } }
             if model.canAttach { keys.attachImage = { choosingPhotos = true } }
             if model.canSteer, session.agent == nil { keys.settings = { composerPanel = true } }
-            if subagentsOrTasks { keys.agents = { showsAgents = true } }
+            if showsPane {
+                keys.agents = { show(.agents) }
+            } else if subagentsOrTasks {
+                keys.agents = { showsAgents = true }
+            }
         }
         if canManage {
             keys.rename = { startRename() }
@@ -276,13 +301,93 @@ private struct SessionContent: View {
             keys.delete = { deleting = true }
         }
         keys.foldSteps = { Task { try? await app.preferences.save(["quiet": .bool(!quiet)]) } }
-        keys.details = { pane = .details }
-        if panes?.git?.isRepo == true { keys.changes = { pane = .changes } }
-        if isConnected { keys.files = { pane = .files } }
+        keys.details = { present(.details) }
+        if panes?.git?.isRepo == true { keys.changes = { present(.changes) } }
+        if isConnected { keys.files = { present(.files) } }
+        if showsPane {
+            keys.inspector = { paneOpen.toggle() }
+            keys.inspectorOpen = paneOpen
+        }
         return keys
     }
 
     // MARK: Panes
+
+    private var showsPane: Bool { regular && model.session != nil && SidePaneSize.fits(row: rowWidth) }
+
+    private var topSubagents: [SessionItem] {
+        model.view.state.items.filter { $0.type == "subagent" && $0.parentItemId == nil }
+    }
+
+    private var paneTabs: [SideTab] {
+        var tabs: [SideTab] = [.details]
+        if panes?.git?.isRepo == true { tabs.append(.changes) }
+        if isConnected { tabs.append(.files) }
+        tabs.append(.agents)
+        return tabs
+    }
+
+    private var shownTab: SideTab { paneTabs.contains(paneTab) ? paneTab : .details }
+
+    private var paneBadges: [SideTab: Int] {
+        let subagents = topSubagents
+        let tasks = independentTasks(subagents)
+        let working = subagents.filter { $0.status == "running" || $0.status == "waiting" }.count + tasks.count
+        return [.changes: panes?.git?.files.count ?? 0, .agents: working > 0 ? working : subagents.count]
+    }
+
+    private func show(_ tab: SideTab) {
+        paneTab = tab
+        paneOpen = true
+    }
+
+    private func present(_ tab: SideTab) {
+        if showsPane { return show(tab) }
+        switch tab {
+        case .details: pane = .details
+        case .changes: pane = .changes
+        case .files: pane = .files
+        case .agents: showsAgents = true
+        }
+    }
+
+    private func sidePane(panes: SessionPanes, session: Session) -> some View {
+        SidePane(tabs: paneTabs, badges: paneBadges, tab: shownTab, open: $paneOpen, width: $paneWidth, row: rowWidth,
+                 barHeight: max(OPSize.hitTarget, headerHeight), select: show, shown: { tab in
+                     switch tab {
+                     case .changes: panes.refreshGit(cwd: session.cwd, after: .zero)
+                     case .files: filesStamp += 1
+                     case .details, .agents: break
+                     }
+                 }) { tab in
+            switch tab {
+            case .details:
+                DetailsSheet(panes: panes, model: model, workspace: workspace(session), inline: true)
+            case .changes:
+                ChangesSheet(panes: panes, cwd: session.cwd, inline: true)
+            case .files:
+                FilesSheet(start: session.cwd, home: model.home, list: { try await panes.list($0) }, read: { await panes.read($0) },
+                           inline: true, stamp: filesStamp)
+            case .agents:
+                agentsPane(session)
+            }
+        }
+    }
+
+    private func agentsPane(_ session: Session) -> some View {
+        let items = model.view.state.items
+        let opened = child.flatMap { id in items.first { $0.id == id } }
+        return ZStack {
+            AgentsSheet(subagents: topSubagents, tasks: session.backgroundTasks,
+                        childrenOf: { agent in items.filter { $0.parentItemId == agent.id } }, model: model, inline: true)
+                .opacity(opened == nil ? 1 : 0)
+                .disabled(opened != nil)
+            if let opened {
+                ChildCanvas(item: opened, children: items.filter { $0.parentItemId == opened.id }, model: model) { child = nil }
+                    .id(opened.id)
+            }
+        }
+    }
 
     private var gitKey: String {
         [model.session?.cwd ?? "", model.session?.updatedAt ?? "", String(model.view.state.items.count), String(isConnected)]
@@ -342,6 +447,7 @@ private struct SessionContent: View {
         .padding(.horizontal, regular ? 32 : 16)
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
     }
 
     private var place: String {
@@ -378,7 +484,7 @@ private struct SessionContent: View {
     @ViewBuilder private var changesChip: some View {
         if let git = panes?.git, git.isRepo, !git.files.isEmpty {
             let count = git.files.count
-            Button { pane = .changes } label: {
+            Button { present(.changes) } label: {
                 HStack(spacing: 4) {
                     OPIcon.filePen.view(size: 10).foregroundStyle(c.mutedForeground)
                     Text("\(count)").foregroundStyle(c.mutedForeground)
@@ -540,7 +646,7 @@ private struct SessionContent: View {
             .overlay(alignment: .bottom) {
                 let subagents = model.view.state.items.filter { $0.type == "subagent" && $0.parentItemId == nil }
                 let tasks = independentTasks(subagents)
-                if !subagents.isEmpty || !tasks.isEmpty {
+                if !showsPane, !subagents.isEmpty || !tasks.isEmpty {
                     AgentsPill(subagents: subagents, tasks: tasks) { showsAgents = true }
                         .padding(.bottom, 8)
                         .sheet(isPresented: $showsAgents) {
