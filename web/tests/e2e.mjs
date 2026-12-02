@@ -354,13 +354,33 @@ for (const engine of engines) {
     await page.getByText('Looking at again').waitFor()
 
     // A second device opens the same session and sees the same conversation.
-    const other = await (await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: pw.devices['iPhone 13'].userAgent })).newPage()
+    const other = await (await browser.newContext({ viewport: { width: 390, height: 470 }, userAgent: pw.devices['iPhone 13'].userAgent })).newPage()
+    // Model an image getting its height just after the transcript mounts and seeks to the bottom.
+    // The browser has yet to deliver the scroll event from that initial seek.
+    await other.addInitScript(() => {
+      const lateLayout = new MutationObserver(() => {
+        const reply = document.querySelector('[aria-label="Conversation"] [data-shape="assistant_message"]')
+        if (!reply) return
+        lateLayout.disconnect()
+        reply.style.paddingBottom = '240px'
+      })
+      lateLayout.observe(document, { childList: true, subtree: true })
+    })
     await other.goto(page.url())
     await other.getByText('Looking at what is in this folder?').waitFor()
     await other.getByText('Looking at again').waitFor()
     ok('a second device sees the same session', (await other.locator('[data-shape="user_message"]').count()) === 2)
+    const conversation = other.getByRole('region', { name: 'Conversation', exact: true })
+    const openingGap = await conversation.evaluate(async (el) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const gap = el.scrollHeight - el.clientHeight - el.scrollTop
+      el.querySelector('[data-shape="assistant_message"]').style.removeProperty('padding-bottom')
+      return gap
+    })
+    ok('opening a conversation follows late-rendered content to the bottom', openingGap <= 1, `stopped ${openingGap}px above the bottom`)
     ok('the composer is locked to the bottom of the screen', await other.evaluate(() => Math.abs(document.querySelector('form').getBoundingClientRect().bottom - innerHeight) < 2 && document.querySelector('main').scrollHeight <= document.querySelector('main').clientHeight))
     ok('the session fits a phone', await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await other.setViewportSize({ width: 390, height: 844 })
     if (shots) await other.screenshot({ path: join(shots, `${engine}-5c-session-phone.png`) })
     // Headless browsers have no software keyboard. Replay Safari shrinking the visible area,
     // then panning it to the focused field without another resize.
@@ -380,6 +400,30 @@ for (const engine of engines) {
     }, { height, offsetTop, event })
     ok('the composer fits above the iPhone keyboard', await keyboardFits(470, 0, 'resize'))
     ok('the composer stays above the keyboard when Safari pans to the input', await keyboardFits(470, 260, 'scroll'))
+    const jump = other.getByRole('button', { name: 'Jump to the latest message' })
+    const scrollUp = () => conversation.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 120 })
+    const atBottom = () => conversation.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1)
+    ok('the open conversation follows the latest message as the keyboard moves', await atBottom() && !(await jump.isVisible()))
+    await scrollUp()
+    await jump.waitFor()
+    const stayed = await conversation.evaluate(async (el) => {
+      const top = el.scrollTop
+      const reply = [...el.querySelectorAll('[data-shape="assistant_message"]')].at(-1)
+      reply.style.paddingBottom = '240px'
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const stayed = Math.abs(el.scrollTop - top) <= 1
+      reply.style.removeProperty('padding-bottom')
+      return stayed
+    })
+    ok('scrolling up shows the jump button and holds the reading position through a reflow', stayed && await jump.isVisible())
+    // Reveal the remaining 120px by growing the pane. Its scrollTop can stay exactly where it was.
+    await keyboardFits(590, 0, 'resize')
+    await jump.waitFor({ state: 'hidden' })
+    ok('the jump button disappears when a resize reveals the bottom', await atBottom())
+    await scrollUp()
+    await jump.click()
+    await jump.waitFor({ state: 'hidden' })
+    ok('jumping returns to the bottom of the conversation', await atBottom())
     await field.fill('phone draft')
     await field.blur()
     ok('closing the keyboard restores the full session and keeps the draft', await keyboardFits(844, 0, 'resize') && await field.inputValue() === 'phone draft')

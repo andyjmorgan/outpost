@@ -282,13 +282,17 @@ function SessionPage() {
   const pane = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
-  const onScroll = () => {
-    const el = pane.current
-    if (!el) return
-    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-    // Far enough up that the newest message is out of sight: offer the way back down.
-    setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 240)
-  }
+  const lastScrollTop = useRef(0)
+  const syncScrollPosition = useCallback((el: HTMLDivElement) => {
+    const remaining = el.scrollHeight - el.clientHeight - el.scrollTop
+    // A reply can grow between our seek and its scroll event. Only an upward move
+    // away from the latest message means the reader has left it.
+    if (remaining < 80) pinned.current = true
+    else if (el.scrollTop < lastScrollTop.current) pinned.current = false
+    lastScrollTop.current = el.scrollTop
+    // scrollTop can be fractional even though scrollHeight and clientHeight are rounded.
+    setAway(remaining > 1)
+  }, [])
   const toLatest = () => {
     const el = pane.current
     if (!el) return
@@ -304,7 +308,8 @@ function SessionPage() {
     if (pinned.current) el.scrollTop = el.scrollHeight
     else if (before.current.first && first !== before.current.first) el.scrollTop += el.scrollHeight - before.current.height
     before.current = { height: el.scrollHeight, first }
-  }, [snap])
+    syncScrollPosition(el)
+  }, [snap, syncScrollPosition])
   // Content that changes height after render (an opened step, the keyboard) keeps the pin too.
   useEffect(() => {
     const el = pane.current
@@ -312,11 +317,12 @@ function SessionPage() {
     if (!el || !inner) return
     const ro = new ResizeObserver(() => {
       if (pinned.current) el.scrollTop = el.scrollHeight
+      syncScrollPosition(el)
     })
     ro.observe(inner)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [syncScrollPosition])
   // Older items are read when the top of the list comes into view.
   useEffect(() => {
     const el = top.current
@@ -548,7 +554,7 @@ function SessionPage() {
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={pane} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+      <div ref={pane} role="region" aria-label="Conversation" onScroll={(e) => syncScrollPosition(e.currentTarget)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
         {/* Room under the last message for the controls that float over the bottom edge. */}
         <div className={cn(WIDTH, 'space-y-3 pb-12 pt-4')}>
           {/* While it is being retried the toast says so; this is for what trying again cannot fix. */}
