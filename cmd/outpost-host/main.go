@@ -573,6 +573,9 @@ func cmdUpdate(args []string) error {
 			return err
 		}
 		fmt.Printf("Put %s back at %s. Updates skip %s from now on; `outpost-host update` installs it again.\n", back, bin, version)
+		if err := restartAllowed(dir, *noRestart, *force); err != nil {
+			return fmt.Errorf("%w. The service runs %s until it next restarts", err, back)
+		}
 		return restartService(*noRestart, "the previous binary")
 	}
 	controlPlane := os.Getenv("OUTPOST_CONTROL_PLANE")
@@ -603,10 +606,10 @@ func cmdUpdate(args []string) error {
 		return nil
 	}
 	if !newer {
-		// This binary may not be running yet: an update installed it and is holding the restart
-		// back until nothing needs you. (Current in update.json is no guide: Check rewrites it.)
-		if st, err := update.LoadState(dir); err == nil && !*check && (st.WaitingFor == version || (st.Pending != nil && st.Pending.Version == version)) {
-			fmt.Printf("Up to date, but %s is installed and has not been confirmed running: restarting the service into it.\n", version)
+		// The service may still run an older version: an update installed this one and is
+		// holding the restart back until nothing needs you.
+		if d := runningAgent(dir); d != nil && !*check && update.Newer(d.Version, version) {
+			fmt.Printf("Up to date, but the service still runs %s.\n", d.Version)
 			if err := restartAllowed(dir, *noRestart, *force); err != nil {
 				return err
 			}
@@ -640,7 +643,9 @@ func cmdUpdate(args []string) error {
 // --force, because the agent that asked goes with the process: a question can still be
 // answered afterwards, an approval, plan or form cannot.
 func restartAllowed(dir string, noRestart, force bool) error {
-	if noRestart {
+	if noRestart || runningAgent(dir) == nil {
+		// With no agent running, nothing can take an answer now: recovery settles what is open
+		// when it starts.
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -651,6 +656,15 @@ func restartAllowed(dir string, noRestart, force bool) error {
 		return nil
 	}
 	return restartCheck(update.Hold{Turns: turns, NeedYou: needYou}, force, os.Stderr)
+}
+
+// runningAgent is what the running agent says about itself, or nil when none is running.
+func runningAgent(dir string) *config.Status {
+	st, err := config.LoadStatus(dir)
+	if err != nil || st.PID <= 0 || syscall.Kill(st.PID, 0) != nil {
+		return nil
+	}
+	return st
 }
 
 // restartCheck is restartAllowed's decision, given what is held up.
