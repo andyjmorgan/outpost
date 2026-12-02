@@ -33,6 +33,45 @@ private struct SessionContent: View {
     @State private var open: Set<String> = []
     @State private var pinnedToBottom = true
     @State private var showsJump = false
+    @State private var renaming = false
+    @State private var newTitle = ""
+    @State private var deleting = false
+    @AppStorage("outpost.quiet") private var quiet = true
+    @Environment(AppNavigation.self) private var navigation: AppNavigation?
+
+    private var canManage: Bool { model.canSteer && model.session?.agent == nil }
+
+    private var sessionMenu: some View {
+        Menu {
+            Button(quiet ? "Show every step" : "Fold the steps",
+                   systemImage: quiet ? "list.bullet.indent" : "list.bullet") { quiet.toggle() }
+            if canManage {
+                Section {
+                    Button("Rename", systemImage: "pencil") {
+                        newTitle = model.session?.displayTitle ?? ""
+                        renaming = true
+                    }
+                    if model.session?.archivedAt != nil {
+                        Button("Reopen", systemImage: "arrow.uturn.backward") { Task { await model.archive(false) } }
+                    } else {
+                        Button("Mark complete", systemImage: "checkmark.circle") {
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            navigation?.path = []
+                            Task { await model.archive(true) }
+                        }
+                    }
+                }
+                Section {
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
+                }
+            }
+        } label: {
+            OPIcon.symbol("ellipsis").view(size: 14).foregroundStyle(c.mutedForeground)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Session menu")
+    }
     @State private var showsAgents = false
 
     /// Background commands of their own; an agent's task belongs on its card.
@@ -80,6 +119,28 @@ private struct SessionContent: View {
             if !regular {
                 ToolbarItem(placement: .principal) { compactTitle }
             }
+            if model.session != nil {
+                ToolbarItem(placement: .topBarTrailing) { sessionMenu }
+            }
+        }
+        .alert("Rename session", isPresented: $renaming) {
+            TextField("Session name", text: $newTitle)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") {
+                let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { return }
+                Task { await model.rename(title) }
+            }
+            .disabled(newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .confirmationDialog("Delete this session?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                navigation?.path = []
+                Task { await model.delete() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its conversation is removed from the machine for good. Files it changed stay as they are.")
         }
         .onChange(of: model.error) { _, error in
             guard let error else { return }
@@ -190,8 +251,17 @@ private struct SessionContent: View {
                             case .work(let items):
                                 let turn = model.view.state.turns[block.turnId]
                                 let working = ["running", "starting"].contains(turn?.status ?? "") && conversation.closesTurn(at: index)
-                                RunLine(items: items, working: working,
-                                        turnRunning: ["running", "starting"].contains(turn?.status ?? ""), model: model, open: $open)
+                                if quiet {
+                                    RunLine(items: items, working: working,
+                                            turnRunning: ["running", "starting"].contains(turn?.status ?? ""), model: model, open: $open)
+                                } else {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        ForEach(items, id: \.id) { CanvasItemView(item: $0, model: model, open: $open) }
+                                    }
+                                    .padding(.leading, 12)
+                                    .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
+                                    .padding(.leading, 5)
+                                }
                             }
                             if conversation.closesTurn(at: index), let turn = model.view.state.turns[block.turnId] {
                                 TurnNote(turn: turn)

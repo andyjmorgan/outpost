@@ -243,6 +243,21 @@ final class SessionScreenModel {
         do { _ = try await commands.stopTask(taskId) } catch { self.error = Self.describe(error) }
     }
 
+    @discardableResult
+    func rename(_ title: String) async -> Bool {
+        do { _ = try await commands.rename(title); return true } catch { self.error = Self.describe(error); return false }
+    }
+
+    @discardableResult
+    func archive(_ archived: Bool) async -> Bool {
+        do { _ = try await commands.archive(archived); return true } catch { self.error = Self.describe(error); return false }
+    }
+
+    @discardableResult
+    func delete() async -> Bool {
+        do { _ = try await commands.delete(); return true } catch { self.error = Self.describe(error); return false }
+    }
+
     func older() async { await view.older() }
 
     static func describe(_ error: Error) -> String {
