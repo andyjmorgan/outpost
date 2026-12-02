@@ -9,7 +9,7 @@ Run Claude Code or Codex on your own machine and pick up the session from a phon
 
 Start a change in its own Git worktree, close the tab and come back when the agent needs you. You can review its diff, approve a command or finish a tool’s sign-in from the same conversation.
 
-[Open Outpost](https://outpost.andrewmorgan.ai) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client)
+[Open Outpost](https://dash.agentoutpost.app) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client)
 
 ## Start your first session
 
@@ -58,7 +58,7 @@ Both Claude Code and Codex sessions support these URL requests. Codex sessions c
 
 ## Connect an MCP client
 
-To check your machines from claude.ai or another MCP client, add `https://outpost-mcp.andrewmorgan.ai/mcp` and sign in. Then ask, “Which sessions are waiting for me?”
+To check your machines from claude.ai or another MCP client, add `https://mcp.agentoutpost.app/mcp` and sign in. Then ask, “Which sessions are waiting for me?”
 
 First turn it on: in a trusted Outpost browser, open **Preferences → Outpost MCP** and switch on **Allow MCP**. Switch on **Allow steering** too if clients may act, not only read. **Allow full access**, under **Danger zone**, lets clients start sessions in full access as well; it asks you to confirm. The setting covers all your machines, including ones you add later. There is no approval step after that: claude.ai, Claude Code, Codex and named agents all sign in as you and use your one MCP key.
 

@@ -430,7 +430,7 @@ func cmdRun(args []string) error {
 	mcpURL := os.Getenv("OUTPOST_MCP_URL")
 	if mcpURL == "" && (promptURL == config.DefaultControlPlane+"/api/v1/agents/stable-prompt" ||
 		promptURL == config.LegacyControlPlane+"/api/v1/agents/stable-prompt") {
-		mcpURL = "https://outpost-mcp.andrewmorgan.ai/mcp"
+		mcpURL = "https://mcp.agentoutpost.app/mcp"
 	}
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog})
