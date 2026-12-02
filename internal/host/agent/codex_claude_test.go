@@ -48,12 +48,7 @@ func TestCodexAttachShared(t *testing.T) {
 		steps = append(steps, p.Step)
 	}
 	// The daemon is started in the background (nohup … &): wait for its mark.
-	var logData []byte
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if logData, _ = os.ReadFile(filepath.Join(r.home, ".codex", "fake-codex.log")); strings.Contains(string(logData), "boot") {
-			break
-		}
-	}
+	logData := waitFakeLog(r, func(log string) bool { return strings.Contains(log, "boot") })
 	if !strings.Contains(string(logData), "boot") || !strings.Contains(string(logData), "pkill -9") {
 		t.Fatalf("boot payload did not run as Desktop's: %q", logData)
 	}
@@ -68,9 +63,10 @@ func TestCodexAttachShared(t *testing.T) {
 	if len(msgs) != 3 || msgs[0]["id"] != float64(1) || msgs[2]["id"] != float64(3) {
 		t.Fatalf("echoes: %v", msgs)
 	}
-	// The proxy pinged on connect; the agent answered with a pong.
-	if pongs := msgs[2]["result"].(map[string]any)["pongs"]; pongs != float64(1) {
-		t.Fatalf("pongs seen by the proxy: %v", pongs)
+	// The proxy pinged on connect; the agent answers with a pong. The pong goes out from the
+	// reading side while the client's messages go in from the other, so it need not beat them.
+	if logData = waitFakeLog(r, func(log string) bool { return strings.Contains(log, "pong") }); strings.Count(string(logData), "pong") != 1 {
+		t.Fatalf("pongs seen by the proxy: %q", logData)
 	}
 	// A fragmented message arrives whole, as one line.
 	must(t, ch.Send(r.ctx, []byte(`{"id":4,"method":"big"}`+"\n")))
@@ -91,21 +87,30 @@ func TestCodexAttachShared(t *testing.T) {
 	must(t, r.host.Call(r.ctx, wire.MethodCodexAttach, wire.CodexAttachParams{}, &res))
 	var ok wire.OkResult
 	must(t, r.host.Call(r.ctx, wire.MethodCodexDetach, wire.CodexDetachParams{Channel: res.Channel}, &ok))
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		logData, _ = os.ReadFile(filepath.Join(r.home, ".codex", "fake-codex.log"))
-		if strings.Contains(string(logData), "closed") {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !strings.Contains(string(logData), "closed") || strings.Contains(string(logData), "unmasked") {
+	// The second attach ran the boot payload again, which detached a second daemon that writes
+	// its mark under the temp home: wait for that too, or it can land while t.TempDir is being
+	// removed.
+	logData = waitFakeLog(r, func(log string) bool {
+		return strings.Contains(log, "closed") && strings.Count(log, "boot") >= 2
+	})
+	if !strings.Contains(string(logData), "closed") || strings.Count(string(logData), "boot") != 2 || strings.Contains(string(logData), "unmasked") {
 		t.Fatalf("detach: %q", logData)
 	}
 	var we *wire.Error
 	if err := r.host.Call(r.ctx, wire.MethodCodexDetach, wire.CodexDetachParams{Channel: res.Channel}, nil); !errors.As(err, &we) || we.Code != wire.CodeNotFound {
 		t.Fatalf("detach twice: %v", err)
 	}
+}
+
+// waitFakeLog polls the fake codex's log until done accepts it or 5s pass, and returns it.
+func waitFakeLog(r *rig, done func(log string) bool) []byte {
+	var data []byte
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if data, _ = os.ReadFile(filepath.Join(r.home, ".codex", "fake-codex.log")); done(string(data)) {
+			break
+		}
+	}
+	return data
 }
 
 func TestCodexAttachProcess(t *testing.T) {

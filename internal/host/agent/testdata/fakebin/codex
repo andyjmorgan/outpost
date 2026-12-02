@@ -5,7 +5,7 @@
   codex -c … app-server --listen unix://            (Desktop's boot) records that it ran, exits
   codex app-server proxy                            a WebSocket server on stdio, modelled on
                                                     codex_remote.py's framing: answers the upgrade,
-                                                    pings first, echoes each text message as
+                                                    pings first (logs each pong), echoes each text message as
                                                     {"id", "result": {"echo": msg, "pongs": n}},
                                                     answers method "big" with a fragmented message
                                                     and method "crash" by exiting
@@ -95,6 +95,7 @@ if args == ['app-server', 'proxy']:
             sys.exit(0)
         if op == 0xA:
             pongs += 1
+            log('pong')
             continue
         if op != 1:
             continue
