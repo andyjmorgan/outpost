@@ -57,6 +57,13 @@ struct CanvasGallery: View {
                         AgentsPill(subagents: [], tasks: [Self.independentTasks[0]]) { showsAgents = true }
                         Spacer()
                     }
+                    Text("context ring · 40, 70 and 92 percent").opFont(.overline).foregroundStyle(c.faintForeground)
+                    HStack(spacing: 24) {
+                        ContextMeter(used: 80_000, window: 200_000)
+                        ContextMeter(used: 140_000, window: 200_000)
+                        ContextMeter(used: 184_000, window: 200_000)
+                    }
+                    .opFont(.caption2).foregroundStyle(c.faintForeground)
                     Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
                 }
                 .padding(16)
