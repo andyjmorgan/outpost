@@ -96,8 +96,7 @@ struct NavigationContent: View {
     private func destinationRow(_ destination: Destination, badge: Int) -> some View {
         let active = navigation.selection == destination && litSession == nil
         let iconColor: Color = switch destination {
-        case .activity, .agents: c.accent
-        case .machines: c.info
+        case .activity, .agents, .machines: c.accent
         case .preferences: active ? c.foreground : c.mutedForeground
         }
         return Button {
