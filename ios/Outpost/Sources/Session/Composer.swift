@@ -111,6 +111,12 @@ struct ComposerBar: View {
             .keyboardShortcut(".", modifiers: .command)
             .padding(.trailing, 2)
         }
+        if !model.showsStop || model.canSend {
+            sendButton
+        }
+    }
+
+    private var sendButton: some View {
         Button { send() } label: {
             Group {
                 if model.sending { ProgressView().controlSize(.mini).tint(c.accent) } else {
