@@ -157,10 +157,14 @@ func TestMCPGolden(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
-	// A request with options is refused by the tool's own output schema (options are raw JSON,
-	// which the schema calls an array): recorded as it is.
-	read("waiting", func(_ *mcp.CallToolResult, err error) bool {
-		return err != nil && strings.Contains(err.Error(), "waitingOn")
+	// The command approval, with the options it offers.
+	read("waiting", func(res *mcp.CallToolResult, err error) bool {
+		if err != nil {
+			return false
+		}
+		var s mcpserver.SessionRead
+		raw, _ := json.Marshal(res.StructuredContent)
+		return json.Unmarshal(raw, &s) == nil && s.WaitingOn != nil
 	})
 	session := map[string]any{"machine": r.hostID, "session": id}
 	g.tool(cs, "waiting", "session_read", session)

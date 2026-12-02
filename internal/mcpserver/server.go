@@ -663,9 +663,35 @@ type SessionWaiting struct {
 	Plan      string            `json:"plan,omitempty" jsonschema:"the plan to approve, for a request of kind plan"`
 	Detail    string            `json:"detail,omitempty" jsonschema:"with steer access, the whole of what is asked about"`
 	AnswerBy  string            `json:"answerBy,omitempty" jsonschema:"live: the agent is waiting for a decision; message: it can only be answered by sending the session a message; none: it cannot be answered"`
-	Options   []json.RawMessage `json:"options,omitempty"`
-	Questions []json.RawMessage `json:"questions,omitempty"`
+	Options   []WaitingOption   `json:"options,omitempty" jsonschema:"the answers the request offers; pass one's decision to session_answer"`
+	Questions []WaitingQuestion `json:"questions,omitempty" jsonschema:"for a request of kind question or elicitation: what to answer, each by its id"`
 	CreatedAt time.Time         `json:"createdAt"`
+}
+
+// WaitingOption is one answer a request offers.
+type WaitingOption struct {
+	Decision string `json:"decision" jsonschema:"the decision to pass to session_answer to choose it: accept, accept_session, decline or cancel"`
+	Label    string `json:"label"`
+	Warning  string `json:"warning,omitempty" jsonschema:"what to know before choosing it"`
+}
+
+// WaitingQuestion is one question a request asks.
+type WaitingQuestion struct {
+	ID       string           `json:"id" jsonschema:"the key of this question's answer in session_answer's answers"`
+	Text     string           `json:"text"`
+	Header   string           `json:"header,omitempty"`
+	Options  []QuestionChoice `json:"options" jsonschema:"the choices; null for a question answered only in the user's own words"`
+	Multi    bool             `json:"multi" jsonschema:"more than one choice may be given"`
+	FreeText bool             `json:"freeText" jsonschema:"the user's own words may be given instead of a choice"`
+	Optional bool             `json:"optional,omitempty" jsonschema:"the question may be left out of the answers"`
+	Default  []string         `json:"default,omitzero" jsonschema:"what the answer starts as: choice labels or typed text. [] is none chosen; absent is no default"`
+	Input    string           `json:"input,omitempty" jsonschema:"integer or number: a typed answer must be one"`
+}
+
+// QuestionChoice is one choice a question offers.
+type QuestionChoice struct {
+	Label       string `json:"label" jsonschema:"what to put in the question's answers to choose it"`
+	Description string `json:"description,omitempty"`
 }
 
 // SessionRead is session_read's answer.
@@ -783,16 +809,27 @@ func readOf(h relayHost, res wire.SessionRecent, level string) (SessionRead, err
 		}
 		out.WaitingOn = &SessionWaiting{ID: w.ID, Kind: w.Kind, Title: w.Title, Tool: wire.Val(w.Tool, ""), Command: wire.Val(w.Command, ""),
 			Paths: w.Paths, Plan: wire.Val(w.Plan, ""), Detail: wire.Val(w.Detail, ""), AnswerBy: wire.Val(w.AnswerBy, ""),
-			Options: raws(w.Options), Questions: raws(w.Questions), CreatedAt: created}
+			Options: waitingOptions(w.Options), Questions: waitingQuestions(w.Questions), CreatedAt: created}
 	}
 	return out, nil
 }
 
-// raws keeps each of a list as JSON, for a tool answer that passes it on as the host sent it.
-func raws[T any](in []T) []json.RawMessage {
-	return wire.Each(in, func(v T) json.RawMessage {
-		raw, _ := json.Marshal(v)
-		return raw
+// waitingOptions is a request's options as session_read tells them.
+func waitingOptions(in []wire.SessionRequestOption) []WaitingOption {
+	return wire.Each(in, func(o wire.SessionRequestOption) WaitingOption {
+		return WaitingOption{Decision: o.Decision, Label: o.Label, Warning: wire.Val(o.Warning, "")}
+	})
+}
+
+// waitingQuestions is a request's questions as session_read tells them.
+func waitingQuestions(in []wire.SessionQuestion) []WaitingQuestion {
+	return wire.Each(in, func(q wire.SessionQuestion) WaitingQuestion {
+		out := WaitingQuestion{ID: q.ID, Text: q.Text, Header: wire.Val(q.Header, ""), Multi: q.Multi, FreeText: q.FreeText,
+			Optional: wire.Val(q.Optional, false), Default: q.Default, Input: string(wire.Val(q.Input, ""))}
+		out.Options = wire.Each(q.Options, func(o wire.Option) QuestionChoice {
+			return QuestionChoice{Label: o.Label, Description: wire.Val(o.Description, "")}
+		})
+		return out
 	})
 }
 

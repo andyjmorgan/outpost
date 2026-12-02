@@ -1,8 +1,11 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -50,5 +53,71 @@ func TestReadOfTakesWhatTheMachineSent(t *testing.T) {
 	bad.Session.UpdatedAt = "yesterday"
 	if _, err := readOf(relayHost{}, bad, "full"); err == nil {
 		t.Fatal("a session with a time that is not one was read")
+	}
+}
+
+// A session waiting on a question, or on a command approval with options, comes back through the
+// MCP SDK, which checks every answer against the tool's output schema: what is asked arrives whole.
+func TestSessionReadPassesWhatIsAskedThroughItsSchema(t *testing.T) {
+	session := `{"id": "ses_1", "harness": "claude", "cwd": "/w", "status": "waiting", "external": false,
+		"createdAt": "2026-12-02T09:00:00Z", "updatedAt": "2026-12-02T10:00:00Z"}`
+	cases := []struct{ name, waiting, want string }{
+		{"question",
+			`{"id": "req_q", "kind": "question", "title": "Which one?", "answerBy": "live", "createdAt": "2026-12-02T10:00:00Z", "questions": [
+				{"id": "q1", "text": "Pick colours", "header": "Colours", "options": [{"label": "Red", "description": "warm"}, {"label": "Blue"}],
+					"multi": true, "freeText": false, "default": []},
+				{"id": "q2", "text": "How many?", "options": null, "multi": false, "freeText": true, "optional": true, "default": ["3"], "input": "integer"}]}`,
+			`{"id":"req_q","kind":"question","title":"Which one?","answerBy":"live","questions":[` +
+				`{"id":"q1","text":"Pick colours","header":"Colours","options":[{"label":"Red","description":"warm"},{"label":"Blue"}],"multi":true,"freeText":false,"default":[]},` +
+				`{"id":"q2","text":"How many?","options":null,"multi":false,"freeText":true,"optional":true,"default":["3"],"input":"integer"}],` +
+				`"createdAt":"2026-12-02T10:00:00Z"}`},
+		{"command approval",
+			`{"id": "req_c", "kind": "command", "title": "Run a command", "tool": "Bash", "command": "rm -rf build", "answerBy": "live",
+				"createdAt": "2026-12-02T10:00:00Z", "options": [{"decision": "accept", "label": "Allow"},
+				{"decision": "accept_session", "label": "Allow for the session", "warning": "every command"}, {"decision": "decline", "label": "Deny"}]}`,
+			`{"id":"req_c","kind":"command","title":"Run a command","tool":"Bash","command":"rm -rf build","answerBy":"live",` +
+				`"options":[{"decision":"accept","label":"Allow"},{"decision":"accept_session","label":"Allow for the session","warning":"every command"},{"decision":"decline","label":"Deny"}],` +
+				`"createdAt":"2026-12-02T10:00:00Z"}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var res wire.SessionRecent
+			if err := json.Unmarshal([]byte(`{"session": `+session+`, "waitingOn": `+c.waiting+`, "entries": [], "hasMore": false}`), &res); err != nil {
+				t.Fatal(err)
+			}
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test"}, nil)
+			mcp.AddTool(srv, &mcp.Tool{Name: "session_read"}, func(context.Context, *mcp.CallToolRequest, SessionReadInput) (*mcp.CallToolResult, SessionRead, error) {
+				out, err := readOf(relayHost{ID: "h1", Name: "box"}, res, "full")
+				return nil, out, err
+			})
+			st, ct := mcp.NewInMemoryTransports()
+			ctx := context.Background()
+			ss, err := srv.Connect(ctx, st, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ss.Close()
+			cs, err := mcp.NewClient(&mcp.Implementation{Name: "client"}, nil).Connect(ctx, ct, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cs.Close()
+			got, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "session_read", Arguments: map[string]any{"machine": "h1", "session": "ses_1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.IsError {
+				t.Fatalf("session_read failed: %v", got.Content)
+			}
+			var read SessionRead
+			raw, _ := json.Marshal(got.StructuredContent)
+			if err := json.Unmarshal(raw, &read); err != nil {
+				t.Fatal(err)
+			}
+			waiting, _ := json.Marshal(read.WaitingOn)
+			if string(waiting) != c.want {
+				t.Fatalf("got\n%s\nwant\n%s", waiting, c.want)
+			}
+		})
 	}
 }
