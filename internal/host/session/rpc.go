@@ -40,11 +40,12 @@ func (s *Service) Register(r *rpc.Router) {
 	s.registerFolders(r)
 	subs := &subscriptions{subs: map[string]subscription{}}
 	if s.Prepare != nil {
-		r.Handle(wire.MethodSessionWorktreeDraft, rpc.Typed(func(c *rpc.Call, p *struct {
-			SessionID string `json:"sessionId"`
-		}) (any, error) {
+		r.Handle(wire.MethodSessionWorktreeDraft, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
 			d, err := s.setupDraft(c.Ctx, p.SessionID)
-			return d, WireError(err)
+			if err != nil {
+				return nil, WireError(err)
+			}
+			return d.wire(), nil
 		}), false)
 	}
 
@@ -79,13 +80,13 @@ func (s *Service) Register(r *rpc.Router) {
 							break drain
 						}
 					}
-					if mux.Notify(method, map[string]any{"sub": id, "events": batch}) != nil {
+					if mux.Notify(method, wire.SessionEventsParams{Events: wire.Each(batch, Event.wire), Sub: id}) != nil {
 						sub.Close()
 						return
 					}
 				}
 				if sub.Lost() {
-					_ = mux.Notify(wire.MethodSubscriptionClosed, map[string]any{"sub": id, "reason": "resume_required"})
+					_ = mux.Notify(wire.MethodSubscriptionClosed, wire.SubscriptionClosedParams{Reason: "resume_required", Sub: id})
 				}
 			}()
 		})
@@ -101,31 +102,26 @@ func (s *Service) Register(r *rpc.Router) {
 		}
 		id := newID("sub")
 		follow(c, id, wire.MethodSessionsEvents, sub)
-		return map[string]any{"sub": id, "seq": seq, "sessions": sessions}, nil
+		return wire.SessionsWatchResult{Seq: seq, Sessions: wire.Each(sessions, (*Session).Wire), Sub: id}, nil
 	}, false)
 
-	r.Handle(wire.MethodSessionSubscribe, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-		After     int64  `json:"after"`
-	}) (any, error) {
-		sub, snap, events, err := s.Subscribe(c.Ctx, p.SessionID, p.After)
+	r.Handle(wire.MethodSessionSubscribe, rpc.Typed(func(c *rpc.Call, p *wire.SessionSubscribeParams) (any, error) {
+		sub, snap, events, err := s.Subscribe(c.Ctx, p.SessionID, wire.Val(p.After, 0))
 		if err != nil {
 			return nil, WireError(err)
 		}
 		id := newID("sub")
 		follow(c, id, wire.MethodSessionEvents, sub)
 		if snap != nil {
-			return map[string]any{"sub": id, "mode": "snapshot", "snapshot": snap}, nil
+			return wire.SessionSubscribeResult{Mode: wire.Snapshot, Snapshot: snap.wire(), Sub: id}, nil
 		}
 		if events == nil {
 			events = []Event{}
 		}
-		return map[string]any{"sub": id, "mode": "replay", "events": events}, nil
+		return wire.SessionSubscribeResult{Events: wire.Each(events, Event.wire), Mode: wire.Replay, Sub: id}, nil
 	}), false)
 
-	r.Handle(wire.MethodSubscriptionCancel, rpc.Typed(func(c *rpc.Call, p *struct {
-		Sub string `json:"sub"`
-	}) (any, error) {
+	r.Handle(wire.MethodSubscriptionCancel, rpc.Typed(func(c *rpc.Call, p *wire.SubscriptionCancelParams) (any, error) {
 		// Only the connection that opened a subscription may end it: another client that came
 		// to know its id must not cut someone else's view short. The answer is the same either
 		// way, so it does not tell whether such an id exists.
@@ -135,63 +131,64 @@ func (s *Service) Register(r *rpc.Router) {
 		if ok && open.mux == c.Mux {
 			open.sub.Close()
 		}
-		return struct{}{}, nil
+		return wire.EmptyResult{}, nil
 	}), false)
 
-	r.Handle(wire.MethodSessionPage, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-		Before    int    `json:"before"`
-		Limit     int    `json:"limit"`
-	}) (any, error) {
-		page, err := s.Page(c.Ctx, p.SessionID, p.Before, p.Limit)
-		return page, WireError(err)
+	r.Handle(wire.MethodSessionPage, rpc.Typed(func(c *rpc.Call, p *wire.SessionPageParams) (any, error) {
+		page, err := s.Page(c.Ctx, p.SessionID, int(p.Before), int(wire.Val(p.Limit, 0)))
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return page.wire(), nil
 	}), false)
 
 	for method, full := range map[string]bool{wire.MethodSessionRecent: false, wire.MethodSessionRead: true} {
-		r.Handle(method, rpc.Typed(func(c *rpc.Call, p *struct {
-			SessionID string `json:"sessionId"`
-			Limit     int    `json:"limit"`
-		}) (any, error) {
-			recent, err := s.Recent(c.Ctx, p.SessionID, p.Limit, full)
-			return recent, WireError(err)
+		r.Handle(method, rpc.Typed(func(c *rpc.Call, p *wire.SessionRecentParams) (any, error) {
+			recent, err := s.Recent(c.Ctx, p.SessionID, int(wire.Val(p.Limit, 0)), full)
+			if err != nil {
+				return nil, WireError(err)
+			}
+			return recent.wire(), nil
 		}), false)
 	}
 
-	r.Handle(wire.MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-		// Start nothing to answer: a harness not running is reported from the store (Dormant).
-		IfRunning bool `json:"ifRunning"`
-	}) (any, error) {
-		d, err := s.InspectIf(c.Ctx, p.SessionID, p.IfRunning)
-		return d, WireError(err)
+	r.Handle(wire.MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *wire.SessionInspectParams) (any, error) {
+		// With ifRunning, start nothing to answer: a harness not running is reported from the
+		// store (Dormant).
+		d, err := s.InspectIf(c.Ctx, p.SessionID, wire.Val(p.IfRunning, false))
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return d.wire(), nil
 	}), false)
 
-	r.Handle(wire.MethodSessionMcpSignIn, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-		Server    string `json:"server"`
-	}) (any, error) {
+	r.Handle(wire.MethodSessionMcpSignIn, rpc.Typed(func(c *rpc.Call, p *wire.SessionMCPServerParams) (any, error) {
 		in, err := s.SignInMCP(c.Ctx, p.SessionID, p.Server)
-		return in, WireError(err)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return wire.SessionMCPSignInResult{URL: in.URL, Callback: in.Callback}, nil
 	}), false)
 
-	r.Handle(wire.MethodSessionMcpReconnect, rpc.Typed(func(c *rpc.Call, p *struct {
-		SessionID string `json:"sessionId"`
-		Server    string `json:"server"`
-	}) (any, error) {
-		return struct{}{}, WireError(s.ReconnectMCP(c.Ctx, p.SessionID, p.Server))
+	r.Handle(wire.MethodSessionMcpReconnect, rpc.Typed(func(c *rpc.Call, p *wire.SessionMCPServerParams) (any, error) {
+		if err := s.ReconnectMCP(c.Ctx, p.SessionID, p.Server); err != nil {
+			return nil, WireError(err)
+		}
+		return wire.EmptyResult{}, nil
 	}), false)
 
-	r.Handle(wire.MethodCommand, rpc.Typed(func(c *rpc.Call, cmd *Command) (any, error) {
+	r.Handle(wire.MethodCommand, rpc.Typed(func(c *rpc.Call, p *wire.Command) (any, error) {
 		// The command scope is steer, which covers talking to sessions. Running commands unasked
 		// and reading files by path are what the terminal and files scopes are for.
 		may := Allowed{FullAccess: c.Caller.Has(ScopeTerminal), Paths: c.Caller.Has(ScopeFiles)}
 		// A command outlives the connection that sent it: a dropped client retries with the
 		// same id and gets this result.
-		seq, err := s.ExecuteAs(context.Background(), *cmd, may)
+		cmd := Command{ID: p.ID, SessionID: wire.Val(p.SessionID, ""), Op: p.Op, Args: p.Args}
+		seq, err := s.ExecuteAs(context.Background(), cmd, may)
 		if err != nil {
 			return nil, WireError(err)
 		}
-		return map[string]int64{"seq": seq}, nil
+		return wire.CommandResult{Seq: seq}, nil
 	}), false)
 }
 
@@ -207,7 +204,7 @@ func WireError(err error) error {
 	}
 	out := &wire.Error{Code: code, Message: e.Message}
 	if e.Resolution != nil {
-		out.Data = map[string]any{"resolution": e.Resolution}
+		out.Data = map[string]any{"resolution": e.Resolution.wire()}
 	} else if e.Reason != "" {
 		out.Data = map[string]any{"reason": e.Reason}
 	}
