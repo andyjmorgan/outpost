@@ -70,6 +70,19 @@ private func command(_ c: String) -> SessionItem { item("command", ["command": .
         #expect(rankTools(["reasoning", "plan", "request"].map { item($0) }, keyOf: keyOf).isEmpty)
     }
 
+    @Test func rankingKeepsAsManyToolsAsAsked() {
+        let items = ["a", "b", "c", "d", "e", "f"].map { item("command", ["command": .string($0)]) }
+        #expect(rankTools(items, keyOf: { $0.body["command"]?.stringValue }).count == 3)
+        #expect(rankTools(items, limit: 5, keyOf: { $0.body["command"]?.stringValue }).count == 5)
+    }
+
+    @Test func latestStepIsTheNewestCommandToolOrSearch() {
+        #expect(StepText.latest([item("command", ["command": "go build ./...\necho done"]), item("reasoning")]) == "go build ./...")
+        #expect(StepText.latest([item("tool", ["name": "Read", "input": ["file_path": "a/b.go"]])]) == "Read a/b.go")
+        #expect(StepText.latest([item("web_search", ["query": "swift actors"])]) == "swift actors")
+        #expect(StepText.latest([item("reasoning"), item("plan")]) == nil)
+    }
+
     @Test func marksAToolFailedOnceAnyOfItsCallsFailed() {
         let ranked = rankTools([item("command", status: "failed"), item("command")], keyOf: keyOf)
         #expect(ranked.first?.count == 2)

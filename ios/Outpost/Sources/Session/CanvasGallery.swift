@@ -6,6 +6,7 @@ import SwiftUI
 struct CanvasGallery: View {
     let app: AppModel
     @State private var model: SessionScreenModel?
+    @State private var plain: SessionScreenModel?
     @State private var open: Set<String> = []
     @State private var showsJump = false
     @State private var showsAgents = false
@@ -18,8 +19,14 @@ struct CanvasGallery: View {
         ScrollView {
             if let model {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("run · live, scripted").opFont(.overline).foregroundStyle(c.faintForeground)
+                    Text("run · live, scripted, spicy").opFont(.overline).foregroundStyle(c.faintForeground)
                     ScriptedRun(model: model, open: $open)
+                    if let plain {
+                        Text("run · live, scripted, not spicy").opFont(.overline).foregroundStyle(c.faintForeground)
+                        ScriptedRun(model: plain, open: $open)
+                        Text("run · folded, not spicy").opFont(.overline).foregroundStyle(c.faintForeground)
+                        RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: plain, open: $open)
+                    }
                     Text("run · folded").opFont(.overline).foregroundStyle(c.faintForeground)
                     RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: model, open: $open)
                     Text("run · working").opFont(.overline).foregroundStyle(c.faintForeground)
@@ -122,6 +129,10 @@ struct CanvasGallery: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if model == nil { model = SessionScreenModel(hostId: "gallery", sessionId: "gallery", manager: app.transport.manager) }
+            if plain == nil {
+                plain = SessionScreenModel(hostId: "gallery", sessionId: "gallery", manager: app.transport.manager)
+                plain?.workPhrases = false
+            }
         }
     }
 

@@ -108,7 +108,7 @@ public struct RankedTool: Sendable, Hashable {
 }
 
 /// The three tools a run used most, most used first; a tie goes to the one used first. Failed once any call failed.
-public func rankTools(_ items: [SessionItem], keyOf: (SessionItem) -> String?) -> [RankedTool] {
+public func rankTools(_ items: [SessionItem], limit: Int = 3, keyOf: (SessionItem) -> String?) -> [RankedTool] {
     var seen: [String: Int] = [:]
     var out: [(tool: RankedTool, first: Int)] = []
     for (n, item) in items.enumerated() {
@@ -126,7 +126,7 @@ public func rankTools(_ items: [SessionItem], keyOf: (SessionItem) -> String?) -
         if item.status == "failed" { out[i].tool.failed = true }
     }
     return out.sorted { $0.tool.count != $1.tool.count ? $0.tool.count > $1.tool.count : $0.first < $1.first }
-        .prefix(3).map(\.tool)
+        .prefix(limit).map(\.tool)
 }
 
 /// Terminal output as text: escape sequences removed and carriage returns applied, colours dropped.
@@ -183,6 +183,22 @@ public enum TerminalText {
 }
 
 public enum StepText {
+    /// The newest step's one-line gist: a command as typed, a tool and its target, a search query.
+    public static func latest(_ items: [SessionItem]) -> String? {
+        for item in items.reversed() {
+            let line: String = switch item.type {
+            case "command": firstLine(item.body["command"]?.stringValue ?? "")
+            case "tool":
+                [toolLabel(name: item.body["name"]?.stringValue ?? "", server: item.body["server"]?.stringValue),
+                 firstLine(toolHint(item.body["input"]))].filter { !$0.isEmpty }.joined(separator: " ")
+            case "web_search": firstLine(item.body["query"]?.stringValue ?? "")
+            default: ""
+            }
+            if !line.isEmpty { return line }
+        }
+        return nil
+    }
+
     public static func firstLine(_ s: String) -> String {
         let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""

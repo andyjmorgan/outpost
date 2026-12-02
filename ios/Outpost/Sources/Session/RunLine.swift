@@ -13,6 +13,7 @@ struct RunLine: View {
     @Environment(\.op) private var c
 
     private var key: String { "run-" + (items.first?.id ?? "") }
+    private var live: Bool { working || items.contains { $0.status == "running" } }
 
     var body: some View {
         let expanded = open.contains(key)
@@ -25,16 +26,29 @@ struct RunLine: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        if summary.live {
-                            StateWord(status: "running").foregroundStyle(c.accent)
-                        } else {
-                            Circle().fill(c.faintForeground).frame(width: 4, height: 4).padding(.horizontal, 5)
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(spacing: 8) {
+                                if summary.live {
+                                    StateWord(status: "running").foregroundStyle(c.accent)
+                                } else {
+                                    Circle().fill(c.faintForeground).frame(width: 4, height: 4).padding(.horizontal, 5)
+                                }
+                                Text(summary.title).fontWeight(.medium).monospacedDigit()
+                                    .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
+                                Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
+                            }
+                            .frame(minHeight: 18)
+                            if model.workPhrases {
+                                WorkPhrase(live: live, turnId: items.first?.turnId ?? "", turnRunning: turnRunning)
+                            } else if live, let latest = StepText.latest(items) {
+                                Text(latest).opFont(.monoMicro).foregroundStyle(c.faintForeground)
+                                    .lineLimit(1).truncationMode(.tail)
+                                    .padding(.leading, 22)
+                            }
                         }
-                        Text(summary.title).fontWeight(.medium).monospacedDigit()
-                            .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
-                        Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
                         Spacer(minLength: 0)
-                        ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items))
+                        ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items),
+                                  limit: model.workPhrases ? 5 : 3, chip: model.workPhrases ? 28 : 18)
                         OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
@@ -50,10 +64,6 @@ struct RunLine: View {
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
-            if model.workPhrases {
-                WorkPhrase(live: working || items.contains { $0.status == "running" },
-                           turnId: items.first?.turnId ?? "", turnRunning: turnRunning)
-            }
             if expanded {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(items, id: \.id) { CanvasItemView(item: $0, model: model, open: $open) }
@@ -68,35 +78,38 @@ struct RunLine: View {
     }
 }
 
-/// The run's three most used tools as overlapping chips, most used in front. They move as the run goes:
+/// The run's most used tools as overlapping chips, most used in front. They move as the run goes:
 /// a newcomer flies in, a change of rank slides them, another call hops a chip, a failure shakes it red.
 struct ToolStack: View {
     let items: [SessionItem]
     var animated = true
     var serverIcons: [String: String]?
+    var limit = 3
+    var chip: CGFloat = 18
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let groups = Self.groups(items, serverIcons: serverIcons ?? ToolIcons.serverIcons(items))
+        let groups = Self.groups(items, serverIcons: serverIcons ?? ToolIcons.serverIcons(items), limit: limit)
+        let step = (chip * 0.61).rounded()
         let moving = animated && !reduceMotion
         ZStack(alignment: .trailing) {
             ForEach(Array(groups.enumerated()), id: \.element.key) { rank, group in
-                ToolChip(group: group, moving: moving)
-                    .offset(x: -CGFloat(groups.count - 1 - rank) * 11)
+                ToolChip(group: group, moving: moving, size: chip)
+                    .offset(x: -CGFloat(groups.count - 1 - rank) * step)
                     .zIndex(Double(10 - rank))
                     .transition(moving ? .modifier(active: FlyIn(progress: 0), identity: FlyIn(progress: 1)) : .identity)
             }
         }
-        .frame(width: groups.isEmpty ? 0 : 18 + CGFloat(groups.count - 1) * 11, height: 18, alignment: .trailing)
+        .frame(width: groups.isEmpty ? 0 : chip + CGFloat(groups.count - 1) * step, height: chip, alignment: .trailing)
         .animation(moving ? .easeOut(duration: 0.42) : nil, value: groups.map(\.key))
         .accessibilityHidden(true)
     }
 
     struct Group { var key: String; var icon: StepGlyph; var failed: Bool; var count: Int }
 
-    static func groups(_ items: [SessionItem], serverIcons: [String: String]) -> [Group] {
-        rankTools(items) { ToolIcons.key($0, serverIcons: serverIcons) }.map { tool in
+    static func groups(_ items: [SessionItem], serverIcons: [String: String], limit: Int = 3) -> [Group] {
+        rankTools(items, limit: limit) { ToolIcons.key($0, serverIcons: serverIcons) }.map { tool in
             let icon = ToolIcons.picture(tool.item, serverIcons: serverIcons).map(StepGlyph.picture) ?? StepGlyph.of(key: tool.key)
             return Group(key: tool.key, icon: icon, failed: tool.failed, count: tool.count)
         }
@@ -173,11 +186,12 @@ private extension ISO8601DateFormatter {
 private struct ToolChip: View {
     let group: ToolStack.Group
     let moving: Bool
+    var size: CGFloat = 18
     @Environment(\.op) private var c
 
     var body: some View {
-        StepGlyphView(glyph: group.icon, size: 10, tint: group.failed && group.icon.tints ? c.danger : c.faintForeground)
-            .frame(width: 18, height: 18)
+        StepGlyphView(glyph: group.icon, size: (size * 0.56).rounded(), tint: group.failed && group.icon.tints ? c.danger : c.faintForeground)
+            .frame(width: size, height: size)
             .background(group.failed ? c.danger.opacity(0.1) : c.card, in: Circle())
             .overlay(Circle().strokeBorder(group.failed ? c.danger.opacity(0.45) : c.border, lineWidth: 1))
             .background(Circle().fill(c.background).padding(-2))
