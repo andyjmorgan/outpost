@@ -81,12 +81,12 @@ private struct BlockView: View {
             if language == "mermaid" || language == "svg" {
                 DiagramPlaceholder(language: language ?? "", source: text)
             } else {
-                ScrollView(.horizontal) {
+                HorizontalOverflow {
                     Text(verbatim: text).opFont(.mono).foregroundStyle(c.codeForeground)
                         .fixedSize(horizontal: true, vertical: true)
                         .padding(.horizontal, 12).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollBounceBehavior(.basedOnSize)
                 .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
                 .contextMenu {
                     Button("Copy code", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
@@ -96,7 +96,7 @@ private struct BlockView: View {
                 .accessibilityValue(text)
             }
         case .table(let header, let alignments, let rows):
-            ScrollView(.horizontal) {
+            HorizontalOverflow {
                 Grid(horizontalSpacing: 0, verticalSpacing: 0) {
                     GridRow { ForEach(Array(header.enumerated()), id: \.offset) { i, cell in tableCell(cell, alignments[safe: i], head: true) } }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -104,8 +104,8 @@ private struct BlockView: View {
                     }
                 }
                 .opBorder(c.border, radius: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollBounceBehavior(.basedOnSize)
             .contextMenu {
                 Button("Copy table", systemImage: "tablecells") {
                     UIPasteboard.general.string = ([header] + rows).map { $0.joined(separator: "\t") }.joined(separator: "\n")
@@ -163,6 +163,18 @@ private struct DiagramPlaceholder: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(language == "mermaid" ? "Mermaid diagram" : "SVG image").opFont(.footnote).foregroundStyle(c.mutedForeground)
             CodeBlock(text: source)
+        }
+    }
+}
+
+/// A horizontal scroller only when the content is wider than the page: an idle one still claims drags and stalls the page's scroll.
+private struct HorizontalOverflow<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            content
+            ScrollView(.horizontal) { content }.scrollBounceBehavior(.basedOnSize)
         }
     }
 }
