@@ -1,5 +1,6 @@
 import OutpostModel
 import OutpostTransport
+import SafariServices
 import SwiftUI
 
 extension SessionItem {
@@ -56,7 +57,8 @@ struct CanvasItemView: View {
         case "link": LoginLinkCard(item: item, model: model)
         case "subagent":
             SubagentCard(item: item, children: model.view.state.items.filter { $0.parentItemId == item.id },
-                         task: model.session?.backgroundTasks.first { $0.itemId == item.id }, model: model)
+                         task: model.session?.backgroundTasks.first { $0.itemId == item.id || $0.id == item.text("agentId") },
+                         model: model)
         case "unknown":
             let sample = StepText.shown(item.body["sample"])
             UnknownView(what: StepText.unknownWhat(where: item.text("where") ?? "", count: item.body["count"]),
@@ -280,7 +282,7 @@ struct UserMessageView: View {
                     .menuActionDismissBehavior(.automatic)
                     .accessibilityLabel("Queued message actions")
                 }
-                MessageMeta(item: item, model: model, fork: false)
+                MessageMeta(item: item, model: model)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -299,7 +301,12 @@ struct AssistantMessageView: View {
     let item: SessionItem
     let model: SessionScreenModel
     @State private var selecting = false
+    @State private var forking = false
     @Environment(\.op) private var c
+
+    private var canFork: Bool {
+        item.status != "running" && model.canSteer && ForkPoints.of(model.view.state).contains(item.id)
+    }
 
     private var plain: String {
         let text = item.text("text") ?? ""
@@ -316,7 +323,7 @@ struct AssistantMessageView: View {
                 Text("Stopped before it finished.").opFont(.footnote).foregroundStyle(c.mutedForeground)
             }
             if item.status != "running" {
-                MessageMeta(item: item, model: model, fork: ForkPoints.of(model.view.state).contains(item.id))
+                MessageMeta(item: item, model: model, onFork: canFork ? { forking = true } : nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -325,8 +332,12 @@ struct AssistantMessageView: View {
             Button("Copy as plain text", systemImage: "doc.plaintext") { UIPasteboard.general.string = plain }
             ShareLink(item: item.text("text") ?? "")
             Button("Select Text", systemImage: "selection.pin.in.out") { selecting = true }
+            if canFork {
+                Button("Fork from here", systemImage: "arrow.triangle.branch") { forking = true }
+            }
         }
         .sheet(isPresented: $selecting) { SelectTextSheet(text: plain) }
+        .sheet(isPresented: $forking) { ForkSheet(item: item, model: model) }
     }
 }
 
@@ -772,8 +783,9 @@ struct ResolvedRequestRow: View {
             return request.resolution?.feedback?.isEmpty == false ? "Discussed" : "Skipped"
         case "plan": return decision == "accept" ? "Plan approved" : "Kept planning"
         default:
-            if request.kind == "elicitation", request.detail["url"]?.stringValue != nil {
-                return ["accept": "Acknowledged", "decline": "Declined", "cancel": "Cancelled"][decision] ?? "Answered"
+            if request.kind == "elicitation" {
+                let accepted = request.detail["url"]?.stringValue != nil ? "Acknowledged" : "Submitted"
+                return ["accept": accepted, "decline": "Declined", "cancel": "Cancelled"][decision] ?? "Answered"
             }
             return ["accept": "Allowed", "accept_session": "Allowed for this session", "decline": "Denied",
                     "cancel": "Denied and stopped"][decision] ?? "Answered"
@@ -804,16 +816,43 @@ struct RequestCard: View {
     let pinned: Bool
     var pendingCount = 1
     var preview = false
-    @State private var picked: [String: [String]] = [:]
-    @State private var typed: [String: String] = [:]
-    @State private var tab = 0
-    @State private var chatting = false
-    @State private var chat = ""
+    @State private var browsing: BrowsedLink?
+    @State private var copied = false
+    @State private var showsChanges = false
+    @State private var showsSchema = false
     @FocusState private var chatFocused: Bool
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
+    private static let known: Set<String> = ["command", "file_change", "tool", "question", "elicitation", "plan"]
+
     private var resolved: Bool { request.status != "pending" }
+
+    private var link: String? { request.kind == "elicitation" ? request.detail["url"]?.stringValue : nil }
+
+    private var webLink: URL? {
+        guard let link, let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.host() != nil else { return nil }
+        return url
+    }
+
+    private var isForm: Bool { request.kind == "elicitation" && link == nil && !request.questions.isEmpty }
+
+    private var unmappedForm: Bool { request.kind == "elicitation" && link == nil && request.questions.isEmpty }
+
+    private var showsTool: Bool { request.kind == "tool" || request.kind == "elicitation" || !Self.known.contains(request.kind.rawValue) }
+
+    private var opened: Bool { model.openedLinks.contains(request.id) }
+
+    private var draft: RequestDraft {
+        resolved ? RequestDraft(resolution: request) : model.requestDrafts[request.id] ?? RequestDraft(defaults: request)
+    }
+
+    private func edit(_ change: (inout RequestDraft) -> Void) {
+        var d = model.requestDrafts[request.id] ?? RequestDraft(defaults: request)
+        change(&d)
+        model.requestDrafts[request.id] = d
+    }
 
     /// Declining with a note reaches the agent as the user's words; only offered where the harness lists decline.
     private var canChat: Bool {
@@ -838,10 +877,10 @@ struct RequestCard: View {
                 CodeBlock(text: command).padding(.top, 12)
             }
             if case .array(let paths)? = request.detail["paths"] {
-                Text(paths.compactMap(\.stringValue).joined(separator: "\n")).opFont(.mono).foregroundStyle(c.foreground)
-                    .padding(.top, 12)
+                pathRows(paths.compactMap(\.stringValue)).padding(.top, 12)
+                if !siblingChanges.isEmpty { changesDisclosure.padding(.top, 8) }
             }
-            if let message = request.detail["message"]?.stringValue {
+            if let message = request.detail["message"]?.stringValue, !message.isEmpty {
                 Text(message).opFont(.footnote).foregroundStyle(c.foreground).padding(.top, 8)
             }
             if request.kind == "plan", let plan = request.detail["plan"]?.stringValue {
@@ -852,25 +891,21 @@ struct RequestCard: View {
                     .opBorder(c.border, radius: OPRadius.sm)
                     .padding(.top, 12)
             }
-            if request.kind == "elicitation", let link = request.detail["url"]?.stringValue, let url = URL(string: link) {
-                Link(destination: url) {
-                    HStack(spacing: 6) {
-                        Text(link).opFont(.mono).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
-                        OPIcon.symbol("arrow.up.right.square").view(size: 14)
-                    }
-                    .foregroundStyle(c.accent)
-                }
-                .padding(.top, 12)
+            if let link { destination(link, sent: sent).padding(.top, 8) }
+            if showsTool, let tool = request.detail["tool"]?.stringValue, !tool.isEmpty {
+                Text(verbatim: Self.toolName(tool)).opFont(.mono).foregroundStyle(c.mutedForeground)
+                    .padding(.top, 8)
+                    .accessibilityValue(tool)
             }
-            if request.kind == "tool", let input = request.detail["input"], request.detail["command"] == nil {
-                JSONOrText(value: input).padding(.top, 12)
+            if showsTool, let input = request.detail["input"], request.detail["command"] == nil, input.hasContent {
+                JSONOrText(value: input).padding(.top, 8)
             }
+            if unmappedForm { unmapped.padding(.top, 8) }
             if wizard {
                 wizardTabs.padding(.top, 12)
-                if tab < request.questions.count {
-                    questionBlock(request.questions[tab], sent: sent).padding(.top, 12)
-                        .id(request.questions[tab].id)
+                if draft.tab < request.questions.count {
+                    questionBlock(request.questions[draft.tab], sent: sent).padding(.top, 12)
+                        .id(request.questions[draft.tab].id)
                 } else {
                     review.padding(.top, 12)
                 }
@@ -893,33 +928,153 @@ struct RequestCard: View {
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
         .accessibilityElement(children: .contain)
-        .onAppear { if resolved, picked.isEmpty, typed.isEmpty { fillFromResolution() } }
+        .sheet(item: $browsing) { link in
+            RequestSafariView(url: link.url).ignoresSafeArea()
+        }
     }
 
-    private var wizard: Bool { request.questions.count >= 2 && !resolved }
+    static func toolName(_ name: String) -> String {
+        let parts = name.components(separatedBy: "__")
+        guard parts.count >= 3, parts[0] == "mcp" else { return name }
+        return "\(parts[1]) · \(parts.dropFirst(2).joined(separator: "__"))"
+    }
+
+    private func pathRows(_ paths: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(paths.enumerated()), id: \.offset) { _, path in
+                Text(verbatim: path).opFont(.mono).foregroundStyle(c.codeForeground)
+                    .lineLimit(1).truncationMode(.head)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                    .contentShape(RoundedRectangle(cornerRadius: OPRadius.sm))
+                    .contextMenu { Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = path } }
+                    .accessibilityLabel(path)
+            }
+        }
+    }
+
+    private var siblingChanges: [FileChangeStep.Change] {
+        guard request.kind == "file_change" else { return [] }
+        let items = model.view.state.items
+        let end = items.firstIndex { $0.id == request.itemId } ?? items.endIndex
+        guard let sibling = items[..<end].last(where: {
+            $0.type == "file_change" && $0.turnId == request.turnId && ["running", "waiting"].contains($0.status.rawValue)
+        }) else { return [] }
+        return FileChangeStep(sibling.body).changes.filter { !$0.diff.isEmpty }
+    }
+
+    private var changesDisclosure: some View {
+        let changes = siblingChanges
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { showsChanges.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    OPIcon.chevronRight.view(size: 12).rotationEffect(.degrees(showsChanges ? 90 : 0))
+                    Text("Show changes").opFont(.footnote)
+                }
+                .foregroundStyle(c.mutedForeground)
+                .contentShape(Rectangle().inset(by: -8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsChanges ? "expanded" : "collapsed")
+            if showsChanges {
+                ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
+                    if changes.count > 1 {
+                        Text(verbatim: change.path).opFont(.monoSmall).foregroundStyle(c.mutedForeground)
+                            .lineLimit(1).truncationMode(.head)
+                    }
+                    StepDiff(text: change.diff.hasSuffix("\n") ? String(change.diff.dropLast()) : change.diff)
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func destination(_ link: String, sent: Bool) -> some View {
+        HStack(spacing: 0) {
+            Text(verbatim: link).opFont(.mono).foregroundStyle(c.foreground)
+                .lineLimit(1).truncationMode(.middle)
+                .padding(.leading, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Destination, \(webLink?.host() ?? link)")
+                .accessibilityValue(link)
+            Button {
+                UIPasteboard.general.string = link
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            } label: {
+                (copied ? OPIcon.check : OPIcon.symbol("doc.on.doc")).view(size: 14)
+                    .foregroundStyle(copied ? c.success : c.mutedForeground)
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle().inset(by: -6))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(copied ? "Copied" : "Copy link")
+            if let webLink, canAct, !sent, request.answer == "live" {
+                Button { open(webLink) } label: {
+                    OPIcon.symbol("arrow.up.right.square").view(size: 14).foregroundStyle(c.accent)
+                        .frame(width: 32, height: 36)
+                        .contentShape(Rectangle().inset(by: -6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open")
+            }
+        }
+        .frame(minHeight: 36)
+        .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+        .opBorder(c.border, radius: OPRadius.sm)
+        .contextMenu {
+            Button("Copy link", systemImage: "doc.on.doc") { UIPasteboard.general.string = link }
+            if let webLink, canAct, !sent {
+                Button("Open in Safari", systemImage: "safari") {
+                    model.markOpened(request.id)
+                    UIApplication.shared.open(webLink)
+                }
+            }
+        }
+    }
+
+    private func open(_ url: URL) {
+        model.markOpened(request.id)
+        browsing = BrowsedLink(url: url)
+    }
+
+    private var unmapped: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("This form can’t be shown here.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            if let schema = request.detail["schema"], schema.hasContent {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { showsSchema.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        OPIcon.chevronRight.view(size: 12).rotationEffect(.degrees(showsSchema ? 90 : 0))
+                        Text("Details").opFont(.footnote)
+                    }
+                    .foregroundStyle(c.mutedForeground)
+                    .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsSchema ? "expanded" : "collapsed")
+                if showsSchema { JSONOrText(value: schema).transition(.opacity) }
+            }
+        }
+    }
+
+    private var wizard: Bool { request.kind == "question" && request.questions.count >= 2 && !resolved }
 
     private var hints: Bool { pinned && HardwareKeyboard.shared.connected }
 
     private func key(for option: SessionRequestOption) -> Character? {
-        guard pinned, request.kind != "question" else { return nil }
-        if option.decision == "accept" {
-            return request.kind == "elicitation" && request.detail["url"]?.stringValue != nil ? nil : "y"
-        }
+        guard pinned, request.kind != "question", !isForm else { return nil }
+        if option.decision == "accept" { return link != nil ? nil : "y" }
         let refusal = request.options.contains { $0.decision == "decline" } ? "decline" : "cancel"
         return option.decision == refusal ? "n" : nil
     }
 
     private var canAct: Bool { model.canSteer || preview }
-
-    /// A resolved card shows what was chosen: labels become picks, anything else the typed answer.
-    private func fillFromResolution() {
-        for q in request.questions {
-            let values = request.resolution?.answers?[q.id] ?? []
-            let labels = Set(q.options.map(\.label))
-            picked[q.id] = values.filter { labels.contains($0) }
-            typed[q.id] = values.filter { !labels.contains($0) }.joined(separator: ", ")
-        }
-    }
 
     private func answer(_ decision: String, _ answers: [String: [String]]?) {
         guard !preview else { return }
@@ -927,9 +1082,11 @@ struct RequestCard: View {
     }
 
     @ViewBuilder private func chatAbout(sent: Bool) -> some View {
-        if chatting {
+        let chat = draft.chat
+        if draft.chatting {
             HStack(spacing: 6) {
-                TextField("", text: $chat, prompt: Text("Chat about this").foregroundStyle(c.faintForeground), axis: .vertical)
+                TextField("", text: Binding(get: { draft.chat }, set: { text in edit { $0.chat = text } }),
+                          prompt: Text("Chat about this").foregroundStyle(c.faintForeground), axis: .vertical)
                     .lineLimit(1...4)
                     .opField()
                     .focused($chatFocused)
@@ -952,7 +1109,7 @@ struct RequestCard: View {
             }
         } else {
             Button {
-                chatting = true
+                edit { $0.chatting = true }
                 chatFocused = true
             } label: {
                 Text("Chat about this").opFont(.footnote).foregroundStyle(c.mutedForeground)
@@ -964,14 +1121,16 @@ struct RequestCard: View {
     }
 
     private func sendChat() {
-        let text = chat.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draft.chat.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !preview else { return }
         Task { await model.answer(request, decision: "decline", feedback: text) }
     }
 
-    private func next() {
-        withAnimation(.easeInOut(duration: 0.15)) { tab = min(tab + 1, request.questions.count) }
+    private func go(to tab: Int) {
+        withAnimation(.easeInOut(duration: 0.15)) { edit { $0.tab = tab } }
     }
+
+    private func next() { go(to: min(draft.tab + 1, request.questions.count)) }
 
     /// One tab per question, named by its header or Q1, Q2…, then Submit; a tick marks an answered one.
     private var wizardTabs: some View {
@@ -986,17 +1145,15 @@ struct RequestCard: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .onChange(of: tab) { _, t in withAnimation { proxy.scrollTo(t, anchor: .center) } }
+            .onChange(of: draft.tab) { _, t in withAnimation { proxy.scrollTo(t, anchor: .center) } }
         }
         .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
         .padding(.horizontal, -4)
     }
 
     private func tabButton(_ title: String, index: Int, answered: Bool) -> some View {
-        let selected = tab == index
-        return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { tab = index }
-        } label: {
+        let selected = draft.tab == index
+        return Button { go(to: index) } label: {
             HStack(spacing: 4) {
                 if answered { OPIcon.check.view(size: 12).foregroundStyle(c.success).accessibilityLabel("Answered") }
                 Text(title).opFont(.footnoteStrong).lineLimit(1)
@@ -1016,9 +1173,7 @@ struct RequestCard: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(request.questions.enumerated()), id: \.element.id) { index, q in
                 let value = answers[q.id] ?? []
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { tab = index }
-                } label: {
+                Button { go(to: index) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(q.text).opFont(.footnote).foregroundStyle(c.mutedForeground)
                         if value.isEmpty {
@@ -1039,11 +1194,32 @@ struct RequestCard: View {
         }
     }
 
-    private var answers: [String: [String]] {
-        Dictionary(uniqueKeysWithValues: request.questions.map {
-            ($0.id, QuestionAnswer.values($0, picked: picked[$0.id] ?? [], typed: typed[$0.id] ?? ""))
-        })
+    private var answers: [String: [String]] { answers(draft) }
+
+    private func answers(_ d: RequestDraft) -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        for q in request.questions {
+            if isForm {
+                if let value = FormAnswer.value(q, picked: d.picked[q.id] ?? [], typed: d.typed[q.id] ?? "",
+                                                touched: d.touched.contains(q.id)) { out[q.id] = value }
+            } else {
+                out[q.id] = QuestionAnswer.values(q, picked: d.picked[q.id] ?? [], typed: d.typed[q.id] ?? "")
+            }
+        }
+        return out
     }
+
+    private var complete: Bool {
+        if isForm {
+            let a = answers
+            return request.questions.allSatisfy { q in
+                (q.optional == true || a[q.id] != nil) && FormAnswer.misfit(q, typed: draft.typed[q.id] ?? "") == nil
+            }
+        }
+        return request.questions.isEmpty || QuestionAnswer.complete(request.questions, answers)
+    }
+
+    private var canAccept: Bool { complete && (link == nil || (webLink != nil && opened)) }
 
     @ViewBuilder private func buttons(sent: Bool) -> some View {
         if resolved {
@@ -1057,8 +1233,16 @@ struct RequestCard: View {
                     Text(by == "host" ? "by the machine" : "by the agent").opFont(.footnote).foregroundStyle(c.faintForeground)
                 }
                 Spacer(minLength: 0)
+                if let webLink, request.resolution?.decision == "accept" {
+                    Button { browsing = BrowsedLink(url: webLink) } label: {
+                        OPIcon.symbol("arrow.up.right.square").view(size: 14).foregroundStyle(c.mutedForeground)
+                            .contentShape(Rectangle().inset(by: -10))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Reopen link")
+                }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
         } else if request.answer == "message" {
             Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else if request.answer == "none" {
@@ -1085,6 +1269,7 @@ struct RequestCard: View {
 
     /// On a question tab that needs one, Next sits in the button row beside Skip.
     @ViewBuilder private func nextButton(stacked: Bool) -> some View {
+        let tab = draft.tab
         if wizard, tab < request.questions.count, request.questions[tab].multi || request.questions[tab].freeText {
             let q = request.questions[tab]
             Button { next() } label: {
@@ -1096,19 +1281,19 @@ struct RequestCard: View {
     }
 
     @ViewBuilder private func optionButtons(sent: Bool, stacked: Bool) -> some View {
-        ForEach(request.options.reversed().filter { !wizard || $0.decision != "accept" || tab == request.questions.count },
+        let onReview = draft.tab == request.questions.count
+        ForEach(request.options.reversed().filter { !wizard || $0.decision != "accept" || onReview },
                 id: \.decision) { option in
             let isAccept = option.decision == "accept"
-            let blocked = isAccept && !request.questions.isEmpty && !QuestionAnswer.complete(request.questions, answers)
             let shortcut = key(for: option)
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                answer(option.decision, isAccept ? answers : nil)
+                answer(option.decision, isAccept && !request.questions.isEmpty ? answers : nil)
             } label: {
                 HStack(spacing: 8) {
                     Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop"
-                         : request.kind == "elicitation" && isAccept && request.detail["url"]?.stringValue != nil ? "Done"
-                         : wizard && isAccept ? "Submit" : option.label)
+                         : link != nil && isAccept ? "Done"
+                         : (wizard || isForm) && isAccept ? "Submit" : option.label)
                         .lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
                     if hints, let shortcut { KeyHint(key: String(shortcut).uppercased()) }
                 }
@@ -1116,42 +1301,57 @@ struct RequestCard: View {
             }
             .opStyle(isAccept || option.decision == "accept_session" ? .accentOutline
                      : option.decision == "cancel" ? .dangerOutline : .outline, size: .small)
-            .disabled(sent || !canAct || blocked)
+            .disabled(sent || !canAct || (isAccept && !canAccept))
             .accessibilityHint(option.warning ?? "")
             .keyboardShortcut(shortcut.map { KeyboardShortcut(KeyEquivalent($0), modifiers: []) })
         }
     }
 
+    private func choose(_ q: SessionQuestion, _ label: String) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        let had = draft.picked[q.id] ?? []
+        if q.multi {
+            edit {
+                $0.touched.insert(q.id)
+                $0.picked[q.id, default: []].toggle(label)
+            }
+            return
+        }
+        edit {
+            $0.touched.insert(q.id)
+            $0.picked[q.id] = isForm && had.contains(label) ? [] : [label]
+            $0.typed[q.id] = ""
+        }
+        if isForm { return }
+        if request.questions.count == 1 {
+            answer("accept", answers)
+        } else {
+            next()
+        }
+    }
+
     @ViewBuilder private func questionBlock(_ q: SessionQuestion, sent: Bool) -> some View {
+        let d = draft
         VStack(alignment: .leading, spacing: 8) {
             if let header = q.header, !header.isEmpty, !wizard {
                 Text(header).opFont(.caption2).fontWeight(.semibold).foregroundStyle(c.mutedForeground)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             }
-            Text(q.text).opFont(.footnoteMedium).foregroundStyle(c.foreground)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(q.text).opFont(.footnoteMedium).foregroundStyle(c.foreground)
+                    .fixedSize(horizontal: false, vertical: true)
+                if isForm, q.optional == true {
+                    Text("optional").opFont(.caption).foregroundStyle(c.faintForeground)
+                }
+            }
             if q.multi { Text("Choose any that apply.").opFont(.footnote).foregroundStyle(c.mutedForeground) }
             VStack(spacing: 6) {
-                let numbered = pinned && !q.multi && (wizard || request.questions.count == 1)
+                let numbered = pinned && !q.multi && !isForm && (wizard || request.questions.count == 1)
                 ForEach(Array(q.options.enumerated()), id: \.element.label) { index, option in
-                    let on = (picked[q.id] ?? []).contains(option.label)
+                    let on = (d.picked[q.id] ?? []).contains(option.label)
                     let digit: Character? = numbered && index < 9 ? Character(String(index + 1)) : nil
-                    Button {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        if q.multi {
-                            picked[q.id, default: []].toggle(option.label)
-                        } else {
-                            picked[q.id] = [option.label]
-                            typed[q.id] = ""
-                            // A lone single-select answers on tap, as the web does: the fastest path on a phone.
-                            if request.questions.count == 1 {
-                                answer("accept", answers)
-                            } else {
-                                next()
-                            }
-                        }
-                    } label: {
+                    Button { choose(q, option.label) } label: {
                         HStack(alignment: .top, spacing: 10) {
                             Group {
                                 if q.multi { RoundedRectangle(cornerRadius: 4).fill(on ? c.accent : .clear) } else { Circle().fill(on ? c.accent : .clear) }
@@ -1179,21 +1379,85 @@ struct RequestCard: View {
                 }
             }
             if q.freeText {
-                TextField("", text: Binding(get: { typed[q.id] ?? "" }, set: { text in
-                    typed[q.id] = text
-                    if !q.multi, !text.trimmingCharacters(in: .whitespaces).isEmpty { picked[q.id] = [] }
-                }), prompt: Text(q.options.isEmpty ? "Type an answer" : "Other: type your own answer").foregroundStyle(c.faintForeground))
+                TextField("", text: Binding(get: { draft.typed[q.id] ?? "" }, set: { text in
+                    edit {
+                        $0.touched.insert(q.id)
+                        $0.typed[q.id] = text
+                        if !q.multi, !text.trimmingCharacters(in: .whitespaces).isEmpty { $0.picked[q.id] = [] }
+                    }
+                }), prompt: Text(placeholder(q)).foregroundStyle(c.faintForeground))
                 .opField()
-                .submitLabel(request.questions.count == 1 ? .send : .next)
+                .keyboardType(q.input == nil ? .default : .numbersAndPunctuation)
+                .submitLabel(request.questions.count == 1 || isForm ? .send : .next)
                 .onSubmit {
-                    guard !(answers[q.id] ?? []).isEmpty else { return }
-                    if wizard { next() } else {
-                        answer("accept", answers)
+                    if isForm {
+                        if canAccept { answer("accept", answers) }
+                    } else if !(answers[q.id] ?? []).isEmpty {
+                        if wizard { next() } else { answer("accept", answers) }
                     }
                 }
-                .accessibilityLabel("Your own answer: \(q.text)")
+                .accessibilityLabel(isForm ? q.text : "Your own answer: \(q.text)")
                 .disabled(sent || !canAct)
+                if isForm, let misfit = FormAnswer.misfit(q, typed: d.typed[q.id] ?? "") {
+                    Text(misfit).opFont(.footnote).foregroundStyle(c.danger)
+                }
             }
+        }
+    }
+
+    private func placeholder(_ q: SessionQuestion) -> String {
+        if !q.options.isEmpty { return "Other: type your own answer" }
+        return q.input == nil ? "Type an answer" : "Type a number"
+    }
+}
+
+enum FormAnswer {
+    static func value(_ q: SessionQuestion, picked: [String], typed: String, touched: Bool) -> [String]? {
+        let set = touched || q.default != nil
+        if !q.freeText {
+            return !picked.isEmpty || (q.multi && (set || q.optional != true)) ? picked : nil
+        }
+        if q.input != nil {
+            let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : [text]
+        }
+        return !typed.isEmpty || set ? [typed] : nil
+    }
+
+    static func misfit(_ q: SessionQuestion, typed: String) -> String? {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let input = q.input, !text.isEmpty else { return nil }
+        switch input {
+        case .integer:
+            return text.wholeMatch(of: /[+-]?\d+/) != nil && Int64(text.hasPrefix("+") ? String(text.dropFirst()) : text) != nil
+                ? nil : "Enter a whole number."
+        default:
+            return text.wholeMatch(of: /[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/) != nil && Double(text)?.isFinite == true
+                ? nil : "Enter a number."
+        }
+    }
+}
+
+private struct BrowsedLink: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+private struct RequestSafariView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+extension JSONValue {
+    var hasContent: Bool {
+        switch self {
+        case .object(let o): !o.isEmpty
+        case .array(let a): !a.isEmpty
+        case .null: false
+        default: true
         }
     }
 }
@@ -1320,14 +1584,9 @@ struct Favicon: View {
 struct MessageMeta: View {
     let item: SessionItem
     let model: SessionScreenModel
-    let fork: Bool
-    var preview = false
+    var onFork: (() -> Void)?
     @State private var copied = false
-    @State private var naming = false
-    @State private var name = ""
-    @State private var forking = false
     @Environment(\.op) private var c
-    @Environment(AppNavigation.self) private var navigation: AppNavigation?
 
     private var time: Date? { Timestamp.parse(item.type == "assistant_message" ? (item.endedAt ?? item.startedAt) : item.startedAt) }
 
@@ -1346,18 +1605,9 @@ struct MessageMeta: View {
                 copied = true
                 Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
             }
-            if fork && (model.canSteer || preview) {
-                glyph(.symbol("arrow.triangle.branch"), tint: c.faintForeground, label: "Fork from here") {
-                    name = ForkPoints.name(for: model.session?.displayTitle ?? "Session")
-                    naming = true
-                }
+            if let onFork {
+                glyph(.symbol("arrow.triangle.branch"), tint: c.faintForeground, label: "Fork from here", action: onFork)
             }
-        }
-        .alert("Fork session", isPresented: $naming) {
-            TextField("Session name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Fork") { if !preview { Task { await startFork() } } }
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || forking)
         }
     }
 
@@ -1370,13 +1620,94 @@ struct MessageMeta: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
+}
 
-    private func startFork() async {
+struct ForkSheet: View {
+    let item: SessionItem
+    let model: SessionScreenModel
+    var preview = false
+    @State private var name: String
+    @State private var selection: TextSelection?
+    @State private var forking = false
+    @State private var failure: String?
+    @State private var height: CGFloat = 140
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.op) private var c
+    @Environment(AppNavigation.self) private var navigation: AppNavigation?
+
+    init(item: SessionItem, model: SessionScreenModel, preview: Bool = false) {
+        self.item = item
+        self.model = model
+        self.preview = preview
+        _name = State(initialValue: ForkPoints.name(for: model.session?.displayTitle ?? "Session"))
+    }
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Fork session").opFont(.bodyStrong).foregroundStyle(c.foreground).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                OPCloseButton().disabled(forking)
+            }
+            HStack(spacing: 8) {
+                TextField("Session name", text: $name, selection: $selection,
+                          prompt: Text("Session name").foregroundStyle(c.faintForeground))
+                    .opField()
+                    .focused($focused)
+                    .submitLabel(.go)
+                    .onSubmit(submit)
+                    .disabled(forking)
+                Button(action: submit) {
+                    ZStack {
+                        Text("Fork").opacity(forking ? 0 : 1)
+                        if forking { ProgressView().controlSize(.small) }
+                    }
+                }
+                .opStyle(.accentOutline)
+                .disabled(trimmed.isEmpty || forking)
+                .keyboardShortcut(.defaultAction)
+            }
+            if let failure {
+                Text(failure).opFont(.footnote).foregroundStyle(c.danger).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .presentationDetents([.height(height)])
+        .interactiveDismissDisabled(forking)
+        .onAppear {
+            focused = true
+            selection = TextSelection(range: name.startIndex..<name.endIndex)
+        }
+    }
+
+    private func submit() {
+        let title = trimmed
+        guard !title.isEmpty, !forking else { return }
         forking = true
-        defer { forking = false }
-        let id = "ses_" + UUID().uuidString.lowercased()
-        if await model.fork(newSessionId: id, fromItemId: item.id, title: name.trimmingCharacters(in: .whitespaces)) {
-            navigation?.open(hostId: model.hostId, session: id, agent: false)
+        failure = nil
+        Task {
+            let id = "ses_" + UUID().uuidString.lowercased()
+            let refusal: String?
+            if preview {
+                try? await Task.sleep(for: .seconds(1.2))
+                refusal = "The machine is not reachable right now."
+            } else {
+                refusal = await model.fork(newSessionId: id, fromItemId: item.id, title: title)
+            }
+            forking = false
+            if let refusal {
+                failure = refusal
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                focused = true
+            } else {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                dismiss()
+                navigation?.open(hostId: model.hostId, session: id, agent: false)
+            }
         }
     }
 }

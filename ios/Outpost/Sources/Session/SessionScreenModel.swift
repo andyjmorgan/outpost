@@ -28,6 +28,10 @@ final class SessionScreenModel {
     /// The account's `followUp`: "queue" waits for the turn to end, anything else steers into it.
     var followUp = "steer"
     var workPhrases = true
+    var quiet = true
+    var requestDrafts: [String: RequestDraft] = [:]
+    private(set) var openedLinks: Set<String> = []
+    private(set) var recentTasks: [EndedTask] = []
     var detailsAsked = false
     private(set) var queuedBusy: Set<String> = []
     private(set) var hostname: String?
@@ -41,6 +45,8 @@ final class SessionScreenModel {
     @ObservationIgnored private var commands: SessionCommands
     /// The last failed send: resending the same content reuses its ids, so the machine does it once.
     @ObservationIgnored private var failedSend: (key: String, commandId: String, messageId: String)?
+    @ObservationIgnored private var lastTasks: [SessionBackgroundTask]?
+    @ObservationIgnored private var pruning: Task<Void, Never>?
 
     struct Attachment: Identifiable {
         let id = UUID()
@@ -118,6 +124,7 @@ final class SessionScreenModel {
     }
 
     func stop() {
+        pruning?.cancel()
         tasks.forEach { $0.cancel() }
         tasks = []
         view.dispose()
@@ -245,15 +252,45 @@ final class SessionScreenModel {
         }
     }
 
-    /// A failure shows as a toast and leaves the dialog's caller where it was.
-    func fork(newSessionId: String, fromItemId: String, title: String) async -> Bool {
+    func markOpened(_ requestId: String) { openedLinks.insert(requestId) }
+
+    func fork(newSessionId: String, fromItemId: String, title: String) async -> String? {
         do {
             _ = try await commands.fork(newSessionId: newSessionId, fromItemId: fromItemId, title: title)
-            return true
+            return nil
         } catch {
-            self.error = Self.describe(error)
-            return false
+            return Self.describe(error)
         }
+    }
+
+    // MARK: Background work
+
+    func noteBackgroundTasks(_ tasks: [SessionBackgroundTask]) {
+        defer { lastTasks = tasks }
+        guard let before = lastTasks else { return }
+        let active = Set(tasks.map(\.id))
+        let gone = before.filter { !active.contains($0.id) }
+        guard !gone.isEmpty || recentTasks.contains(where: { active.contains($0.task.id) }) else { return }
+        recentTasks = gone.map { EndedTask(task: $0, at: .now) } + recentTasks.filter { !active.contains($0.task.id) }
+        prune()
+    }
+
+    private func prune() {
+        pruning?.cancel()
+        guard let oldest = recentTasks.map(\.at).min() else { return }
+        pruning = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, oldest.addingTimeInterval(EndedTask.keptFor).timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            recentTasks.removeAll { $0.at.addingTimeInterval(EndedTask.keptFor) <= .now }
+            prune()
+        }
+    }
+
+    func agentHistory(agentId: String, before: String?) async throws -> ClaudeHistoryResult {
+        guard let native = session?.nativeId else { throw CancellationError() }
+        let conn = try await manager.connect(hostId)
+        return try await conn.call(HostMethods.claudeSessionsAgentHistory,
+                                   ClaudeAgentHistoryParams(agentId: agentId, sessionId: native, limit: 100, before: before))
     }
 
     // MARK: Queued messages
@@ -375,3 +412,36 @@ final class SessionScreenModel {
     }
 }
 
+struct EndedTask: Equatable {
+    static let keptFor: TimeInterval = 60
+    let task: SessionBackgroundTask
+    let at: Date
+}
+
+struct RequestDraft: Equatable {
+    var picked: [String: [String]] = [:]
+    var typed: [String: String] = [:]
+    var touched: Set<String> = []
+    var tab = 0
+    var chatting = false
+    var chat = ""
+
+    init(defaults request: SessionRequest) {
+        for q in request.questions {
+            let labels = Set(q.options.map(\.label))
+            let on = (q.default ?? []).filter { labels.contains($0) }
+            if !on.isEmpty { picked[q.id] = on }
+            if q.freeText, let text = q.default?.first(where: { !labels.contains($0) }) { typed[q.id] = text }
+        }
+    }
+
+    /// A resolved card shows what was chosen: labels become picks, anything else the typed answer.
+    init(resolution request: SessionRequest) {
+        for q in request.questions {
+            let values = request.resolution?.answers?[q.id] ?? []
+            let labels = Set(q.options.map(\.label))
+            picked[q.id] = values.filter { labels.contains($0) }
+            typed[q.id] = values.filter { !labels.contains($0) }.joined(separator: ", ")
+        }
+    }
+}

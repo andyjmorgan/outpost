@@ -11,6 +11,82 @@ extension EnvironmentValues {
     @Entry var openSubagent: SubagentOpener?
 }
 
+struct SessionWork {
+    let items: [SessionItem]
+    let agents: [SessionItem]
+    let linked: [String: SessionBackgroundTask]
+    let tasks: [SessionBackgroundTask]
+    let recent: [EndedTask]
+    let working: Int
+
+    init(items: [SessionItem], background: [SessionBackgroundTask], recent: [EndedTask] = []) {
+        let cards = items.filter { $0.type == "subagent" && $0.parentItemId == nil }
+        let cardIds = Set(cards.map(\.id))
+        let byTask = Dictionary(cards.compactMap { card in card.body["agentId"]?.stringValue.map { ($0, card.id) } },
+                                uniquingKeysWith: { first, _ in first })
+        var linked: [String: SessionBackgroundTask] = [:]
+        var taskOnly: [SessionItem] = []
+        var tasks: [SessionBackgroundTask] = []
+        for task in background {
+            guard task.kind == "subagent" else { tasks.append(task); continue }
+            if let id = task.itemId.flatMap({ cardIds.contains($0) ? $0 : nil }) ?? byTask[task.id] {
+                linked[id] = task
+            } else {
+                let card = Self.card(task)
+                linked[card.id] = task
+                taskOnly.append(card)
+            }
+        }
+        self.items = items
+        agents = cards + taskOnly
+        self.linked = linked
+        self.tasks = tasks
+        self.recent = recent
+        working = cards.filter {
+            linked[$0.id] != nil || ($0.status == "running" && $0.body["activity"]?.stringValue != "idle") || $0.status == "waiting"
+        }.count + taskOnly.count
+    }
+
+    var recentAgents: [EndedTask] {
+        recent.filter { ended in
+            ended.task.kind == "subagent"
+                && !agents.contains { $0.id == ended.task.itemId || $0.body["agentId"]?.stringValue == ended.task.id }
+        }
+    }
+
+    var recentTasks: [EndedTask] { recent.filter { $0.task.kind != "subagent" } }
+
+    var totalAgents: Int { agents.count + recentAgents.count }
+
+    var isEmpty: Bool { totalAgents == 0 && tasks.isEmpty && recent.isEmpty }
+
+    func task(for agent: SessionItem) -> SessionBackgroundTask? { linked[agent.id] }
+
+    func agent(_ id: String) -> SessionItem? {
+        agents.first { $0.id == id } ?? recentAgents.lazy.map { SessionWork.card($0.task, ended: $0.at) }.first { $0.id == id }
+    }
+
+    func outcome(_ task: SessionBackgroundTask) -> ItemStatus {
+        guard let card = items.first(where: { $0.id == task.itemId }), card.status != "running" else { return .completed }
+        return card.status
+    }
+
+    /// A failure stays on the pill for a few seconds, so it is noticed with the sheet shut.
+    func failure(at now: Date) -> EndedTask? {
+        recent.first { outcome($0.task) == .failed && now.timeIntervalSince($0.at) < 8 }
+    }
+
+    static func card(_ task: SessionBackgroundTask, ended: Date? = nil) -> SessionItem {
+        var body: [String: JSONValue] = ["title": .string(task.title), "agentId": .string(task.id)]
+        if let type = task.agentType { body["agentType"] = .string(type) }
+        if let tools = task.tools { body["toolCount"] = .number(Double(tools)) }
+        if let last = task.lastTool { body["lastTool"] = .string(last) }
+        return SessionItem(id: task.itemId ?? "task:" + task.id, sessionId: "", turnId: "", ordinal: 0, type: "subagent",
+                           status: ended == nil ? .running : .completed, startedAt: task.startedAt ?? "",
+                           endedAt: ended.map { ISO8601DateFormatter().string(from: $0) }, body: .object(body))
+    }
+}
+
 /// One card for a sub-agent, inline in the conversation and in the Sub-agents list; tapping opens its conversation.
 struct SubagentCard: View {
     let item: SessionItem
@@ -61,7 +137,7 @@ struct SubagentCard: View {
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $opened) {
-            NavigationStack { ChildCanvas(item: item, children: children, model: model) }
+            NavigationStack { ChildCanvas(item: item, children: children, task: task, model: model) }
                 .presentationDragIndicator(.visible)
         }
     }
@@ -123,43 +199,84 @@ struct SubagentStatus: View {
 struct ChildCanvas: View {
     let item: SessionItem
     let children: [SessionItem]
+    var task: SessionBackgroundTask?
     let model: SessionScreenModel
     var close: (@MainActor () -> Void)?
     @State private var open: Set<String> = []
+    @State private var history: [ClaudeHistoryMessage] = []
+    @State private var hasOlder = false
+    @State private var loadingOlder = false
+    @State private var historyError: String?
     @Environment(\.op) private var c
 
     private var title: String { item.body["title"]?.stringValue ?? item.body["agentType"]?.stringValue ?? "Sub-agent" }
 
+    private var agentId: String? { task?.id ?? item.body["agentId"]?.stringValue }
+
+    /// Task-only Claude agents have no stream items; their transcript comes from the machine.
+    private var readsTranscript: Bool {
+        model.session?.harness == "claude" && model.session?.nativeId != nil && agentId != nil
+            && item.body["childSessionId"]?.stringValue == nil && !children.contains { $0.type != "request" }
+    }
+
+    private var active: Bool {
+        (item.status == "running" || task != nil) && item.body["activity"]?.stringValue != "idle"
+    }
+
     var body: some View {
-        if let close {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    SubagentStatus(item: item)
-                    Text(title).opFont(.footnoteStrong).foregroundStyle(c.foreground).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let task = model.session?.backgroundTasks.first(where: { $0.itemId == item.id }),
-                       item.status == "running", model.canSteer {
-                        StopSquare(label: "Stop \(title)") { Task { await model.stopTask(task.id) } }
+        Group {
+            if let close {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        SubagentStatus(item: item)
+                        Text(title).opFont(.footnoteStrong).foregroundStyle(c.foreground).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let task = task ?? model.session?.backgroundTasks.first(where: { $0.itemId == item.id }),
+                           active, model.canSteer {
+                            StopSquare(label: "Stop \(title)") { Task { await model.stopTask(task.id) } }
+                        }
+                        OPCloseButton(action: close)
+                            .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
                     }
-                    OPCloseButton(action: close)
-                        .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+                    canvas
                 }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+            } else {
                 canvas
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
             }
-        } else {
-            canvas
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
         }
+        .task(id: [readsTranscript, active]) { await follow() }
+    }
+
+    private var rows: [SessionItem] {
+        guard readsTranscript else { return children }
+        return (AgentTranscript.items(history, sessionId: model.sessionId) + children).enumerated()
+            .sorted { ($0.element.startedAt, $0.offset) < ($1.element.startedAt, $1.offset) }
+            .map(\.element)
     }
 
     private var canvas: some View {
-        let conversation = Conversation(items: children, requests: model.view.state.requests)
+        let rows = rows
+        let prompt = item.body["prompt"]?.stringValue ?? ""
+        let result = item.body["result"]?.stringValue ?? ""
+        let showsPrompt = !prompt.isEmpty && !rows.contains { $0.type == "user_message" && $0.text("text") == prompt }
+        let showsResult = !result.isEmpty && !rows.contains { $0.type == "assistant_message" && $0.text("text") == result }
+        let conversation = Conversation(items: rows, requests: model.view.state.requests)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let prompt = item.body["prompt"]?.stringValue, !prompt.isEmpty {
+                if readsTranscript && hasOlder {
+                    Button(loadingOlder ? "Loading…" : "Load older") { Task { await older() } }
+                        .opStyle(.ghost, size: .small)
+                        .frame(maxWidth: .infinity)
+                        .disabled(loadingOlder)
+                }
+                if let historyError {
+                    Text(historyError).opFont(.footnote).foregroundStyle(c.warning)
+                }
+                if showsPrompt {
                     Text(prompt).opFont(.prose).foregroundStyle(c.foreground)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
@@ -168,15 +285,30 @@ struct ChildCanvas: View {
                 ForEach(conversation.blocks) { block in
                     switch block {
                     case .item(let child): CanvasItemView(item: child, model: model, open: $open)
-                    case .work(let items): RunLine(items: items, working: false, model: model, open: $open)
+                    case .work(let items):
+                        if model.quiet {
+                            RunLine(items: items, working: false, model: model, open: $open)
+                        } else {
+                            VStack(alignment: .leading, spacing: 1) {
+                                ForEach(items, id: \.id) { CanvasItemView(item: $0, model: model, open: $open) }
+                            }
+                            .padding(.leading, 12)
+                            .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
+                            .padding(.leading, 5)
+                        }
                     }
                 }
-                if let result = item.body["result"]?.stringValue, !result.isEmpty {
+                if showsResult {
                     MarkdownView(text: result)
+                }
+                if rows.isEmpty && !showsPrompt && !showsResult {
+                    Text("Nothing here yet.").opFont(.footnote).foregroundStyle(c.faintForeground)
+                        .frame(maxWidth: .infinity).padding(.vertical, OPSpace.block)
                 }
             }
             .padding(16)
         }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .background(c.background)
         .safeAreaInset(edge: .bottom) {
             Text("Messaging a sub-agent directly isn't available on this machine yet.")
@@ -186,60 +318,122 @@ struct ChildCanvas: View {
                 .background(c.background)
         }
     }
+
+    private func follow() async {
+        guard readsTranscript, let agentId else { return }
+        while !Task.isCancelled {
+            do {
+                let page = try await model.agentHistory(agentId: agentId, before: nil)
+                (history, hasOlder) = AgentTranscript.merge(history, hasOlder: hasOlder, page: page)
+                historyError = nil
+            } catch is CancellationError {
+                return
+            } catch {
+                historyError = SessionScreenModel.describe(error)
+            }
+            guard active, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+        }
+    }
+
+    private func older() async {
+        guard let agentId, let first = history.first?.uuid, !loadingOlder else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            let page = try await model.agentHistory(agentId: agentId, before: first)
+            (history, hasOlder) = AgentTranscript.merge(history, hasOlder: hasOlder, page: page)
+            historyError = nil
+        } catch {
+            historyError = SessionScreenModel.describe(error)
+        }
+    }
 }
 
 /// Floats at the bottom of the conversation: how many sub-agents are working, and the background tasks.
 struct AgentsPill: View {
-    let subagents: [SessionItem]
-    let tasks: [SessionBackgroundTask]
-    let action: () -> Void
+    let work: SessionWork
+    let action: (Int) -> Void
     @Environment(\.op) private var c
 
     var body: some View {
-        let working = subagents.filter { $0.status == "running" || $0.status == "waiting" }.count
-        Button(action: action) {
-            HStack(spacing: 0) {
-                if !subagents.isEmpty {
+        if work.recent.isEmpty {
+            pill(now: .now)
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in pill(now: context.date) }
+        }
+    }
+
+    private func pill(now: Date) -> some View {
+        let total = work.totalAgents
+        let tasks = work.tasks
+        let failure = work.failure(at: now)
+        let showsTasks = failure != nil || !tasks.isEmpty || (total == 0 && !work.recentTasks.isEmpty)
+        return HStack(spacing: 0) {
+            if total > 0 {
+                half(0) {
                     HStack(spacing: 6) {
-                        OPIcon.users.view(size: 14).foregroundStyle(working > 0 ? c.accent : c.mutedForeground)
-                        Text("\(working > 0 ? working : subagents.count)").opFont(.monoSmall).monospacedDigit()
+                        OPIcon.users.view(size: 14).foregroundStyle(work.working > 0 ? c.accent : c.mutedForeground)
+                        Text("\(work.working > 0 ? work.working : total)").opFont(.monoSmall).monospacedDigit()
                     }
-                    .padding(.horizontal, 10)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(working) of \(subagents.count) sub-agents working")
                 }
-                if !subagents.isEmpty && !tasks.isEmpty { Rectangle().fill(c.border).frame(width: 1, height: 16) }
-                if !tasks.isEmpty {
+                .accessibilityLabel("\(work.working) of \(total) sub-agents working")
+            }
+            if total > 0 && showsTasks { Rectangle().fill(c.border).frame(width: 1, height: 16) }
+            if let failure {
+                let agent = failure.task.kind == "subagent"
+                let name = failure.task.title.isEmpty ? (agent ? "Sub-agent" : "Background task") : failure.task.title
+                half(agent ? 0 : 1) {
+                    HStack(spacing: 6) {
+                        (agent ? OPIcon.users : OPIcon.squareTerminal).view(size: 14)
+                        Text(agent ? name : Self.shortName(name)).lineLimit(1)
+                        OPIcon.circleAlert.view(size: 12)
+                    }
+                    .foregroundStyle(c.danger)
+                    .frame(maxWidth: 200)
+                }
+                .accessibilityLabel("\(name) failed")
+            } else if tasks.count == 1 {
+                half(1) {
                     HStack(spacing: 6) {
                         OPIcon.squareTerminal.view(size: 14).foregroundStyle(c.info)
-                        if tasks.count == 1 {
-                            Text(Self.shortName(tasks[0].title)).lineLimit(1)
-                            if let start = tasks[0].startedAt.flatMap(Timestamp.parse) {
-                                TimelineView(.periodic(from: .now, by: 1)) { context in
-                                    Text(RunSummary.clock(context.date.timeIntervalSince(start) * 1000))
-                                        .opFont(.monoSmall).monospacedDigit().foregroundStyle(c.foreground)
-                                }
+                        Text(Self.shortName(tasks[0].title)).lineLimit(1)
+                        if let start = tasks[0].startedAt.flatMap(Timestamp.parse) {
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                Text(RunSummary.clock(context.date.timeIntervalSince(start) * 1000))
+                                    .opFont(.monoSmall).monospacedDigit().foregroundStyle(c.foreground)
                             }
-                        } else {
-                            Text("\(tasks.count)").opFont(.monoSmall).monospacedDigit()
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(tasks.count) background \(tasks.count == 1 ? "task" : "tasks") running")
+                    .frame(maxWidth: 200)
                 }
+                .accessibilityLabel("1 background task running")
+            } else if showsTasks {
+                half(1) {
+                    HStack(spacing: 6) {
+                        OPIcon.squareTerminal.view(size: 14).foregroundStyle(tasks.isEmpty ? c.mutedForeground : c.info)
+                        Text("\(tasks.count)").opFont(.monoSmall).monospacedDigit()
+                    }
+                }
+                .accessibilityLabel("\(tasks.count) background \(tasks.count == 1 ? "task" : "tasks") running")
             }
-            .opFont(.caption)
-            .fontWeight(.medium)
-            .foregroundStyle(c.mutedForeground)
-            .frame(height: 28)
-            .fixedSize()
-            .background(c.card, in: Capsule())
-            .overlay(Capsule().stroke(c.border, lineWidth: 1))
-            .opShadow(.lg)
-            .contentShape(Capsule())
+        }
+        .opFont(.caption)
+        .fontWeight(.medium)
+        .foregroundStyle(c.mutedForeground)
+        .frame(height: 28)
+        .fixedSize()
+        .background(c.card, in: Capsule())
+        .overlay(Capsule().stroke(c.border, lineWidth: 1))
+        .opShadow(.lg)
+    }
+
+    private func half(_ tab: Int, @ViewBuilder _ label: () -> some View) -> some View {
+        Button { action(tab) } label: {
+            label().padding(.horizontal, 10).frame(maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
     }
 
     /// The command's first word, or two for npm, go and make ("npm run", "go test").
@@ -253,26 +447,30 @@ struct AgentsPill: View {
 
 /// The pill's sheet: Sub-agents and Background tasks, each with a count.
 struct AgentsSheet: View {
-    let subagents: [SessionItem]
-    let tasks: [SessionBackgroundTask]
+    let work: SessionWork
     let childrenOf: (SessionItem) -> [SessionItem]
     let model: SessionScreenModel
     var preview = false
     var inline = false
-    @State private var tab = 0
+    @State private var tab: Int
     @Environment(\.op) private var c
 
-    private var independent: [SessionBackgroundTask] {
-        let linked = Set(subagents.map(\.id))
-        return tasks.filter { task in task.itemId.map { !linked.contains($0) } ?? true }
+    init(work: SessionWork, childrenOf: @escaping (SessionItem) -> [SessionItem], model: SessionScreenModel,
+         preview: Bool = false, inline: Bool = false, tab: Int = 0) {
+        self.work = work
+        self.childrenOf = childrenOf
+        self.model = model
+        self.preview = preview
+        self.inline = inline
+        _tab = State(initialValue: tab)
     }
 
     var body: some View {
         if inline {
             VStack(spacing: 0) {
                 HStack(spacing: 4) {
-                    strip("Sub-agents", subagents.count, 0)
-                    strip("Background tasks", independent.count, 1)
+                    strip("Sub-agents", work.totalAgents, 0)
+                    strip("Background tasks", work.tasks.count, 1)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
@@ -285,8 +483,8 @@ struct AgentsSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("", selection: $tab) {
-                            Text("Sub-agents \(subagents.count)").tag(0)
-                            Text("Background tasks \(independent.count)").tag(1)
+                            Text("Sub-agents \(work.totalAgents)").tag(0)
+                            Text("Background tasks \(work.tasks.count)").tag(1)
                         }
                         .pickerStyle(.segmented)
                         .padding(.bottom, 8)
@@ -306,16 +504,32 @@ struct AgentsSheet: View {
     private var lists: some View {
         VStack(alignment: .leading, spacing: 8) {
             if tab == 0 {
-                if subagents.isEmpty { empty("No sub-agents in this session.") }
-                ForEach(subagents, id: \.id) { agent in
-                    SubagentCard(item: agent, children: childrenOf(agent),
-                                 task: tasks.first { $0.itemId == agent.id }, model: model, preview: preview)
+                if work.totalAgents == 0 { empty("No sub-agents in this session.") }
+                ForEach(work.agents, id: \.id) { agent in
+                    SubagentCard(item: agent, children: childrenOf(agent), task: work.task(for: agent), model: model, preview: preview)
+                }
+                if !work.recentAgents.isEmpty {
+                    finishedHeader
+                    ForEach(work.recentAgents, id: \.task.id) { ended in
+                        SubagentCard(item: SessionWork.card(ended.task, ended: ended.at), children: [], task: nil,
+                                     model: model, preview: preview)
+                    }
                 }
             } else {
-                if independent.isEmpty { empty("No background tasks running.") }
-                ForEach(independent, id: \.id) { TaskRow(task: $0, model: model, preview: preview) }
+                if work.tasks.isEmpty && work.recentTasks.isEmpty { empty("Nothing is running in the background.") }
+                ForEach(work.tasks, id: \.id) { TaskRow(task: $0, model: model, preview: preview) }
+                if !work.recentTasks.isEmpty {
+                    finishedHeader
+                    ForEach(work.recentTasks, id: \.task.id) { EndedTaskRow(ended: $0, outcome: work.outcome($0.task)) }
+                }
             }
         }
+    }
+
+    private var finishedHeader: some View {
+        Text("Just finished").opFont(.overline).foregroundStyle(c.faintForeground)
+            .padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func strip(_ label: String, _ count: Int, _ value: Int) -> some View {
@@ -338,6 +552,44 @@ struct AgentsSheet: View {
 
     private func empty(_ text: String) -> some View {
         Text(text).opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.vertical, 24).frame(maxWidth: .infinity)
+    }
+}
+
+private struct EndedTaskRow: View {
+    let ended: EndedTask
+    let outcome: ItemStatus
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let failed = outcome == .failed
+        HStack(alignment: .center, spacing: 10) {
+            Group {
+                switch outcome {
+                case .failed: OPIcon.circleAlert.view(size: 14).foregroundStyle(c.danger)
+                case .completed: OPIcon.check.view(size: 14).foregroundStyle(c.mutedForeground)
+                default: OPIcon.symbol("stop.circle").view(size: 14).foregroundStyle(c.mutedForeground)
+                }
+            }
+            .frame(width: 14)
+            .accessibilityLabel(failed ? "Failed" : outcome == .completed ? "Done" : StateWord.word(outcome.rawValue) ?? "Stopped")
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(ended.task.title).opFont(.monoCode).foregroundStyle(c.foreground).lineLimit(1)
+                    Spacer(minLength: 0)
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(RunSummary.clock(context.date.timeIntervalSince(ended.at) * 1000) + " ago")
+                            .opFont(.monoSmall).monospacedDigit().foregroundStyle(c.faintForeground)
+                    }
+                }
+                if let output = ended.task.output?.split(separator: "\n").last, !output.isEmpty {
+                    Text(String(output)).opFont(.monoSmall).foregroundStyle(failed ? c.danger : c.faintForeground).lineLimit(1)
+                }
+            }
+        }
+        .padding(10)
+        .opBorder(c.border, radius: OPRadius.md)
+        .opacity(0.8)
+        .accessibilityElement(children: .combine)
     }
 }
 

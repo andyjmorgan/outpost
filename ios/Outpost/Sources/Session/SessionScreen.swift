@@ -106,11 +106,14 @@ private struct SessionContent: View {
         .accessibilityLabel("Session menu")
     }
     @State private var showsAgents = false
+    @State private var agentsTab = 0
 
-    /// Background commands of their own; an agent's task belongs on its card.
-    private func independentTasks(_ subagents: [SessionItem]) -> [SessionBackgroundTask] {
-        let linked = Set(subagents.map(\.id))
-        return (model.session?.backgroundTasks ?? []).filter { task in task.itemId.map { !linked.contains($0) } ?? true }
+    private var work: SessionWork {
+        SessionWork(items: model.view.state.items, background: model.session?.backgroundTasks ?? [], recent: model.recentTasks)
+    }
+
+    private func children(of agent: SessionItem) -> [SessionItem] {
+        model.view.state.items.filter { $0.parentItemId == agent.id }
     }
     @State private var composerFocused = false
     @Environment(\.op) private var c
@@ -209,6 +212,10 @@ private struct SessionContent: View {
         }
         .onChange(of: app.preferences.followUp, initial: true) { _, value in model.followUp = value }
         .onChange(of: app.preferences.workPhrases, initial: true) { _, value in model.workPhrases = value }
+        .onChange(of: app.preferences.quiet, initial: true) { _, value in model.quiet = value }
+        .onChange(of: model.session?.backgroundTasks, initial: true) { _, tasks in
+            if let tasks { model.noteBackgroundTasks(tasks) }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -269,10 +276,7 @@ private struct SessionContent: View {
 
     // MARK: Keys
 
-    private var subagentsOrTasks: Bool {
-        let subagents = model.view.state.items.filter { $0.type == "subagent" && $0.parentItemId == nil }
-        return !subagents.isEmpty || !independentTasks(subagents).isEmpty
-    }
+    private var subagentsOrTasks: Bool { !work.isEmpty }
 
     private var keys: SessionKeys? {
         guard let session = model.session, let open = navigation?.openSession,
@@ -315,10 +319,6 @@ private struct SessionContent: View {
 
     private var showsPane: Bool { regular && model.session != nil && SidePaneSize.fits(row: rowWidth) }
 
-    private var topSubagents: [SessionItem] {
-        model.view.state.items.filter { $0.type == "subagent" && $0.parentItemId == nil }
-    }
-
     private var paneTabs: [SideTab] {
         var tabs: [SideTab] = [.details]
         if panes?.git?.isRepo == true { tabs.append(.changes) }
@@ -330,10 +330,9 @@ private struct SessionContent: View {
     private var shownTab: SideTab { paneTabs.contains(paneTab) ? paneTab : .details }
 
     private var paneBadges: [SideTab: Int] {
-        let subagents = topSubagents
-        let tasks = independentTasks(subagents)
-        let working = subagents.filter { $0.status == "running" || $0.status == "waiting" }.count + tasks.count
-        return [.changes: panes?.git?.files.count ?? 0, .agents: working > 0 ? working : subagents.count]
+        let work = work
+        let working = work.working + work.tasks.count
+        return [.changes: panes?.git?.files.count ?? 0, .agents: working > 0 ? working : work.totalAgents]
     }
 
     private func show(_ tab: SideTab) {
@@ -375,15 +374,14 @@ private struct SessionContent: View {
     }
 
     private func agentsPane(_ session: Session) -> some View {
-        let items = model.view.state.items
-        let opened = child.flatMap { id in items.first { $0.id == id } }
+        let work = work
+        let opened = child.flatMap(work.agent)
         return ZStack {
-            AgentsSheet(subagents: topSubagents, tasks: session.backgroundTasks,
-                        childrenOf: { agent in items.filter { $0.parentItemId == agent.id } }, model: model, inline: true)
+            AgentsSheet(work: work, childrenOf: children(of:), model: model, inline: true)
                 .opacity(opened == nil ? 1 : 0)
                 .disabled(opened != nil)
             if let opened {
-                ChildCanvas(item: opened, children: items.filter { $0.parentItemId == opened.id }, model: model) { child = nil }
+                ChildCanvas(item: opened, children: children(of: opened), task: work.task(for: opened), model: model) { child = nil }
                     .id(opened.id)
             }
         }
@@ -644,16 +642,16 @@ private struct SessionContent: View {
             }
 
             .overlay(alignment: .bottom) {
-                let subagents = model.view.state.items.filter { $0.type == "subagent" && $0.parentItemId == nil }
-                let tasks = independentTasks(subagents)
-                if !showsPane, !subagents.isEmpty || !tasks.isEmpty {
-                    AgentsPill(subagents: subagents, tasks: tasks) { showsAgents = true }
-                        .padding(.bottom, 8)
-                        .sheet(isPresented: $showsAgents) {
-                            AgentsSheet(subagents: subagents, tasks: model.session?.backgroundTasks ?? [],
-                                        childrenOf: { agent in model.view.state.items.filter { $0.parentItemId == agent.id } },
-                                        model: model)
-                        }
+                let work = work
+                if !showsPane, !work.isEmpty {
+                    AgentsPill(work: work) { tab in
+                        agentsTab = tab
+                        showsAgents = true
+                    }
+                    .padding(.bottom, 8)
+                    .sheet(isPresented: $showsAgents) {
+                        AgentsSheet(work: self.work, childrenOf: children(of:), model: model, tab: agentsTab)
+                    }
                 }
             }
             .overlay(alignment: .bottomTrailing) {
