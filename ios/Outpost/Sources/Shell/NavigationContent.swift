@@ -116,7 +116,7 @@ struct NavigationContent: View {
     private func sessionRow(_ row: ActivityRow) -> some View {
         let state = SessionDisplayState(row.session, stale: row.stale)
         let active = litSession == row.id
-        let ring: Color? = state.tone == .warning ? c.warning : state.tone == .danger ? c.danger : nil
+        let mark = Self.statusMark(row.session, tone: state.tone)
         return Button {
             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
         } label: {
@@ -125,11 +125,12 @@ struct NavigationContent: View {
                               agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                               size: .sm, tinted: false, dim: row.session.status == "idle", working: state.live,
                               count: row.session.backgroundTasks.count)
-                    .overlay {
-                        if let ring { RoundedRectangle(cornerRadius: OPRadius.sm + 1).inset(by: -1.5).stroke(ring, lineWidth: 1) }
-                    }
                 Text(row.title).opFont(.footnote).lineLimit(1)
                 Spacer(minLength: 0)
+                if let mark {
+                    mark.icon.view(size: 14)
+                        .foregroundStyle(mark.tone == .danger ? c.danger : c.warning)
+                }
             }
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
             .padding(.horizontal, 8)
@@ -142,5 +143,19 @@ struct NavigationContent: View {
         .accessibilityLabel(row.title)
         .accessibilityValue("\(state.label), \(row.machine)")
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    static func statusMark(_ session: Session, tone: StatusTone) -> (icon: OPIcon, tone: StatusTone)? {
+        switch tone {
+        case .danger: return (.circleAlert, tone)
+        case .warning:
+            let icon: OPIcon = switch session.pendingRequest?.kind {
+            case "question", "elicitation": .messageCircleQuestion
+            case "plan": .listChecks
+            default: .shieldQuestion
+            }
+            return (icon, tone)
+        default: return nil
+        }
     }
 }

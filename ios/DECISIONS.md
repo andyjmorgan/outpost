@@ -56,3 +56,4 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - `OutpostModel/MarkdownBlocks.swift` splits replies into headings, paragraphs, nested and task lists, quotes, fenced code, aligned tables and rules. Inline formatting uses Foundation's Markdown parser.
   - Swapping in `swift-markdown` later changes only the parser.
 - **The canvas gallery** is a debug screen under Preferences › Developer that draws every item shape from fixed data, as the handover asks.
+- **Sidebar and drawer status uses a trailing symbol, not the spec's ring (owner's call).** The 1 px warning or danger outline around the session mark is replaced by a 14 pt symbol at the row's end: the request kind's icon in `warning` when the session needs you, `exclamationmark.circle` in `danger` when it failed. It is a separate commit so it can be reverted alone.
