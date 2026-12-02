@@ -4,7 +4,7 @@ import { Bot, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import { chatPath, refusal } from '../outpost/sessions'
-import { deleteAgent, readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
+import { cancelWake, deleteAgent, readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty } from '../components/ListCard'
@@ -69,7 +69,7 @@ export function AgentsPage() {
               <div key={hostId + session.id} className="flex items-center pr-3">
                 <Link to={chatPath(hostId, session)} aria-label={`Open ${title}`}
                   className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 hover:bg-elevated focus-visible:bg-elevated">
-                  <SessionIcon session={session} size="inline" working={status.live} count={session.backgroundTasks?.length} />
+                  <SessionIcon session={session} size="lg" working={status.live} count={session.backgroundTasks?.length} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{title}</span>
                     <span className="block truncate text-xs text-muted-foreground">{profile.job}</span>
@@ -93,7 +93,7 @@ export function AgentsPage() {
       {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule}
         machines={[{ id: editor.row.hostId, name: editor.row.machine }]} onClose={() => setEditor(undefined)}
         onDelete={hosts.find((h) => h.hostId === editor.row.hostId)?.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
-        onSave={async (draft, schedule) => {
+        onSave={async (draft, schedule, removedWakes = []) => {
           const { row, definition } = editor
           let profileSaved = false
           if (definition && (Object.keys(definition.profile) as (keyof AgentProfile)[]).some((key) => draft[key] !== definition.profile[key])) {
@@ -102,9 +102,10 @@ export function AgentsPage() {
             setEditor({ ...editor, definition: { profile: draft, revision: result.agent!.revision } })
             profileSaved = true
           }
-          if (editor.schedule && schedule !== undefined) {
+          if (editor.schedule && (schedule !== undefined || removedWakes.length)) {
             try {
-              await saveSchedule(row.hostId, row.session.id, schedule, editor.schedule.revision)
+              if (schedule !== undefined) await saveSchedule(row.hostId, row.session.id, schedule, editor.schedule.revision)
+              for (const id of removedWakes) await cancelWake(row.hostId, row.session.id, id)
             } catch (e) {
               if (profileSaved) throw new Error(`Profile saved. Schedule: ${refusal(e)}`)
               throw e

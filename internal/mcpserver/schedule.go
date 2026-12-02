@@ -15,12 +15,12 @@ import (
 type AgentScheduleInput struct {
 	Machine  string    `json:"machine" jsonschema:"home machine ID or name"`
 	Session  string    `json:"session" jsonschema:"permanent named-agent session ID"`
-	Action   string    `json:"action" jsonschema:"get to read the schedule and temporary wake; set to save a schedule; cancel to remove the schedule"`
-	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use once with RFC3339 at, interval with at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment."`
+	Action   string    `json:"action" jsonschema:"get to read the schedule and pending wakes; set to save a schedule; cancel to remove the schedule"`
+	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. For a one-off run use agent_wake."`
 	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
 }
 
-// Schedule is a named agent's standing assignment.
+// Schedule is a named agent's recurring assignment.
 type Schedule struct {
 	Kind  string `json:"kind"`
 	At    string `json:"at,omitempty"`
@@ -30,12 +30,19 @@ type Schedule struct {
 	Task  string `json:"task,omitempty"`
 }
 
-// ScheduleState is a named agent's schedule and its temporary wake.
+// ScheduleState is a named agent's schedule and its pending wakes.
 type ScheduleState struct {
 	Schedule *Schedule  `json:"schedule"`
 	NextAt   *time.Time `json:"nextAt,omitempty"`
 	Revision string     `json:"revision"`
-	WakeAt   *time.Time `json:"wakeAt,omitempty"`
+	Wakes    []Wake     `json:"wakes"`
+}
+
+// Wake is one pending wake. A machine from before several wakes reports its one wake without an id.
+type Wake struct {
+	ID      string    `json:"id,omitempty"`
+	At      time.Time `json:"at"`
+	Message string    `json:"message,omitempty"`
 }
 
 type AgentScheduleResult struct {
@@ -55,6 +62,9 @@ func (s *Server) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in
 	}
 	if (in.Action != "get" && in.Action != "set" && in.Action != "cancel") || (in.Action == "set") != (in.Schedule != nil) {
 		return nil, result, errors.New("choose get, set with a schedule, or cancel")
+	}
+	if in.Schedule != nil && in.Schedule.Kind != "daily" && in.Schedule.Kind != "interval" {
+		return nil, result, errors.New("choose a daily or interval schedule; for a one-off run use agent_wake with at and a message")
 	}
 	ctx, cancel := context.WithTimeout(ctx, perHost+15*time.Second)
 	defer cancel()
@@ -104,6 +114,18 @@ func scheduleStateOf(w wire.AgentScheduleState) (ScheduleState, error) {
 	if out.NextAt, err = readTimePtr(w.NextAt); err != nil {
 		return ScheduleState{}, err
 	}
-	out.WakeAt, err = readTimePtr(w.WakeAt)
-	return out, err
+	out.Wakes = []Wake{}
+	for _, wk := range w.Wakes {
+		at, err := time.Parse(time.RFC3339Nano, wk.At)
+		if err != nil {
+			return ScheduleState{}, err
+		}
+		out.Wakes = append(out.Wakes, Wake{ID: wk.ID, At: at, Message: wire.Val(wk.Message, "")})
+	}
+	if old, err := readTimePtr(w.WakeAt); err != nil {
+		return ScheduleState{}, err
+	} else if old != nil && len(w.Wakes) == 0 {
+		out.Wakes = append(out.Wakes, Wake{At: *old})
+	}
+	return out, nil
 }

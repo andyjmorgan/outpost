@@ -13,7 +13,8 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// AgentSchedule is a named agent's standing assignment, as the store keeps it.
+// AgentSchedule is a named agent's recurring assignment, as the store keeps it. One-off runs are
+// wakes (wake.go).
 type AgentSchedule struct {
 	Kind  string `json:"kind"`
 	At    string `json:"at,omitempty"`
@@ -23,13 +24,13 @@ type AgentSchedule struct {
 	Task  string `json:"task,omitempty"`
 }
 
-// ScheduleState is a named agent's schedule and its temporary wake. Only the opaque token and
-// NextAt go to the control plane.
+// ScheduleState is a named agent's schedule and its pending wakes. Only the opaque tokens and
+// their times go to the control plane.
 type ScheduleState struct {
 	Schedule *AgentSchedule `json:"schedule"`
 	NextAt   *time.Time     `json:"nextAt,omitempty"`
 	Revision string         `json:"revision"`
-	WakeAt   *time.Time     `json:"wakeAt,omitempty"`
+	Wakes    []Wake         `json:"wakes"`
 }
 
 type scheduleRow struct {
@@ -39,12 +40,6 @@ type scheduleRow struct {
 
 func nextOccurrence(a *AgentSchedule, after time.Time, previous *time.Time) (time.Time, error) {
 	switch a.Kind {
-	case "once":
-		at, err := time.Parse(time.RFC3339Nano, a.At)
-		if err != nil || !at.After(after) || a.Time != "" || a.Zone != "" || a.Hours != 0 {
-			return time.Time{}, errf("invalid", "choose a future RFC3339 time for this schedule")
-		}
-		return at.UTC(), nil
 	case "interval":
 		anchor, err := time.Parse(time.RFC3339Nano, a.At)
 		if err != nil || a.Time != "" || a.Zone != "" {
@@ -96,7 +91,7 @@ func nextOccurrence(a *AgentSchedule, after time.Time, previous *time.Time) (tim
 		}
 		return time.Time{}, errf("invalid", "no next occurrence in this time zone")
 	default:
-		return time.Time{}, errf("invalid", "choose once, daily or interval")
+		return time.Time{}, errf("invalid", "choose daily or interval; a one-off run is a wake")
 	}
 }
 
@@ -185,15 +180,7 @@ func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, c
 		state = old.ScheduleState
 		prev = old.token
 	}
-	var stamp string
-	err = s.store.db.QueryRowContext(ctx, "SELECT due_at FROM agent_wakes WHERE session_id=?", id).Scan(&stamp)
-	if err == nil {
-		at, err := time.Parse(time.RFC3339Nano, stamp)
-		if err != nil {
-			return state, err
-		}
-		state.WakeAt = &at
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	if state.Wakes, err = s.store.wakes(ctx, id); err != nil {
 		return state, err
 	}
 	if edit == nil {
@@ -240,10 +227,10 @@ func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, c
 	if prev != "" && s.ChangeWake != nil {
 		_ = s.ChangeWake(ctx, prev, nil)
 	}
-	result := ScheduleState{WakeAt: state.WakeAt}
+	result := ScheduleState{Wakes: state.Wakes}
 	if change.next != nil {
 		result = change.next.ScheduleState
-		result.WakeAt = state.WakeAt
+		result.Wakes = state.Wakes
 	}
 	return result, nil
 }
@@ -264,26 +251,24 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 		_, err = s.store.Commit(ctx, Write{schedule: &change})
 		return err
 	}
-	if r.Schedule.Kind == "daily" || r.Schedule.Kind == "interval" {
-		if s.ChangeWake == nil {
-			return errf("unavailable", "this machine has no wake scheduler")
-		}
-		at, err := nextOccurrence(r.Schedule, now, r.NextAt)
-		if err != nil {
-			return err
-		}
-		r.token, r.NextAt = wire.NewUUID(), &at
-		if err = s.ChangeWake(ctx, r.token, &at); err != nil {
-			return err
-		}
-		change.next = r
+	if s.ChangeWake == nil {
+		return errf("unavailable", "this machine has no wake scheduler")
 	}
+	at, err := nextOccurrence(r.Schedule, now, r.NextAt)
+	if err != nil {
+		return err
+	}
+	r.token, r.NextAt = wire.NewUUID(), &at
+	if err = s.ChangeWake(ctx, r.token, &at); err != nil {
+		return err
+	}
+	change.next = r
 	text := "Scheduled assignment from Outpost. Carry out your standing job using the instructions in your agent definition."
 	if strings.TrimSpace(r.Schedule.Task) != "" {
 		text = "Scheduled assignment from Outpost:\n\n" + r.Schedule.Task
 	}
 	err = s.queueScheduled(ctx, r.session, text, Write{schedule: &change})
-	if err != nil && change.next != nil {
+	if err != nil {
 		_ = s.ChangeWake(ctx, change.next.token, nil)
 	}
 	return err
@@ -327,7 +312,10 @@ func scheduleFromWire(in *wire.AgentScheduleSpec) *AgentSchedule {
 
 // scheduleWire is a schedule's state as the contract sends it.
 func scheduleWire(st ScheduleState) wire.AgentScheduleState {
-	out := wire.AgentScheduleState{NextAt: wire.TimePtr(st.NextAt), Revision: st.Revision, WakeAt: wire.TimePtr(st.WakeAt)}
+	out := wire.AgentScheduleState{NextAt: wire.TimePtr(st.NextAt), Revision: st.Revision, Wakes: []wire.AgentWake{}}
+	for _, w := range st.Wakes {
+		out.Wakes = append(out.Wakes, wire.AgentWake{ID: w.ID, At: *wire.TimePtr(&w.At), Message: wire.Opt(w.Message)})
+	}
 	if a := st.Schedule; a != nil {
 		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Hours: wire.Opt(a.Hours), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task)}
 	}

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { cn } from '../lib'
+import { LogOut } from 'lucide-react'
+import { isDev, logout, me } from '../auth'
+import { cn, initials } from '../lib'
+import { Button } from '../ui/components/button'
 import { listReportedShapes, type ReportedShape } from '../outpost/shapes'
 import { FormSection } from '../components/FormField'
 import { JsonTree } from '../components/JsonTree'
@@ -9,6 +12,8 @@ import { Pick, Row, Switch } from '../components/SettingsList'
 import { savePreferences, usePreferences, type Preferences } from '../preferences'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
+import { GitHubConnect } from './GitHubConnect'
+import { Feature } from '../features'
 
 const MODES: [Preferences['defaultMode'], string][] = [
   ['full-access', 'Full access'],
@@ -38,6 +43,7 @@ function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boo
 const CARD = 'divide-y divide-border rounded-xl border border-border bg-card'
 
 export function PreferencesPage() {
+  const account = me()
   const prefs = usePreferences()
   const mode = useTheme()
   const [shapes, setShapes] = useState<ReportedShape[] | null>(null)
@@ -49,6 +55,17 @@ export function PreferencesPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader title="Preferences" />
+      <FormSection title="Account">
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+          <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-elevated text-xs font-semibold">{initials(account?.name, account?.email)}</span>
+          <div className="min-w-0 flex-1">
+            <p className="break-words text-sm font-medium">{account?.name ?? account?.email ?? 'Signed in'}</p>
+            {isDev() ? <p className="text-xs text-muted-foreground">Development server, no sign-in</p>
+              : account?.name && account.email && <p className="break-all text-xs text-muted-foreground">{account.email}</p>}
+          </div>
+          {!isDev() && <Button size="sm" onClick={logout}><LogOut /> Sign out</Button>}
+        </div>
+      </FormSection>
       <FormSection title="Theme">
         <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-2">
           {PALETTES.map(([id, label, hint, swatch]) => {
@@ -101,6 +118,9 @@ export function PreferencesPage() {
           </Row>
         </div>
       </FormSection>
+      <Feature flag="github">
+        <GitHubConnect />
+      </Feature>
       <McpAccess />
       <FormSection title="Help improve Outpost">
         <div className={CARD}>

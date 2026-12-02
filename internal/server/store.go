@@ -33,6 +33,7 @@ type DeviceStore interface {
 	// Get returns the device, or nil when it is not enrolled.
 	Get(ctx context.Context, id string) (*Device, error)
 	List(ctx context.Context, owner string) ([]Device, error)
+	CountDevices(ctx context.Context) (int64, error)
 	// Rename sets owner's device's display name ("" goes back to its own); it reports whether
 	// there was one.
 	Rename(ctx context.Context, owner, id, name string) (bool, error)
@@ -47,6 +48,7 @@ type MemoryStore struct {
 	wakes   map[string]map[string]time.Time
 	prefs   map[string]json.RawMessage
 	shapes  map[string]map[string]ReportedShape
+	github  memoryGitHub
 }
 
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
@@ -109,4 +111,10 @@ func (m *MemoryStore) Remove(_ context.Context, owner, id string) (bool, error) 
 	delete(m.devices, id)
 	delete(m.wakes, id)
 	return true, nil
+}
+
+func (m *MemoryStore) CountDevices(context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return int64(len(m.devices)), nil
 }

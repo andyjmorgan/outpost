@@ -1,0 +1,234 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	collector "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	metrics "go.opentelemetry.io/proto/otlp/metrics/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
+	collect := captureOTLP(t, s)
+	h := harness{t, httptest.NewServer(s.Handler())}
+	defer h.srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	for _, d := range []Device{{ID: "one", Owner: "alice"}, {ID: "two", Owner: "alice"}, {ID: "offline", Owner: "bob"}} {
+		if err := s.Devices.Enrol(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ping := []byte(`{"jsonrpc":"2.0","id":1,"method":"host.ping"}`)
+	checkHost := func(id string) *websocket.Conn {
+		host, code := h.host("host:alice", id)
+		if code != 101 {
+			t.Fatal(code)
+		}
+		if err := host.Write(ctx, websocket.MessageText, ping); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := host.Read(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return host
+	}
+	host := checkHost("one")
+	checkHost("two")
+	client := func(id, ticketType, upgradeType string) *websocket.Conn {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, h.srv.URL+"/api/v1/ws-ticket", nil)
+		req.Header.Set("Authorization", "Bearer web:alice")
+		req.Header.Set("X-Outpost-Client", ticketType)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var pass struct{ Ticket string }
+		if err := json.NewDecoder(res.Body).Decode(&pass); err != nil {
+			t.Fatal(err)
+		}
+		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/v1/clients/connect?host="+id+"&ticket="+pass.Ticket, &websocket.DialOptions{HTTPHeader: http.Header{"X-Outpost-Client": {upgradeType}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ws.CloseNow() })
+		return ws
+	}
+	browser := client("one", "browser", "")
+	client("two", "browser", "")
+	ios := client("two", "", "ios")
+	body := []byte{3, 42}
+	if err := browser.Write(ctx, websocket.MessageBinary, body); err != nil {
+		t.Fatal(err)
+	}
+	_, envelope, err := host.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Write(ctx, websocket.MessageBinary, envelope); err != nil {
+		t.Fatal(err)
+	}
+	if _, b, err := browser.Read(ctx); err != nil || !bytes.Equal(b, body) {
+		t.Fatalf("relay echo %x, %v", b, err)
+	}
+
+	// Dial can return before the relay has attached the socket. Sample the same
+	// OTLP stream a collector receives until both the connection and echo appear.
+	users := series{name: "outpost.relay.users.connected"}
+	devices := series{name: "outpost.relay.devices.connected"}
+	registered := series{name: "outpost.devices.registered"}
+	browserSockets := series{name: "outpost.relay.client.connections", client: "browser"}
+	iosSockets := series{name: "outpost.relay.client.connections", client: "ios"}
+	relayOut := series{name: "outpost.relay.websocket.messages", channel: "relay", direction: "out"}
+	wait := func(match func(map[series]int64) bool) map[series]int64 {
+		t.Helper()
+		for {
+			values := collect(ctx)
+			if match(values) {
+				return values
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("unexpected OTLP metrics: %v", values)
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}
+	values := wait(func(v map[series]int64) bool { return v[iosSockets] == 1 && v[relayOut] == 2 })
+	for key, want := range map[series]int64{
+		users: 1, devices: 2, registered: 3, browserSockets: 2, iosSockets: 1,
+		{name: "outpost.relay.client.users", client: "browser"}:                          1,
+		{name: "outpost.relay.client.users", client: "ios"}:                              1,
+		{name: "outpost.relay.client.connections", client: "other"}:                      0,
+		{name: "outpost.relay.websocket.messages", channel: "control", direction: "in"}:  2,
+		{name: "outpost.relay.websocket.messages", channel: "control", direction: "out"}: 2,
+		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}:    2,
+		{name: "outpost.relay.websocket.bytes", channel: "control", direction: "in"}:     int64(2 * len(ping)),
+		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "in"}:       8,
+		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "out"}:      8,
+	} {
+		if got, ok := values[key]; !ok || got != want {
+			t.Errorf("%+v: got %d (present=%t), want %d", key, got, ok, want)
+		}
+	}
+	_ = ios.CloseNow()
+	_ = host.CloseNow()
+	values = wait(func(v map[series]int64) bool { return v[devices] == 1 && v[iosSockets] == 0 })
+	if values[users] != 1 || values[browserSockets] != 1 {
+		t.Fatal(values)
+	}
+}
+
+func TestTelemetryClientType(t *testing.T) {
+	for _, tc := range []struct{ header, ticketType, ua, want string }{
+		{"", "ios", "CFNetwork", "ios"},
+		{"ios", "other", "", "ios"},
+		{"", "", "Mozilla/5.0 (iPhone) Safari/604.1", "browser"},
+		{"browser", "", "", "browser"},
+		{"", "", "Go-http-client/1.1", "other"},
+		{"arbitrary-client-name", "", "", "other"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("X-Outpost-Client", tc.header)
+		r.Header.Set("User-Agent", tc.ua)
+		if got := classifyClient(r, tc.ticketType); got != tc.want {
+			t.Errorf("classifyClient(%+v) = %q", tc, got)
+		}
+	}
+}
+
+type series struct{ name, client, channel, direction string }
+
+// captureOTLP starts the production exporter against a local receiver.
+func captureOTLP(t *testing.T, s *Server) func(context.Context) map[series]int64 {
+	t.Helper()
+	received := make(chan *collector.ExportMetricsServiceRequest, 2)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/metrics" {
+			t.Errorf("path %q", r.URL.Path)
+		}
+		b, err := io.ReadAll(r.Body)
+		var data collector.ExportMetricsServiceRequest
+		if err != nil || proto.Unmarshal(b, &data) != nil {
+			t.Errorf("invalid OTLP payload")
+		}
+		received <- &data
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	t.Cleanup(endpoint.Close)
+	t.Setenv("OTEL_SDK_DISABLED", "false")
+	t.Setenv("OTEL_METRICS_EXPORTER", "otlp")
+	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "3600000")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_PROTOCOL", "http/protobuf")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", endpoint.URL+"/v1/metrics")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE", "cumulative")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_COMPRESSION", "none")
+	provider, err := s.StartMetricExport(t.Context(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := provider.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return func(ctx context.Context) map[series]int64 {
+		t.Helper()
+		if err := provider.ForceFlush(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var report *collector.ExportMetricsServiceRequest
+		select {
+		case report = <-received:
+		case <-ctx.Done():
+			t.Fatal("no OTLP report", ctx.Err())
+		}
+		values := make(map[series]int64)
+		for _, resource := range report.ResourceMetrics {
+			for _, scope := range resource.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					var points []*metrics.NumberDataPoint
+					switch data := m.Data.(type) {
+					case *metrics.Metric_Gauge:
+						points = data.Gauge.DataPoints
+					case *metrics.Metric_Sum:
+						points = data.Sum.DataPoints
+					default:
+						t.Fatalf("unexpected metric type for %s", m.Name)
+					}
+					for _, p := range points {
+						key := series{name: m.Name}
+						for _, a := range p.Attributes {
+							switch a.Key {
+							case "client_type":
+								key.client = a.Value.GetStringValue()
+							case "channel":
+								key.channel = a.Value.GetStringValue()
+							case "direction":
+								key.direction = a.Value.GetStringValue()
+							default:
+								t.Fatalf("unexpected metric attribute %q", a.Key)
+							}
+						}
+						values[key] = p.GetAsInt()
+					}
+				}
+			}
+		}
+		return values
+	}
+}

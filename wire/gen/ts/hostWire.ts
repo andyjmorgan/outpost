@@ -1014,6 +1014,21 @@ export interface HostWakeClearParams {
     id:  string;
 }
 
+export interface GithubTokenParams {
+    /**
+     * owner/name of the repository the token is for.
+     */
+    repo: string;
+}
+
+export interface GithubTokenResult {
+    /**
+     * The GitHub account the token belongs to.
+     */
+    login: string;
+    token: string;
+}
+
 export interface HostWakeDueParams {
     /**
      * A notification with more than 32, or one arriving while the last is still being
@@ -1297,18 +1312,23 @@ export interface SessionPreparation {
     error?:       string;
     fetchFailed?: boolean;
     from:         string;
-    key:          string;
-    operation?:   string;
-    phase:        PreparationPhase;
-    reportedAt:   string;
-    startedAt:    string;
-    total?:       number;
+    /**
+     * owner/name when the worktree is made from a GitHub repository the machine clones into its
+     * own folder; from is then that repository's branch.
+     */
+    github?:    string;
+    key:        string;
+    operation?: string;
+    phase:      PreparationPhase;
+    reportedAt: string;
+    startedAt:  string;
+    total?:     number;
 }
 
 /**
  * How far a worktree's preparation has got.
  */
-export type PreparationPhase = "preparing" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
+export type PreparationPhase = "preparing" | "clone" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
 
 /**
  * A session's status: that of its latest turn. waiting is on the user, for an approval or
@@ -1594,19 +1614,21 @@ export interface CommandResult {
 export interface Command {
     /**
      * By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?,
-     * git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }.
-     * session.rename { title }. session.configure { mode?, plan?, model?, effort? }.
-     * session.archive { archived? } (false unarchives). session.delete {}. session.fork {
-     * sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
-     * branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
-     * queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
-     * request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
-     * via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
-     * images? } and subagent.stop { itemId } target a Codex child card belonging to this
-     * session. A send steers its active turn or starts another in the same child. task.stop {
-     * taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
-     * one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
-     * archive or delete once setup has stopped.
+     * git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } }
+     * (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is
+     * then ignored; needs background and the session.github capability). session.rename { title
+     * }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? }
+     * (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }.
+     * worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send
+     * { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}.
+     * message.send_now { messageId }. message.remove { messageId }. request.answer { requestId,
+     * decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already
+     * answered, with data.resolution). subagent.send { itemId, text, images? } and
+     * subagent.stop { itemId } target a Codex child card belonging to this session. A send
+     * steers its active turn or starts another in the same child. task.stop { taskId } stops a
+     * Claude task. A named agent's session refuses rename, archive and delete; one preparing a
+     * worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once
+     * setup has stopped.
      */
     args?: { [key: string]: unknown };
     /**
@@ -1850,12 +1872,32 @@ export interface AgentsSetWakeParams {
     /**
      * Instead of at.
      */
-    cancel?:   boolean;
+    cancel?: boolean;
+    /**
+     * With cancel: the wake to remove. Absent removes every pending wake.
+     */
+    id?: null | string;
+    /**
+     * With at: plain text delivered after the notification block, at most 4096 bytes. Absent or
+     * empty uses the fixed reminder.
+     */
+    message?:  null | string;
     sessionId: string;
 }
 
 export interface AgentsSetWakeResult {
+    /**
+     * The added wake's time; null after cancel.
+     */
     at: null | string;
+    /**
+     * After cancel: how many wakes were removed.
+     */
+    cancelled?: number;
+    /**
+     * The added wake's id.
+     */
+    id?: string;
 }
 
 export interface AgentsSetScheduleParams {
@@ -1873,7 +1915,7 @@ export interface AgentsSetScheduleParams {
 
 export interface AgentScheduleSpec {
     /**
-     * First run for once and interval, in RFC 3339.
+     * interval: first run, in RFC 3339.
      */
     at?: string;
     /**
@@ -1881,7 +1923,7 @@ export interface AgentScheduleSpec {
      */
     hours?: number;
     /**
-     * once | daily | interval
+     * daily | interval
      */
     kind: string;
     /**
@@ -1902,7 +1944,24 @@ export interface AgentScheduleState {
     nextAt?:  string;
     revision: string;
     schedule: null | AgentScheduleSpec;
-    wakeAt?:  string;
+    /**
+     * Sent only by hosts from before several wakes: their one pending wake.
+     */
+    wakeAt?: string;
+    /**
+     * Pending wakes, soonest first. Hosts from before several wakes leave it out and send only
+     * wakeAt.
+     */
+    wakes: AgentWake[];
+}
+
+export interface AgentWake {
+    at: string;
+    id: string;
+    /**
+     * Absent when the wake uses the fixed reminder.
+     */
+    message?: string;
 }
 
 export interface HarnessParams {
@@ -2157,6 +2216,7 @@ export interface HostMethods {
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
+    "github.token": { params: GithubTokenParams; result: GithubTokenResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
     "auth.token": { params: AuthTokenParams; result: AuthTokenResult };
     "host.info": { params: undefined; result: HostInfoResult };

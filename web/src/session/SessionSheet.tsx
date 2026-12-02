@@ -348,9 +348,9 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                                 {sign.callback ? 'The sign-in link is also in the conversation. Signing in on another device? Paste the localhost address it ends on there.' : 'Finish signing in on the page, then reconnect it here.'}
                               </p>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                <a href={sign.url} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`} className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong">
-                                  Open sign-in
-                                </a>
+                                <Button asChild size="sm" variant="primary">
+                                  <a href={sign.url} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`}>Open sign-in</a>
+                                </Button>
                                 {!sign.callback && onReconnect && (
                                   <Button variant="outline" size="sm" data-testid={`mcp-reconnect-${s.name}`} onClick={() => void reconnect(s.name)}>
                                     Reconnect

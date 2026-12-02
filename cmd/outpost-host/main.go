@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -122,6 +123,33 @@ var httpClient = &http.Client{Timeout: 30 * time.Second}
 
 func userAgent() string { return "outpost-host/" + version }
 
+// controlPlaneIssuer asks the control plane which OpenID Connect issuer it trusts
+// (GET /api/v1/config). It returns "" when the control plane cannot say.
+func controlPlaneIssuer(ctx context.Context, controlPlane string) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(controlPlane, "/")+"/api/v1/config", nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", userAgent())
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var cfg struct {
+		Issuer string `json:"issuer"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&cfg) != nil {
+		return ""
+	}
+	return cfg.Issuer
+}
+
 func cmdEnrol(args []string) error {
 	fs := flag.NewFlagSet("enrol", flag.ExitOnError)
 	controlPlane := fs.String("control-plane", "", "control plane URL (default $OUTPOST_CONTROL_PLANE or "+config.DefaultControlPlane+")")
@@ -144,11 +172,13 @@ func cmdEnrol(args []string) error {
 	if dev == nil {
 		dev = &config.Device{DeviceID: wire.NewUUID()}
 	}
-	dev.Issuer = pick(*issuer, os.Getenv("OUTPOST_ISSUER"), dev.Issuer, config.DefaultIssuer)
 	dev.ControlPlane = pick(*controlPlane, os.Getenv("OUTPOST_CONTROL_PLANE"), dev.ControlPlane, config.DefaultControlPlane)
 	dev.ClientID = *clientID
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	// The control plane says which issuer it trusts, so a sign-in always matches the server even
+	// after the identity provider moves. An explicit flag or $OUTPOST_ISSUER still wins.
+	dev.Issuer = pick(*issuer, os.Getenv("OUTPOST_ISSUER"), controlPlaneIssuer(ctx, dev.ControlPlane), dev.Issuer, config.DefaultIssuer)
 	ep := enrol.Discover(ctx, httpClient, dev.Issuer)
 
 	var tokens *enrol.Tokens
@@ -398,8 +428,9 @@ func cmdRun(args []string) error {
 		return err
 	}
 	mcpURL := os.Getenv("OUTPOST_MCP_URL")
-	if mcpURL == "" && promptURL == config.DefaultControlPlane+"/api/v1/agents/stable-prompt" {
-		mcpURL = "https://outpost-mcp.andrewmorgan.ai/mcp"
+	if mcpURL == "" && (promptURL == config.DefaultControlPlane+"/api/v1/agents/stable-prompt" ||
+		promptURL == config.LegacyControlPlane+"/api/v1/agents/stable-prompt") {
+		mcpURL = "https://mcp.agentoutpost.app/mcp"
 	}
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog})
@@ -467,6 +498,7 @@ func cmdRun(args []string) error {
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
+	a.SetGitHubToken(client.GitHubToken)
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

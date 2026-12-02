@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Maximize2, Minimize2, Minus, Plus, SquareTerminal, X } from 'lucide-react'
-import { cn } from '../lib'
-import { closeShell, closeWindow, openShell, patchWindow, terminalPath, useTerminals, type MachineTerminals } from './store'
+import { cn, DESKTOP, useMedia } from '../lib'
+import { closeShell, closeWindow, openShell, patchWindow, terminalPath, tmuxShell, useTerminals, type MachineTerminals } from './store'
+import type { TmuxSession } from './tmux'
 import { TerminalView } from './TerminalView'
 
 // A machine's terminal. Docked, it fills the main area at its own address; detached, it is a
@@ -13,10 +14,15 @@ import { TerminalView } from './TerminalView'
 const WIDTH = 820
 const HEIGHT = 480
 
-function Window({ win, index, here }: { win: MachineTerminals; index: number; here: boolean }) {
+function Window({ win, index, here, sessions }: { win: MachineTerminals; index: number; here: boolean; sessions: string[] }) {
   const navigate = useNavigate()
   const max = win.mode === 'docked'
   const shown = max ? here : !win.hidden
+  // Show discovered sessions as tabs. Attach a terminal only when its tab is opened.
+  const tabs = [
+    ...win.shells.filter((s) => !s.command || !sessions.includes(s.title)).map((s) => ({ key: s.id, title: s.title, shell: s })),
+    ...sessions.map((title) => ({ key: 'tmux-' + title, title, shell: win.shells.find((s) => s.command && s.title === title) })),
+  ]
   const [pos, setPos] = useState(() => ({ x: Math.max(16, window.innerWidth - WIDTH - 32 - index * 28), y: Math.max(16, window.innerHeight - HEIGHT - 96 - index * 28) }))
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -55,14 +61,18 @@ function Window({ win, index, here }: { win: MachineTerminals; index: number; he
           <SquareTerminal className="size-3.5 shrink-0 text-accent" />
           <span className="mr-1 shrink-0 truncate text-xs font-semibold">{win.machine}</span>
           <div role="tablist" aria-label={`Shells on ${win.machine}`} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
-            {win.shells.map((s) => (
-              <span key={s.id} className={cn('flex shrink-0 items-center rounded-md text-[11.5px]', s.id === win.active ? 'bg-white/10 text-slate-100' : 'text-slate-400 hover:text-slate-200')}>
-                <button type="button" role="tab" aria-selected={s.id === win.active} onClick={() => patchWindow(win.hostId, { active: s.id })} className="cursor-pointer py-1 pl-2 pr-1 font-mono">
-                  {s.title}
+            {tabs.map(({ key, title, shell }) => (
+              <span key={key} className={cn('flex shrink-0 items-center rounded-md text-[11.5px]', shell?.id === win.active ? 'bg-white/10 text-slate-100' : 'text-slate-400 hover:text-slate-200')}>
+                <button type="button" role="tab" aria-selected={shell?.id === win.active}
+                  onClick={() => shell ? patchWindow(win.hostId, { active: shell.id }) : openShell(win.hostId, win.machine, tmuxShell(title))}
+                  className="cursor-pointer px-2 py-1 font-mono">
+                  {title}
                 </button>
-                <button type="button" aria-label={`Close ${s.title}`} onClick={() => closeShell(win.hostId, s.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded hover:bg-white/15">
-                  <X className="size-2.5" />
-                </button>
+                {shell && (
+                  <button type="button" aria-label={`Close ${title}`} onClick={() => closeShell(win.hostId, shell.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded hover:bg-white/15">
+                    <X className="size-2.5" />
+                  </button>
+                )}
               </span>
             ))}
             <button type="button" aria-label="New shell" title="New shell" onClick={() => void openShell(win.hostId, win.machine, { title: 'shell' })} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-100">
@@ -107,14 +117,15 @@ function Window({ win, index, here }: { win: MachineTerminals; index: number; he
 }
 
 /** Every open terminal. Sits in the main area so a docked one can fill it. */
-export function FloatingTerminals() {
+export function FloatingTerminals({ tmux }: { tmux: TmuxSession[] }) {
   const windows = useTerminals()
   const path = decodeURIComponent(useLocation().pathname)
   if (windows.length === 0) return null
   return (
     <div className="hidden md:block">
       {windows.map((w, i) => (
-        <Window key={w.hostId} win={w} index={i} here={path === decodeURIComponent(terminalPath(w.hostId))} />
+        <Window key={w.hostId} win={w} index={i} here={path === decodeURIComponent(terminalPath(w.hostId))}
+          sessions={tmux.filter((t) => t.hostId === w.hostId).map((t) => t.name).sort()} />
       ))}
     </div>
   )
@@ -122,7 +133,8 @@ export function FloatingTerminals() {
 
 /** The address a docked terminal fills. With nothing docked there, it is not a place to be. */
 export function TerminalPage() {
+  const desktop = useMedia(DESKTOP)
   const { hostId = '' } = useParams()
   const win = useTerminals().find((w) => w.hostId === hostId)
-  return win?.mode === 'docked' ? null : <Navigate to="/activity" replace />
+  return desktop && win?.mode === 'docked' ? null : <Navigate to="/activity" replace />
 }

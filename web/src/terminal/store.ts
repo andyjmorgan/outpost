@@ -43,6 +43,8 @@ export const terminalPath = (hostId: string) => `/terminals/${encodeURIComponent
 
 const attachOf = (s: Pick<Shell, 'command'>) => s.command?.join(' ')
 
+export const tmuxShell = (title: string): Omit<Shell, 'id'> => ({ title, command: ['tmux', 'attach-session', '-t', title] })
+
 /**
  * Opens a shell on a machine, or shows the one already open for the same tmux session. Returns
  * the address to go to when the window is docked, and nothing when it floats.

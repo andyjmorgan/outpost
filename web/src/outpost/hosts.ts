@@ -118,7 +118,7 @@ async function readRelayHosts(): Promise<RelayHost[]> {
 
 /** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
 async function ticket(): Promise<string> {
-  const res = await api('/api/v1/ws-ticket', { method: 'POST' })
+  const res = await api('/api/v1/ws-ticket', { method: 'POST', headers: { 'X-Outpost-Client': 'browser' } })
   if (!res.ok) throw new ChannelClosed(res.status === 401 ? 'signed_out' : 'server_error')
   return (await res.json()).ticket
 }

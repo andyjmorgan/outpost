@@ -1,9 +1,9 @@
-import { Clock3, Minus, Plus } from 'lucide-react'
+import { Clock3, Minus, Plus, X } from 'lucide-react'
 import { format } from 'date-fns'
 import { Pick, Row } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
 import { inputClassName } from '../ui/components/input'
-import { clockTime, localZone, scheduleChange, upcomingRuns, type ScheduleDraft, type ScheduleState } from './schedule'
+import { clockTime, localZone, pendingWakes, scheduleChange, upcomingRuns, type ScheduleDraft, type ScheduleState } from './schedule'
 import { ScheduleDate } from './ScheduleDate'
 
 const zones = Intl.supportedValuesOf?.('timeZone') ?? []
@@ -32,7 +32,31 @@ function IntervalPreview({ draft, state }: { draft: ScheduleDraft; state: Schedu
   </div>
 }
 
-export function ScheduleFields({ draft, onChange, state }: { draft: ScheduleDraft; onChange: (draft: ScheduleDraft) => void; state: ScheduleState }) {
+function Wakes({ state, removed, onRemove }: { state: ScheduleState; removed: string[]; onRemove?: (id: string) => void }) {
+  const wakes = pendingWakes(state).filter(w => !removed.includes(w.id))
+  if (!wakes.length) return null
+  return <div className="space-y-1.5">
+    <h3 className="text-[13px] font-medium">Wakes</h3>
+    <ul aria-label="Wakes" className="divide-y divide-border rounded-lg border border-border">
+      {wakes.map(w => <li key={w.id || w.at} className="flex items-start gap-2 px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <time dateTime={w.at} className="block text-xs text-muted-foreground">{localTime(w.at)}</time>
+          {w.message && <p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px]">{w.message}</p>}
+        </div>
+        {w.id && onRemove && <Button variant="ghost" size="iconSm" aria-label={`Remove wake at ${localTime(w.at)}`} title="Remove wake" onClick={() => onRemove(w.id)}><X /></Button>}
+      </li>)}
+    </ul>
+  </div>
+}
+
+export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRemoveWake }: {
+  draft: ScheduleDraft
+  onChange: (draft: ScheduleDraft) => void
+  state: ScheduleState
+  /** Wakes to cancel when the dialog is saved. */
+  removedWakes?: string[]
+  onRemoveWake?: (id: string) => void
+}) {
   const change = (patch: Partial<ScheduleDraft>) => onChange({ ...draft, ...patch })
   const daily = draft.kind === 'daily'
   const time = daily ? draft.time : draft.firstTime
@@ -41,7 +65,7 @@ export function ScheduleFields({ draft, onChange, state }: { draft: ScheduleDraf
   const step = (amount: number) => change({ hours: String(Math.max(1, (Number.isSafeInteger(hours) ? hours : 0) + amount)) })
   return <>
     <div className="divide-y divide-border rounded-lg border border-border">
-      <Row label="Repeat"><Pick label="Repeat" value={draft.kind} options={[['off', 'Off'], ['once', 'Once'], ['daily', 'Every day'], ['interval', 'Every X hours']]} onChange={v => change({ kind: v as ScheduleDraft['kind'] })} /></Row>
+      <Row label="Repeat"><Pick label="Repeat" value={draft.kind} options={[['off', 'Off'], ['daily', 'Every day'], ['interval', 'Every X hours']]} onChange={v => change({ kind: v as ScheduleDraft['kind'] })} /></Row>
       {draft.kind === 'interval' && <Row label="Interval">
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded-lg border border-border-strong">
@@ -53,7 +77,7 @@ export function ScheduleFields({ draft, onChange, state }: { draft: ScheduleDraf
           <span>{hours === 1 ? 'hour' : 'hours'}</span>
         </div>
       </Row>}
-      {(draft.kind === 'interval' || draft.kind === 'once') && <ScheduleDate date={draft.date} onChange={date => change({ date })} />}
+      {draft.kind === 'interval' && <ScheduleDate date={draft.date} onChange={date => change({ date })} />}
       {draft.kind !== 'off' && <Row label="Time" hint={daily ? undefined : localZone}>
         <label className="flex h-10 items-center gap-2 rounded-lg border border-border-strong px-2.5 focus-within:outline-2 focus-within:outline-accent">
           <Clock3 aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -71,6 +95,6 @@ export function ScheduleFields({ draft, onChange, state }: { draft: ScheduleDraf
     </label>}
     {state.nextAt && state.schedule?.kind === 'daily' && daily && clockTime(draft.time) === state.schedule.time && draft.zone === state.schedule.zone &&
       <p className="text-xs text-muted-foreground">Next run · {localTime(state.nextAt)}</p>}
-    {state.wakeAt && <p className="text-xs text-muted-foreground">Temporary wake · {localTime(state.wakeAt)}</p>}
+    <Wakes state={state} removed={removedWakes} onRemove={onRemoveWake} />
   </>
 }

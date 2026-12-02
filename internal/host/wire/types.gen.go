@@ -802,6 +802,17 @@ type HostWakeClearParams struct {
 	ID string      `json:"id"`
 }
 
+type GithubTokenParams struct {
+	// owner/name of the repository the token is for.
+	Repo string `json:"repo"`
+}
+
+type GithubTokenResult struct {
+	// The GitHub account the token belongs to.
+	Login string `json:"login"`
+	Token string `json:"token"`
+}
+
 type HostWakeDueParams struct {
 	// A notification with more than 32, or one arriving while the last is still being
 	// processed, is ignored; undelivered timers come again.
@@ -1018,6 +1029,9 @@ type SessionPreparation struct {
 	ReportedAt  string           `json:"reportedAt"`
 	Error       *string          `json:"error,omitempty"`
 	FetchFailed *bool            `json:"fetchFailed,omitempty"`
+	// owner/name when the worktree is made from a GitHub repository the machine clones into its
+	// own folder; from is then that repository's branch.
+	Github *string `json:"github,omitempty"`
 }
 
 type SessionSubscribeParams struct {
@@ -1210,19 +1224,21 @@ type CommandResult struct {
 // Unknown fields are ignored.
 type Command struct {
 	// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?,
-	// git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }.
-	// session.rename { title }. session.configure { mode?, plan?, model?, effort? }.
-	// session.archive { archived? } (false unarchives). session.delete {}. session.fork {
-	// sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
-	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
-	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
-	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
-	// via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
-	// images? } and subagent.stop { itemId } target a Codex child card belonging to this
-	// session. A send steers its active turn or starts another in the same child. task.stop {
-	// taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
-	// one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
-	// archive or delete once setup has stopped.
+	// git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } }
+	// (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is
+	// then ignored; needs background and the session.github capability). session.rename { title
+	// }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? }
+	// (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }.
+	// worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send
+	// { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}.
+	// message.send_now { messageId }. message.remove { messageId }. request.answer { requestId,
+	// decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already
+	// answered, with data.resolution). subagent.send { itemId, text, images? } and
+	// subagent.stop { itemId } target a Codex child card belonging to this session. A send
+	// steers its active turn or starts another in the same child. task.stop { taskId } stops a
+	// Claude task. A named agent's session refuses rename, archive and delete; one preparing a
+	// worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once
+	// setup has stopped.
 	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
@@ -1400,12 +1416,22 @@ type AgentsSetWakeParams struct {
 	// null or absent with cancel.
 	At *string `json:"at"`
 	// Instead of at.
-	Cancel    *bool  `json:"cancel,omitempty"`
-	SessionID string `json:"sessionId"`
+	Cancel *bool `json:"cancel,omitempty"`
+	// With cancel: the wake to remove. Absent removes every pending wake.
+	ID *string `json:"id"`
+	// With at: plain text delivered after the notification block, at most 4096 bytes. Absent or
+	// empty uses the fixed reminder.
+	Message   *string `json:"message"`
+	SessionID string  `json:"sessionId"`
 }
 
 type AgentsSetWakeResult struct {
+	// The added wake's time; null after cancel.
 	At *string `json:"at"`
+	// After cancel: how many wakes were removed.
+	Cancelled *int64 `json:"cancelled,omitempty"`
+	// The added wake's id.
+	ID *string `json:"id,omitempty"`
 }
 
 type AgentsSetScheduleParams struct {
@@ -1418,9 +1444,9 @@ type AgentsSetScheduleParams struct {
 }
 
 type AgentScheduleSpec struct {
-	// once | daily | interval
+	// daily | interval
 	Kind string `json:"kind"`
-	// First run for once and interval, in RFC 3339.
+	// interval: first run, in RFC 3339.
 	At *string `json:"at,omitempty"`
 	// Elapsed hours between interval runs.
 	Hours *int64 `json:"hours,omitempty"`
@@ -1436,7 +1462,18 @@ type AgentScheduleState struct {
 	Schedule *AgentScheduleSpec `json:"schedule"`
 	NextAt   *string            `json:"nextAt,omitempty"`
 	Revision string             `json:"revision"`
-	WakeAt   *string            `json:"wakeAt,omitempty"`
+	// Pending wakes, soonest first. Hosts from before several wakes leave it out and send only
+	// wakeAt.
+	Wakes []AgentWake `json:"wakes"`
+	// Sent only by hosts from before several wakes: their one pending wake.
+	WakeAt *string `json:"wakeAt,omitempty"`
+}
+
+type AgentWake struct {
+	ID string `json:"id"`
+	At string `json:"at"`
+	// Absent when the wake uses the fixed reminder.
+	Message *string `json:"message,omitempty"`
 }
 
 type HarnessParams struct {
@@ -1625,6 +1662,7 @@ type PreparationPhase string
 const (
 	PreparationPhaseCancelling PreparationPhase = "cancelling"
 	PreparationPhaseCheckout   PreparationPhase = "checkout"
+	PreparationPhaseClone      PreparationPhase = "clone"
 	PreparationPhaseFetch      PreparationPhase = "fetch"
 	PreparationPhaseFinalizing PreparationPhase = "finalizing"
 	PreparationPhaseImport     PreparationPhase = "import"

@@ -80,6 +80,14 @@ func (s *Service) fetchPublished(ctx context.Context, repo, requested string, al
 	if err != nil {
 		return "", err
 	}
+	return s.fetchVia(ctx, repo, address, protocols, up.ref, up.name, nil)
+}
+
+// fetchVia fetches ref from address in a scratch bare repository and imports only its objects
+// into repo, returning the fetched commit. The fetch never reads repo's own configuration, so
+// nothing a session wrote there (an insteadOf, an SSH command, a credential helper) applies to
+// it. extraEnv is added to the fetch alone (GitHub's authorization header).
+func (s *Service) fetchVia(ctx context.Context, repo, address, protocols, ref, name string, extraEnv []string) (string, error) {
 	tmp, err := os.MkdirTemp("", "outpost-fetch-")
 	if err != nil {
 		return "", err
@@ -92,13 +100,13 @@ func (s *Service) fetchPublished(ctx context.Context, repo, requested string, al
 	}
 	// A temporary remote name makes even a relative-looking URL unambiguous. Machine-level
 	// credentials work here. No transport helper or repository-local program is needed.
-	env := []string{"GIT_ALLOW_PROTOCOL=" + protocols, "GIT_ASKPASS=" + os.DevNull, "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never"}
+	env := append([]string{"GIT_ALLOW_PROTOCOL=" + protocols, "GIT_ASKPASS=" + os.DevNull, "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never"}, extraEnv...)
 	config := []string{"remote.outpost-source.url=" + address}
 	args := []string{"fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance"}
 	if s.job != nil {
 		args = append(args, "--progress")
 	}
-	args = append(args, "outpost-source", up.ref+":refs/outpost/published")
+	args = append(args, "outpost-source", ref+":refs/outpost/published")
 	rc, _, msg, err := s.runGit(ctx, tmp, Timeout, config, env, args...)
 	if err != nil {
 		return "", err
@@ -128,7 +136,7 @@ func (s *Service) fetchPublished(ctx context.Context, repo, requested string, al
 	rc, _, _, err = s.runGit(ctx, repo, Timeout, []string{"credential.helper=", "fetch.writeCommitGraph=false"}, fileOnly,
 		"fetch", "--no-tags", "--no-prune", "--no-write-fetch-head", "--refmap=", "--no-recurse-submodules", "--no-auto-maintenance", "--", tmp, "refs/outpost/published")
 	if err != nil || rc != 0 {
-		return "", fmt.Errorf("could not import the fetched commit from %s", up.name)
+		return "", fmt.Errorf("could not import the fetched commit from %s", name)
 	}
 	return strings.TrimSpace(out), nil
 }

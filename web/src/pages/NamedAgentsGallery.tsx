@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Bot, Monitor, Plus, Square } from 'lucide-react'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
+import type { AgentWake } from '@wire/hostWire'
 import type { AgentSchedule } from '../agents/schedule'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill } from '../components/StatusPill'
@@ -14,6 +15,7 @@ type GalleryAgent = AgentProfile & {
   working: boolean
   messages: Item[]
   wake: AgentSchedule | null
+  wakes?: AgentWake[]
 }
 
 const galleryModels = async (_machine: string, harness: AgentProfile['harness']) => ({
@@ -32,7 +34,11 @@ function fixtures(): GalleryAgent[] {
     {
       id: 'navi', name: 'Navi', job: 'Release coordinator', machine: machines[0], harness: 'codex', iconUrl: '', mode: 'ask', plan: false, model: '', working: false,
       prompt: 'Follow each change through merge. Steer the workers when you can, bring me decisions that need my input, and notify me when the batch ships.',
-      wake: { kind: 'once', at: new Date(Date.now() + 10 * 60_000).toISOString() },
+      wake: { kind: 'interval', at: new Date(Date.now() + 10 * 60_000).toISOString(), hours: 6 },
+      wakes: [
+        { id: 'navi-wake-1', at: new Date(Date.now() + 25 * 60_000).toISOString(), message: 'Check whether the installer passed its macOS check, and merge it if it did.' },
+        { id: 'navi-wake-2', at: new Date(Date.now() + 3 * 3_600_000).toISOString() },
+      ],
       messages: [
         message('navi-1', 'user_message', 'Keep an eye on the six changes in flight and let me know when they ship.'),
         message('navi-2', 'assistant_message', 'Four changes have merged. The installer is waiting on its macOS check, and I’ve asked the other worker to resolve a merge conflict. I’ll check both again in ten minutes.'),
@@ -82,14 +88,14 @@ export function NamedAgentsGallery() {
             <h3 className="flex items-center gap-2 text-[13px] font-semibold"><Bot className="size-4 text-muted-foreground" />Agents</h3>
             <Button size="iconSm" variant="ghost" title="Create agent" aria-label="Create agent" onClick={() => setDialog('create')}><Plus /></Button>
           </div>
-          <div className="grid gap-1">
+          <div className="grid grid-cols-1 gap-1">
             {agents.map((a) => (
               <div key={a.id} className="flex items-center gap-1">
                 <button type="button" onClick={() => setSelected(a.id)} aria-current={a.id === selected ? 'true' : undefined}
                   aria-label={`Open ${a.name}`} title={a.name}
                   className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2 py-2 text-left',
                     a.id === selected ? 'border-border bg-card' : 'hover:bg-elevated')}>
-                  <SessionIcon session={{ harness: a.harness, title: a.name, agent: a }} size="inline" working={a.working} />
+                  <SessionIcon session={{ harness: a.harness, title: a.name, agent: a }} size="lg" working={a.working} />
                   <span className="min-w-0 max-w-full">
                     <span className="block truncate text-xs font-semibold @2xl:text-[13px]">{a.name}</span>
                     <span className="block truncate text-[11.5px] text-muted-foreground">{a.job}</span>
@@ -120,7 +126,7 @@ export function NamedAgentsGallery() {
               ? <Conversation items={agent.messages} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />
               : <p className="text-[13px] text-muted-foreground">Start a conversation with {agent.name}.</p>}
           </div>
-          <form className="m-3 mt-0 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-2 py-1 focus-within:border-accent @2xl:mx-4" onSubmit={(e) => {
+          <form className="m-3 mt-0 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-2 py-1 has-[input:focus-visible]:border-faint-foreground @2xl:mx-4" onSubmit={(e) => {
             e.preventDefault()
             if (!draft.trim()) return
             update({ messages: [...agent.messages, message(crypto.randomUUID(), 'user_message', draft.trim())] })
@@ -128,16 +134,16 @@ export function NamedAgentsGallery() {
           }}>
             <input aria-label={`Message ${agent.name}`} placeholder={`Message ${agent.name}…`} value={draft} onChange={(e) => setDrafts({ ...drafts, [selected]: e.target.value })}
               className="min-w-0 flex-1 bg-transparent px-1 text-[13px] outline-none placeholder:text-muted-foreground" />
-            {agent.working && <Button variant="ghost" size="iconSm" aria-label="Stop current turn" title="Stop current turn" onClick={() => update({ working: false })}><Square /></Button>}
+            {agent.working && <Button variant="danger" size="iconSm" aria-label="Stop current turn" title="Stop current turn" onClick={() => update({ working: false })}><Square className="fill-current" /></Button>}
             <Button type="submit" variant="primary" size="iconSm" aria-label="Send message" disabled={!draft.trim()}><ArrowUp /></Button>
           </form>
         </section>
       </div>
       {dialog && <AgentProfileDialog loadModels={galleryModels} profile={editing}
-        schedule={editing ? { schedule: editing.wake, revision: '' } : undefined}
-        machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile, wake) => {
+        schedule={editing ? { schedule: editing.wake, revision: '', wakes: editing.wakes ?? [] } : undefined}
+        machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile, wake, removedWakes = []) => {
           if (editing) {
-            setAgents((current) => current.map((a) => a.id === editing.id ? { ...a, ...profile, wake: wake === undefined ? a.wake : wake } : a))
+            setAgents((current) => current.map((a) => a.id === editing.id ? { ...a, ...profile, wake: wake === undefined ? a.wake : wake, wakes: a.wakes?.filter((w) => !removedWakes.includes(w.id)) } : a))
           } else {
             const id = crypto.randomUUID()
             setAgents((current) => [...current, { ...profile, id, wake: null, working: false, messages: [] }])

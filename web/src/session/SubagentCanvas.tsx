@@ -295,7 +295,7 @@ export function SubagentCanvas({
             ))}
           </ul>
         )}
-        <div className="flex items-end gap-1 rounded-lg border border-border bg-card p-1 focus-within:border-accent">
+        <div className="flex items-end gap-1 rounded-lg border border-border bg-card p-1 has-[textarea:focus-visible]:border-faint-foreground">
           {send && conn && (
             <>
               <input

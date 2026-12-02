@@ -161,6 +161,28 @@ func (c *Client) ChangeWake(ctx context.Context, id string, at *time.Time) error
 	return err
 }
 
+// GitHubToken asks the control plane for the account's GitHub token, to clone or fetch repo.
+func (c *Client) GitHubToken(ctx context.Context, repo string) (string, error) {
+	s := c.current.Load()
+	if s == nil {
+		return "", ErrNotConnected
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	resp, err := s.call(ctx, wire.MethodGithubToken, wire.GithubTokenParams{Repo: repo})
+	if err != nil {
+		if resp != nil && resp.Error != nil {
+			return "", errors.New(resp.Error.Message)
+		}
+		return "", err
+	}
+	var res wire.GithubTokenResult
+	if err := json.Unmarshal(resp.Result, &res); err != nil || res.Token == "" {
+		return "", errors.New("the control plane sent no GitHub token")
+	}
+	return res.Token, nil
+}
+
 // Connects is how many connections succeeded so far.
 func (c *Client) Connects() int { return int(c.connects.Load()) }
 

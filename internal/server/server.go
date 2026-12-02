@@ -57,11 +57,18 @@ type Server struct {
 	// Web serves the browser client (nil: none).
 	Web  http.Handler
 	Logf func(format string, args ...any)
+	// GitHub is the OAuth app accounts connect to start sessions from GitHub (nil: none).
+	// It is used only while the github feature is on.
+	GitHub *GitHub
+	// Features are the switches from the environment (features.go).
+	Features Features
 	// Canary, when set, is searched for in every relayed frame (tests prove it never appears).
 	Canary []byte
 	// TestHooks allows ?tamper= on client sockets. Never set outside tests.
 	TestHooks bool
 	Stats     Stats
+
+	traffic *relayTraffic
 
 	// prefsMu makes each preference change one read and write, so two at once cannot take the
 	// same Outpost MCP revision. One server process serves an account's preferences.
@@ -75,13 +82,15 @@ type Server struct {
 // ticket lets a browser open its socket without putting a bearer token in a URL: short-lived,
 // single-use, bound to the account that asked for it.
 type ticket struct {
-	owner   string
-	expires time.Time
+	owner      string
+	clientType string
+	expires    time.Time
 }
 
 const ticketTTL = 30 * time.Second
 
 type hostConn struct {
+	traffic      *relayTraffic
 	wakesEnabled bool // only read and written in the socket control loop
 	id, owner    string
 	ws           *websocket.Conn
@@ -105,9 +114,11 @@ type safeHello struct {
 }
 
 type clientConn struct {
-	ws   *websocket.Conn
-	out  chan []byte
-	done chan struct{}
+	clientType string
+	traffic    *relayTraffic
+	ws         *websocket.Conn
+	out        chan []byte
+	done       chan struct{}
 	// drained is closed once the writer has stopped, after writing whatever was already queued.
 	drained chan struct{}
 	// told is closed once the reason frame has been written (or there was none to write).
@@ -126,15 +137,15 @@ func (s *Server) logf(format string, args ...any) {
 }
 
 // spend redeems a ticket once.
-func (s *Server) spend(t string) (string, bool) {
+func (s *Server) spend(t string) (ticket, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.tickets[t]
 	delete(s.tickets, t)
 	if !ok || time.Now().After(v.expires) {
-		return "", false
+		return ticket{}, false
 	}
-	return v.owner, true
+	return v, true
 }
 
 // Observe records what the relay could see in one forwarded frame.
@@ -160,7 +171,15 @@ func (h *hostConn) write(typ websocket.MessageType, b []byte) error {
 	defer h.wmu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
-	return h.ws.Write(ctx, typ, b)
+	err := h.ws.Write(ctx, typ, b)
+	if err == nil {
+		stream := relayOut
+		if typ == websocket.MessageText {
+			stream = controlOut
+		}
+		h.traffic.record(stream, len(b))
+	}
+	return err
 }
 
 func (h *hostConn) frame(ch uint32, kind byte, payload []byte) error {
@@ -211,7 +230,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit)
-	h := &hostConn{id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
+	h := &hostConn{traffic: s.traffic, id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
 	s.mu.Lock()
 	if s.hosts == nil {
 		s.hosts = map[string]*hostConn{}
@@ -264,11 +283,13 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if typ == websocket.MessageText {
+			s.traffic.record(controlIn, len(data))
 			if !s.hostControl(h, data) {
 				return
 			}
 			continue
 		}
+		s.traffic.record(relayIn, len(data))
 		if len(data) < 5 {
 			continue
 		}
@@ -331,6 +352,8 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		s.deliverWakes(h)
 	case wire.MethodHostWakeSet, wire.MethodHostWakeClear:
 		s.changeWake(h, &msg)
+	case wire.MethodGithubToken:
+		s.githubToken(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			res, _ := wire.NewResult(msg.ID, wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)})
@@ -376,7 +399,7 @@ func (c *clientConn) close(reason []byte) {
 			<-c.drained
 			if reason != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				_ = c.ws.Write(ctx, websocket.MessageBinary, append([]byte{sc.KindClose}, reason...))
+				_ = c.write(ctx, append([]byte{sc.KindClose}, reason...))
 				cancel()
 			}
 			close(c.told)
@@ -385,13 +408,21 @@ func (c *clientConn) close(reason []byte) {
 	})
 }
 
+func (c *clientConn) write(ctx context.Context, data []byte) error {
+	err := c.ws.Write(ctx, websocket.MessageBinary, data)
+	if err == nil {
+		c.traffic.record(relayOut, len(data))
+	}
+	return err
+}
+
 func (c *clientConn) writer() {
 	defer close(c.drained)
 	for {
 		select {
 		case b := <-c.out:
 			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-			err := c.ws.Write(ctx, websocket.MessageBinary, b)
+			err := c.write(ctx, b)
 			cancel()
 			if err != nil {
 				c.close(nil)
@@ -407,7 +438,7 @@ func (c *clientConn) writer() {
 			for {
 				select {
 				case b := <-c.out:
-					if c.ws.Write(ctx, websocket.MessageBinary, b) != nil {
+					if c.write(ctx, b) != nil {
 						return
 					}
 				default:
@@ -441,7 +472,7 @@ func (c *clientConn) tamper(dir string, kind byte, payload []byte) [][]byte {
 
 func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	owner, ok := s.spend(q.Get("ticket"))
+	pass, ok := s.spend(q.Get("ticket"))
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -450,7 +481,7 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 	h := s.hosts[q.Get("host")]
 	s.mu.Unlock()
 	// One answer for "no such host" and "not your host", so ids cannot be probed.
-	if h == nil || h.owner != owner {
+	if h == nil || h.owner != pass.owner {
 		http.Error(w, "host is not connected", http.StatusNotFound)
 		return
 	}
@@ -460,7 +491,7 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit)
-	c := &clientConn{ws: ws, out: make(chan []byte, clientQueue), done: make(chan struct{}), drained: make(chan struct{}), told: make(chan struct{}), seen: map[string]int{}}
+	c := &clientConn{clientType: classifyClient(r, pass.clientType), traffic: s.traffic, ws: ws, out: make(chan []byte, clientQueue), done: make(chan struct{}), drained: make(chan struct{}), told: make(chan struct{}), seen: map[string]int{}}
 	if t := q.Get("tamper"); t != "" && s.TestHooks {
 		if mode, rest, ok := strings.Cut(t, "-"); ok {
 			if dir, n, ok := strings.Cut(rest, ":"); ok {
@@ -506,6 +537,7 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
+		s.traffic.record(relayIn, len(data))
 		if typ != websocket.MessageBinary || len(data) < 1 {
 			continue
 		}

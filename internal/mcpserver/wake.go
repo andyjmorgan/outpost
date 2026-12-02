@@ -2,27 +2,36 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/andyjmorgan/outpost/internal/client"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// AgentWakeInput changes one pending wake for a permanent conversation.
+// maxWakeMessage matches the machine's limit on a wake's message, in bytes.
+const maxWakeMessage = 4 << 10
+
+// AgentWakeInput adds or cancels wakes for a permanent conversation.
 type AgentWakeInput struct {
 	Machine string `json:"machine" jsonschema:"home machine ID or name"`
 	Session string `json:"session" jsonschema:"permanent named-agent session ID"`
-	At      string `json:"at,omitempty" jsonschema:"when to resume in RFC3339 with time zone; replaces the previous wake"`
-	Cancel  bool   `json:"cancel,omitempty" jsonschema:"clear the next wake instead of setting a time"`
+	At      string `json:"at,omitempty" jsonschema:"when to resume, in RFC3339 with time zone; adds a wake"`
+	Message string `json:"message,omitempty" jsonschema:"with at: plain text (at most 4 KiB) to deliver after the wake notice; omit for the standard reminder"`
+	Cancel  bool   `json:"cancel,omitempty" jsonschema:"remove wakes instead of adding one: the wake named by id, or every pending wake without an id"`
+	ID      string `json:"id,omitempty" jsonschema:"with cancel: the wake to remove, as returned when it was added or listed by agent_schedule get"`
 }
 
 type AgentWakeResult struct {
+	ID        string     `json:"id,omitempty"`
 	At        *time.Time `json:"at,omitempty"`
-	Cancelled bool       `json:"cancelled,omitempty"`
+	Cancelled *int64     `json:"cancelled,omitempty"`
 	Access    string     `json:"access,omitempty"`
 	Error     string     `json:"error,omitempty"`
 }
@@ -35,6 +44,15 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 	}
 	if in.Machine == "" || in.Session == "" || (in.At == "") != in.Cancel {
 		return nil, result, errors.New("pass the machine, permanent session and either at or cancel")
+	}
+	if in.Cancel && in.Message != "" {
+		return nil, result, errors.New("a message goes with at, not cancel")
+	}
+	if !in.Cancel && in.ID != "" {
+		return nil, result, errors.New("an id goes with cancel; at adds a new wake")
+	}
+	if len(in.Message) > maxWakeMessage || !utf8.ValidString(in.Message) {
+		return nil, result, errors.New("message must be plain text of at most 4 KiB")
 	}
 	var at *time.Time
 	if !in.Cancel {
@@ -52,21 +70,45 @@ func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Age
 		return nil, result, err
 	}
 	defer c.Close()
-	var set wire.AgentsSetWakeResult
-	err = c.Call(ctx, wire.MethodAgentsSetWake, wire.AgentsSetWakeParams{At: wire.TimePtr(at), Cancel: wire.Ptr(in.Cancel), SessionID: in.Session}, &set)
-	if err == nil {
-		result.At, err = readTimePtr(set.At)
+	tooOld := fmt.Errorf("update Outpost on %s to schedule named-agent wakes", h.Name)
+	// A machine from before several wakes would replace its one wake, or cancel it whatever the
+	// id. It is the one whose schedule leaves out the wakes list.
+	if err = multipleWakes(ctx, c, in.Session); err == nil {
+		var set wire.AgentsSetWakeResult
+		err = c.Call(ctx, wire.MethodAgentsSetWake, wire.AgentsSetWakeParams{At: wire.TimePtr(at), Message: wire.Opt(in.Message), Cancel: wire.Ptr(in.Cancel), ID: wire.Opt(in.ID), SessionID: in.Session}, &set)
+		if err == nil {
+			result.At, err = readTimePtr(set.At)
+			result.ID, result.Cancelled = wire.Val(set.ID, ""), set.Cancelled
+		}
 	}
 	if err != nil {
 		var rpcErr *wire.Error
 		if needsSteer(err) {
 			return nil, result, readOnlyOn(h)
 		}
-		if errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
-			return nil, result, fmt.Errorf("update Outpost on %s to schedule named-agent wakes", h.Name)
+		if errors.Is(err, errSingleWake) || errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
+			return nil, result, tooOld
 		}
 		return nil, result, err
 	}
-	result.Cancelled = in.Cancel
 	return nil, result, nil
+}
+
+var errSingleWake = errors.New("this machine keeps one wake per agent")
+
+// multipleWakes asks the machine whether it keeps several wakes per agent: one that does lists
+// them with the agent's schedule. An error about the session itself is left to agents.setWake.
+func multipleWakes(ctx context.Context, c *client.Conn, session string) error {
+	var state map[string]json.RawMessage
+	if err := c.Call(ctx, wire.MethodAgentsGetSchedule, wire.SessionIDParams{SessionID: session}, &state); err != nil {
+		var rpcErr *wire.Error
+		if errors.As(err, &rpcErr) && rpcErr.Code == wire.CodeNotFound {
+			return nil
+		}
+		return err
+	}
+	if _, ok := state["wakes"]; !ok {
+		return errSingleWake
+	}
+	return nil
 }

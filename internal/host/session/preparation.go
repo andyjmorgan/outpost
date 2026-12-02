@@ -22,6 +22,9 @@ type Preparation struct {
 	ReportedAt  time.Time `json:"reportedAt"`
 	Error       string    `json:"error,omitempty"`
 	FetchFailed bool      `json:"fetchFailed,omitempty"`
+	// GitHub is owner/name when the worktree comes from a GitHub repository the machine
+	// clones into its own folder; From is then that repository's branch.
+	GitHub string `json:"github,omitempty"`
 }
 
 func (p *Preparation) stopped() bool { return p.Phase == "failed" || p.Phase == "cancelled" }
@@ -98,7 +101,7 @@ func (s *Service) setupCommand(ctx context.Context, l *live, sess *Session, cmd 
 	if !p.stopped() {
 		return 0, errf("conflict", "setup is still running")
 	}
-	if s.Prepare == nil {
+	if s.Prepare == nil || (p.GitHub != "" && s.PrepareGitHub == nil) {
 		return 0, errf("unavailable", "worktree setup unavailable")
 	}
 	if sess.Mode == ModeFullAccess && !may.FullAccess {
@@ -154,7 +157,13 @@ func (s *Service) runSetup(ctx context.Context, l *live, id, folder string, run 
 		}
 		return err
 	}
-	repo, path, setupErr := s.Prepare(ctx, folder, run.Branch, run.From, run.Key, report)
+	var repo, path string
+	var setupErr error
+	if run.GitHub != "" {
+		repo, path, setupErr = s.PrepareGitHub(ctx, run.GitHub, run.From, run.Branch, run.Key, report)
+	} else {
+		repo, path, setupErr = s.Prepare(ctx, folder, run.Branch, run.From, run.Key, report)
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.cancelSetup = nil
@@ -183,7 +192,7 @@ func (s *Service) runSetup(ctx context.Context, l *live, id, folder string, run 
 		if p.Phase == "cancelling" && !errors.Is(setupErr, gitops.ErrCleanup) {
 			p.Phase, sess.Status = "cancelled", StatusIdle
 		} else {
-			p.FetchFailed = p.Phase == "fetch" || p.Phase == "import"
+			p.FetchFailed = p.Phase == "fetch" || p.Phase == "import" || p.Phase == "clone"
 			p.Error, p.Phase, sess.Status = setupErr.Error(), "failed", StatusFailed
 			if ctx.Err() != nil && !errors.Is(setupErr, gitops.ErrCleanup) {
 				p.Error = "The host stopped during setup. Your draft is saved."

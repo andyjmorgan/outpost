@@ -20,6 +20,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Auth.Public()) })
+	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
 	mux.HandleFunc("GET /api/v1/agents/stable-prompt", agentStablePrompt)
 	mux.HandleFunc("GET /api/v1/hosts", s.listHosts)
 	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
@@ -34,6 +35,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)
+	if s.Features.On(FeatureGitHub) {
+		s.registerGitHub(mux)
+	}
 	if s.Web != nil {
 		mux.Handle("/", s.Web)
 	}
@@ -276,7 +280,7 @@ func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
 			delete(s.tickets, k)
 		}
 	}
-	s.tickets[t] = ticket{owner: owner, expires: now.Add(ticketTTL)}
+	s.tickets[t] = ticket{owner: owner, clientType: classifyClient(r, ""), expires: now.Add(ticketTTL)}
 	s.mu.Unlock()
 	writeJSON(w, map[string]string{"ticket": t})
 }
