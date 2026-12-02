@@ -46,6 +46,7 @@ private struct SessionContent: View {
     @State private var pane: SessionPanes.Pane?
     private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
+    @Environment(Auth.self) private var auth: Auth?
 
     private var canManage: Bool { model.canSteer && model.session?.agent == nil }
 
@@ -123,6 +124,7 @@ private struct SessionContent: View {
                     .transition(.opacity)
             } else {
                 if regular { header }
+                refusal
                 conversation
             }
         }
@@ -325,6 +327,22 @@ private struct SessionContent: View {
         case .ready: EmptyView()
         case .failed(let reason): Circle().fill(reason.isFinal ? c.danger : c.faintForeground).frame(width: 6, height: 6)
             .accessibilityLabel(reason.isFinal ? "Refused" : "Offline")
+        }
+    }
+
+    @ViewBuilder private var refusal: some View {
+        if case .failed(let reason) = model.connection, reason.isFinal {
+            OPCallout(tone: .danger) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(reason.message)
+                    Spacer(minLength: 8)
+                    if reason == .known(.signedOut), let auth {
+                        Button("Sign in again") { Task { await auth.signOut() } }.opStyle(.outline, size: .small)
+                    }
+                }
+            }
+            .padding(.horizontal, regular ? 32 : 16)
+            .padding(.top, 8)
         }
     }
 
