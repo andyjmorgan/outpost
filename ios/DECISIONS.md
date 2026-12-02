@@ -1,5 +1,17 @@
 # Outpost iOS: decisions
 
+## Design direction (owner, 2026-12-02)
+
+Terse over verbose, outline over full colour, small and crisp over bubbles. Every screen from here follows it:
+
+- **Colour:** actions are coloured text in a coloured outline (sage to go, red to stop or delete, neutral to cancel). No filled blocks or coloured side bars; a faint tint only while pressed.
+- **Words:** the fewest that work ("Stop", "Submit", "Done", one-line hints). An icon alone where it's clear; no icon beside a label that already says it.
+- **Size:** 12–13 pt in panels, cards and controls; 28 pt buttons whose 44 pt tap area adds no height; natural width, never stretched. Labels stay on one line and stack rather than wrap.
+- **Shape:** plain rows with hairlines over cards, bubbles and peeks.
+- **Collapse by default:** resolved requests, the composer until focused, runs.
+- **Grouping:** related extras in one fly-up panel, text left and icon right on links, one swipe action per state, tap away to close.
+- **Gallery:** every new control gets a gallery case.
+
 Choices I made where the spec and handover were silent. Each one can be reversed.
 
 ## 2026-12-02
