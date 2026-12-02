@@ -1089,8 +1089,9 @@ export interface McpSetting {
     enabled: boolean;
     /**
      * With steer: the MCP key also holds the terminal scope, so it may start sessions in
-     * full-access mode and move sessions into it. A machine that predates it ignores it and
-     * grants view and steer only.
+     * full-access mode and move sessions into it. Left out (a browser from before it), the
+     * machine keeps what the key holds. A machine that predates it ignores it and grants view
+     * and steer only.
      */
     fullAccess?: boolean;
     /**

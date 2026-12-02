@@ -37,7 +37,7 @@ With the setting off, `session_start` with `permissions: "full-access"` answers 
 not allowed and where to turn it on. With it on in Preferences but not yet on a machine (offline when
 it changed, or an Outpost from before it), the machine refuses and the tool says so; Preferences
 shows each machine that has not taken it. A machine from before the setting ignores the extra field
-in `mcp.set` and keeps granting `view` and `steer` only.
+in `mcp.set` and keeps granting `view` and `steer` only. A browser from before the setting leaves the field out; a machine then keeps the `terminal` scope the key holds (unless steering or MCP goes off) rather than take it away, and never grants it.
 
 `folders_list` is where sessions have worked on each machine, newest first. The MCP key cannot browse
 a machine's files, so this is how a client finds a folder; any full path can still be given.

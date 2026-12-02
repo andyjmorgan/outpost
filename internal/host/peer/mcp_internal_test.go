@@ -122,7 +122,23 @@ func TestMCPFullAccessGrantsTerminal(t *testing.T) {
 	if got := scopes(); !slices.Equal(got, []string{ScopeView}) {
 		t.Fatalf("full access without steer: %v", got)
 	}
-	set(3, MCPSetting{Enabled: true, Steer: true})
+	// A browser from before full access leaves the field out: what the key holds is kept, never
+	// granted, and turning steering off still drops it.
+	set(3, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
+	set(4, MCPSetting{Enabled: true, Steer: true, KeepFullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer, ScopeTerminal}) {
+		t.Fatalf("an older browser took full access away: %v", got)
+	}
+	set(5, MCPSetting{Enabled: true, KeepFullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView}) {
+		t.Fatalf("an older browser turning steering off kept full access: %v", got)
+	}
+	set(6, MCPSetting{Enabled: true, Steer: true, KeepFullAccess: true})
+	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer}) {
+		t.Fatalf("an older browser granted full access: %v", got)
+	}
+	set(7, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
+	set(8, MCPSetting{Enabled: true, Steer: true})
 	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer}) {
 		t.Fatalf("full access turned off: %v", got)
 	}

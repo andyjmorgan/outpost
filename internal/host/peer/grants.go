@@ -59,6 +59,10 @@ type MCPSetting struct {
 	// fork and a worktree's setup): GrantMethods still keeps it from shells and processes. But a
 	// full-access session runs any command, so this is as much as a shell on the machine.
 	FullAccess bool `json:"fullAccess"`
+	// KeepFullAccess is a setting that left fullAccess out: a browser from before it. It keeps
+	// the terminal scope the key holds rather than take it away, so an old tab left open cannot
+	// undo full access the account still allows. Turning MCP or steering off still drops it.
+	KeepFullAccess bool `json:"-"`
 	// Revision is the setting's revision, which the server assigns on each change. A machine
 	// refuses one older than the last it took, so a browser holding a stale setting cannot undo a
 	// newer one another browser applied.
@@ -124,7 +128,8 @@ func (p *Peer) grants(msg *wire.Message) {
 			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "invalid MCP setting"))
 			return
 		}
-		in := MCPSetting{Enabled: setting.Enabled, Steer: setting.Steer, FullAccess: wire.Val(setting.FullAccess, false), Revision: wire.Val(setting.Revision, 0)}
+		in := MCPSetting{Enabled: setting.Enabled, Steer: setting.Steer, FullAccess: wire.Val(setting.FullAccess, false),
+			KeepFullAccess: setting.FullAccess == nil, Revision: wire.Val(setting.Revision, 0)}
 		// Fetching the key takes a network call: not on this channel's receive loop. The order
 		// is taken here, so of two changes the later one asked always wins.
 		seq := t.mcpSeq.Add(1)
@@ -187,7 +192,8 @@ func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string
 		if in.Steer {
 			scopes = append(scopes, ScopeSteer)
 			// Full access only ever comes with steer: without it the key cannot start a session.
-			if in.FullAccess {
+			// Kept, never granted, when the setting leaves it out.
+			if cur := t.Store.mcpRecord(); in.FullAccess || (in.KeepFullAccess && cur != nil && cur.Has(ScopeTerminal)) {
 				scopes = append(scopes, ScopeTerminal)
 			}
 		}
