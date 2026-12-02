@@ -220,9 +220,10 @@ func (g *golden) notifications() {
 	}
 }
 
-func (g *golden) check() {
+// check compares what was recorded with testdata/<file>, or rewrites it with -update.
+func (g *golden) check(file string) {
 	g.t.Helper()
-	path := filepath.Join("testdata", "wire.golden")
+	path := filepath.Join("testdata", file)
 	if *updateGolden {
 		if err := os.MkdirAll("testdata", 0o755); err != nil {
 			g.t.Fatal(err)
@@ -248,32 +249,36 @@ func (g *golden) check() {
 				b = exp[i]
 			}
 			if a != b {
-				g.t.Fatalf("the wire output changed at line %d of %s (go test ./internal/e2e -run TestWireGolden -update rewrites it):\nwant %s\ngot  %s", i+1, path, b, a)
+				g.t.Fatalf("the output changed at line %d of %s (go test ./internal/e2e -run %s -update rewrites it):\nwant %s\ngot  %s", i+1, path, g.t.Name(), b, a)
 			}
 		}
 	}
+}
+
+// goldenBin points the host at stand-in CLIs that answer the same way every run: a claude that
+// speaks stream-json and whose updater says it is up to date, a codex that only tells its
+// version (so one installed on the machine does not show), and a registry that always names the
+// same latest versions.
+func goldenBin(t *testing.T) {
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"version": "9.9.9"})
+	}))
+	t.Cleanup(registry.Close)
+	t.Setenv("OUTPOST_TOOLS_REGISTRY", registry.URL)
+	bin := t.TempDir()
+	fakeCLI, err := filepath.Abs("../host/harness/claudecode/testdata/fakecli/claude")
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nif [ \"$1\" = update ]; then echo 'Claude is up to date'; exit 0; fi\nexec '"+strings.ReplaceAll(fakeCLI, "'", `'\''`)+"' \"$@\"\n"), 0o755))
+	must(t, os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\ncase \"$1\" in --version) echo 'codex-cli 0.50.0';; *) exit 1;; esac\n"), 0o755))
+	fakeBin = bin
+	t.Cleanup(func() { fakeBin = "../host/agent/testdata/fakebin" })
 }
 
 // TestWireGolden drives every method of the client contract (sessions, named agents, models,
 // usage, tools, grants) through the relay against a real host and compares what the host sent
 // with testdata/wire.golden.
 func TestWireGolden(t *testing.T) {
-	// A registry that always names the same latest versions, and a claude whose updater
-	// prints the same thing every time.
-	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"version": "9.9.9"})
-	}))
-	defer registry.Close()
-	t.Setenv("OUTPOST_TOOLS_REGISTRY", registry.URL)
-	bin := t.TempDir()
-	fakeCLI, err := filepath.Abs("../host/harness/claudecode/testdata/fakecli/claude")
-	must(t, err)
-	must(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nif [ \"$1\" = update ]; then echo 'Claude is up to date'; exit 0; fi\nexec '"+strings.ReplaceAll(fakeCLI, "'", `'\''`)+"' \"$@\"\n"), 0o755))
-	// A codex that only tells its version, so one installed on the machine does not show.
-	must(t, os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\ncase \"$1\" in --version) echo 'codex-cli 0.50.0';; *) exit 1;; esac\n"), 0o755))
-	fakeBin = bin
-	defer func() { fakeBin = "../host/agent/testdata/fakebin" }()
-
+	goldenBin(t)
 	r := start(t)
 	g := newGolden(t, r)
 	key := r.signIn()
@@ -402,5 +407,5 @@ func TestWireGolden(t *testing.T) {
 	}
 	g.call(c, "after delete", wire.MethodSessionsWatch, nil)
 	g.notifications()
-	g.check()
+	g.check("wire.golden")
 }
