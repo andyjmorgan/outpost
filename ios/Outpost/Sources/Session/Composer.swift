@@ -311,8 +311,8 @@ struct ComposerPanel: View {
         HStack(alignment: .center, spacing: 16) {
             Button(action: addImage) {
                 VStack(spacing: 6) {
-                    Image(systemName: "photo.on.rectangle").font(.system(size: 20))
-                    Text("Photos").opFont(.footnoteMedium)
+                    Image(systemName: "photo.on.rectangle").font(.system(size: 18))
+                    Text("Photos").opFont(.footnote)
                 }
                 .foregroundStyle(model.canAttach ? c.foreground : c.faintForeground)
                 .frame(width: 88, height: 88)
@@ -347,8 +347,8 @@ private struct SettingsRows: View {
     var body: some View {
         let current = session.model.flatMap { id in model.models.first { $0.id == id || $0.resolved == id } }
         let mode = PermissionMode.of(session)
-        VStack(spacing: 0) {
-            row("Model", icon: "cpu") {
+        VStack(alignment: .leading, spacing: 0) {
+            row("Model", icon: "cpu", value: current?.label ?? session.model ?? "Default") {
                 Picker("Model", selection: Binding(get: { current?.id ?? session.model ?? "" }, set: { id in
                     guard !id.isEmpty, id != (current?.id ?? session.model) else { return }
                     Task { await model.configure(["model": .string(id)]) }
@@ -357,10 +357,10 @@ private struct SettingsRows: View {
                     if session.model == nil { Text("Default").tag("") }
                     ForEach(model.models, id: \.id) { Text($0.label).tag($0.id) }
                 }
-                .disabled(model.models.isEmpty)
             }
+            .disabled(model.models.isEmpty)
             if let efforts = current?.efforts, !efforts.isEmpty {
-                row("Reasoning", icon: "brain") {
+                row("Reasoning", icon: "brain", value: session.effort.map(EffortLabel.of) ?? "Default") {
                     Picker("Reasoning", selection: Binding(get: { session.effort ?? "" }, set: { effort in
                         guard !effort.isEmpty, effort != session.effort else { return }
                         Task { await model.configure(["effort": .string(effort)]) }
@@ -372,7 +372,7 @@ private struct SettingsRows: View {
                     }
                 }
             }
-            row("Permissions", icon: "lock.shield", hint: mode.hint) {
+            row("Permissions", icon: "lock.shield", value: mode.label, tint: mode == .fullAccess ? c.danger : c.foreground) {
                 Picker("Permissions", selection: Binding(get: { mode }, set: { new in
                     guard new != mode else { return }
                     Task { await model.configure(new.args) }
@@ -381,23 +381,35 @@ private struct SettingsRows: View {
                         Text($0.label).tag($0)
                     }
                 }
-                .tint(mode == .fullAccess ? c.danger : c.foreground)
             }
+            Text(mode.hint).opFont(.caption).foregroundStyle(c.faintForeground)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 28)
         }
     }
 
-    private func row<P: View>(_ label: String, icon: String, hint: String? = nil, @ViewBuilder picker: () -> P) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    /// The value is drawn in the app's type rather than the system menu's, so it fits a narrow column.
+    private func row<P: View>(_ label: String, icon: String, value: String, tint: Color? = nil,
+                              @ViewBuilder picker: () -> P) -> some View {
+        Menu {
+            picker().pickerStyle(.inline)
+        } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 14)).foregroundStyle(c.mutedForeground).frame(width: 20)
-                Text(label).opFont(.prose).foregroundStyle(c.foreground)
+                Image(systemName: icon).font(.system(size: 12)).foregroundStyle(c.mutedForeground).frame(width: 18)
+                Text(label).opFont(.footnote).foregroundStyle(c.foreground).lineLimit(1)
                 Spacer(minLength: 8)
-                picker().pickerStyle(.menu).labelsHidden().tint(c.foreground)
+                HStack(spacing: 4) {
+                    Text(value).opFont(.footnoteMedium).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
+                }
+                .foregroundStyle(tint ?? c.foreground)
+                .fixedSize()
             }
-            .frame(minHeight: 44)
-            if let hint {
-                Text(hint).opFont(.caption).foregroundStyle(c.faintForeground).padding(.leading, 30)
-            }
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
     }
 }
