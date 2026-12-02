@@ -73,7 +73,7 @@ struct RunLine: View {
 }
 
 /// The run's most used tools as overlapping chips, most used in front. They move as the run goes:
-/// a newcomer flies in, a change of rank slides them, another call hops a chip, a failure shakes it red.
+/// a newcomer flies in, a change of rank slides them, another call hops a chip. Failures show only on the step rows.
 struct ToolStack: View {
     let items: [SessionItem]
     var animated = true
@@ -184,12 +184,11 @@ private struct ToolChip: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        StepGlyphView(glyph: group.icon, size: (size * 0.56).rounded(), tint: group.failed && group.icon.tints ? c.danger : c.faintForeground)
+        StepGlyphView(glyph: group.icon, size: (size * 0.56).rounded(), tint: c.faintForeground)
             .frame(width: size, height: size)
-            .background(group.failed ? c.danger.opacity(0.1) : c.card, in: Circle())
-            .overlay(Circle().strokeBorder(group.failed ? c.danger.opacity(0.45) : c.border, lineWidth: 1))
+            .background(c.card, in: Circle())
+            .overlay(Circle().strokeBorder(c.border, lineWidth: 1))
             .background(Circle().fill(c.background).padding(-2))
-            .animation(moving ? .easeOut(duration: 0.2) : nil, value: group.failed)
             .keyframeAnimator(initialValue: Motion(), trigger: moving ? group.count : 0) { chip, m in
                 chip.offset(y: m.y).scaleEffect(x: m.sx, y: m.sy, anchor: .bottom)
             } keyframes: { _ in
@@ -210,17 +209,6 @@ private struct ToolChip: View {
                     CubicKeyframe(0.92, duration: 0.09)
                     CubicKeyframe(1.02, duration: 0.07)
                     CubicKeyframe(1, duration: 0.06)
-                }
-            }
-            .keyframeAnimator(initialValue: 0.0, trigger: moving && group.failed) { chip, x in
-                chip.offset(x: x)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    CubicKeyframe(-3, duration: 0.06)
-                    CubicKeyframe(3, duration: 0.08)
-                    CubicKeyframe(-2, duration: 0.08)
-                    CubicKeyframe(2, duration: 0.08)
-                    CubicKeyframe(0, duration: 0.1)
                 }
             }
     }
