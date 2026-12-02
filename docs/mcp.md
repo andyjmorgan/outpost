@@ -70,7 +70,7 @@ Steering answer one or send a message.
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
 | `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. `full-access` needs **Allow full access**. With `branch` the machine makes the session a worktree of its own on a new branch. |
 
-A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://outpost-mcp.andrewmorgan.ai/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in, which gives it the account's one MCP key.
+A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://mcp.agentoutpost.app/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in, which gives it the account's one MCP key.
 
 To wake again, call `agent_wake` with the home machine ID, permanent session ID, an absolute time and a message saying what to do then, and end the turn. An agent may have up to 32 wakes pending; each is delivered as
 
@@ -119,7 +119,7 @@ the same way on every machine:
   browser is trusted there (a newly enrolled one, say), with no prompt. Opening Preferences applies
   it again to any online machine that differs, such as one that was offline at the time.
 - **The machine fetches the key itself.** On `mcp.set` the machine asks its own configured MCP
-  service (`OUTPOST_MCP_URL`, `https://outpost-mcp.andrewmorgan.ai/mcp` for the hosted service)
+  service (`OUTPOST_MCP_URL`, `https://mcp.agentoutpost.app/mcp` for the hosted service)
   for its owner's public key, over TLS (`GET /mcp/key?account=<sub>`). The browser never carries a
   key, and the relay and control plane never supply one, so neither can get a key of its own
   trusted. A server that lied about the stored setting could at most have a browser turn the
@@ -170,10 +170,10 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 
 | Variable | Value |
 |---|---|
-| `OAUTH_ISSUER` | `https://auth.donkeywork.dev/realms/Agents` |
+| `OAUTH_ISSUER` | `https://auth.agentoutpost.app/realms/outpost` |
 | `OAUTH_AUDIENCE` | `outpost` (tokens are forwarded to the server, which needs this audience) |
 | `OAUTH_SCOPES` | advertised scopes; default `openid,profile,email,offline_access,mcp:outpost` |
-| `OAUTH_REQUIRED_SCOPE` | `mcp:outpost`: every token must carry it, and the 401 challenge names it. In Keycloak it is a realm default-optional scope whose mappers add `https://outpost-mcp.andrewmorgan.ai/mcp` and `outpost` to `aud` |
+| `OAUTH_REQUIRED_SCOPE` | `mcp:outpost`: every token must carry it, and the 401 challenge names it. In Keycloak it is a realm default-optional scope whose mappers add `https://mcp.agentoutpost.app/mcp` and `outpost` to `aud` |
 | `MCP_PUBLIC_URL` | this service's public origin; MCP is at `/mcp` (Bifrost's layout) |
 | `OUTPOST_URL` | the server, for the API and the relay (in-cluster is fine) |
 | `OUTPOST_WEB_URL` | the web app, for chat links |
