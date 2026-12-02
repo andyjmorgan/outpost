@@ -3,7 +3,7 @@ import { Cell, ListRow, Primary } from '../components/ListCard'
 import { SessionIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { absoluteTime, cn, relativeTime } from '../lib'
-import type { Session } from '../outpost/sessions'
+import { needsYou, type Session } from '../outpost/sessions'
 import { setupLabels } from './WorktreePreparation'
 import { SESSION_STATUS } from '../pages/SessionPage'
 
@@ -36,9 +36,8 @@ export function sessionState(s: Session, stale = false): { tone: Tone; label: st
     const pct = p.total && !['failed', 'cancelled', 'cancelling'].includes(p.phase) ? ' ' + Math.floor(100 * (p.done ?? 0) / p.total) + '%' : ''
     return { label: setupLabels[p.phase] + pct, tone: stale ? 'muted' : p.phase === 'failed' ? 'danger' : p.phase === 'cancelled' ? 'muted' : 'info', live: !stale && s.status === 'starting' }
   }
+  if (needsYou(s) && s.status !== 'running' && s.status !== 'starting') return { tone: 'warning', label: ASKS[s.pendingRequest?.kind ?? ''] ?? 'Approval', live: false }
   switch (s.status) {
-    case 'waiting':
-      return { tone: 'warning', label: ASKS[s.pendingRequest?.kind ?? ''] ?? 'Approval', live: false }
     case 'running':
     case 'starting':
       return { ...SESSION_STATUS[s.status], live: true }

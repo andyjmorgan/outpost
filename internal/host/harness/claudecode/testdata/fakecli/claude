@@ -6,7 +6,8 @@ prompt starts with "$ ": the rest is run for real, in the session's folder. A pr
 an interrupt is answered and then ignored, as the real CLI has been seen to do. "stoppable" ends
 with an error result as soon as it is interrupted; "slowstop" does too, but only after a while,
 and reads nothing meanwhile (the real CLI takes prompts one at a time). "die" exits mid-turn. A prompt
-with priority "next" during a turn is a steer: echoed, and taken into that turn."""
+with priority "next" during a turn is a steer: echoed, and taken into that turn. "ask" asks a question
+(AskUserQuestion) in place of the command, and ends the turn with the answer."""
 import hashlib, json, os, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
@@ -99,10 +100,22 @@ for line in sys.stdin:
         if text == 'die':
             sys.stderr.write('claude: lost its footing\n'); sys.exit(3)
         tool = 'toolu_' + uuid.uuid4().hex[:8]
+        if text == 'ask':
+            ask = {'questions': [{'question': 'Which database?', 'header': 'Database', 'multiSelect': False,
+                                  'options': [{'label': 'Postgres', 'description': 'A server'}, {'label': 'SQLite', 'description': 'A file'}]}]}
+            out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'id': tool, 'name': 'AskUserQuestion', 'input': ask}]}})
+            pending = 'cli-' + uuid.uuid4().hex[:6]
+            out({'type': 'control_request', 'request_id': pending, 'request': {'subtype': 'can_use_tool', 'tool_name': 'AskUserQuestion', 'input': ask, 'tool_use_id': tool}})
+            continue
         shell = text[2:] if text.startswith('$ ') else 'ls'
         out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'id': tool, 'name': 'Bash', 'input': {'command': shell}}]}})
         pending = 'cli-' + uuid.uuid4().hex[:6]
         out({'type': 'control_request', 'request_id': pending, 'request': {'subtype': 'can_use_tool', 'tool_name': 'Bash', 'input': {'command': shell}, 'tool_use_id': tool}})
+    elif t == 'control_response' and m['response'].get('request_id') == pending and current == 'ask':
+        answers = m['response'].get('response', {}).get('updatedInput', {}).get('answers', {})
+        out({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': tool, 'content': json.dumps(answers)}]}})
+        out({'type': 'result', 'subtype': 'success', 'is_error': False, 'usage': {'input_tokens': 7, 'output_tokens': 3}})
+        pending = None
     elif t == 'control_response' and m['response'].get('request_id') == pending:
         allowed = m['response']['response'].get('behavior') == 'allow'
         content, failed = ('a.txt\nb.txt' if allowed else 'denied'), not allowed

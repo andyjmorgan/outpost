@@ -919,7 +919,8 @@ type Session struct {
 	// ask | accept-edits | auto | full-access
 	Mode string `json:"mode"`
 	Plan bool   `json:"plan"`
-	// idle | starting | running | waiting | failed: of the latest turn.
+	// idle | starting | running | waiting | failed: of the latest turn. Also waiting, with no
+	// active turn, while a question a restart left open (answer: message) is pending.
 	Status         string          `json:"status"`
 	ActiveTurnID   *string         `json:"activeTurnId"`
 	PendingRequest *PendingRequest `json:"pendingRequest"`

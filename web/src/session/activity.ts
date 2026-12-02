@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { connect, FINAL, listRelayHosts, reasonOf, type HostInfo } from '../outpost/hosts'
-import { watchSessions, type Session } from '../outpost/sessions'
+import { needsYou, watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
 
@@ -28,6 +28,7 @@ export interface Activity {
 
 const RANK: Record<string, number> = { failed: 0, idle: 1 }
 const ACTIVE = new Set(['waiting', 'running', 'starting'])
+const isActive = (s: Session) => ACTIVE.has(s.status) || needsYou(s)
 const keyOf = (r: ActivityRow) => r.hostId + '/' + r.session.id
 
 /**
@@ -36,7 +37,7 @@ const keyOf = (r: ActivityRow) => r.hostId + '/' + r.session.id
  * working and waiting. `pins` remembers each active session's landing and is updated in place.
  */
 export function orderRows(rows: ActivityRow[], pins: Map<string, number>): ActivityRow[] {
-  const active = rows.filter((r) => ACTIVE.has(r.session.status))
+  const active = rows.filter((r) => isActive(r.session))
   const activeKeys = new Set(active.map(keyOf))
   for (const k of [...pins.keys()]) if (!activeKeys.has(k)) pins.delete(k)
   let top = Math.max(0, ...pins.values())

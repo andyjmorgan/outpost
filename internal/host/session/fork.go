@@ -79,7 +79,7 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 	if !ended(at.Status) {
 		return nil, errf("conflict", "that turn has not finished")
 	}
-	latest := !isActive(src.Status)
+	latest := !isActive(src)
 	for _, t := range turns {
 		if t.Ordinal > at.Ordinal && t.Status != TurnQueued {
 			latest = false

@@ -2,7 +2,7 @@
 // one starts waiting. The session open on screen is left out; its own request is held above
 // its composer.
 
-import { chatPath } from '../outpost/sessions'
+import { chatPath, needsYou } from '../outpost/sessions'
 import { useEffect, useRef } from 'react'
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
@@ -24,7 +24,7 @@ export function NeedsYou() {
   const { rows, loaded } = useActivity()
   const open = useOpenSession()
   const navigate = useNavigate()
-  const waiting = rows.filter((r) => r.session.status === 'waiting' && !r.session.archivedAt && keyOf(r) !== open)
+  const waiting = rows.filter((r) => needsYou(r.session) && !r.session.archivedAt && keyOf(r) !== open)
 
   // A toast only for a change seen happening: not for what was already waiting when the page
   // opened or a machine came into view, and once per request however often the session flips.
@@ -39,10 +39,10 @@ export function NeedsYou() {
     for (const r of rows) {
       const key = keyOf(r)
       const s = r.session
-      const state = s.status === 'waiting' ? 'waiting\n' + (s.pendingRequest?.id ?? s.updatedAt) : s.status
+      const state = needsYou(s) ? 'waiting\n' + (s.pendingRequest?.id ?? s.updatedAt) : s.status
       now.set(key, state)
       const was = before?.get(key)
-      if (s.status !== 'waiting') {
+      if (!needsYou(s)) {
         if (was?.startsWith('waiting')) toast.dismiss(toastId(key))
         continue
       }

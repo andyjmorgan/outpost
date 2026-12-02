@@ -678,7 +678,7 @@ func TestRecoverAfterARestart(t *testing.T) {
 
 	// The question is still there, and answering it sends a message to a new process.
 	qs, _ := r.store.Session(r.ctx, question)
-	if qs.Status != StatusIdle || qs.PendingRequest == nil || qs.PendingRequest.ID != questionID {
+	if qs.Status != StatusWaiting || qs.ActiveTurnID != nil || qs.PendingRequest == nil || qs.PendingRequest.ID != questionID {
 		t.Fatalf("the question session after restart: %+v", qs)
 	}
 	r.must(r.cmd(question, "request.answer", map[string]any{"requestId": questionID, "answers": map[string][]string{"q1": {"SQLite"}}}))

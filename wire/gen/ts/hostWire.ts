@@ -1184,7 +1184,8 @@ export interface Session {
     plan:           boolean;
     preparation?:   SessionPreparation;
     /**
-     * idle | starting | running | waiting | failed: of the latest turn.
+     * idle | starting | running | waiting | failed: of the latest turn. Also waiting, with no
+     * active turn, while a question a restart left open (answer: message) is pending.
      */
     status: string;
     title:  null | string;

@@ -33,6 +33,13 @@ export type Session = Omit<wire.Session, 'harness' | 'mode' | 'status' | 'prepar
     preparation?: Preparation
   }
 
+/**
+ * Whether a session needs the person: it is waiting on them, or has a request open whatever its
+ * status says. A machine from before B07 was fixed reported a question left by a restart as
+ * idle with the request still pending.
+ */
+export const needsYou = (s: Pick<Session, 'status' | 'pendingRequest'>) => s.status === 'waiting' || !!s.pendingRequest
+
 /** Something the session left running beside the conversation: a command or a sub-agent. */
 export type BackgroundTask = wire.SessionBackgroundTask
 
