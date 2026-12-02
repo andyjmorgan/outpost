@@ -30,6 +30,7 @@ final class SessionScreenModel {
     var workPhrases = true
     private(set) var queuedBusy: Set<String> = []
     private(set) var hostname: String?
+    private(set) var capabilities: Set<String> = []
     private(set) var answering: Set<String> = []
     var error: String?
 
@@ -120,6 +121,7 @@ final class SessionScreenModel {
             let info = try await conn.call(HostMethods.hostInfo)
             home = info.host?.home
             hostname = info.host?.hostname
+            capabilities = Set(info.host?.capabilities ?? [])
             connection = .ready(scopes: Set(info.scopes))
             await view.attach(HostSessionSource(conn))
             Task { [weak self] in
@@ -306,6 +308,21 @@ final class SessionScreenModel {
     }
 
     func older() async { await view.older() }
+
+    func channel() async throws -> HostConnection {
+        try await manager.connect(hostId)
+    }
+
+    @discardableResult
+    func compact() async -> Bool {
+        do {
+            _ = try await commands.send("/compact", delivery: .queue)
+            return true
+        } catch {
+            self.error = Self.describe(error)
+            return false
+        }
+    }
 
     static func describe(_ error: Error) -> String {
         switch error {

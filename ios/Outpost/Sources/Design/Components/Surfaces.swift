@@ -443,11 +443,12 @@ struct OPLogo: View {
 /// A folding JSON tree. Keys stay in the order received, so values come from the raw text, not a dictionary.
 struct OPJsonTree: View {
     let value: OrderedJSON
+    var openDepth = Int.max
     @Environment(\.op) private var c
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            OPJsonNode(name: nil, value: value, last: true).padding(8)
+            OPJsonNode(name: nil, value: value, last: true, depth: 0, openDepth: openDepth).padding(8)
         }
         .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
     }
@@ -536,21 +537,37 @@ private struct OPJsonNode: View {
     let name: String?
     let value: OrderedJSON
     let last: Bool
-    @State private var open = true
+    let depth: Int
+    let openDepth: Int
+    @State private var open: Bool
     @Environment(\.op) private var c
+
+    init(name: String?, value: OrderedJSON, last: Bool, depth: Int, openDepth: Int) {
+        self.name = name
+        self.value = value
+        self.last = last
+        self.depth = depth
+        self.openDepth = openDepth
+        let count = switch value {
+        case .array(let items): items.count
+        case .object(let pairs): pairs.count
+        default: 0
+        }
+        _open = State(initialValue: openDepth == .max || (depth < openDepth && count <= 200))
+    }
 
     var body: some View {
         switch value {
         case .array(let items):
             branch(count: items.count, noun: "items", openBracket: "[", closeBracket: "]") {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    OPJsonNode(name: nil, value: item, last: index == items.count - 1)
+                    OPJsonNode(name: nil, value: item, last: index == items.count - 1, depth: depth + 1, openDepth: openDepth)
                 }
             }
         case .object(let pairs):
             branch(count: pairs.count, noun: "keys", openBracket: "{", closeBracket: "}") {
                 ForEach(Array(pairs.enumerated()), id: \.offset) { index, pair in
-                    OPJsonNode(name: pair.key, value: pair.value, last: index == pairs.count - 1)
+                    OPJsonNode(name: pair.key, value: pair.value, last: index == pairs.count - 1, depth: depth + 1, openDepth: openDepth)
                 }
             }
         default:
