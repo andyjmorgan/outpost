@@ -8,6 +8,7 @@ struct ActivityScreen: View {
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.op) private var c
     @State private var foldedRaw = "complete"
+    @State private var newSession: NewSessionModel?
 
     enum Group: String, CaseIterable {
         case active, idle, complete
@@ -42,7 +43,7 @@ struct ActivityScreen: View {
         PageScroll {
             if regular {
                 OPPageHeader(title: "Activity") {
-                    Button {} label: { Label("New session", systemImage: "plus") }
+                    Button { newSession = NewSessionModel(app: app) } label: { Label("New session", systemImage: "plus") }
                         .opStyle(.primary).disabled(online == 0)
                         .keyboardShortcut("n", modifiers: .command)
                 }
@@ -69,10 +70,15 @@ struct ActivityScreen: View {
                 }
             }
         }
+        .sheet(item: $newSession) { model in
+            NewSessionSheet(model: model) { hostId, sessionId in
+                navigation.open(hostId: hostId, session: sessionId, agent: false)
+            }
+        }
         .toolbar {
             if !regular {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {} label: { OPIcon.plus.view(size: 14) }
+                    Button { newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 14) }
                         .disabled(online == 0)
                         .accessibilityLabel("New session")
                         .keyboardShortcut("n", modifiers: .command)

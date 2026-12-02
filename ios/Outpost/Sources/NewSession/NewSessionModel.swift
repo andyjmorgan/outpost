@@ -1,0 +1,436 @@
+import Foundation
+import Observation
+import OutpostModel
+import OutpostTransport
+import OutpostWire
+import UIKit
+import UniformTypeIdentifiers
+
+/// The New session sheet's state, as the web dialog keeps it: one machine's channel, its agents,
+/// the folder and worktree choice, and a start that is resent unchanged until the machine answers.
+@MainActor @Observable
+final class NewSessionModel {
+    struct Machine: Identifiable, Equatable {
+        let id: String
+        let label: String
+    }
+
+    enum Harness: String, CaseIterable, Identifiable {
+        case claude, codex
+        var id: String { rawValue }
+        var name: String { self == .claude ? "Claude Code" : "Codex" }
+    }
+
+    struct Attachment: Identifiable {
+        let id = UUID()
+        var preview: UIImage?
+        var path: String?
+        var error: String?
+    }
+
+    private struct Start {
+        let hostId: String
+        let commandId: String
+        let args: [String: JSONValue]
+        let folder: String
+        let harness: Harness
+        let model: String
+    }
+
+    let sessionId = "ses_" + UUID().uuidString.lowercased()
+    private let app: AppModel
+
+    private(set) var machines: [Machine]?
+    var hostId: String? { didSet { if hostId != oldValue { machineChanged() } } }
+
+    private(set) var info: HostHelloParams?
+    private(set) var linkError: String?
+    private(set) var connected = false
+    private(set) var recents: [String] = []
+
+    private(set) var preferencesLoaded = false
+    private var defaultHarness = "claude"
+    private var defaultMode = "full-access"
+    private var defaultModels: [String: String] = [:]
+
+    private var pickedHarness: Harness?
+    private(set) var usage: [Harness: UsageReadResult] = [:]
+    private(set) var checkingUsage = false
+
+    var mode = "full-access"
+    var folder = ""
+
+    private(set) var repoRoot: String?
+    private(set) var currentBranch: String?
+    private(set) var sources: [(value: String, label: String)] = []
+    var worktree = false
+    var branch = "claude/session-" + String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(6))
+    var source = ""
+
+    private(set) var models: [CatalogModel]?
+    private(set) var modelsFailed = false
+    var model = ""
+
+    var name = ""
+    var prompt = ""
+    private(set) var attachments: [Attachment] = []
+
+    private(set) var busy = false
+    private(set) var startError: String?
+    private var unanswered: Start?
+
+    init(app: AppModel) {
+        self.app = app
+    }
+
+    // MARK: Loading
+
+    func load() async {
+        async let prefs: Void = loadPreferences()
+        async let hosts: Void = loadMachines()
+        _ = await (prefs, hosts)
+    }
+
+    private func loadPreferences() async {
+        if let p = try? await app.transport.relay.preferences() {
+            if let h = p["defaultHarness"]?.stringValue { defaultHarness = h }
+            if let m = p["defaultMode"]?.stringValue { defaultMode = m }
+            if case .object(let models)? = p["defaultModel"] {
+                defaultModels = models.compactMapValues(\.stringValue)
+            }
+        }
+        if !preferencesLoaded { mode = defaultMode }
+        preferencesLoaded = true
+    }
+
+    private func loadMachines() async {
+        let hosts = (try? await app.transport.relay.hosts()) ?? []
+        let named = Dictionary(app.activity.hosts.map { ($0.hostId, $0.machine) }, uniquingKeysWith: { a, _ in a })
+        machines = hosts.filter(\.online).map { host in
+            Machine(id: host.hostId, label: app.activity.renamed[host.hostId] ?? host.name ?? named[host.hostId] ?? "Unnamed machine")
+        }
+        .sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
+        if hostId == nil { hostId = machines?.first?.id }
+    }
+
+    /// Opens the machine's channel and reads what the form needs from it; run again when the machine changes.
+    func connect() async {
+        guard let hostId else { return }
+        connected = false
+        linkError = nil
+        do {
+            let conn = try await app.transport.manager.connect(hostId)
+            let result = try await conn.call(HostMethods.hostInfo, NoParams())
+            guard hostId == self.hostId else { return }
+            info = result.host
+            let sessions = try await conn.call(HostMethods.claudeSessionsList, NoParams()).sessions
+            guard hostId == self.hostId else { return }
+            recents = Self.recentFolders(sessions)
+            if folder.isEmpty {
+                let last = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey)?[hostId] as? String
+                folder = last.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? result.host?.home ?? "/"
+            }
+            connected = true
+        } catch {
+            guard hostId == self.hostId else { return }
+            linkError = SessionScreenModel.describe(error)
+        }
+    }
+
+    nonisolated static func recentFolders(_ sessions: [ClaudeSession]) -> [String] {
+        var seen = Set<String>()
+        return sessions.sorted { ($0.updatedAt ?? "") > ($1.updatedAt ?? "") }
+            .compactMap(\.cwd)
+            .filter { !$0.isEmpty && !$0.contains("/.claude/worktrees/") && seen.insert($0).inserted }
+            .prefix(5).map { $0 }
+    }
+
+    private func machineChanged() {
+        info = nil
+        connected = false
+        folder = ""
+        repoRoot = nil
+        currentBranch = nil
+        sources = []
+        worktree = false
+        source = ""
+        recents = []
+        attachments = []
+        usage = [:]
+        models = nil
+        if defaultHarness == "lowest-usage" { pickedHarness = nil }
+    }
+
+    // MARK: Agent
+
+    func installed(_ h: Harness) -> Bool {
+        guard let info else { return false }
+        return (h == .claude ? info.claude : info.codex) != nil
+    }
+
+    var candidates: [Harness] { Harness.allCases.filter(installed) }
+
+    /// A manual pick, else the account default; "lowest-usage" waits for the usage reads.
+    var harness: Harness? {
+        if let pickedHarness { return pickedHarness }
+        guard preferencesLoaded else { return nil }
+        if defaultHarness == "lowest-usage" {
+            let c = candidates
+            if c.count == 1 { return c[0] }
+            guard !c.isEmpty, c.allSatisfy({ usage[$0] != nil }) else { return nil }
+            return c.min { (Self.used(usage[$0], $0) ?? .infinity) < (Self.used(usage[$1], $1) ?? .infinity) }
+        }
+        return Harness(rawValue: defaultHarness) ?? .claude
+    }
+
+    var usable: Bool { harness.map(installed) ?? false }
+
+    func pick(_ h: Harness) {
+        guard installed(h) else { return }
+        pickedHarness = h
+        if mode == "plan", h == .codex { mode = defaultMode == "plan" ? "full-access" : defaultMode }
+    }
+
+    func loadUsage() async {
+        let wanted = defaultHarness == "lowest-usage" ? candidates : (harness.map { [$0] } ?? [])
+        let missing = wanted.filter { usage[$0] == nil }
+        guard let hostId, connected, !missing.isEmpty else { return }
+        checkingUsage = true
+        defer { checkingUsage = false }
+        for h in missing {
+            guard let conn = try? await app.transport.manager.connect(hostId),
+                  let result = try? await conn.call(HostMethods.usageRead, HarnessParams(harness: h.rawValue), timeout: .seconds(60)),
+                  hostId == self.hostId else { continue }
+            usage[h] = result
+        }
+    }
+
+    /// The fullest account-wide window: Claude Code's five-hour and weekly limits, every Codex limit.
+    nonisolated static func used(_ result: UsageReadResult?, _ h: Harness) -> Double? {
+        let limits = (result?.limits ?? []).filter { h == .codex || ["five_hour", "seven_day"].contains($0.id) }
+        return limits.map(\.usedPercent).max()
+    }
+
+    var usageLine: String {
+        guard let h = harness, let result = usage[h], let used = Self.used(result, h) else {
+            return checkingUsage || (!connected && hostId != nil) ? "Checking usage…" : "Usage unavailable"
+        }
+        var line = "\(Int((100 - used).rounded()))% left"
+        if h == .claude, let fable = result.limits.first(where: { $0.id == "seven_day_fable" }) {
+            line += " · Fable \(Int((100 - fable.usedPercent).rounded()))%"
+        }
+        return line
+    }
+
+    // MARK: Models
+
+    func loadModels() async {
+        guard let hostId, connected, let h = harness, usable else { return }
+        models = nil
+        modelsFailed = false
+        model = ""
+        do {
+            let conn = try await app.transport.manager.connect(hostId)
+            let list = try await conn.call(HostMethods.modelsList, HarnessParams(harness: h.rawValue), timeout: .seconds(60)).models
+            guard hostId == self.hostId, h == harness else { return }
+            models = list
+            if let last = defaultModels[h.rawValue], list.contains(where: { $0.id == last }) { model = last }
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError), hostId == self.hostId, h == harness else { return }
+            modelsFailed = true
+        }
+    }
+
+    // MARK: Folder and worktree
+
+    func readRepo() async {
+        guard let hostId, connected, folder.hasPrefix("/") else { return }
+        let path = folder
+        do {
+            let conn = try await app.transport.manager.connect(hostId)
+            let git = try await conn.call(HostMethods.gitInfo, GitPathParams(path: path, allowOutsideHome: true))
+            guard path == folder else { return }
+            guard git.isRepo, let root = git.mainWorktree ?? git.root else { clearRepo(); return }
+            let branches = try await conn.call(HostMethods.gitBranches, GitCwdParams(cwd: root, allowOutsideHome: true))
+            guard path == folder else { return }
+            repoRoot = root
+            currentBranch = branches.current ?? git.branch
+            sources = (branches.publishedMain.map { [("published \($0)", "Latest published · \($0)")] } ?? [])
+                + branches.branches.map { ($0, $0 == "main" ? "Local main" : $0) }
+            if source.isEmpty || !sources.contains(where: { $0.value == source }) {
+                if let published = branches.publishedMain, (branches.current ?? "main") == "main" {
+                    source = "published \(published)"
+                } else {
+                    source = branches.current ?? branches.branches.first ?? ""
+                }
+            }
+        } catch {
+            clearRepo()
+        }
+    }
+
+    private func clearRepo() {
+        repoRoot = nil
+        currentBranch = nil
+        sources = []
+        worktree = false
+    }
+
+    func choose(folder path: String) {
+        guard path != folder else { return }
+        folder = path
+        source = ""
+    }
+
+    var branchValid: Bool { Self.validBranch(branch) }
+
+    nonisolated static func validBranch(_ b: String) -> Bool {
+        guard !b.isEmpty, b.range(of: "^[A-Za-z0-9._/-]+$", options: .regularExpression) != nil else { return false }
+        return !b.hasPrefix("-") && !b.hasPrefix("/") && !b.hasSuffix("/") && !b.hasSuffix(".lock")
+            && !b.contains("..") && !b.contains("//")
+    }
+
+    func tilde(_ path: String) -> String {
+        guard let home = info?.home, !home.isEmpty else { return path }
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+
+    var worktreePath: String {
+        let leaf = branch.split(separator: "/").last.map(String.init) ?? branch
+        return tilde((repoRoot ?? folder) + "/.claude/worktrees/" + leaf)
+    }
+
+    // MARK: Images
+
+    var canAttach: Bool { connected && info?.home != nil && !busy }
+
+    func attach(_ data: Data, type: UTType?) async {
+        guard let hostId, let home = info?.home else { return }
+        let preview = UIImage(data: data).map { $0.preparingThumbnail(of: CGSize(width: 168, height: 168)) ?? $0 }
+        let attachment = Attachment(preview: preview)
+        attachments.append(attachment)
+        let id = attachment.id
+        guard let (bytes, ext) = SessionScreenModel.prepare(data, type: type) else {
+            update(id) { $0.error = "This image could not be read." }
+            return
+        }
+        let path = home.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+            + "/.cache/outpost/attachments/\(sessionId)/\(UUID().uuidString.lowercased()).\(ext)"
+        do {
+            let conn = try await app.transport.manager.connect(hostId)
+            let written = try await conn.call(HostMethods.filesWrite,
+                                              FilesWriteParams(path: path, data: bytes.base64EncodedString(), mkdirs: true),
+                                              timeout: .seconds(60))
+            update(id) { $0.path = written.path }
+        } catch {
+            update(id) { $0.error = SessionScreenModel.describe(error) }
+        }
+    }
+
+    func remove(_ id: UUID) { attachments.removeAll { $0.id == id } }
+
+    private func update(_ id: UUID, _ change: (inout Attachment) -> Void) {
+        if let i = attachments.firstIndex(where: { $0.id == id }) { change(&attachments[i]) }
+    }
+
+    var imageFailed: Bool { attachments.contains { $0.error != nil } }
+
+    // MARK: Create
+
+    var locked: Bool { busy || unanswered != nil }
+
+    var canCreate: Bool {
+        if unanswered != nil { return !busy }
+        return connected && usable && folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && !busy
+            && !attachments.contains { $0.path == nil && $0.error == nil } && !imageFailed
+            && (!worktree || (branchValid && !source.isEmpty))
+    }
+
+    var hasDraft: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+    }
+
+    /// Answers the machine and session to open on success; nil when it was refused or not answered.
+    func create() async -> (hostId: String, sessionId: String)? {
+        guard canCreate, let start = unanswered ?? makeStart() else { return nil }
+        busy = true
+        startError = nil
+        defer { busy = false }
+        do {
+            let command = Command(id: start.commandId, op: "session.start", args: .object(start.args))
+            var lastError: Error = ChannelClosed(.known(.closed))
+            var sent = false
+            for attempt in 0..<3 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(500 * attempt)) }
+                do {
+                    let conn = try await app.transport.manager.connect(start.hostId)
+                    _ = try await conn.call(HostMethods.command, command)
+                    sent = true
+                    break
+                } catch let closed as ChannelClosed {
+                    lastError = closed
+                    if closed.reason.isFinal { break }
+                }
+            }
+            guard sent else { throw lastError }
+            unanswered = nil
+            remember(start)
+            return (start.hostId, sessionId)
+        } catch let refused as OutpostTransport.RpcError {
+            unanswered = nil
+            startError = refused.message.isEmpty ? "The session could not be started." : refused.message
+        } catch is CallTimedOut {
+            unanswered = start
+            startError = "The machine did not answer. It may have started anyway: Create asks again with the same settings."
+        } catch {
+            unanswered = start
+            startError = "The machine is not reachable right now. It may have started anyway: Create asks again with the same settings."
+        }
+        return nil
+    }
+
+    private func makeStart() -> Start? {
+        guard let hostId, let h = harness else { return nil }
+        let picked = folder.trimmingCharacters(in: .whitespaces)
+        var args: [String: JSONValue] = [
+            "sessionId": .string(sessionId), "harness": .string(h.rawValue), "cwd": .string(picked),
+            "mode": .string(mode == "plan" ? "ask" : mode),
+        ]
+        if mode == "plan" { args["plan"] = .bool(true) }
+        if worktree { args["worktree"] = .object(["branch": .string(branch), "from": .string(source), "background": .bool(true)]) }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { args["title"] = .string(title) }
+        let chosenModel = model.trimmingCharacters(in: .whitespaces)
+        if !chosenModel.isEmpty { args["model"] = .string(chosenModel) }
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { args["prompt"] = .string(text) }
+        let images = attachments.compactMap(\.path)
+        if !images.isEmpty { args["images"] = .array(images.map(JSONValue.string)) }
+        if !text.isEmpty || !images.isEmpty { args["messageId"] = .string("msg_" + UUID().uuidString.lowercased()) }
+        return Start(hostId: hostId, commandId: UUID().uuidString.lowercased(), args: args, folder: picked, harness: h, model: chosenModel)
+    }
+
+    private static let lastFolderKey = "outpost.lastFolder"
+
+    private func remember(_ start: Start) {
+        var folders = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey) ?? [:]
+        folders[start.hostId] = start.folder
+        UserDefaults.standard.set(folders, forKey: Self.lastFolderKey)
+        guard (defaultModels[start.harness.rawValue] ?? "") != start.model else { return }
+        defaultModels[start.harness.rawValue] = start.model
+        let merged = JSONValue.object(defaultModels.mapValues(JSONValue.string))
+        let relay = app.transport.relay
+        Task { _ = try? await relay.savePreferences(["defaultModel": merged]) }
+    }
+
+    // MARK: Folder listing
+
+    func list(_ path: String, hidden: Bool) async throws -> [FileEntry] {
+        guard let hostId else { return [] }
+        let conn = try await app.transport.manager.connect(hostId)
+        return try await conn.call(HostMethods.filesList, FilesListParams(path: path, includeDotNames: hidden, allowOutsideHome: true)).entries
+    }
+}
+extension NewSessionModel: Identifiable { nonisolated var id: String { sessionId } }
