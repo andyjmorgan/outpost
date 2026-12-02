@@ -369,12 +369,12 @@ private struct SessionContent: View {
             .defaultScrollAnchor(pinnedToBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             .onTapGesture { composerFocused = false }
-            // Pinned while within 80 pt of the end; the Jump button shows past 240.
-            .onScrollGeometryChange(for: CGFloat.self) { g in
-                g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY
-            } action: { _, distance in
-                pinnedToBottom = distance < 80
-                showsJump = distance > 240
+            // Content can grow under the reader (a diagram drawing, an image loading): only an upward move unpins.
+            .onScrollGeometryChange(for: ScrollSpot.self) { g in
+                ScrollSpot(offset: g.contentOffset.y, distance: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
+            } action: { old, new in
+                if new.distance < 80 { pinnedToBottom = true } else if new.offset < old.offset - 0.5 { pinnedToBottom = false }
+                showsJump = new.distance > 240
             }
 
             .overlay(alignment: .bottom) {
@@ -404,4 +404,9 @@ private struct SessionContent: View {
             }
         }
     }
+}
+
+private struct ScrollSpot: Equatable {
+    var offset: CGFloat
+    var distance: CGFloat
 }
