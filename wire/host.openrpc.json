@@ -1729,6 +1729,7 @@
       },
       "FolderUse": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "A folder sessions have worked in, and when one last did.",
         "properties": {
           "path": { "type": "string", "description": "Absolute path; a repository's main folder for a session in a worktree of its own." },
@@ -2048,6 +2049,7 @@
       },
       "ClientGrant": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
           "lastUsed": { "type": "string", "format": "date-time" },
@@ -2057,6 +2059,7 @@
       },
       "ClientKey": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "A key the machine trusts.",
         "properties": {
           "clientId": { "type": "string" },
@@ -2071,6 +2074,7 @@
       },
       "McpSetting": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "enabled": { "type": "boolean" },
           "steer": { "type": "boolean", "description": "The MCP key may steer; otherwise it only reads (view)." },
@@ -2080,6 +2084,7 @@
       },
       "McpState": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "enabled": { "type": "boolean" },
           "steer": { "type": "boolean" },
@@ -2125,7 +2130,7 @@
           "sub": { "type": "string" },
           "mode": { "type": "string", "enum": ["snapshot", "replay"] },
           "snapshot": { "$ref": "#/components/schemas/SessionSnapshot", "description": "With mode snapshot." },
-          "events": { "type": "array", "items": { "$ref": "#/components/schemas/SessionEvent" }, "description": "With mode replay: the events after after, oldest first." }
+          "events": { "x-go-omitzero": true, "type": "array", "items": { "$ref": "#/components/schemas/SessionEvent" }, "description": "With mode replay: the events after after, oldest first." }
         },
         "required": ["sub", "mode"]
       },
@@ -2193,6 +2198,7 @@
       },
       "SessionGit": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "repo": { "type": "string" },
           "branch": { "type": ["string", "null"] },
@@ -2202,6 +2208,7 @@
       },
       "SessionFailure": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "class": { "type": "string", "description": "usage_limit | provider | transport | permission | unknown" },
           "message": { "type": "string" },
@@ -2211,6 +2218,7 @@
       },
       "SessionUsage": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "Tokens.",
         "properties": {
           "input": { "type": "integer" },
@@ -2223,6 +2231,7 @@
       },
       "SessionAgent": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "Set on a named agent's permanent session.",
         "properties": {
           "job": { "type": "string" },
@@ -2233,17 +2242,18 @@
       },
       "SessionPreparation": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "A worktree being prepared for the session (session.start with worktree.background).",
         "properties": {
-          "key": { "type": "string" },
-          "attempt": { "type": "string" },
-          "branch": { "type": "string" },
-          "from": { "type": "string" },
           "phase": { "type": "string", "description": "preparing, fetch, checkout, import, finalizing, failed or cancelled." },
           "operation": { "type": "string" },
           "done": { "type": "integer" },
           "total": { "type": "integer" },
           "commit": { "type": "string" },
+          "key": { "type": "string" },
+          "attempt": { "type": "string" },
+          "branch": { "type": "string" },
+          "from": { "type": "string" },
           "startedAt": { "type": "string", "format": "date-time" },
           "reportedAt": { "type": "string", "format": "date-time" },
           "error": { "type": "string" },
@@ -2253,6 +2263,7 @@
       },
       "SessionBackgroundTask": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
           "kind": { "type": "string" },
@@ -2268,6 +2279,7 @@
       },
       "SessionForkedFrom": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "sessionId": { "type": "string" },
           "title": { "type": "string" },
@@ -2281,13 +2293,14 @@
       },
       "Session": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "One conversation with a harness in one folder (docs/contract.md, section 3). Unknown fields are ignored.",
         "properties": {
+          "preparation": { "$ref": "#/components/schemas/SessionPreparation" },
           "id": { "type": "string" },
+          "agent": { "$ref": "#/components/schemas/SessionAgent" },
           "harness": { "type": "string", "description": "claude | codex" },
           "nativeId": { "type": ["string", "null"] },
-          "agent": { "$ref": "#/components/schemas/SessionAgent" },
-          "preparation": { "$ref": "#/components/schemas/SessionPreparation" },
           "title": { "type": ["string", "null"] },
           "titleBy": { "type": "string", "description": "prompt, harness or user." },
           "cwd": { "type": "string" },
@@ -2312,6 +2325,7 @@
       },
       "SessionTurn": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
           "sessionId": { "type": "string" },
@@ -2329,6 +2343,7 @@
       },
       "SessionItem": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "One rendered row of a conversation.",
         "properties": {
           "id": { "type": "string" },
@@ -2347,6 +2362,7 @@
       },
       "SessionRequestOption": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "decision": { "type": "string", "description": "accept | accept_session | decline | cancel" },
           "label": { "type": "string" },
@@ -2356,6 +2372,7 @@
       },
       "SessionQuestion": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
           "text": { "type": "string" },
@@ -2364,13 +2381,14 @@
           "multi": { "type": "boolean" },
           "freeText": { "type": "boolean" },
           "optional": { "type": "boolean", "description": "May be left out of the answers (a form field the tool server does not require). Absent: an answer is needed." },
-          "default": { "type": "array", "items": { "type": "string" }, "description": "What a form field starts as: option labels, or the typed text. [] is a default of none chosen; absent is no default." },
+          "default": { "x-go-omitzero": true, "type": "array", "items": { "type": "string" }, "description": "What a form field starts as: option labels, or the typed text. [] is a default of none chosen; absent is no default." },
           "input": { "type": "string", "enum": ["number", "integer"], "description": "A typed answer must be a number or a whole number." }
         },
         "required": ["id", "text", "options", "multi", "freeText"]
       },
       "SessionResolution": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "decision": { "type": "string" },
           "answers": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
@@ -2383,6 +2401,7 @@
       },
       "SessionRequest": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "Something the harness waits on the person for.",
         "properties": {
           "id": { "type": "string" },
@@ -2403,6 +2422,7 @@
       },
       "SessionEvent": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "seq": { "type": "integer" },
           "at": { "type": "string", "format": "date-time" },
@@ -2415,6 +2435,7 @@
       },
       "SessionSnapshot": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "A session at seq: its newest window of items (at most 200 and about 1 MiB), the turns and requests they refer to, and whatever is running, queued or pending.",
         "properties": {
           "seq": { "type": "integer" },
@@ -2428,6 +2449,7 @@
       },
       "SessionPage": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/SessionItem" }, "description": "Empty, never null, when there are none." },
           "turns": { "type": "array", "items": { "$ref": "#/components/schemas/SessionTurn" }, "description": "Empty, never null, when there are none." },
@@ -2438,6 +2460,7 @@
       },
       "SessionRecentEntry": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "kind": { "type": "string", "description": "user, assistant, step, request, notice, or (session.read) thought." },
           "at": { "type": "string", "format": "date-time" },
@@ -2450,6 +2473,7 @@
       },
       "SessionRecentRequest": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
           "kind": { "type": "string" },
@@ -2468,6 +2492,7 @@
       },
       "SessionRecent": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "session": { "$ref": "#/components/schemas/Session" },
           "waitingOn": { "oneOf": [{ "$ref": "#/components/schemas/SessionRecentRequest" }, { "type": "null" }] },
@@ -2478,6 +2503,7 @@
       },
       "SessionDetails": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "fetchedAt": { "type": "string", "format": "date-time" },
           "context": { "oneOf": [{ "$ref": "#/components/schemas/SessionContext" }, { "type": "null" }] },
@@ -2490,6 +2516,7 @@
       },
       "SessionContext": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "used": { "type": "integer" },
           "window": { "type": "integer" },
@@ -2504,6 +2531,7 @@
       },
       "SessionMcpServer": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "name": { "type": "string" },
           "status": { "type": "string", "description": "connected | connecting | needs_auth | failed | disabled, or what the harness says." },
@@ -2525,6 +2553,7 @@
       },
       "SessionDebugPage": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "first": { "type": "integer" },
           "last": { "type": "integer" },
@@ -2556,6 +2585,7 @@
       },
       "SessionMcpSignInResult": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "url": { "type": "string" },
           "callback": { "type": "boolean" }
@@ -2564,6 +2594,7 @@
       },
       "WorktreeDraft": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "sessionId": { "type": "string" },
           "text": { "type": "string" },
@@ -2579,11 +2610,11 @@
       },
       "AgentProfile": {
         "type": "object",
+        "x-go-ordered": true,
         "description": "A named agent's profile. name and job are required for agents.create and agents.saveProfile; agents.saveDefinition reads only id and prompt; agents.readDefinition answers only id and prompt for a standalone definition.",
         "properties": {
           "id": { "type": "string", "description": "The agent's id (its permanent session's). Absent for agents.create." },
           "prompt": { "type": "string", "description": "The standing prompt, verbatim." },
-          "requestKey": { "type": "string", "description": "agents.create only: the caller's creation key." },
           "name": { "type": "string" },
           "job": { "type": "string" },
           "iconUrl": { "type": "string", "description": "http or https." },
@@ -2591,7 +2622,8 @@
           "revision": { "type": "string", "description": "The revision an edit read." },
           "mode": { "type": "string" },
           "plan": { "type": "boolean" },
-          "model": { "type": "string" }
+          "model": { "type": "string" },
+          "requestKey": { "type": "string", "description": "agents.create only: the caller's creation key." }
         },
         "required": ["prompt"]
       },
@@ -2611,6 +2643,7 @@
       },
       "AgentScheduleSpec": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "kind": { "type": "string", "description": "once | daily" },
           "at": { "type": "string", "format": "date-time", "description": "once: RFC 3339." },
@@ -2632,10 +2665,11 @@
       },
       "AgentScheduleState": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "schedule": { "oneOf": [{ "$ref": "#/components/schemas/AgentScheduleSpec" }, { "type": "null" }] },
-          "revision": { "type": "string" },
           "nextAt": { "type": "string", "format": "date-time" },
+          "revision": { "type": "string" },
           "wakeAt": { "type": "string", "format": "date-time" }
         },
         "required": ["schedule", "revision"]
@@ -2647,6 +2681,7 @@
       },
       "CatalogModel": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
           "label": { "type": "string" },
@@ -2659,6 +2694,7 @@
       },
       "ModelsListResult": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "models": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogModel" } },
           "fetchedAt": { "type": "string", "format": "date-time" }
@@ -2667,6 +2703,7 @@
       },
       "CatalogLimit": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "id": { "type": "string" },
           "label": { "type": "string" },
@@ -2678,6 +2715,7 @@
       },
       "UsageReadResult": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "limits": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogLimit" } },
           "plan": { "type": "string" },
@@ -2688,6 +2726,7 @@
       },
       "ToolStatus": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "tool": { "type": "string" },
           "current": { "type": "string" },
@@ -2708,6 +2747,7 @@
       },
       "ToolsUpdateResult": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "tool": { "type": "string" },
           "before": { "type": "string" },
@@ -2719,6 +2759,7 @@
       },
       "RecordedShape": {
         "type": "object",
+        "x-go-ordered": true,
         "properties": {
           "where": { "type": "string" },
           "shape": { "description": "The outline: the message with every value replaced by its type name." }
