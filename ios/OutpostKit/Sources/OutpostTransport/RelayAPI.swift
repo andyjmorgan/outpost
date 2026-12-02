@@ -65,9 +65,30 @@ public actor RelayAPI {
         return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v1/ws-ticket")).ticket
     }
 
-    private func request(_ method: String, _ path: String, timeout: TimeInterval = 15) async throws -> Data {
+    /// The account's preferences, kept on the server so they follow the user to every device.
+    public func preferences() async throws -> [String: JSONValue] {
+        try JSONDecoder().decode([String: JSONValue].self, from: try await request("GET", "api/v1/preferences"))
+    }
+
+    /// Merges `patch` into the account's preferences; answers with the whole set as stored.
+    public func savePreferences(_ patch: [String: JSONValue]) async throws -> [String: JSONValue] {
+        let data = try await request("PUT", "api/v1/preferences", body: try JSONEncoder().encode(patch))
+        return try JSONDecoder().decode([String: JSONValue].self, from: data)
+    }
+
+    /// Removes a machine from the account and drops its socket. The machine must be enrolled again to come back.
+    public func removeDevice(_ hostId: String) async throws {
+        let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
+        _ = try await request("DELETE", "api/v1/devices/\(id)")
+    }
+
+    private func request(_ method: String, _ path: String, timeout: TimeInterval = 15, body: Data? = nil) async throws -> Data {
         var request = URLRequest(url: server.appending(path: path))
         request.httpMethod = method
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
