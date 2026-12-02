@@ -75,7 +75,7 @@ struct ActivityScreen: View {
                     OPListEmpty(icon: .activity, title: "No sessions yet") { EmptyView() }
                 }
             } else {
-                TimelineView(.periodic(from: .now, by: 30)) { context in
+                TimelineView(.periodic(from: .now, by: freshest)) { context in
                     VStack(alignment: .leading, spacing: regular ? 24 : 16) {
                         ForEach(Group.allCases, id: \.self) { group in
                             let rows = sessions.filter { Group.of($0.session) == group }
@@ -101,6 +101,16 @@ struct ActivityScreen: View {
                 }
             }
         }
+    }
+
+    /// Seconds tick while a row is under a minute old; minutes are enough after that.
+    private var freshest: TimeInterval {
+        let now = Date()
+        let fresh = sessions.contains { row in
+            guard let at = Timestamp.parse(row.session.preparation?.reportedAt ?? row.session.updatedAt) else { return false }
+            return now.timeIntervalSince(at) < 60
+        }
+        return fresh ? 1 : 30
     }
 
     /// Named agents have their own page; Activity is for plain sessions only.
