@@ -135,17 +135,13 @@ struct ActivityRowView: View {
             table.frame(minWidth: 700)
             compact
         }
-        .contextMenu {
-            Button("Open", systemImage: "arrow.up.right") { open() }
-            if canArchive { archiveButtonContent }
-        } preview: {
-            SessionPeekCard(row: row, now: now)
-        }
-        .swipeActions(edge: .trailing) { if canArchive { archiveButtonContent } }
+        .swipeActions(swipeActions)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
+        .accessibilityAction(named: "Stop") { if canStop { stop() } }
+        .accessibilityAction(named: archived ? "Reopen" : "Mark complete") { if canArchive { archive() } }
     }
 
     private var accessibilityText: String {
@@ -191,14 +187,12 @@ struct ActivityRowView: View {
                         }
                     }
                 }
-                .padding(.vertical, 10)
-                .padding(.leading, 12)
-                .padding(.trailing, 4)
-                .frame(minHeight: 56)
+                .padding(.vertical, 7)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(OPRowButtonStyle())
-            if canArchive { archiveIconButton }
         }
     }
 
@@ -233,7 +227,6 @@ struct ActivityRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(OPRowButtonStyle())
-            if canArchive { archiveIconButton.padding(.trailing, 8) } else { Color.clear.frame(width: 40) }
         }
     }
 
@@ -244,23 +237,29 @@ struct ActivityRowView: View {
 
     private var archived: Bool { row.session.archivedAt != nil }
 
-    private var archiveIconButton: some View {
-        Button { archive() } label: {
-            (archived ? OPIcon.rotateCcw : OPIcon.circleCheck).view(size: 14).foregroundStyle(c.faintForeground)
-                .frame(width: 32, height: 32)
-                .opHitTarget()
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 8)
-        .hoverEffect(.highlight)
-        .accessibilityLabel(archived ? "Reopen" : "Mark complete")
+    private var canStop: Bool {
+        !row.stale && row.session.archivedAt == nil && ["running", "starting", "waiting"].contains(row.session.status)
     }
 
-    private var archiveButtonContent: some View {
-        Button(archived ? "Reopen" : "Mark complete", systemImage: archived ? "arrow.counterclockwise" : "checkmark.circle") {
-            archive()
+    private var swipeActions: [SwipeAction] {
+        var actions: [SwipeAction] = []
+        if canStop { actions.append(SwipeAction(id: "stop", title: "Stop", icon: .square, tint: { $0.danger }, perform: stop)) }
+        if canArchive {
+            actions.append(SwipeAction(id: "archive", title: archived ? "Reopen" : "Complete",
+                                       icon: archived ? .rotateCcw : .circleCheck, tint: { $0.accent }, perform: archive))
         }
-        .tint(c.accent)
+        return actions
+    }
+
+    private func stop() {
+        let manager = app.transport.manager, hostId = row.hostId
+        let commands = SessionCommands(sessionId: row.session.id) { try await manager.connect(hostId) }
+        Task {
+            do { _ = try await commands.interrupt() } catch {
+                let message = (error as? RpcError)?.message ?? "The machine is not reachable right now."
+                app.toasts.show(OPToast(id: "stop-\(row.id)", kind: .error, title: message))
+            }
+        }
     }
 
     private func archive() {
@@ -275,50 +274,85 @@ struct ActivityRowView: View {
     }
 }
 
-/// The sidebar hover card's content, shown here as the long-press preview.
-struct SessionPeekCard: View {
-    let row: ActivityRow
-    let now: Date
+/// Swipe a row left to reveal its actions; a long swipe runs the outermost one.
+struct SwipeAction: Identifiable {
+    let id: String
+    let title: String
+    let icon: OPIcon
+    let tint: (OutpostColors) -> Color
+    let perform: () -> Void
+}
+
+private struct SwipeActions: ViewModifier {
+    let actions: [SwipeAction]
+    @State private var offset: CGFloat = 0
+    @State private var settled: CGFloat = 0
     @Environment(\.op) private var c
 
-    var body: some View {
-        let state = SessionDisplayState(row.session, stale: row.stale)
-        let s = row.session
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                OPSessionIcon(harness: Harness(s.harness), size: .sm, tinted: false, dim: s.status == "idle", working: state.live)
-                    .padding(.top, 2)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(2)
-                    if let job = s.agent?.job { Text(job).opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1) }
+    private let slot: CGFloat = 84
+    private var reveal: CGFloat { slot * CGFloat(actions.count) }
+    private var commit: CGFloat { reveal + 110 }
+
+    func body(content: Content) -> some View {
+        if actions.isEmpty {
+            content
+        } else {
+            content
+                .background(c.card)
+                .overlay {
+                    if settled < 0 { Color.clear.contentShape(Rectangle()).onTapGesture { snap(to: 0) } }
                 }
-                Spacer(minLength: 4)
-                Text(state.label).opFont(.caption2).fontWeight(.medium).foregroundStyle(OutpostTone(state.tone).color(c))
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                line(.server, row.machine, mono: false)
-                if let branch = s.git?.branch ?? s.preparation?.branch { line(s.git?.worktree != nil ? .folderGit2 : .gitBranch, branch, mono: true) }
-                line(.folderOpen, row.folder, mono: true)
-                let model = [s.model, s.effort].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                if !model.isEmpty { line(.cpu, model, mono: false) }
-                if !s.backgroundTasks.isEmpty {
-                    line(.layers, s.backgroundTasks.count == 1 ? "1 background task" : "\(s.backgroundTasks.count) background tasks", mono: false)
+                .offset(x: offset)
+                .background(alignment: .trailing) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+                            let last = index == actions.count - 1
+                            Button { run(action) } label: {
+                                VStack(spacing: 4) {
+                                    action.icon.view(size: 16)
+                                    Text(action.title).opFont(.caption).lineLimit(1)
+                                }
+                                .foregroundStyle(c.onAccent)
+                                .frame(width: last ? max(slot, -offset - slot * CGFloat(actions.count - 1)) : slot)
+                                .frame(maxHeight: .infinity)
+                                .background(action.tint(c))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .opacity(offset < 0 ? 1 : 0)
+                    .accessibilityHidden(true)
                 }
-                line(.clock, "Active \(RelativeTime.long(s.updatedAt, now: now))", mono: false)
-            }
-            .padding(.top, 10)
-            .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+                .clipped()
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            offset = min(0, settled + value.translation.width)
+                        }
+                        .onEnded { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return snap(to: settled) }
+                            let end = settled + value.predictedEndTranslation.width
+                            if end < -commit, let outer = actions.last { run(outer) } else { snap(to: end < -reveal / 2 ? -reveal : 0) }
+                        }
+                )
         }
-        .padding(12)
-        .frame(width: 288)
-        .background(c.card)
     }
 
-    private func line(_ icon: OPIcon, _ text: String, mono: Bool) -> some View {
-        HStack(spacing: 8) {
-            icon.view(size: 14)
-            Text(text).opFont(mono ? .monoSmall : .footnote).lineLimit(1).truncationMode(.middle)
-        }
-        .foregroundStyle(c.mutedForeground)
+    private func snap(to x: CGFloat) {
+        withAnimation(.snappy(duration: 0.25)) { offset = x }
+        settled = x
+    }
+
+    private func run(_ action: SwipeAction) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        snap(to: 0)
+        action.perform()
+    }
+}
+
+private extension View {
+    func swipeActions(_ actions: [SwipeAction]) -> some View {
+        modifier(SwipeActions(actions: actions))
     }
 }
