@@ -165,7 +165,7 @@ struct ActivityRowView: View {
     }
 
     private var accessibilityText: String {
-        let harness = Harness(row.session.harness).displayName
+        let harness = Harness(row.session.harness.rawValue).displayName
         let count = row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0
         return [harness, row.title, state.label, row.stale ? "Reconnecting…" : row.machine,
                 row.session.preparation?.branch ?? row.folder, RelativeTime.long(time, now: now),
@@ -173,7 +173,7 @@ struct ActivityRowView: View {
     }
 
     private var mark: some View {
-        OPSessionIcon(harness: Harness(row.session.harness),
+        OPSessionIcon(harness: Harness(row.session.harness.rawValue),
                       agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                       size: .inline, dim: row.session.status == "idle", working: state.live,
                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
@@ -221,7 +221,7 @@ struct ActivityRowView: View {
             Button(action: tapOpen) {
                 HStack(spacing: 16) {
                     HStack(spacing: 12) {
-                        OPSessionIcon(harness: Harness(row.session.harness),
+                        OPSessionIcon(harness: Harness(row.session.harness.rawValue),
                                       agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                                       size: .md, tinted: false, dim: row.session.status == "idle", working: state.live,
                                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)

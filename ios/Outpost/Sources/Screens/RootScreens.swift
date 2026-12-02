@@ -83,7 +83,7 @@ struct SessionRowView: View {
     var body: some View {
         let state = SessionDisplayState(row.session, stale: row.stale)
         HStack(spacing: 12) {
-            OPSessionIcon(harness: Harness(row.session.harness), size: .md, dim: row.session.status == "idle",
+            OPSessionIcon(harness: Harness(row.session.harness.rawValue), size: .md, dim: row.session.status == "idle",
                           working: state.live, count: row.session.backgroundTasks.count)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)

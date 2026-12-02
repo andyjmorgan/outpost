@@ -73,6 +73,8 @@ public enum HostMethods {
     public static let claudeSessionsImport = HostMethod<ClaudeImportParams, ClaudeSessionResult>("claude.sessions.import", scope: "steer")
     /// A page of a session's history, oldest first: the transcript's messages and its sub-agents' in one order, each with its uuid and its position in that order. The last limit messages, or with before the limit messages just before that one (404 when no message has that uuid). Strings cut at 4000 characters, at most 1 MiB filled from the newest, truncated when older messages exist.
     public static let claudeSessionsHistory = HostMethod<ClaudeHistoryParams, ClaudeHistoryResult>("claude.sessions.history", scope: "view")
+    /// Read one Claude sub-agent transcript by its native session and agent IDs. Pages are ordered within that agent and include its tool calls and results.
+    public static let claudeSessionsAgentHistory = HostMethod<ClaudeAgentHistoryParams, ClaudeHistoryResult>("claude.sessions.agentHistory", scope: "view")
     /// Drop a session from the registry; delete its transcript (~/.claude/projects/<slug>/<id>.jsonl) only when deleteTranscript is true. Refused (409) while a process of this agent runs it or it is live in a terminal.
     public static let claudeSessionsRemove = HostMethod<ClaudeRemoveParams, ClaudeRemoveResult>("claude.sessions.remove", scope: "steer")
     /// Replay a login callback: GET http://127.0.0.1:port<pathAndQuery> (then [::1]) on the machine, without a proxy and without following redirects. Only to a port a host.openUrl announced in the last 10 minutes; a 2xx or 3xx answer uses the port up. Answers the status and the start of the body, never headers. The agent does not log pathAndQuery.
@@ -89,7 +91,7 @@ public enum HostMethods {
     public static let hostInfo = HostMethod<NoParams, HostInfoResult>("host.info")
     /// The delegated keys the machine honours (only the Outpost MCP key) and the MCP setting. Only an owner's browser with admin, never a delegated key.
     public static let grantsList = HostMethod<NoParams, GrantsListResult>("grants.list", scope: "admin")
-    /// Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
+    /// Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
     public static let mcpSet = HostMethod<McpSetting, McpState>("mcp.set", scope: "admin")
     /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
     public static let sessionsWatch = HostMethod<NoParams, SessionsWatchResult>("sessions.watch", scope: "view")
@@ -231,6 +233,7 @@ extension HostMethods {
         "claude.sessions.hostList": MethodCodec(HostMethods.claudeSessionsHostList),
         "claude.sessions.import": MethodCodec(HostMethods.claudeSessionsImport),
         "claude.sessions.history": MethodCodec(HostMethods.claudeSessionsHistory),
+        "claude.sessions.agentHistory": MethodCodec(HostMethods.claudeSessionsAgentHistory),
         "claude.sessions.remove": MethodCodec(HostMethods.claudeSessionsRemove),
         "http.loopbackGet": MethodCodec(HostMethods.httpLoopbackGet),
         "host.metrics.subscribe": MethodCodec(HostMethods.hostMetricsSubscribe),

@@ -114,7 +114,7 @@ public enum ForkPoints {
             lastReply[item.turnId] = item.id
         }
         var points: Set<String> = []
-        let ended: Set<String> = ["completed", "interrupted", "failed"]
+        let ended: Set<TurnStatus> = ["completed", "interrupted", "failed"]
         if session.harness == "codex" {
             for (turnId, itemId) in lastReply {
                 if let turn = state.turns[turnId], ended.contains(turn.status), turn.nativeId != nil { points.insert(itemId) }

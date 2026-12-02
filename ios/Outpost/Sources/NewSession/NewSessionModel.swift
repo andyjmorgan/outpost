@@ -199,7 +199,7 @@ final class NewSessionModel {
         defer { checkingUsage = false }
         for h in missing {
             guard let conn = try? await app.transport.manager.connect(hostId),
-                  let result = try? await conn.call(HostMethods.usageRead, HarnessParams(harness: h.rawValue), timeout: .seconds(60)),
+                  let result = try? await conn.call(HostMethods.usageRead, HarnessParams(harness: OutpostWire.Harness(rawValue: h.rawValue)), timeout: .seconds(60)),
                   hostId == self.hostId else { continue }
             usage[h] = result
         }
@@ -231,7 +231,7 @@ final class NewSessionModel {
         model = ""
         do {
             let conn = try await app.transport.manager.connect(hostId)
-            let list = try await conn.call(HostMethods.modelsList, HarnessParams(harness: h.rawValue), timeout: .seconds(60)).models
+            let list = try await conn.call(HostMethods.modelsList, HarnessParams(harness: OutpostWire.Harness(rawValue: h.rawValue)), timeout: .seconds(60)).models
             guard hostId == self.hostId, h == harness else { return }
             models = list
             if let last = defaultModels[h.rawValue], list.contains(where: { $0.id == last }) { model = last }

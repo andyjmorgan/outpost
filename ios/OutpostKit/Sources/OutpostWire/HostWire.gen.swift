@@ -2,6 +2,375 @@
 
 import Foundation
 
+/// The coding agent a session runs.
+public enum Harness: Codable, Hashable, Sendable {
+    case claude
+    case codex
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "claude": self = .claude
+        case "codex": self = .codex
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .claude: "claude"
+        case .codex: "codex"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// A session's permission mode, the same four for both harnesses.
+public enum SessionMode: Codable, Hashable, Sendable {
+    case ask
+    case acceptEdits
+    case auto
+    case fullAccess
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "ask": self = .ask
+        case "accept-edits": self = .acceptEdits
+        case "auto": self = .auto
+        case "full-access": self = .fullAccess
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .ask: "ask"
+        case .acceptEdits: "accept-edits"
+        case .auto: "auto"
+        case .fullAccess: "full-access"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// A session's status: that of its latest turn. waiting is on the user, for an approval or an answer; also, with no active turn, while a question a restart left open (answer: message) is pending.
+public enum SessionStatus: Codable, Hashable, Sendable {
+    case idle
+    case starting
+    case running
+    case waiting
+    case failed
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "idle": self = .idle
+        case "starting": self = .starting
+        case "running": self = .running
+        case "waiting": self = .waiting
+        case "failed": self = .failed
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .idle: "idle"
+        case .starting: "starting"
+        case .running: "running"
+        case .waiting: "waiting"
+        case .failed: "failed"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// A turn's status.
+public enum TurnStatus: Codable, Hashable, Sendable {
+    case queued
+    case starting
+    case running
+    case waiting
+    case completed
+    case interrupted
+    case failed
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "queued": self = .queued
+        case "starting": self = .starting
+        case "running": self = .running
+        case "waiting": self = .waiting
+        case "completed": self = .completed
+        case "interrupted": self = .interrupted
+        case "failed": self = .failed
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .queued: "queued"
+        case .starting: "starting"
+        case .running: "running"
+        case .waiting: "waiting"
+        case .completed: "completed"
+        case .interrupted: "interrupted"
+        case .failed: "failed"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// An item's status.
+public enum ItemStatus: Codable, Hashable, Sendable {
+    case running
+    case waiting
+    case completed
+    case failed
+    case interrupted
+    case declined
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "running": self = .running
+        case "waiting": self = .waiting
+        case "completed": self = .completed
+        case "failed": self = .failed
+        case "interrupted": self = .interrupted
+        case "declined": self = .declined
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .running: "running"
+        case .waiting: "waiting"
+        case .completed: "completed"
+        case .failed: "failed"
+        case .interrupted: "interrupted"
+        case .declined: "declined"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// What a request asks the user for.
+public enum RequestKind: Codable, Hashable, Sendable {
+    case command
+    case fileChange
+    case tool
+    case question
+    case elicitation
+    case plan
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "command": self = .command
+        case "file_change": self = .fileChange
+        case "tool": self = .tool
+        case "question": self = .question
+        case "elicitation": self = .elicitation
+        case "plan": self = .plan
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .command: "command"
+        case .fileChange: "file_change"
+        case .tool: "tool"
+        case .question: "question"
+        case .elicitation: "elicitation"
+        case .plan: "plan"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// A request's status.
+public enum RequestStatus: Codable, Hashable, Sendable {
+    case pending
+    case resolved
+    case expired
+    case cancelled
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "pending": self = .pending
+        case "resolved": self = .resolved
+        case "expired": self = .expired
+        case "cancelled": self = .cancelled
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .pending: "pending"
+        case .resolved: "resolved"
+        case .expired: "expired"
+        case .cancelled: "cancelled"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// How a request can be answered. live: the agent is waiting for a decision; message: only by sending the session a message; none: it cannot be answered.
+public enum AnswerBy: Codable, Hashable, Sendable {
+    case live
+    case message
+    case none
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "live": self = .live
+        case "message": self = .message
+        case "none": self = .none
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .live: "live"
+        case .message: "message"
+        case .none: "none"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// How far a worktree's preparation has got.
+public enum PreparationPhase: Codable, Hashable, Sendable {
+    case preparing
+    case fetch
+    case `import`
+    case checkout
+    case finalizing
+    case cancelling
+    case cancelled
+    case failed
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "preparing": self = .preparing
+        case "fetch": self = .fetch
+        case "import": self = .`import`
+        case "checkout": self = .checkout
+        case "finalizing": self = .finalizing
+        case "cancelling": self = .cancelling
+        case "cancelled": self = .cancelled
+        case "failed": self = .failed
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .preparing: "preparing"
+        case .fetch: "fetch"
+        case .`import`: "import"
+        case .checkout: "checkout"
+        case .finalizing: "finalizing"
+        case .cancelling: "cancelling"
+        case .cancelled: "cancelled"
+        case .failed: "failed"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 /// Odd when the agent opened the channel, even when the client did.
 public typealias ChannelId = Int
 
@@ -3284,6 +3653,45 @@ public struct ClaudeHistoryParams: Codable, Hashable, Sendable {
     }
 }
 
+public struct ClaudeAgentHistoryParams: Codable, Hashable, Sendable {
+    public var agentId: String
+    public var sessionId: String
+    /// Default 200, at most 1000.
+    public var limit: Int?
+    /// A message's uuid: the page is the limit messages just before it in the session's history. Absent or empty: the newest messages. 404 when no message has it.
+    public var before: String?
+
+    enum CodingKeys: String, CodingKey {
+        case agentId
+        case sessionId
+        case limit
+        case before
+    }
+
+    public init(agentId: String, sessionId: String, limit: Int? = nil, before: String? = nil) {
+        self.agentId = agentId
+        self.sessionId = sessionId
+        self.limit = limit
+        self.before = before
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.agentId = try c.decode(String.self, forKey: .agentId)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.limit = try c.decodeIfPresent(Int.self, forKey: .limit)
+        self.before = try c.decodeIfPresent(String.self, forKey: .before)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(agentId, forKey: .agentId)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(limit, forKey: .limit)
+        try c.encodeIfPresent(before, forKey: .before)
+    }
+}
+
 public struct ClaudeHistoryMessage: Codable, Hashable, Sendable {
     /// user or assistant
     public var role: String
@@ -4200,18 +4608,22 @@ public struct McpSetting: Codable, Hashable, Sendable {
     public var enabled: Bool
     /// The MCP key may steer; otherwise it only reads (view).
     public var steer: Bool
+    /// With steer: the MCP key also holds the terminal scope, so it may start sessions in full-access mode and move sessions into it. Left out (a browser from before it), the machine keeps what the key holds. A machine that predates it ignores it and grants view and steer only.
+    public var fullAccess: Bool?
     /// Assigned by the server on each change; a machine refuses one older than the last it took.
     public var revision: Int?
 
     enum CodingKeys: String, CodingKey {
         case enabled
         case steer
+        case fullAccess
         case revision
     }
 
-    public init(enabled: Bool, steer: Bool, revision: Int? = nil) {
+    public init(enabled: Bool, steer: Bool, fullAccess: Bool? = nil, revision: Int? = nil) {
         self.enabled = enabled
         self.steer = steer
+        self.fullAccess = fullAccess
         self.revision = revision
     }
 
@@ -4219,6 +4631,7 @@ public struct McpSetting: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.enabled = try c.decode(Bool.self, forKey: .enabled)
         self.steer = try c.decode(Bool.self, forKey: .steer)
+        self.fullAccess = try c.decodeIfPresent(Bool.self, forKey: .fullAccess)
         self.revision = try c.decodeIfPresent(Int.self, forKey: .revision)
     }
 
@@ -4226,6 +4639,7 @@ public struct McpSetting: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(enabled, forKey: .enabled)
         try c.encode(steer, forKey: .steer)
+        try c.encodeIfPresent(fullAccess, forKey: .fullAccess)
         try c.encodeIfPresent(revision, forKey: .revision)
     }
 }
@@ -4233,6 +4647,8 @@ public struct McpSetting: Codable, Hashable, Sendable {
 public struct McpState: Codable, Hashable, Sendable {
     public var enabled: Bool
     public var steer: Bool
+    /// The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+    public var fullAccess: Bool?
     /// The MCP key's client id, while enabled.
     public var clientId: String?
     /// The last setting revision the machine took.
@@ -4243,14 +4659,16 @@ public struct McpState: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case enabled
         case steer
+        case fullAccess
         case clientId
         case revision
         case configured
     }
 
-    public init(enabled: Bool, steer: Bool, clientId: String? = nil, revision: Int, configured: Bool) {
+    public init(enabled: Bool, steer: Bool, fullAccess: Bool? = nil, clientId: String? = nil, revision: Int, configured: Bool) {
         self.enabled = enabled
         self.steer = steer
+        self.fullAccess = fullAccess
         self.clientId = clientId
         self.revision = revision
         self.configured = configured
@@ -4260,6 +4678,7 @@ public struct McpState: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.enabled = try c.decode(Bool.self, forKey: .enabled)
         self.steer = try c.decode(Bool.self, forKey: .steer)
+        self.fullAccess = try c.decodeIfPresent(Bool.self, forKey: .fullAccess)
         self.clientId = try c.decodeIfPresent(String.self, forKey: .clientId)
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.configured = try c.decode(Bool.self, forKey: .configured)
@@ -4269,6 +4688,7 @@ public struct McpState: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(enabled, forKey: .enabled)
         try c.encode(steer, forKey: .steer)
+        try c.encodeIfPresent(fullAccess, forKey: .fullAccess)
         try c.encodeIfPresent(clientId, forKey: .clientId)
         try c.encode(revision, forKey: .revision)
         try c.encode(configured, forKey: .configured)
@@ -4650,9 +5070,9 @@ public struct Command: Codable, Hashable, Sendable {
     public var id: String
     /// The session acted on; absent only for session.start, which names its session in args.
     public var sessionId: String?
-    /// session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer or task.stop. Anything else is 422.
+    /// session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }. session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). task.stop { taskId }. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }. session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
@@ -4829,8 +5249,7 @@ public struct SessionAgent: Codable, Hashable, Sendable {
 
 /// A worktree being prepared for the session (session.start with worktree.background).
 public struct SessionPreparation: Codable, Hashable, Sendable {
-    /// preparing, fetch, checkout, import, finalizing, failed or cancelled.
-    public var phase: String
+    public var phase: PreparationPhase
     public var operation: String?
     public var done: Int?
     public var total: Int?
@@ -4860,7 +5279,7 @@ public struct SessionPreparation: Codable, Hashable, Sendable {
         case fetchFailed
     }
 
-    public init(phase: String, operation: String? = nil, done: Int? = nil, total: Int? = nil, commit: String? = nil, key: String, attempt: String, branch: String, from: String, startedAt: String, reportedAt: String, error: String? = nil, fetchFailed: Bool? = nil) {
+    public init(phase: PreparationPhase, operation: String? = nil, done: Int? = nil, total: Int? = nil, commit: String? = nil, key: String, attempt: String, branch: String, from: String, startedAt: String, reportedAt: String, error: String? = nil, fetchFailed: Bool? = nil) {
         self.phase = phase
         self.operation = operation
         self.done = done
@@ -4878,7 +5297,7 @@ public struct SessionPreparation: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.phase = try c.decode(String.self, forKey: .phase)
+        self.phase = try c.decode(PreparationPhase.self, forKey: .phase)
         self.operation = try c.decodeIfPresent(String.self, forKey: .operation)
         self.done = try c.decodeIfPresent(Int.self, forKey: .done)
         self.total = try c.decodeIfPresent(Int.self, forKey: .total)
@@ -5028,7 +5447,7 @@ public struct SessionForkedFrom: Codable, Hashable, Sendable {
 
 public struct SessionPendingRequest: Codable, Hashable, Sendable {
     public var id: String
-    public var kind: String
+    public var kind: RequestKind
     public var createdAt: String
 
     enum CodingKeys: String, CodingKey {
@@ -5037,7 +5456,7 @@ public struct SessionPendingRequest: Codable, Hashable, Sendable {
         case createdAt
     }
 
-    public init(id: String, kind: String, createdAt: String) {
+    public init(id: String, kind: RequestKind, createdAt: String) {
         self.id = id
         self.kind = kind
         self.createdAt = createdAt
@@ -5046,7 +5465,7 @@ public struct SessionPendingRequest: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(String.self, forKey: .id)
-        self.kind = try c.decode(String.self, forKey: .kind)
+        self.kind = try c.decode(RequestKind.self, forKey: .kind)
         self.createdAt = try c.decode(String.self, forKey: .createdAt)
     }
 
@@ -5090,8 +5509,7 @@ public struct Session: Codable, Hashable, Sendable {
     public var preparation: SessionPreparation?
     public var id: String
     public var agent: SessionAgent?
-    /// claude | codex
-    public var harness: String
+    public var harness: Harness
     public var nativeId: String?
     public var title: String?
     /// prompt, harness or user.
@@ -5100,11 +5518,9 @@ public struct Session: Codable, Hashable, Sendable {
     public var git: SessionGit?
     public var model: String?
     public var effort: String?
-    /// ask | accept-edits | auto | full-access
-    public var mode: String
+    public var mode: SessionMode
     public var plan: Bool
-    /// idle | starting | running | waiting | failed: of the latest turn. Also waiting, with no active turn, while a question a restart left open (answer: message) is pending.
-    public var status: String
+    public var status: SessionStatus
     public var activeTurnId: String?
     public var pendingRequest: SessionPendingRequest?
     /// null or empty when there are none.
@@ -5145,7 +5561,7 @@ public struct Session: Codable, Hashable, Sendable {
         case forkedFrom
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: String, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, model: String? = nil, effort: String? = nil, mode: String, plan: Bool, status: String, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
@@ -5177,7 +5593,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.preparation = try c.decodeIfPresent(SessionPreparation.self, forKey: .preparation)
         self.id = try c.decode(String.self, forKey: .id)
         self.agent = try c.decodeIfPresent(SessionAgent.self, forKey: .agent)
-        self.harness = try c.decode(String.self, forKey: .harness)
+        self.harness = try c.decode(Harness.self, forKey: .harness)
         self.nativeId = try c.decodeIfPresent(String.self, forKey: .nativeId)
         self.title = try c.decodeIfPresent(String.self, forKey: .title)
         self.titleBy = try c.decodeIfPresent(String.self, forKey: .titleBy)
@@ -5185,9 +5601,9 @@ public struct Session: Codable, Hashable, Sendable {
         self.git = try c.decodeIfPresent(SessionGit.self, forKey: .git)
         self.model = try c.decodeIfPresent(String.self, forKey: .model)
         self.effort = try c.decodeIfPresent(String.self, forKey: .effort)
-        self.mode = try c.decode(String.self, forKey: .mode)
+        self.mode = try c.decode(SessionMode.self, forKey: .mode)
         self.plan = try c.decode(Bool.self, forKey: .plan)
-        self.status = try c.decode(String.self, forKey: .status)
+        self.status = try c.decode(SessionStatus.self, forKey: .status)
         self.activeTurnId = try c.decodeIfPresent(String.self, forKey: .activeTurnId)
         self.pendingRequest = try c.decodeIfPresent(SessionPendingRequest.self, forKey: .pendingRequest)
         self.backgroundTasks = try c.decodeLossyArray(SessionBackgroundTask.self, forKey: .backgroundTasks) ?? []
@@ -5233,8 +5649,7 @@ public struct SessionTurn: Codable, Hashable, Sendable {
     public var id: String
     public var sessionId: String
     public var ordinal: Int
-    /// queued | starting | running | waiting | completed | interrupted | failed
-    public var status: String
+    public var status: TurnStatus
     /// user | steer | background | continuation
     public var trigger: String
     public var nativeId: String?
@@ -5258,7 +5673,7 @@ public struct SessionTurn: Codable, Hashable, Sendable {
         case failure
     }
 
-    public init(id: String, sessionId: String, ordinal: Int, status: String, trigger: String, nativeId: String? = nil, continuationOf: String? = nil, startedAt: String, endedAt: String? = nil, usage: SessionUsage? = nil, failure: SessionFailure? = nil) {
+    public init(id: String, sessionId: String, ordinal: Int, status: TurnStatus, trigger: String, nativeId: String? = nil, continuationOf: String? = nil, startedAt: String, endedAt: String? = nil, usage: SessionUsage? = nil, failure: SessionFailure? = nil) {
         self.id = id
         self.sessionId = sessionId
         self.ordinal = ordinal
@@ -5277,7 +5692,7 @@ public struct SessionTurn: Codable, Hashable, Sendable {
         self.id = try c.decode(String.self, forKey: .id)
         self.sessionId = try c.decode(String.self, forKey: .sessionId)
         self.ordinal = try c.decode(Int.self, forKey: .ordinal)
-        self.status = try c.decode(String.self, forKey: .status)
+        self.status = try c.decode(TurnStatus.self, forKey: .status)
         self.trigger = try c.decode(String.self, forKey: .trigger)
         self.nativeId = try c.decodeIfPresent(String.self, forKey: .nativeId)
         self.continuationOf = try c.decodeIfPresent(String.self, forKey: .continuationOf)
@@ -5312,8 +5727,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
     public var ordinal: Int
     /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can.
     public var type: String
-    /// running | waiting | completed | failed | interrupted | declined
-    public var status: String
+    public var status: ItemStatus
     public var startedAt: String
     public var endedAt: String?
     public var nativeId: String?
@@ -5334,7 +5748,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
         case body
     }
 
-    public init(id: String, sessionId: String, turnId: String, parentItemId: String? = nil, ordinal: Int, type: String, status: String, startedAt: String, endedAt: String? = nil, nativeId: String? = nil, body: JSONValue) {
+    public init(id: String, sessionId: String, turnId: String, parentItemId: String? = nil, ordinal: Int, type: String, status: ItemStatus, startedAt: String, endedAt: String? = nil, nativeId: String? = nil, body: JSONValue) {
         self.id = id
         self.sessionId = sessionId
         self.turnId = turnId
@@ -5356,7 +5770,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
         self.parentItemId = try c.decodeIfPresent(String.self, forKey: .parentItemId)
         self.ordinal = try c.decode(Int.self, forKey: .ordinal)
         self.type = try c.decode(String.self, forKey: .type)
-        self.status = try c.decode(String.self, forKey: .status)
+        self.status = try c.decode(ItemStatus.self, forKey: .status)
         self.startedAt = try c.decode(String.self, forKey: .startedAt)
         self.endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt)
         self.nativeId = try c.decodeIfPresent(String.self, forKey: .nativeId)
@@ -5592,17 +6006,14 @@ public struct SessionRequest: Codable, Hashable, Sendable {
     public var sessionId: String
     public var turnId: String
     public var itemId: String
-    /// command | file_change | tool | question | elicitation | plan
-    public var kind: String
-    /// pending | resolved | expired | cancelled
-    public var status: String
+    public var kind: RequestKind
+    public var status: RequestStatus
     public var title: String
     /// { command?, cwd?, paths?, tool?, input? }
     public var detail: JSONValue
     public var options: [SessionRequestOption]
     public var questions: [SessionQuestion]
-    /// live | message | none: how a reply can be delivered.
-    public var answer: String
+    public var answer: AnswerBy
     public var resolution: SessionResolution?
     public var createdAt: String
 
@@ -5622,7 +6033,7 @@ public struct SessionRequest: Codable, Hashable, Sendable {
         case createdAt
     }
 
-    public init(id: String, sessionId: String, turnId: String, itemId: String, kind: String, status: String, title: String, detail: JSONValue, options: [SessionRequestOption], questions: [SessionQuestion], answer: String, resolution: SessionResolution? = nil, createdAt: String) {
+    public init(id: String, sessionId: String, turnId: String, itemId: String, kind: RequestKind, status: RequestStatus, title: String, detail: JSONValue, options: [SessionRequestOption], questions: [SessionQuestion], answer: AnswerBy, resolution: SessionResolution? = nil, createdAt: String) {
         self.id = id
         self.sessionId = sessionId
         self.turnId = turnId
@@ -5644,13 +6055,13 @@ public struct SessionRequest: Codable, Hashable, Sendable {
         self.sessionId = try c.decode(String.self, forKey: .sessionId)
         self.turnId = try c.decode(String.self, forKey: .turnId)
         self.itemId = try c.decode(String.self, forKey: .itemId)
-        self.kind = try c.decode(String.self, forKey: .kind)
-        self.status = try c.decode(String.self, forKey: .status)
+        self.kind = try c.decode(RequestKind.self, forKey: .kind)
+        self.status = try c.decode(RequestStatus.self, forKey: .status)
         self.title = try c.decode(String.self, forKey: .title)
         self.detail = try c.decode(JSONValue.self, forKey: .detail)
         self.options = try c.decodeLossyArray(SessionRequestOption.self, forKey: .options) ?? []
         self.questions = try c.decodeLossyArray(SessionQuestion.self, forKey: .questions) ?? []
-        self.answer = try c.decode(String.self, forKey: .answer)
+        self.answer = try c.decode(AnswerBy.self, forKey: .answer)
         self.resolution = try c.decodeIfPresent(SessionResolution.self, forKey: .resolution)
         self.createdAt = try c.decode(String.self, forKey: .createdAt)
     }
@@ -5867,7 +6278,7 @@ public struct SessionRecentEntry: Codable, Hashable, Sendable {
 
 public struct SessionRecentRequest: Codable, Hashable, Sendable {
     public var id: String
-    public var kind: String
+    public var kind: RequestKind
     public var title: String
     public var tool: String?
     public var command: String?
@@ -5875,8 +6286,7 @@ public struct SessionRecentRequest: Codable, Hashable, Sendable {
     public var plan: String?
     /// In session.read only.
     public var detail: String?
-    /// live | message | none
-    public var answerBy: String?
+    public var answerBy: AnswerBy?
     public var options: [SessionRequestOption]?
     public var questions: [SessionQuestion]?
     public var createdAt: String
@@ -5896,7 +6306,7 @@ public struct SessionRecentRequest: Codable, Hashable, Sendable {
         case createdAt
     }
 
-    public init(id: String, kind: String, title: String, tool: String? = nil, command: String? = nil, paths: [String]? = nil, plan: String? = nil, detail: String? = nil, answerBy: String? = nil, options: [SessionRequestOption]? = nil, questions: [SessionQuestion]? = nil, createdAt: String) {
+    public init(id: String, kind: RequestKind, title: String, tool: String? = nil, command: String? = nil, paths: [String]? = nil, plan: String? = nil, detail: String? = nil, answerBy: AnswerBy? = nil, options: [SessionRequestOption]? = nil, questions: [SessionQuestion]? = nil, createdAt: String) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -5914,14 +6324,14 @@ public struct SessionRecentRequest: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(String.self, forKey: .id)
-        self.kind = try c.decode(String.self, forKey: .kind)
+        self.kind = try c.decode(RequestKind.self, forKey: .kind)
         self.title = try c.decode(String.self, forKey: .title)
         self.tool = try c.decodeIfPresent(String.self, forKey: .tool)
         self.command = try c.decodeIfPresent(String.self, forKey: .command)
         self.paths = try c.decodeLossyArray(String.self, forKey: .paths)
         self.plan = try c.decodeIfPresent(String.self, forKey: .plan)
         self.detail = try c.decodeIfPresent(String.self, forKey: .detail)
-        self.answerBy = try c.decodeIfPresent(String.self, forKey: .answerBy)
+        self.answerBy = try c.decodeIfPresent(AnswerBy.self, forKey: .answerBy)
         self.options = try c.decodeLossyArray(SessionRequestOption.self, forKey: .options)
         self.questions = try c.decodeLossyArray(SessionQuestion.self, forKey: .questions)
         self.createdAt = try c.decode(String.self, forKey: .createdAt)
@@ -6499,11 +6909,10 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     public var job: String?
     /// http or https.
     public var iconUrl: String?
-    /// claude | codex
-    public var harness: String?
+    public var harness: Harness?
     /// The revision an edit read.
     public var revision: String?
-    public var mode: String?
+    public var mode: SessionMode?
     public var plan: Bool?
     public var model: String?
     /// agents.create only: the caller's creation key.
@@ -6523,7 +6932,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         case requestKey
     }
 
-    public init(id: String? = nil, prompt: String, name: String? = nil, job: String? = nil, iconUrl: String? = nil, harness: String? = nil, revision: String? = nil, mode: String? = nil, plan: Bool? = nil, model: String? = nil, requestKey: String? = nil) {
+    public init(id: String? = nil, prompt: String, name: String? = nil, job: String? = nil, iconUrl: String? = nil, harness: Harness? = nil, revision: String? = nil, mode: SessionMode? = nil, plan: Bool? = nil, model: String? = nil, requestKey: String? = nil) {
         self.id = id
         self.prompt = prompt
         self.name = name
@@ -6544,9 +6953,9 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         self.name = try c.decodeIfPresent(String.self, forKey: .name)
         self.job = try c.decodeIfPresent(String.self, forKey: .job)
         self.iconUrl = try c.decodeIfPresent(String.self, forKey: .iconUrl)
-        self.harness = try c.decodeIfPresent(String.self, forKey: .harness)
+        self.harness = try c.decodeIfPresent(Harness.self, forKey: .harness)
         self.revision = try c.decodeIfPresent(String.self, forKey: .revision)
-        self.mode = try c.decodeIfPresent(String.self, forKey: .mode)
+        self.mode = try c.decodeIfPresent(SessionMode.self, forKey: .mode)
         self.plan = try c.decodeIfPresent(Bool.self, forKey: .plan)
         self.model = try c.decodeIfPresent(String.self, forKey: .model)
         self.requestKey = try c.decodeIfPresent(String.self, forKey: .requestKey)
@@ -6748,20 +7157,19 @@ public struct AgentScheduleState: Codable, Hashable, Sendable {
 }
 
 public struct HarnessParams: Codable, Hashable, Sendable {
-    /// claude | codex
-    public var harness: String
+    public var harness: Harness
 
     enum CodingKeys: String, CodingKey {
         case harness
     }
 
-    public init(harness: String) {
+    public init(harness: Harness) {
         self.harness = harness
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.harness = try c.decode(String.self, forKey: .harness)
+        self.harness = try c.decode(Harness.self, forKey: .harness)
     }
 
     public func encode(to encoder: Encoder) throws {

@@ -121,7 +121,7 @@ struct NavigationContent: View {
             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
         } label: {
             HStack(spacing: 8) {
-                OPSessionIcon(harness: Harness(row.session.harness),
+                OPSessionIcon(harness: Harness(row.session.harness.rawValue),
                               agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                               size: .sm, tinted: false, dim: row.session.status == "idle", working: state.live,
                               count: row.session.backgroundTasks.count)

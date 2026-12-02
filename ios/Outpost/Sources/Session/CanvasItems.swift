@@ -240,7 +240,7 @@ struct StepRow<Detail: View>: View {
                     Text(summary).opFont(mono ? .monoCode : .footnote).foregroundStyle(c.mutedForeground)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
-                    StateWord(status: item.status)
+                    StateWord(status: item.status.rawValue)
                     OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
@@ -251,7 +251,7 @@ struct StepRow<Detail: View>: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, -6)
-            .accessibilityLabel([label, summary, StateWord.word(item.status)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityLabel([label, summary, StateWord.word(item.status.rawValue)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityValue(expanded ? "expanded" : "collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: 6) { detail }
@@ -381,7 +381,7 @@ struct RequestItemView: View {
 }
 
 enum RequestIcon {
-    static func of(_ kind: String) -> OPIcon {
+    static func of(_ kind: RequestKind) -> OPIcon {
         switch kind {
         case "question": .messageCircleQuestion
         case "plan": .listChecks

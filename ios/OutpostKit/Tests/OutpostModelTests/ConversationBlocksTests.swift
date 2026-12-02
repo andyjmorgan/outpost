@@ -9,7 +9,7 @@ struct ConversationBlocksTests {
         var body: [String: JSONValue] = [:]
         if let text { body["text"] = .string(text) }
         if let request { body["requestId"] = .string(request) }
-        return SessionItem(id: id, sessionId: "s", turnId: turn, parentItemId: parent, ordinal: 0, type: type, status: status,
+        return SessionItem(id: id, sessionId: "s", turnId: turn, parentItemId: parent, ordinal: 0, type: type, status: ItemStatus(rawValue: status),
                            startedAt: start, endedAt: end, body: .object(body))
     }
 

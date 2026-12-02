@@ -59,7 +59,7 @@ final class AppModel {
         for row in activity.rows {
             let key = "\(row.hostId)\n\(row.session.id)"
             let state = row.session.status == "waiting"
-                ? "waiting\n\(row.session.pendingRequest?.id ?? row.session.updatedAt)" : row.session.status
+                ? "waiting\n\(row.session.pendingRequest?.id ?? row.session.updatedAt)" : row.session.status.rawValue
             next[key] = state
             let toastId = "needs-you\n\(key)"
             let isOpen = row.hostId == open?.hostId && row.session.id == open?.sessionId

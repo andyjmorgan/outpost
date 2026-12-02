@@ -106,7 +106,7 @@ struct CanvasGallery: View {
     }
 
     static func item(_ n: Int, _ type: String, _ body: JSONValue, status: String = "completed") -> SessionItem {
-        SessionItem(id: "g\(n)", sessionId: "gallery", turnId: "t", ordinal: n, type: type, status: status,
+        SessionItem(id: "g\(n)", sessionId: "gallery", turnId: "t", ordinal: n, type: type, status: ItemStatus(rawValue: status),
                     startedAt: "2026-12-01T00:00:00Z", body: body)
     }
 
@@ -214,7 +214,7 @@ struct CanvasGallery: View {
         var body: [String: JSONValue] = ["title": .string(title), "agentType": "general-purpose", "prompt": "Find every caller of seal() and check its nonce.",
                                          "childSessionId": "child", "model": "claude-sonnet-5-5"]
         body.merge(extra) { $1 }
-        return SessionItem(id: "a\(n)", sessionId: "gallery", turnId: "t", ordinal: 100 + n, type: "subagent", status: status,
+        return SessionItem(id: "a\(n)", sessionId: "gallery", turnId: "t", ordinal: 100 + n, type: "subagent", status: ItemStatus(rawValue: status),
                            startedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-Double(40 + n * 37))),
                            endedAt: status == "running" ? nil : ISO8601DateFormatter().string(from: .now.addingTimeInterval(-20)),
                            body: .object(body))
@@ -238,7 +238,7 @@ struct CanvasGallery: View {
         ]
         return steps.enumerated().map { n, step in
             SessionItem(id: "\(agent.id)-\(n)", sessionId: "gallery", turnId: "t", parentItemId: agent.id, ordinal: n, type: step.0,
-                        status: step.2, startedAt: agent.startedAt, body: step.1)
+                        status: ItemStatus(rawValue: step.2), startedAt: agent.startedAt, body: step.1)
         }
     }
 
@@ -347,7 +347,7 @@ private struct ScriptedRun: View {
                     for (n, step) in Self.script.enumerated() {
                         guard (try? await Task.sleep(for: .seconds(1.6))) != nil else { return }
                         items.append(SessionItem(id: "s\(n)", sessionId: "gallery", turnId: "scripted", ordinal: n, type: step.0,
-                                                 status: step.2, startedAt: ISO8601DateFormatter().string(from: .now), body: step.1))
+                                                 status: ItemStatus(rawValue: step.2), startedAt: ISO8601DateFormatter().string(from: .now), body: step.1))
                     }
                     guard (try? await Task.sleep(for: .seconds(25))) != nil else { return }
                 }

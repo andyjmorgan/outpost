@@ -49,7 +49,7 @@ struct WorktreeSetup: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Worktree setup")
         .onAppear { branch = prep.branch; source = prep.from }
-        .task(id: prep.attempt + prep.phase) { await loadDraft() }
+        .task(id: prep.attempt + prep.phase.rawValue) { await loadDraft() }
         .onChange(of: prep.phase) { _, phase in
             if phase == "failed" { UINotificationFeedbackGenerator().notificationOccurred(.error) }
             AccessibilityNotification.Announcement(title).post()

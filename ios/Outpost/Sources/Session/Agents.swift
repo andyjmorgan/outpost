@@ -104,7 +104,7 @@ struct SubagentStatus: View {
             }
         }
         .frame(width: 14, height: 14)
-        .accessibilityLabel(StateWord.word(item.status) ?? (item.status == "completed" ? "Complete" : item.status))
+        .accessibilityLabel(StateWord.word(item.status.rawValue) ?? (item.status == "completed" ? "Complete" : item.status.rawValue))
     }
 }
 

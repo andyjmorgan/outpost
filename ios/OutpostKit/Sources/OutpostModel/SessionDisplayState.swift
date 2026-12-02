@@ -32,7 +32,7 @@ public struct SessionDisplayState: Equatable, Sendable {
             case "failed":
                 self = .init(label: session.lastError?.class == "usage_limit" ? "Usage limit" : "Failed", tone: .danger, live: false)
             case "idle": self = .init(label: "Idle", tone: .muted, live: false)
-            default: self = .init(label: session.status, tone: .muted, live: false)
+            default: self = .init(label: session.status.rawValue, tone: .muted, live: false)
             }
         }
     }
@@ -45,7 +45,7 @@ public struct SessionDisplayState: Equatable, Sendable {
 
     /// The worktree-setup label, with a percentage while there's a total to measure against.
     static func setupLabel(_ prep: SessionPreparation) -> String {
-        let base = switch prep.phase {
+        let base: String = switch prep.phase {
         case "preparing": "Preparing worktree"
         case "fetch": "Fetching"
         case "import": "Importing objects"
@@ -54,7 +54,7 @@ public struct SessionDisplayState: Equatable, Sendable {
         case "cancelling": "Cancelling setup"
         case "cancelled": "Draft"
         case "failed": "Setup failed"
-        default: prep.phase
+        default: prep.phase.rawValue
         }
         guard let total = prep.total, total != 0, !["failed", "cancelled", "cancelling"].contains(prep.phase) else { return base }
         return "\(base) \(100 * (prep.done ?? 0) / total)%"
