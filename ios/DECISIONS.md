@@ -115,3 +115,9 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - Code is coloured by a small tokenizer in `Highlight.swift` (keywords, strings, numbers, comments, types, markup and diff lines) instead of a grammar engine, cached per block. The language label and copy icon sit above the code, small and muted.
   - Images an agent points at, and images sent with a message, are read with `files.read` from the machine, as the web reads them. A web address stays a link.
   - Plex italic isn't bundled, so emphasis slants the upright face.
+- **Canvas steps, git cards, sign-in links and keys:**
+  - Git cards and step rows follow the outline direction: hairline border and no fill when things went well; warn and danger keep a faint tint. The sha is plain mono text, not a chip.
+  - Tool input prints with sorted keys, because the wire `JSONValue` keeps objects as dictionaries.
+  - The sign-in link card has Open, Copy and paste-and-Finish. The spec's WKWebView interception is left out: credentials would be typed into a web view the app controls, which RFC 8252 rules out, and Google refuses embedded views.
+  - Keyboard shortcuts are menu commands driven by focused values, so they show in the hold-⌘ overlay. New Window, the quick switcher, the terminal and inspector keys are left out until those exist.
+  - Smart dashes stay on in the composer: SwiftUI's field has no switch for them, and a UIKit-backed composer is a larger change.
