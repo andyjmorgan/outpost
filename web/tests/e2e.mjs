@@ -178,7 +178,7 @@ for (const engine of engines) {
       const page = context.pages()[0]
 
       await page.goto(base + '/activity')
-      await page.getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
       await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByLabel('Folder path').fill(home)
@@ -273,11 +273,15 @@ for (const engine of engines) {
     await page.getByText(`curl -fsSL ${base}/install.sh | sh`).waitFor()
     ok('adding a machine is one command', true)
     await page.getByRole('button', { name: 'Done' }).click()
+    const sidebarStart = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' })
+    await sidebarStart.click()
+    await page.getByRole('dialog', { name: 'New session' }).getByRole('button', { name: 'Cancel' }).click()
+    ok('the sidebar can start a session from Machines and cancel in place', page.url().endsWith('/machines'))
     await page.getByRole('link', { name: 'Activity' }).click()
 
     // New session: the machine is already chosen, the agent is detected, and the folder is
     // picked by browsing the machine, not by typing a path.
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
     ok('the dialog shows the machine and both agents installed on it', await page.getByRole('radio', { name: /Codex/ }).isEnabled())
     const agentQuota = page.locator('#new-session-agent-usage')
@@ -309,7 +313,9 @@ for (const engine of engines) {
     await page.getByLabel('Permissions').selectOption('ask')
     await page.getByLabel('First prompt').fill('what is in this folder?')
     await shot('3b-new-session')
-    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByLabel('First prompt').press('Enter')
+    ok('Enter adds a newline in the first prompt', (await page.getByLabel('First prompt').inputValue()).endsWith('\n'))
+    await page.getByLabel('First prompt').press('Meta+Enter')
     await page.getByText('Looking at what is in this folder?').waitFor()
     await page.getByText('Run a command').first().waitFor()
     await page.locator('[data-session-status="waiting"]').waitFor()
@@ -411,6 +417,7 @@ for (const engine of engines) {
     await fp.getByRole('button', { name: 'Open navigation' }).click()
     await fp.waitForFunction(() => document.querySelector('aside').contains(document.activeElement))
     const opened = await drawer()
+    ok('the phone drawer leaves New session on the Activity page', await fp.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' }).count() === 0)
     await fp.keyboard.press('Escape')
     await fp.waitForFunction(() => document.querySelector('aside').inert)
     ok('the closed drawer cannot be reached, and opening it moves focus in', closed.inert && closed.hidden === 'true' && !opened.inert && opened.hidden === null && opened.focusIn && (await fp.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Open navigation', JSON.stringify({ closed, opened }))
@@ -652,7 +659,7 @@ for (const engine of engines) {
     await page.locator('main').getByText(/work/).first().waitFor({ state: 'attached' })
     ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
@@ -792,7 +799,7 @@ for (const engine of engines) {
     await Promise.all([saved(), debugSwitch.click()])
     await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
     await page.getByRole('link', { name: 'Activity' }).click()
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
     await page.getByRole('radio', { name: /Claude Code/ }).click()
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Model One' }).waitFor({ state: 'attached' })
@@ -800,7 +807,7 @@ for (const engine of engines) {
     ok('the lowest-usage choice can be overridden for this session', await page.getByRole('radio', { name: /Claude Code/ }).isChecked())
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.reload()
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
     await agentQuota.getByText('61% remaining', { exact: true }).waitFor()
     ok('Codex shows only its overall quota', (await agentQuota.textContent()) === '61% remaining')
@@ -935,9 +942,20 @@ for (const engine of engines) {
 
     // An image an agent points at in its reply is fetched from the machine and shown inline.
     writeFileSync(join(home, 'work', 'chart.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
-    await page.getByPlaceholder('Message Codex…').fill('![the chart](chart.png) and ![elsewhere](https://example.invalid/x.png)')
+    const releaseUrl = 'https://example.test/notes_(preview)?x=1&y=2'
+    await page.getByPlaceholder('Message Codex…').fill(`See \`${releaseUrl}\`. ![the chart](chart.png) and ![elsewhere](https://example.invalid/x.png)`)
     await page.getByRole('button', { name: 'Send' }).click()
     await page.getByRole('img', { name: 'the chart' }).waitFor()
+    const promptLink = page.locator('[data-shape="user_message"]').getByRole('link', { name: releaseUrl, exact: true })
+    const codeLink = page.locator('[data-shape="assistant_message"] code').getByRole('link', { name: releaseUrl, exact: true })
+    ok('URLs in prompts and inline code preserve the destination', await promptLink.getAttribute('href') === releaseUrl && await codeLink.getAttribute('href') === releaseUrl)
+    await page.context().route(releaseUrl, (route) => route.fulfill({ contentType: 'text/plain', body: 'Release notes' }))
+    const openedRelease = page.waitForEvent('popup')
+    await promptLink.click()
+    const release = await openedRelease
+    await release.waitForLoadState()
+    ok('a canvas link opens the destination in a new tab', release.url() === releaseUrl)
+    await release.close()
     ok('an image in a reply is read from the machine and shown', (await page.getByRole('img', { name: 'the chart' }).evaluate((el) => el.naturalWidth)) === 1 && (await page.getByRole('link', { name: 'elsewhere' }).count()) === 1)
     await page.getByRole('button', { name: 'Allow', exact: true }).click().catch(() => {})
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -1100,7 +1118,7 @@ for (const engine of engines) {
     }
     await prefs('ask', 'codex')
     await page.reload()
-    await page.getByRole('button', { name: 'New session' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, disabled: false }).waitFor()
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
     await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.value === 'gpt-fake')
@@ -1194,6 +1212,7 @@ for (const engine of engines) {
     await shot('5e-usage')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
+    ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
     ok('collapsed, usage is a wheel per account', (await page.getByTestId('usage-wheel').count()) === 2 && !(await page.getByTestId('usage-card').first().isVisible()))
     ok('with a ring for each limit', (await page.getByTestId('usage-wheel').first().locator('[data-ring]').count()) === 2)
     await page.waitForTimeout(300)
@@ -1243,6 +1262,9 @@ for (const engine of engines) {
       ok('the named chat retains its messages', await gallery.getByText('Watch the next build.', { exact: true }).isVisible())
     }
     await page.getByRole('heading', { name: 'Recorded sessions' }).waitFor()
+    const search = page.locator('[data-shape="web_search"]').filter({ hasText: 'noise protocol IK vs KK' }).first()
+    await search.getByRole('button').click()
+    ok('a search result opens its source', await search.getByRole('link', { name: /The Noise Protocol Framework/ }).getAttribute('href') === 'https://noiseprotocol.org/noise.html')
     const drawn = await page.evaluate(() => ({
       shapes: [...new Set([...document.querySelectorAll('[data-shape]')].map((e) => e.getAttribute('data-shape')))],
       kinds: [...new Set([...document.querySelectorAll('[data-shape="request"]')].map((e) => e.getAttribute('data-kind')))],
@@ -1430,7 +1452,7 @@ for (const engine of engines) {
       await shot('6-sessions-light')
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('7-sessions-phone')
-      await page.getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
       await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
       await page.waitForTimeout(500)
       await shot('8-new-session-phone')

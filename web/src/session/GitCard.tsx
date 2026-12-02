@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from 'react'
 import { Archive, ArrowDown, ArrowRight, ArrowUp, ChevronRight, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequestArrow, Layers, LoaderCircle, Tag, TriangleAlert } from 'lucide-react'
 import { cn } from '../lib'
+import { LinkedText } from './links'
 import type { ItemStatus } from '../outpost/sessions'
 import type { IconComponent } from './toolIcons'
 import type { GitActivity } from './gitActivity'
@@ -129,8 +130,8 @@ function Card({ activity: a, status, command, output, truncated, cwd, onCommit }
         <>
           <pre className="mb-1.5 ml-[6px] mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground">
             <span className="select-none text-faint-foreground">$ </span>
-            {command}
-            {printed.trim() ? '\n\n' + printed.replace(/\n$/, '') : ''}
+            <LinkedText>{command}</LinkedText>
+            {printed.trim() && <LinkedText>{'\n\n' + printed.replace(/\n$/, '')}</LinkedText>}
           </pre>
           {truncated && <p className="ml-[6px] text-xs text-muted-foreground">Only the end of the output is kept.</p>}
         </>

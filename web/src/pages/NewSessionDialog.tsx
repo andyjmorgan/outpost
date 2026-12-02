@@ -5,6 +5,7 @@ import {
   ImagePlus,
   Loader2,
   LoaderCircle,
+  Plus,
   X,
 } from "lucide-react";
 import {
@@ -22,6 +23,7 @@ import { HarnessIcon } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
+import { useActivity } from "../session/activity";
 import { listModels, lowestUsageHarness, type HarnessUsage, type Model } from "../outpost/catalog";
 import {
   connect,
@@ -150,6 +152,22 @@ interface MachineRow extends RelayHost {
 
 function Remaining({ usedPercent }: { usedPercent: number }) {
   return <><span className="font-medium text-foreground">{Math.round(100 - usedPercent)}%</span> remaining</>;
+}
+
+export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () => void; iconOnly?: boolean }) {
+  const { machines } = useActivity();
+  return (
+    <Button
+      variant="primary"
+      size={iconOnly ? "iconSm" : "default"}
+      aria-label="New session"
+      title={iconOnly ? "New session" : undefined}
+      disabled={!machines?.online}
+      onClick={onClick}
+    >
+      <Plus /> {!iconOnly && <span>New session</span>}
+    </Button>
+  );
 }
 
 export function NewSessionDialog({
@@ -855,6 +873,11 @@ export function NewSessionDialog({
                     rows={3}
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || !e.metaKey || e.nativeEvent.isComposing) return;
+                      e.preventDefault();
+                      if (canCreate && !e.repeat) e.currentTarget.form?.requestSubmit();
+                    }}
                     onPaste={(e) => {
                       const files = imagesIn(e.clipboardData.files);
                       if (!files.length) return;

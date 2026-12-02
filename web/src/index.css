@@ -287,8 +287,8 @@
 .prose-outpost ol { list-style: decimal; padding-left: 1.25rem; }
 .prose-outpost li { margin: 0.125rem 0; }
 .prose-outpost li > p { margin: 0; }
-.prose-outpost a { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; overflow-wrap: anywhere; }
-.prose-outpost a:hover { color: var(--accent); }
+.prose-outpost a, .session-link { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.prose-outpost a:hover, .session-link:hover { color: var(--accent); }
 .prose-outpost code { font-family: var(--font-mono); font-size: 0.875em; background: var(--code); color: var(--code-foreground); border-radius: 3px; padding: 0.1em 0.35em; overflow-wrap: anywhere; }
 .prose-outpost pre { background: var(--code); color: var(--code-foreground); border-radius: 4px; padding: 0.625rem 0.75rem; overflow-x: auto; font-size: 0.75rem; line-height: 1.125rem; }
 .prose-outpost pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }

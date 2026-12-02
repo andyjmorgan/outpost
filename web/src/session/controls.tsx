@@ -5,7 +5,7 @@
 import { Diagram } from './Diagram'
 import { parseDiff } from './diff'
 import { Children, createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import Markdown, { defaultUrlTransform } from 'react-markdown'
+import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import {
@@ -39,6 +39,7 @@ import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { cn, webUrl } from '../lib'
+import { LinkedText } from './links'
 import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
@@ -196,11 +197,27 @@ function Fenced({ children, node, ...rest }: { children?: ReactNode; node?: { po
   return <pre {...rest}>{children}</pre>
 }
 
+// A Markdown link can itself contain code. Only linkify code outside an existing link.
+const InMarkdownLink = createContext(false)
+
+const MarkdownLink: NonNullable<Components['a']> = ({ node, children, href, ...rest }) => (
+  <InMarkdownLink.Provider value={true}>
+    <a {...rest} href={href} {...(webUrl(href) && { target: '_blank', rel: 'noreferrer' })}>{children}</a>
+  </InMarkdownLink.Provider>
+)
+
+const MarkdownCode: NonNullable<Components['code']> = ({ node, children, ...rest }) => {
+  const inLink = useContext(InMarkdownLink)
+  return <code {...rest}>{!inLink && typeof children === 'string' ? <LinkedText>{children}</LinkedText> : children}</code>
+}
+
 const MARKDOWN = {
   remarkPlugins: [remarkGfm],
   // Keep file paths as they are written; everything else goes through the usual filter.
   urlTransform: (url: string, key: string) => (key === 'src' && !/^[a-z][a-z0-9+.-]*:/i.test(url.replace(/^file:/i, '')) ? url : defaultUrlTransform(url)),
   components: {
+    a: MarkdownLink,
+    code: MarkdownCode,
     img: ({ src, alt }: { src?: unknown; alt?: string }) => <ReplyImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
     pre: Fenced,
   },
@@ -223,12 +240,12 @@ export const Prose = memo(function Prose({ text, className, streaming = false }:
 })
 
 /** What the user (or the agent that started a sub-agent) said, on the right. */
-export function UserBubble({ children }: { children: ReactNode }) {
-  return <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5">{children}</div>
+export function UserBubble({ children }: { children: string }) {
+  return <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5"><LinkedText>{children}</LinkedText></div>
 }
 
 function Code({ children, className }: { children: ReactNode; className?: string }) {
-  return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{children}</pre>
+  return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{Children.map(children, (child) => typeof child === 'string' ? <LinkedText>{child}</LinkedText> : child)}</pre>
 }
 
 // Formatting a time for the locale is slow enough to matter across a long conversation, and a
@@ -537,7 +554,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'reasoning':
       return (
         <Step shape="reasoning" status={item.status} icon={Brain} label={item.status === 'running' ? 'Thinking' : 'Thought'} summary={firstLine(str(b.text))} mono={false}>
-          {str(b.text).trim() ? <div className="whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{str(b.text)}</div> : null}
+          {str(b.text).trim() ? <div className="whitespace-pre-wrap text-xs leading-5 text-muted-foreground"><LinkedText>{str(b.text)}</LinkedText></div> : null}
         </Step>
       )
     case 'command': {
@@ -587,12 +604,18 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         <Step shape="web_search" status={item.status} icon={Globe} label="Web search" summary={str(b.query)} mono={false}>
           {results.length > 0 ? (
             <ul className="space-y-1.5">
-              {results.map((r, i) => (
-                <li key={i} className="min-w-0 text-xs">
-                  <span className="block truncate font-semibold">{r.title || r.url}</span>
+              {results.map((r, i) => {
+                const url = webUrl(r.url)
+                const result = <>
+                  {r.title && <span className="block truncate font-semibold">{r.title}</span>}
                   {r.url && <span className="block truncate font-mono text-faint-foreground">{r.url}</span>}
-                </li>
-              ))}
+                </>
+                return (
+                  <li key={i} className="min-w-0 text-xs">
+                    {url ? <a href={url.href} className="session-link block" target="_blank" rel="noreferrer">{result}</a> : result}
+                  </li>
+                )
+              })}
             </ul>
           ) : null}
         </Step>
@@ -645,7 +668,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       return (
         <p data-shape="notice" data-status={item.status} className={cn('flex items-start gap-2 text-xs leading-5', b.tone === 'danger' ? 'text-danger' : b.level === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
           {Icon && <Icon aria-label={b.level === 'warning' ? 'Warning' : 'Information'} className="mt-0.5 size-4 shrink-0" />}
-          {str(b.text)}
+          <span><LinkedText>{str(b.text)}</LinkedText></span>
         </p>
       )
     }
@@ -1043,7 +1066,7 @@ export function RequestControl({
         {aside}
       </div>
 
-      {r.kind === 'command' && <Code className="mt-3">{<><span className="select-none text-faint-foreground">$ </span>{str(d.command)}</>}</Code>}
+      {r.kind === 'command' && <Code className="mt-3"><span className="select-none text-faint-foreground">$ </span>{str(d.command)}</Code>}
       {r.kind === 'file_change' && (
         <ul className="mt-3 space-y-1">
           {(d.paths ?? []).map((p: string) => (
