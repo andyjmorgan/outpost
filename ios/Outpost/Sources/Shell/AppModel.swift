@@ -10,12 +10,23 @@ final class AppModel {
     let transport: Transport
     private(set) var activity: ActivityStore
     private(set) var dev = true
+    /// Names given to machines on this device; the server has no rename.
+    private(set) var machineNames: [String: String]
+    @ObservationIgnored private let namesStore = MachineNames()
     @ObservationIgnored private var seenStates: [String: String] = [:]
     @ObservationIgnored private var toasted: Set<String> = []
 
     init(transport: Transport) {
         self.transport = transport
         activity = ActivityStore(backend: transport.manager)
+        machineNames = namesStore.all
+        activity.renamed = machineNames
+    }
+
+    func renameMachine(_ hostId: String, to name: String?) {
+        namesStore.set(name, for: hostId)
+        machineNames = namesStore.all
+        activity.renamed = machineNames
     }
 
     var toasts: ToastCenter { transport.toasts }

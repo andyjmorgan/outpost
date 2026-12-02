@@ -62,11 +62,13 @@ struct RouteScreen: View {
             case .session(let hostId, let sessionId), .agentChat(let hostId, let sessionId):
                 SessionScreen(app: app, hostId: hostId, sessionId: sessionId)
             case .machine(let hostId):
-                MachineScreen(app: app, hostId: hostId)
+                MachineScreen(app: app, navigation: navigation, hostId: hostId)
             case .terminal:
                 OPListEmpty(icon: .squareTerminal, title: "Terminals come in slice 8") { EmptyView() }
             case .canvasGallery:
                 CanvasGallery(app: app)
+            case .machinesGallery:
+                MachinesGallery(app: app)
             }
         }
         .background(c.background)
@@ -130,77 +132,6 @@ struct AgentsScreen: View {
     }
 }
 
-// MARK: - Machines
-
-struct MachinesScreen: View {
-    let app: AppModel
-    let navigation: AppNavigation
-    @Environment(\.layoutIsRegular) private var regular
-    @Environment(\.op) private var c
-    @State private var hosts: [RelayHost] = []
-
-    var body: some View {
-        PageScroll {
-            if regular {
-                OPPageHeader(title: "Machines") {
-                    Button {} label: { Label("Add a machine", systemImage: "plus") }.opStyle(.primary)
-                }
-            }
-            OPListCard {
-                if hosts.isEmpty {
-                    OPListEmpty(icon: .server, title: "No machines yet") { EmptyView() }
-                } else {
-                    ForEach(hosts, id: \.hostId) { host in
-                        Button { navigation.path.append(.machine(hostId: host.hostId)) } label: {
-                            let name = app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? "Unnamed machine"
-                            HStack(spacing: 12) {
-                                OPIconTile(icon: .monitor, tone: host.online ? .success : .muted)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(name).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
-                                    Text([host.os, host.arch].compactMap { $0 }.joined(separator: " · "))
-                                        .opFont(.footnote).foregroundStyle(c.mutedForeground)
-                                }
-                                Spacer()
-                                OPStatusPill(tone: host.online ? .success : .muted, label: host.online ? "Online" : "Offline",
-                                             medium: !host.online)
-                            }
-                            .padding(.horizontal, 16).padding(.vertical, 12)
-                        }
-                        .buttonStyle(OPRowButtonStyle())
-                    }
-                }
-            }
-        }
-        .toolbar {
-            if !regular {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {} label: { OPIcon.plus.view(size: 14) }.accessibilityLabel("Add a machine")
-                }
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                if let list = try? await app.transport.manager.fetchHosts() { hosts = list }
-                try? await Task.sleep(for: .seconds(4))
-            }
-        }
-    }
-}
-
-struct MachineScreen: View {
-    let app: AppModel
-    let hostId: String
-
-    var body: some View {
-        PageScroll {
-            OPPageHeader(title: app.activity.hosts.first { $0.hostId == hostId }?.machine ?? "Machine") { EmptyView() }
-            OPCallout { Text("The machine page comes in slice 7.") }
-        }
-        .navigationTitle(app.activity.hosts.first { $0.hostId == hostId }?.machine ?? "Machine")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 // MARK: - Preferences
 
 struct PreferencesScreen: View {
@@ -232,6 +163,10 @@ struct PreferencesScreen: View {
                 OPSettingsCard {
                     Button { navigation.path.append(.canvasGallery) } label: {
                         OPSettingsRow(label: "Canvas gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
+                    }
+                    .buttonStyle(OPRowButtonStyle())
+                    Button { navigation.path.append(.machinesGallery) } label: {
+                        OPSettingsRow(label: "Machines gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
                     }
                     .buttonStyle(OPRowButtonStyle())
                 }

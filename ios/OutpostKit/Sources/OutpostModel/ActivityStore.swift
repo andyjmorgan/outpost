@@ -45,6 +45,8 @@ public final class ActivityStore {
     public private(set) var rows: [ActivityRow] = []
     public private(set) var machines: MachineCounts?
     public private(set) var hosts: [ActivityHost] = []
+    /// Each reachable machine's own hostname, before any name given on this device.
+    public private(set) var hostnames: [String: String] = [:]
     /// Names given on this device, which win over the machine's hostname.
     public var renamed: [String: String] = [:] {
         didSet { if renamed != oldValue { publish() } }
@@ -179,6 +181,7 @@ public final class ActivityStore {
 
     private func publish() {
         let renamed = renamed
+        hostnames = hostInfo.mapValues(\.machine)
         rows = byHost.values.flatMap { $0 }.map { row in
             var row = row
             if let name = renamed[row.hostId] { row.machine = name }

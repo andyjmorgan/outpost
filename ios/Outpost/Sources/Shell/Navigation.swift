@@ -29,6 +29,7 @@ enum Route: Hashable, Codable {
     case machine(hostId: String)
     case terminal(hostId: String)
     case canvasGallery
+    case machinesGallery
 }
 
 /// One model for both layouts, so a width change swaps containers without losing place.
@@ -80,7 +81,7 @@ final class AppNavigation {
         set {
             guard let s = try? JSONDecoder().decode(Saved.self, from: newValue) else { return }
             selection = s.selection
-            paths = s.paths.mapValues { Array($0.prefix { $0 != .canvasGallery }) }
+            paths = s.paths.mapValues { Array($0.prefix { $0 != .canvasGallery && $0 != .machinesGallery }) }
         }
     }
 }
