@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +16,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -36,7 +39,11 @@ type Updater struct {
 	Probe func(ctx context.Context, path string) (string, error)
 	// StateDir, when set, gets update.json: what `outpost-host status` shows.
 	StateDir string
-	Logf     func(format string, args ...any)
+	// Keys are the release keys signatures are checked against. Nil means the built-in ones.
+	Keys []ReleaseKey
+	// Retry offers a version even though it was rolled back on this machine (a person asked).
+	Retry bool
+	Logf  func(format string, args ...any)
 }
 
 func (u *Updater) logf(format string, args ...any) {
@@ -73,6 +80,20 @@ func (u *Updater) Check(ctx context.Context) (rel *Release, newer bool, err erro
 		return nil, false, err
 	}
 	newer = Newer(u.Current, rel.Version)
+	if newer && !u.Retry && u.StateDir != "" {
+		// A version that was rolled back on this machine waits for a newer one (or a person).
+		if st, _ := LoadState(u.StateDir); st != nil && st.RolledBack == rel.Version {
+			u.save(func(s *State) { s.Latest, s.Error, s.Result = rel.Version, "", ResultHeld })
+			return rel, false, nil
+		}
+	}
+	if newer {
+		if err = u.verify(ctx, rel); err != nil {
+			err = fmt.Errorf("refusing %s: %w", rel.Version, err)
+			u.save(func(s *State) { s.Latest, s.Result, s.Error = rel.Version, ResultFailed, err.Error() })
+			return nil, false, err
+		}
+	}
 	u.save(func(s *State) {
 		s.Latest, s.Error, s.Result = rel.Version, "", ResultCurrent
 		if newer {
@@ -82,8 +103,71 @@ func (u *Updater) Check(ctx context.Context) (rel *Release, newer bool, err erro
 	return rel, newer, nil
 }
 
-// ErrChecksum means a download did not match the published digest. It was deleted, not run.
+// fetch reads a small file from a release.
+func (u *Updater) fetch(ctx context.Context, rawURL string, header http.Header, limit int64) ([]byte, error) {
+	resp, err := get(ctx, u.client(), rawURL, header)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("larger than it can be")
+	}
+	return data, nil
+}
+
+// verify fetches the release's SHA256SUMS and its signature, checks the signature against the
+// keys built into this binary and the version offered, and only then takes the binary's digest
+// from SHA256SUMS.
+func (u *Updater) verify(ctx context.Context, rel *Release) error {
+	if rel.verified {
+		return nil
+	}
+	if rel.SigURL == "" {
+		return fmt.Errorf("%w: the release has no %s", ErrSignature, SigName)
+	}
+	sig, err := u.fetch(ctx, rel.SigURL, rel.header, 64<<10)
+	if errors.Is(err, ErrNoRelease) {
+		return fmt.Errorf("%w: %s is missing (%v)", ErrSignature, SigName, err)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", SigName, err)
+	}
+	sums, err := u.fetch(ctx, rel.SumsURL, rel.header, 1<<20)
+	if err != nil {
+		return fmt.Errorf("SHA256SUMS: %w", err)
+	}
+	keys := u.Keys
+	if keys == nil {
+		keys = releaseKeys
+	}
+	key, err := VerifySums(rel.Version, sums, sig, keys)
+	if err != nil {
+		return err
+	}
+	parsed, err := ParseSums(bytes.NewReader(sums))
+	if err != nil {
+		return err
+	}
+	sum, ok := parsed[rel.Asset]
+	if !ok {
+		return fmt.Errorf("the signed SHA256SUMS of %s does not list %s", rel.Version, rel.Asset)
+	}
+	rel.SHA256, rel.verified = sum, true
+	u.logf("update: %s is signed by the %s release key (%s)", rel.Version, key.Name, Fingerprint(key.Key))
+	return nil
+}
+
+// ErrChecksum means a download did not match the signed digest. It was deleted, not run.
 var ErrChecksum = errors.New("checksum mismatch")
+
+// ErrHeld means the release waits: it was rolled back here, or the running version has not yet
+// finished its probation. `outpost-host update` installs it anyway.
+var ErrHeld = errors.New("held back")
 
 // ErrDowngrade means the release is not newer than what is running.
 var ErrDowngrade = errors.New("not newer than the running version")
@@ -93,14 +177,52 @@ var ErrDowngrade = errors.New("not newer than the running version")
 func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	defer func() {
 		if err != nil {
-			u.save(func(s *State) { s.Result, s.Error = ResultFailed, err.Error() })
+			result := ResultFailed
+			if errors.Is(err, ErrHeld) {
+				result = ResultHeld
+			}
+			u.save(func(s *State) { s.Result, s.Error = result, err.Error() })
 		}
 	}()
 	if !Newer(u.Current, rel.Version) {
 		return fmt.Errorf("%s is %w %s", rel.Version, ErrDowngrade, u.Current)
 	}
-	if !validDigest(rel.SHA256) {
-		return errors.New("the release has no SHA-256")
+	if err = u.verify(ctx, rel); err != nil {
+		return fmt.Errorf("refusing %s: %w", rel.Version, err)
+	}
+	probe := u.Probe
+	if probe == nil {
+		probe = RunVersion
+	}
+	var st *State
+	if u.StateDir != "" {
+		unlock, lerr := lockInstall(u.StateDir)
+		if lerr != nil {
+			return lerr
+		}
+		defer unlock()
+		// What may have changed since Check, under the lock: a rollback by hand, or probation.
+		if st, _ = LoadState(u.StateDir); st != nil && !u.Retry && st.RolledBack == rel.Version {
+			return fmt.Errorf("%s was rolled back on this machine: %w", rel.Version, ErrHeld)
+		}
+	}
+	onDisk, perr := probe(ctx, u.Binary)
+	if perr == nil && onDisk == rel.Version {
+		// Already in place (`outpost-host update --no-restart` while this agent ran): the
+		// previous binary kept then must stay what it is, so there is nothing to do but restart.
+		u.logf("update: %s is already installed at %s", rel.Version, u.Binary)
+		return nil
+	}
+	if p := pendingOf(st); p != nil && !u.Retry {
+		switch {
+		case p.Version == u.Current:
+			// Replacing it now would make the unproven version the one to go back to.
+			return fmt.Errorf("%s is still on probation: %w", u.Current, ErrHeld)
+		case perr == nil && onDisk == p.Version:
+			// Installed, and not run yet: run it, and prove it, first.
+			u.logf("update: %s is installed and has not run yet: restarting into it before anything newer", p.Version)
+			return nil
+		}
 	}
 	dir := filepath.Dir(u.Binary)
 	mode := os.FileMode(0o755)
@@ -108,7 +230,8 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 		mode = fi.Mode().Perm() | 0o100
 	}
 	// What an interrupted update left behind.
-	if old, _ := filepath.Glob(filepath.Join(dir, ".outpost-host.new-*")); len(old) > 0 {
+	for _, pattern := range []string{".outpost-host.new-*", ".outpost-host.prev-*"} {
+		old, _ := filepath.Glob(filepath.Join(dir, pattern))
 		for _, p := range old {
 			_ = os.Remove(p)
 		}
@@ -149,10 +272,6 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	probe := u.Probe
-	if probe == nil {
-		probe = RunVersion
-	}
 	got, err := probe(ctx, tmp.Name())
 	if err != nil {
 		return fmt.Errorf("the new binary does not run here: %w", err)
@@ -160,17 +279,137 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	if got != rel.Version {
 		return fmt.Errorf("the new binary says it is %q, the release says %s", got, rel.Version)
 	}
+	// The new version is on probation until it has started and connected (see Guard). The
+	// record is what makes a rollback possible, so it is written before the binary changes.
+	now := time.Now().UTC()
+	unrecord := func() {}
+	if u.StateDir != "" {
+		var before *Pending
+		if err = u.saveChecked(func(s *State) {
+			before = s.Pending
+			s.Pending = &Pending{Version: rel.Version, From: u.Current, At: now}
+		}); err != nil {
+			return fmt.Errorf("recording the update for a rollback: %w", err)
+		}
+		unrecord = func() { _ = ChangeState(u.StateDir, func(s *State) { s.Pending = before }) }
+	}
+	// The running binary stays beside the new one, for a rollback that needs no network. The
+	// one kept before comes back if the update goes no further.
+	finish, err := keepPrevious(u.Binary)
+	if err != nil {
+		unrecord()
+		return fmt.Errorf("keeping the running binary for a rollback: %w", err)
+	}
 	if err = os.Rename(tmp.Name(), u.Binary); err != nil {
+		finish(true)
+		unrecord()
 		return err
 	}
-	if d, derr := os.Open(dir); derr == nil {
+	finish(false)
+	syncDir(dir)
+	u.save(func(s *State) {
+		s.Result, s.Error, s.UpdatedAt, s.UpdatedFrom, s.Latest = ResultUpdated, "", now, u.Current, rel.Version
+		s.RolledBack, s.RolledBackTo, s.RolledBackAt, s.RollbackReason = "", "", time.Time{}, ""
+	})
+	return nil
+}
+
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		d.Close()
 	}
-	u.save(func(s *State) {
-		s.Result, s.Error, s.UpdatedAt, s.UpdatedFrom, s.Latest = ResultUpdated, "", time.Now().UTC(), u.Current, rel.Version
-	})
-	return nil
+}
+
+// PrevPath is where the binary an update replaced is kept.
+func PrevPath(binary string) string { return binary + ".prev" }
+
+func pendingOf(s *State) *Pending {
+	if s == nil {
+		return nil
+	}
+	return s.Pending
+}
+
+// tempName is a fresh, unused name in dir.
+func tempName(dir, pattern string) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	f.Close()
+	return name, os.Remove(name)
+}
+
+// keepPrevious makes PrevPath(binary) the binary as it is now: a hard link where the file
+// system allows (the update renames over the name, so the old file lives on), else a copy.
+// finish(true) puts back the previous binary kept before; finish(false) lets it go.
+func keepPrevious(binary string) (finish func(restore bool), err error) {
+	dir, prev := filepath.Dir(binary), PrevPath(binary)
+	saved := ""
+	if _, err := os.Stat(prev); err == nil {
+		if saved, err = tempName(dir, ".outpost-host.prev-*"); err != nil {
+			return nil, err
+		}
+		if err := os.Link(prev, saved); err != nil {
+			saved = "" // no way to keep it: it is replaced either way
+		}
+	}
+	finish = func(restore bool) {
+		if saved == "" {
+			return
+		}
+		if restore {
+			_ = os.Rename(saved, prev)
+		} else {
+			_ = os.Remove(saved)
+		}
+	}
+	name, err := tempName(dir, ".outpost-host.prev-*")
+	if err != nil {
+		finish(false)
+		return nil, err
+	}
+	if err := os.Link(binary, name); err != nil {
+		if err := copyFile(binary, name); err != nil {
+			_ = os.Remove(name)
+			finish(false)
+			return nil, err
+		}
+	}
+	if err := os.Rename(name, prev); err != nil {
+		_ = os.Remove(name)
+		finish(false)
+		return nil, err
+	}
+	return finish, nil
+}
+
+// copyFile copies src to a new file dst with src's mode, and syncs it.
+func copyFile(src, dst string) (err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	fi, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fi.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	if _, err = io.Copy(out, in); err != nil {
+		return err
+	}
+	return out.Sync()
 }
 
 // RunVersion runs "<path> version" and returns the version in "outpost-host <version> (…)".
@@ -195,7 +434,21 @@ const (
 	ResultUpdated   = "updated"
 	ResultFailed    = "failed"
 	ResultOff       = "off"
+	// ResultRolledBack: a new version was taken out again and the previous binary put back.
+	ResultRolledBack = "rolled back"
+	// ResultHeld: the newest release is one that was rolled back here; it is not retried.
+	ResultHeld = "held back"
 )
+
+// Pending is an installed version that has not yet shown it works: it has to start and connect
+// before the previous binary is given up on.
+type Pending struct {
+	Version string    `json:"version"`
+	From    string    `json:"from"`
+	At      time.Time `json:"at"`
+	// Starts counts how often the new version has started without connecting.
+	Starts int `json:"starts"`
+}
 
 // State is the last thing the updater did, for `outpost-host status`.
 type State struct {
@@ -209,6 +462,35 @@ type State struct {
 	UpdatedFrom string    `json:"updatedFrom,omitempty"`
 	// Reason says why updates are off.
 	Reason string `json:"reason,omitempty"`
+	// Pending is the version on probation after an update, if any.
+	Pending *Pending `json:"pending,omitempty"`
+	// RolledBack is the version last taken out again, RolledBackTo the one put back, and
+	// RollbackReason why.
+	RolledBack     string    `json:"rolledBack,omitempty"`
+	RolledBackTo   string    `json:"rolledBackTo,omitempty"`
+	RolledBackAt   time.Time `json:"rolledBackAt,omitzero"`
+	RollbackReason string    `json:"rollbackReason,omitempty"`
+}
+
+// stateMu serialises this process's changes to update.json: the updater and the guard both
+// write it. update.lock does the same between processes (the service and `outpost-host update`).
+var stateMu sync.Mutex
+
+// ChangeState applies change to update.json (an empty State when there is none yet).
+func ChangeState(dir string, change func(*State)) error {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	unlock, err := lockFile(dir, "update.lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s, err := LoadState(dir)
+	if err != nil {
+		s = &State{}
+	}
+	change(s)
+	return SaveState(dir, *s)
 }
 
 func statePath(dir string) string { return filepath.Join(dir, "update.json") }
@@ -232,27 +514,78 @@ func SaveState(dir string, s State) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// Durable before it is in place: the probation record decides whether a rollback can happen
+	// after a power cut.
 	tmp := statePath(dir) + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, statePath(dir))
+	if _, err := f.Write(append(data, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, statePath(dir)); err != nil {
+		return err
+	}
+	syncDir(dir)
+	return nil
 }
 
-func (u *Updater) save(change func(*State)) {
-	if u.StateDir == "" {
-		return
+// lockFile takes an exclusive lock on dir/name, shared with other processes. A process holds
+// at most one lock on a file at a time (stateMu and installMu make sure of that).
+func lockFile(dir, name string) (unlock func(), err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
 	}
-	s, err := LoadState(u.StateDir)
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		s = &State{}
+		return nil, err
 	}
-	s.Current, s.CheckedAt, s.Reason = u.Current, time.Now().UTC(), ""
-	if u.Source != nil {
-		s.Source = u.Source.Name()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
 	}
-	change(s)
-	_ = SaveState(u.StateDir, *s)
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		f.Close()
+	}, nil
+}
+
+// installMu and install.lock serialise replacing the binary: the service and
+// `outpost-host update` must not both keep a "previous" binary and install over it.
+var installMu sync.Mutex
+
+func lockInstall(stateDir string) (unlock func(), err error) {
+	installMu.Lock()
+	release, err := lockFile(stateDir, "install.lock")
+	if err != nil {
+		installMu.Unlock()
+		return nil, err
+	}
+	return func() { release(); installMu.Unlock() }, nil
+}
+
+func (u *Updater) save(change func(*State)) { _ = u.saveChecked(change) }
+
+func (u *Updater) saveChecked(change func(*State)) error {
+	if u.StateDir == "" {
+		return nil
+	}
+	return ChangeState(u.StateDir, func(s *State) {
+		s.Current, s.CheckedAt, s.Reason = u.Current, time.Now().UTC(), ""
+		if u.Source != nil {
+			s.Source = u.Source.Name()
+		}
+		change(s)
+	})
 }
 
 // Loop is how the running agent keeps itself current.

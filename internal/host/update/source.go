@@ -19,11 +19,17 @@ type Release struct {
 	Version string
 	// Asset is the file's name: outpost-host-<os>-<arch>.
 	Asset string
-	// SHA256 is the hex digest the source published for it.
-	SHA256 string
 	// URL is where the bytes are.
 	URL string
-	// header is sent with the download (GitHub's API needs an Accept, and a token for a private repository).
+	// SumsURL and SigURL are the release's SHA256SUMS and its signature. SigURL is empty when
+	// the release has none, and such a release is refused.
+	SumsURL, SigURL string
+	// SHA256 is the binary's digest from the signed SHA256SUMS. The updater sets it once the
+	// signature has verified; it is empty until then.
+	SHA256 string
+	// verified is true once SHA256 comes from a SHA256SUMS signed for Version by a trusted key.
+	verified bool
+	// header is sent with every download (GitHub's API needs an Accept, and a token for a private repository).
 	header http.Header
 }
 
@@ -146,11 +152,10 @@ func (s *ServerSource) Latest(ctx context.Context, goos, goarch string) (*Releas
 		if a.Name != name {
 			continue
 		}
-		if !validDigest(a.SHA256) {
-			return nil, fmt.Errorf("the server's checksum for %s is not a SHA-256", name)
-		}
-		// The download path is ours to build: the server names a file, never a URL.
-		return &Release{Version: m.Version, Asset: name, SHA256: strings.ToLower(a.SHA256), URL: base + "/download/" + name, header: h}, nil
+		// The download paths are ours to build: the server names a file, never a URL. The
+		// manifest's digest is not trusted: the binary is checked against the signed SHA256SUMS.
+		return &Release{Version: m.Version, Asset: name, URL: base + "/download/" + name,
+			SumsURL: base + "/download/SHA256SUMS", SigURL: base + "/download/" + SigName, header: h}, nil
 	}
 	return nil, ErrNoRelease
 }
@@ -197,13 +202,15 @@ func (g *GitHubSource) Latest(ctx context.Context, goos, goarch string) (*Releas
 		return nil, err
 	}
 	name := AssetName(goos, goarch)
-	var assetURL, sumsURL string
+	var assetURL, sumsURL, sigURL string
 	for _, a := range rel.Assets {
 		switch a.Name {
 		case name:
 			assetURL = a.URL
 		case "SHA256SUMS":
 			sumsURL = a.URL
+		case SigName:
+			sigURL = a.URL
 		}
 	}
 	if assetURL == "" || sumsURL == "" {
@@ -211,21 +218,8 @@ func (g *GitHubSource) Latest(ctx context.Context, goos, goarch string) (*Releas
 	}
 	// Assets are fetched through the API, which works with and without a token. It redirects to
 	// storage on another host, and Go drops the Authorization header when the host changes.
-	binary := g.header("application/octet-stream")
-	resp, err := get(ctx, g.HTTP, sumsURL, binary)
-	if err != nil {
-		return nil, fmt.Errorf("SHA256SUMS: %w", err)
-	}
-	defer resp.Body.Close()
-	sums, err := ParseSums(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, err
-	}
-	sum, ok := sums[name]
-	if !ok {
-		return nil, fmt.Errorf("SHA256SUMS of %s does not list %s", rel.TagName, name)
-	}
-	return &Release{Version: rel.TagName, Asset: name, SHA256: sum, URL: assetURL, header: binary}, nil
+	return &Release{Version: rel.TagName, Asset: name, URL: assetURL, SumsURL: sumsURL, SigURL: sigURL,
+		header: g.header("application/octet-stream")}, nil
 }
 
 // ParseSums reads sha256sum's output: "<hex>  <name>" a line.

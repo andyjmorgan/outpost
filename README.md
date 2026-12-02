@@ -26,6 +26,18 @@ Your browser encrypts each message before it reaches the relay. The host agent d
 
 The relay can see which account connects to which machine, when it connects and how much data moves. Only the endpoints hold the keys that decrypt session traffic.
 
+## Check the host agent's release keys
+
+The host agent installs an update only when the release's `SHA256SUMS` carries an Ed25519 signature from one of three keys built into it. A server that ships agents can't change them without the signature failing. The installer itself trusts the server you ran it from, so check your first install against this list. Run `outpost-host status`, and compare its `release keys:` line with these fingerprints.
+
+| Key | Fingerprint | Public key (base64) |
+| --- | --- | --- |
+| current | `SHA256:YYoY52tXMTPrcErikKhz1CQw6weTh6Sj8vE1QH3E/b4` | `nLjHpUpxtsueePZ3FUWsGU6/cDJM41LolO3bcqRmAf0=` |
+| next | `SHA256:IjhLhbkW+hxDdEzoZy6czoZwOgRZFLGmIYcf3ApB1fo` | `4JTRPFez1Q/MxJ3zIqUwap/71XIzNhblBwrlMuh9X0Q=` |
+| recovery | `SHA256:1HzuOodgairRV0KhNWPH3mtFsf2f9/RLY/Fs6hr3nMQ` | `twiyZyrF3L10jMjtIo+SM2iYmohT1jlA91LJvO1kDoM=` |
+
+To check the binary too, compare `sha256sum ~/.local/bin/outpost-host` with the `SHA256SUMS` of the [GitHub release](https://github.com/andyjmorgan/outpost/releases) that `outpost-host version` names. The [release guide](docs/releases.md#signed-releases) explains the signature and how the keys rotate.
+
 On first connection, the browser pins the machine’s public key supplied by the relay. The machine checks that your identity provider signed a token for both your account and this browser’s key. On later connections, the two ends use their remembered keys for a mutual Noise handshake. This design trusts the identity provider, the first host key and the server that delivers the browser’s JavaScript.
 
 ## Answer MCP requests in the session

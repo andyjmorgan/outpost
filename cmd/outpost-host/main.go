@@ -49,7 +49,7 @@ Usage:
   outpost-host run        run the agent in the foreground
   outpost-host browsers   list the browsers this machine trusts; "browsers forget <id>" ends one
   outpost-host status     enrolment, service, connection and update state
-  outpost-host update     install the newest release now and restart the service (--check: only look)
+  outpost-host update     install the newest release now and restart the service (--check: only look; --rollback: go back)
   outpost-host logs       the service's log (-f to follow)
   outpost-host unenrol    revoke the sign-in, remove the service and local state
   outpost-host uninstall  remove the service only
@@ -288,6 +288,32 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	bin, binErr := binaryPath()
+	// A version that was just installed is on probation: before anything that could fail, count
+	// this start, and go back to the previous binary if it keeps failing (docs/releases.md).
+	guard := &update.Guard{StateDir: dir, Binary: bin, Current: version, Logf: log.Printf}
+	if binErr == nil && guard.Start() {
+		return restartInto(bin)
+	}
+	// The agent once it exists, so a rollback can stop what it started first.
+	var started atomic.Pointer[agent.Agent]
+	if guard.Watching() {
+		// Armed before anything that could hang, so a start that never gets as far as
+		// connecting is caught too. A rollback replaces this process with the binary put back.
+		window := update.DefaultHealthWindow
+		if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_HEALTH_WINDOW")); err == nil && d > 0 {
+			window = d // tests
+		}
+		t := time.AfterFunc(window, func() {
+			if guard.Fail(fmt.Sprintf("%s did not connect within %s of starting", version, window)) {
+				if a := started.Load(); a != nil {
+					a.Shutdown(5 * time.Second)
+				}
+				log.Fatal(restartInto(bin))
+			}
+		})
+		defer t.Stop()
+	}
 	dev, devErr := config.LoadDevice(dir)
 	var target string
 	var tokens conn.TokenSource
@@ -332,7 +358,6 @@ func cmdRun(args []string) error {
 
 	login := &hostenv.Login{Disabled: *noLoginEnv}
 	openURLDir := ""
-	bin, binErr := binaryPath()
 	if !*noOpenURL && binErr == nil {
 		// Under this agent's own state directory, so two agents for the same person (the
 		// installed one and one under test, or two installs) never share a socket: the second
@@ -349,6 +374,7 @@ func cmdRun(args []string) error {
 	}
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin})
+	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The
 	// control plane's socket gets no router: it can relay to this machine, not run things on it.
@@ -398,6 +424,7 @@ func cmdRun(args []string) error {
 		OnState: func(state string, err error) {
 			status.State, status.Since = state, time.Now().UTC()
 			if state == conn.StateConnected {
+				guard.Healthy()
 				status.Connects++
 				status.ConnectedAt = status.Since
 				status.LastError = ""
@@ -437,11 +464,7 @@ func cmdRun(args []string) error {
 	log.Printf("stopping: ending child processes")
 	a.Shutdown(5 * time.Second)
 	if updated.Load() {
-		// The new binary is in place: become it. The service manager sees one process that never
-		// stopped. If that fails, exit non-zero so it starts the new binary itself.
-		log.Printf("restarting into the new version")
-		err := syscall.Exec(bin, os.Args, os.Environ())
-		return fmt.Errorf("restarting into the new version: %w", err)
+		return restartInto(bin)
 	}
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -452,6 +475,15 @@ func cmdRun(args []string) error {
 		return nil
 	}
 	return err
+}
+
+// restartInto replaces this process with the binary now at bin (a new version, or the previous
+// one put back). The service manager sees one process that never stopped. If that fails, the
+// error makes the process exit non-zero, so the service manager starts the binary itself.
+func restartInto(bin string) error {
+	log.Printf("restarting into the binary at %s", bin)
+	err := syscall.Exec(bin, os.Args, os.Environ())
+	return fmt.Errorf("restarting into %s: %w", bin, err)
 }
 
 // autoUpdater is the updater the running agent uses, or nil when this agent does not update
@@ -468,18 +500,28 @@ func autoUpdater(dir, bin string, binErr error, controlPlane string, off bool) *
 			reason = err.Error()
 		}
 	}
+	// A fresh state for this run, keeping what an update or a rollback left for status and probation.
+	fresh := func(prev *update.State) update.State {
+		st := update.State{Current: version, Pending: prev.Pending, RolledBack: prev.RolledBack, RolledBackTo: prev.RolledBackTo,
+			RolledBackAt: prev.RolledBackAt, RollbackReason: prev.RollbackReason}
+		if prev.Latest == version {
+			st.UpdatedAt, st.UpdatedFrom = prev.UpdatedAt, prev.UpdatedFrom
+		}
+		return st
+	}
 	if reason != "" {
 		log.Printf("update: off: %s", reason)
-		_ = update.SaveState(dir, update.State{Current: version, Result: update.ResultOff, Reason: reason})
+		_ = update.ChangeState(dir, func(s *update.State) {
+			*s = fresh(s)
+			s.Result, s.Reason = update.ResultOff, reason
+		})
 		return nil
 	}
 	log.Printf("update: following the %s source", src.Name())
-	prev, _ := update.LoadState(dir)
-	st := update.State{Current: version, Source: src.Name(), Result: update.ResultCurrent}
-	if prev != nil && prev.Latest == version {
-		st.UpdatedAt, st.UpdatedFrom = prev.UpdatedAt, prev.UpdatedFrom
-	}
-	_ = update.SaveState(dir, st)
+	_ = update.ChangeState(dir, func(s *update.State) {
+		*s = fresh(s)
+		s.Source, s.Result = src.Name(), update.ResultCurrent
+	})
 	return &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir, Logf: log.Printf}
 }
 
@@ -508,10 +550,28 @@ func cmdUpdate(args []string) error {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
 	check := fs.Bool("check", false, "only say whether a newer release exists")
 	noRestart := fs.Bool("no-restart", false, "replace the binary but leave the running service alone")
+	rollback := fs.Bool("rollback", false, "put back the binary the last update replaced (needs no network)")
 	_ = fs.Parse(args)
 	dir, err := config.Dir()
 	if err != nil {
 		return err
+	}
+	if *rollback && *check {
+		return errors.New("--rollback changes the binary: it does not go with --check")
+	}
+	if *rollback {
+		bin, err := binaryPath()
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		back, err := update.Rollback(ctx, dir, bin, version, "rolled back by hand (outpost-host update --rollback)", nil)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Put %s back at %s. Updates skip %s from now on; `outpost-host update` installs it again.\n", back, bin, version)
+		return restartService(*noRestart, "the previous binary")
 	}
 	controlPlane := os.Getenv("OUTPOST_CONTROL_PLANE")
 	if dev, err := config.LoadDevice(dir); err == nil {
@@ -525,7 +585,8 @@ func cmdUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
-	u := &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir}
+	// A person asking installs even a version that was rolled back here.
+	u := &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir, Retry: true}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	cctx, ccancel := context.WithTimeout(ctx, time.Minute)
@@ -552,14 +613,19 @@ func cmdUpdate(args []string) error {
 	if err := u.Apply(actx, rel); err != nil {
 		return err
 	}
-	fmt.Printf("Installed %s at %s.\n", rel.Version, bin)
-	if *noRestart {
+	fmt.Printf("Installed %s at %s (the previous binary is kept at %s).\n", rel.Version, bin, update.PrevPath(bin))
+	return restartService(*noRestart, "the new binary")
+}
+
+// restartService restarts the installed service so it runs what is now on disk.
+func restartService(skip bool, what string) error {
+	if skip {
 		return nil
 	}
 	restarted, err := install.Restart(hostenv.Host().Home, install.Exec)
 	switch {
 	case err != nil:
-		return fmt.Errorf("the new binary is in place, but restarting the service failed: %w", err)
+		return fmt.Errorf("%s is in place, but restarting the service failed: %w", what, err)
 	case restarted:
 		fmt.Println("Restarted the service.")
 	default:
@@ -650,16 +716,39 @@ func cmdStatus(_ []string) error {
 		}
 	}
 	fmt.Println("updates:", updateLine(dir))
+	fmt.Println("release keys:", releaseKeysLine())
 	return nil
 }
 
 // updateLine is what the updater last did, in a line.
 func updateLine(dir string) string {
+	s, err := update.LoadState(dir)
+	if err != nil {
+		s = nil
+	}
+	return updateSummary(s) + rollbackNote(s)
+}
+
+// rollbackNote is what probation and the last rollback left, whether or not updates are on.
+func rollbackNote(s *update.State) string {
+	if s == nil {
+		return ""
+	}
+	note := ""
+	if p := s.Pending; p != nil {
+		note += fmt.Sprintf("; %s is on probation (goes back to %s unless it connects)", p.Version, p.From)
+	}
+	if s.RolledBack != "" {
+		note += fmt.Sprintf("; rolled back from %s to %s at %s: %s", s.RolledBack, s.RolledBackTo, s.RolledBackAt.Format(time.RFC3339), s.RollbackReason)
+	}
+	return note
+}
+
+func updateSummary(s *update.State) string {
 	if reason := update.Disabled(version, false, os.Getenv); reason != "" {
 		return "off (" + reason + ")"
 	}
-	s, err := update.LoadState(dir)
-	if err != nil || s.Current != version {
+	if s == nil || s.Current != version {
 		return "on, not checked yet"
 	}
 	if s.Result == update.ResultOff {
@@ -680,6 +769,16 @@ func updateLine(dir string) string {
 		line += fmt.Sprintf("; updated from %s at %s", s.UpdatedFrom, s.UpdatedAt.Format(time.RFC3339))
 	}
 	return line
+}
+
+// releaseKeysLine lists the keys this build accepts release signatures from (README.md lists
+// the same fingerprints).
+func releaseKeysLine() string {
+	var parts []string
+	for _, k := range update.ReleaseKeys() {
+		parts = append(parts, k.Name+" "+update.Fingerprint(k.Key))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func cmdLogs(args []string) error {

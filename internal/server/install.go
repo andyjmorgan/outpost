@@ -73,7 +73,8 @@ func Installer(dir string) http.Handler {
 	})
 	mux.HandleFunc("GET /download/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		if !downloadName.MatchString(name) {
+		// The agents, and the release's signed checksums the updating agents check them against.
+		if !downloadName.MatchString(name) && name != "SHA256SUMS" && name != "SHA256SUMS.sig" {
 			http.NotFound(w, r)
 			return
 		}
