@@ -4,7 +4,6 @@ import SwiftUI
 @main
 struct OutpostApp: App {
     @State private var startup = Startup.load()
-    @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
     @AppStorage("outpost.appearance") private var appearance = "system"
@@ -12,23 +11,11 @@ struct OutpostApp: App {
     var body: some Scene {
         WindowGroup {
             ThemedRoot(palette: palette) {
-                GeometryReader { geometry in
-                    Group {
-                        switch startup {
-                        case .ready(let transport):
-                            DebugRoot(transport: transport)
-                                .overlay(alignment: .top) { OPToastOverlay(center: transport.toasts) }
-                                .onChange(of: scenePhase) { _, phase in
-                                    Task {
-                                        if phase == .active { await transport.manager.wake() }
-                                        if phase == .background { await transport.manager.suspend() }
-                                    }
-                                }
-                        case .failed(let message):
-                            ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
-                        }
-                    }
-                    .environment(\.layoutIsRegular, geometry.size.width >= 768)
+                switch startup {
+                case .ready(let app):
+                    RootShell(app: app)
+                case .failed(let message):
+                    ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }
             }
             .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
@@ -38,7 +25,7 @@ struct OutpostApp: App {
 
 @MainActor
 enum Startup {
-    case ready(Transport)
+    case ready(AppModel)
     case failed(String)
 
     static func load() -> Startup {
@@ -46,7 +33,7 @@ enum Startup {
         Identity.forgetEverythingOnFreshInstall(in: store)
         do {
             let identity = try Identity.loadOrCreate(in: store)
-            return .ready(Transport(identity: identity, pins: PinStore(store: store)))
+            return .ready(AppModel(transport: Transport(identity: identity, pins: PinStore(store: store))))
         } catch let error as IdentityNotStored {
             return .failed(error.message)
         } catch {
@@ -103,14 +90,3 @@ final class Transport {
     }
 }
 
-/// Debug-only screens until the shell exists (slice 4).
-struct DebugRoot: View {
-    let transport: Transport
-
-    var body: some View {
-        TabView {
-            Tab("Transport", systemImage: "network") { TransportCheckView(transport: transport) }
-            Tab("Design", systemImage: "paintpalette") { DesignCatalogView() }
-        }
-    }
-}

@@ -41,3 +41,10 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **App icon:** built from the brand-mark SVG on a full-bleed 916 × 916 square. The chip stays on the top edge and the extra 33 units go at the bottom, rather than centring the bounding box, which would float the chip off its edge. There are default, dark and tinted variants.
 - **Text fields use a modifier, `.opField()`, not a `TextFieldStyle`.** Swift 6 rejects the style's configuration crossing to the main actor.
 - **Measured-width layout:** `\.layoutIsRegular` is set at the root from the window's width (at least 768 pt), never from `horizontalSizeClass`. Components read it instead of the size class the spec snippets use.
+- **Phone navigation is a drawer, not tabs.**
+  - The spec disagrees with itself here. Section 05's navigation note prescribes a `TabView`; section 14 says the drawer becomes a stack's root list; the handover's non-negotiable 3 says "drawer and stack navigation".
+  - I followed the handover: below 768 pt the hamburger opens the same 256 pt navigation the web's drawer has, over one `NavigationStack`.
+  - The question is raised with the owner in the exchange folder.
+- **The regular layout is a custom sidebar plus a detail stack, not `NavigationSplitView`.** `NavigationSplitView` collapses to one column whenever the size class is compact, which is what a landscape iPhone reports at 874 pt. The rule is measured window width, safe-area insets included.
+- **Badges:** the Activity and Agents rows carry the spec's iOS-only badge, showing how many of their sessions are waiting.
+- **The dev agent needs the fake CLIs' log variables.** `FAKE_CLAUDE_LOG` and `FAKE_CODEX_LOG` must be set when starting `outpost-host` with the stand-in CLIs, or every turn fails. Handover §6 leaves them out.

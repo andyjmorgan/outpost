@@ -165,3 +165,29 @@ struct LiveRelayTests {
         await again.close()
     }
 }
+
+/// Starts sessions on the dev machine so the app has something to show. Opt in with OUTPOST_SEED=1.
+@Suite(.enabled(if: relayURL != nil && ProcessInfo.processInfo.environment["OUTPOST_SEED"] == "1"))
+struct SeedDevMachine {
+    @Test func seed() async throws {
+        let api = RelayAPI(server: relayURL!, accessToken: { "dev" })
+        let host = try #require(try await api.hosts().first { $0.dialableKey != nil })
+        let identity = Identity()
+        let channel = try await HostChannel.open(server: relayURL!, hostId: host.hostId, hostKey: host.dialableKey!,
+                                                 identity: identity, pattern: .ik, ticket: try await api.ticket())
+        _ = try await channel.call("auth.token", .object(["idToken": .string(identity.keyNonce)]))
+        let home = try await channel.call("host.info")["host"]?["home"]?.stringValue ?? "/tmp"
+        for (harness, prompt, title) in [("claude", "hang", "Refactor the relay writer"), ("claude", "ask", "Pick a database"),
+                                         ("codex", "die", "Codex tour"), ("claude", "hello", "Explain the record layer"),
+                                         ("codex", "hang", "Port the sessions feed")] {
+            let command: JSONValue = .object([
+                "id": .string(UUID().uuidString.lowercased()), "op": "session.start",
+                "args": .object(["sessionId": .string("ses_\(UUID().uuidString.lowercased())"), "harness": .string(harness),
+                                 "cwd": .string(home), "mode": "ask", "plan": false, "title": .string(title),
+                                 "prompt": .string(prompt), "messageId": .string("msg_\(UUID().uuidString.lowercased())")]),
+            ])
+            _ = try await channel.call("command", command)
+        }
+        await channel.close()
+    }
+}

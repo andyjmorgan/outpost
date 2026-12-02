@@ -1,0 +1,74 @@
+import Foundation
+import Observation
+import OutpostModel
+import OutpostTransport
+import SwiftUI
+
+/// App-wide state: the transport, the Activity store and the needs-you signals. One per app, not per window.
+@MainActor @Observable
+final class AppModel {
+    let transport: Transport
+    private(set) var activity: ActivityStore
+    private(set) var dev = true
+    @ObservationIgnored private var seenStates: [String: String] = [:]
+    @ObservationIgnored private var toasted: Set<String> = []
+
+    init(transport: Transport) {
+        self.transport = transport
+        activity = ActivityStore(backend: transport.manager)
+    }
+
+    var toasts: ToastCenter { transport.toasts }
+
+    func use(server: URL) {
+        activity.pause()
+        transport.use(server: server)
+        activity = ActivityStore(backend: transport.manager)
+        seenStates = [:]
+        activity.resume()
+    }
+
+    func resume() {
+        activity.resume()
+        Task { dev = (try? await RelayAPI.config(server: transport.server).dev) ?? dev }
+    }
+
+    func pause() { activity.pause() }
+
+    /// Waiting sessions, unarchived, other than the one on screen, in store order.
+    func waiting(excluding open: (hostId: String, sessionId: String)?) -> [ActivityRow] {
+        activity.rows.filter { row in
+            row.session.needsYou && !(row.hostId == open?.hostId && row.session.id == open?.sessionId)
+        }
+    }
+
+    func badge(agents: Bool) -> Int {
+        activity.rows.filter { $0.session.needsYou && ($0.session.agent != nil) == agents }.count
+    }
+
+    /// Raises "Needs you" only on an observed transition to a waiting state not toasted before in this run.
+    func noticeTransitions(open: (hostId: String, sessionId: String)?, navigation: AppNavigation) {
+        guard activity.loaded else { return }
+        var next: [String: String] = [:]
+        for row in activity.rows {
+            let key = "\(row.hostId)\n\(row.session.id)"
+            let state = row.session.status == "waiting"
+                ? "waiting\n\(row.session.pendingRequest?.id ?? row.session.updatedAt)" : row.session.status
+            next[key] = state
+            let toastId = "needs-you\n\(key)"
+            let isOpen = row.hostId == open?.hostId && row.session.id == open?.sessionId
+            if row.session.status != "waiting" || isOpen {
+                toasts.dismiss(toastId)
+                continue
+            }
+            guard let previous = seenStates[key], previous != state, row.session.archivedAt == nil,
+                  toasted.insert(key + "\n" + state).inserted else { continue }
+            let hostId = row.hostId, sessionId = row.session.id, agent = row.session.agent != nil
+            toasts.show(OPToast(id: toastId, kind: .needsYou, title: row.title, description: "Needs you · \(row.machine)",
+                                actionLabel: "Open", action: { navigation.open(hostId: hostId, session: sessionId, agent: agent) },
+                                duration: .seconds(8)))
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
+        seenStates = next
+    }
+}
