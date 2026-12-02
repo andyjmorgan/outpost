@@ -358,6 +358,19 @@ struct NewSessionSheet: View {
                     .focused($promptFocused)
                     .frame(maxHeight: .infinity, alignment: .topLeading)
                     .accessibilityLabel("First prompt")
+                    .toolbar {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            if promptFocused {
+                                PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .images) {
+                                    Image(systemName: "photo.badge.plus")
+                                }
+                                .disabled(!model.canAttach)
+                                .accessibilityLabel("Attach an image")
+                                Spacer()
+                                Button("Done") { promptFocused = false }
+                            }
+                        }
+                    }
                 PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .images) {
                     Image(systemName: "photo.badge.plus").font(.system(size: 13)).foregroundStyle(c.mutedForeground)
                         .frame(width: 24, height: 24)
