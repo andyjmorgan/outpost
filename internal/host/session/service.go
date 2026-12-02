@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/gitops"
 )
 
 // Error is a command or query refused, with a code a client can act on.
@@ -47,8 +49,13 @@ type Service struct {
 	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
 	// from, and returns the repository's main folder and the worktree's. Nil where the machine
 	// cannot: starting a session on a branch of its own is then refused.
-	Worktree           func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
-	Prepare            prepareWorktree
+	Worktree func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
+	Prepare  prepareWorktree
+	// PrepareGitHub clones a GitHub repository into the machine's own folder (GitHubFolder) and
+	// prepares a worktree from one of its branches; DiscardGitHub cleans up after a restart.
+	PrepareGitHub      func(ctx context.Context, repo, base, branch, key string, report func(gitops.Progress) error) (string, string, error)
+	GitHubFolder       func(repo string) string
+	DiscardGitHub      func(ctx context.Context, repo, branch, key string) error
 	DiscardPreparation func(context.Context, string, string, string) error
 	setupWorkers       sync.WaitGroup
 	// Folder checks a new session's folder and returns it cleaned (FolderCheck). Nil takes
@@ -519,10 +526,14 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 		// Worktree asks the machine to make the session a worktree on a new branch of the
 		// repository cwd is in, and to start it there. Background returns once the host
 		// has saved the draft and accepted the work.
+		// GitHub (owner/name) makes the worktree from that GitHub repository instead: the
+		// machine clones it into its own folder, fetches From (one of its branches) and
+		// ignores cwd. It needs Background.
 		Worktree *struct {
 			Branch     string `json:"branch"`
 			From       string `json:"from"`
 			Background bool   `json:"background"`
+			GitHub     string `json:"github"`
 		} `json:"worktree"`
 	}
 	if err := json.Unmarshal(cmd.Args, &a); err != nil {
@@ -532,12 +543,30 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	if adapter == nil {
 		return 0, errf("unavailable", "%q is not available on this machine", a.Harness)
 	}
+	github := ""
+	if a.Worktree != nil && a.Worktree.GitHub != "" {
+		github = strings.TrimSpace(a.Worktree.GitHub)
+		if !a.Worktree.Background {
+			return 0, errf("invalid", "a worktree from GitHub is prepared in the background")
+		}
+		if s.PrepareGitHub == nil || s.GitHubFolder == nil {
+			return 0, errf("unavailable", "this machine cannot start sessions from GitHub")
+		}
+		if !gitops.ValidGitHubRepo(github) {
+			return 0, errf("invalid", "%q is not a GitHub repository (owner/name)", github)
+		}
+		if strings.TrimSpace(a.Worktree.From) == "" {
+			return 0, errf("invalid", "choose the GitHub branch to start from")
+		}
+		a.Cwd = s.GitHubFolder(github)
+	}
 	if !strings.HasPrefix(a.Cwd, "/") {
 		return 0, errf("invalid", "a session needs an absolute folder")
 	}
 	// Checked here, not left to the agent: a session in a folder that is not there would be
 	// created and then fail at once. A worktree's folder is the repository it branches from.
-	if s.Folder != nil {
+	// A GitHub clone may not be there yet: the preparation makes it.
+	if s.Folder != nil && github == "" {
 		cwd, err := s.Folder(a.Cwd)
 		if err != nil {
 			return 0, err
@@ -600,7 +629,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 		if strings.TrimSpace(a.Worktree.Branch) == "" {
 			return 0, errf("invalid", "a worktree needs a branch name")
 		}
-		sess.Preparation = &Preparation{Key: newID("prep"), Branch: strings.TrimSpace(a.Worktree.Branch), From: strings.TrimSpace(a.Worktree.From)}
+		sess.Preparation = &Preparation{Key: newID("prep"), Branch: strings.TrimSpace(a.Worktree.Branch), From: strings.TrimSpace(a.Worktree.From), GitHub: github}
 		w.Draft = &worktreeDraft{SessionID: sess.ID, Text: a.Prompt, Images: a.Images, MessageID: cmp.Or(a.MessageID, newID("itm"))}
 		return s.beginSetup(ctx, l, sess, w)
 	}

@@ -34,6 +34,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)
+	s.registerGitHub(mux)
 	if s.Web != nil {
 		mux.Handle("/", s.Web)
 	}

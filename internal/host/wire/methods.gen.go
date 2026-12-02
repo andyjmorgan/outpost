@@ -119,6 +119,8 @@ const (
 	MethodHostWakeSet = "host.wake.set"
 	// MethodHostWakeClear: Remove one timer: a cancel, or the acknowledgement of a delivered one (until then it is delivered again).
 	MethodHostWakeClear = "host.wake.clear"
+	// MethodGithubToken: The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine asks for it only to clone or fetch a repository a session was started from on GitHub, passes it to Git in its environment and never stores it. 404 when the account has not connected GitHub.
+	MethodGithubToken = "github.token"
 	// MethodHostWakeDue: Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
 	MethodHostWakeDue = "host.wake.due"
 	// MethodAuthToken: Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
@@ -261,6 +263,7 @@ var Methods = []MethodInfo{
 	{Name: MethodHostWakeReady, Direction: "agent", Notification: true},
 	{Name: MethodHostWakeSet, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},
+	{Name: MethodGithubToken, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeDue, Direction: "plane", Notification: true},
 	{Name: MethodAuthToken, Direction: "plane", Notification: false},
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},

@@ -1,0 +1,218 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// fakeGitHub answers the few GitHub endpoints Outpost calls. Code "good" signs in as octo.
+func fakeGitHub(t *testing.T, revoked *atomic.Int32) *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		if r.Form.Get("client_id") != "cid" || r.Form.Get("client_secret") != "shh" || r.Form.Get("code") != "good" {
+			json.NewEncoder(w).Encode(map[string]string{"error": "bad_verification_code"})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"access_token": "gho_octo", "scope": "repo", "token_type": "bearer"})
+	})
+	authed := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer gho_octo" {
+				http.Error(w, "bad credentials", http.StatusUnauthorized)
+				return
+			}
+			next(w, r)
+		}
+	}
+	mux.HandleFunc("GET /user", authed(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"login":"octo"}`))
+	}))
+	mux.HandleFunc("GET /user/repos", authed(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"full_name":"acme/widget","default_branch":"main","private":true,"pushed_at":"2026-12-01T00:00:00Z"}]`))
+	}))
+	mux.HandleFunc("GET /search/repositories", authed(func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query().Get("q"); q != "wid in:name fork:true user:acme" {
+			t.Errorf("search %q", q)
+		}
+		w.Write([]byte(`{"items":[{"full_name":"acme/widget","default_branch":"main"}]}`))
+	}))
+	mux.HandleFunc("GET /repos/acme/widget", authed(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"full_name":"acme/widget","default_branch":"main"}`))
+	}))
+	mux.HandleFunc("GET /repos/acme/widget/branches", authed(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"name":"dev"},{"name":"main"}]`))
+	}))
+	mux.HandleFunc("DELETE /applications/cid/grant", func(w http.ResponseWriter, r *http.Request) {
+		if u, p, _ := r.BasicAuth(); u == "cid" && p == "shh" {
+			revoked.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func noRedirect(t *testing.T, req *http.Request) *http.Response {
+	t.Helper()
+	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp
+}
+
+// An account connects GitHub through the OAuth app; the server keeps the token, lists
+// repositories and branches with it, and hands it only to that account's machines.
+func TestGitHubConnection(t *testing.T) {
+	var revoked atomic.Int32
+	gh := fakeGitHub(t, &revoked)
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	s.GitHub = &GitHub{ClientID: "cid", ClientSecret: "shh", Web: gh.URL, API: gh.URL, CallbackURL: srv.URL + "/api/v1/github/callback"}
+
+	if code, body := h.do("GET", "/api/v1/github", "web:alice", ""); code != 200 || !strings.Contains(body, `"available":true`) || !strings.Contains(body, `"connected":false`) {
+		t.Fatalf("status: %d %s", code, body)
+	}
+	if code, _ := h.do("GET", "/api/v1/github/repos", "web:alice", ""); code != http.StatusConflict {
+		t.Fatalf("repos before connecting: %d", code)
+	}
+
+	authorize := func(token string) (state string, cookie *http.Cookie) {
+		req, _ := http.NewRequest("POST", srv.URL+"/api/v1/github/authorize", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out struct{ URL string }
+		json.NewDecoder(resp.Body).Decode(&out)
+		u, _ := url.Parse(out.URL)
+		if !strings.HasPrefix(out.URL, gh.URL+"/login/oauth/authorize?") || u.Query().Get("client_id") != "cid" || u.Query().Get("scope") != "repo" {
+			t.Fatalf("authorize URL %q", out.URL)
+		}
+		for _, c := range resp.Cookies() {
+			if c.Name == githubStateCookie {
+				cookie = c
+			}
+		}
+		if cookie == nil || !cookie.HttpOnly {
+			t.Fatalf("state cookie %+v", cookie)
+		}
+		return u.Query().Get("state"), cookie
+	}
+	callback := func(state, code string, cookie *http.Cookie) string {
+		req, _ := http.NewRequest("GET", srv.URL+"/api/v1/github/callback?"+url.Values{"state": {state}, "code": {code}}.Encode(), nil)
+		if cookie != nil {
+			req.AddCookie(&http.Cookie{Name: cookie.Name, Value: cookie.Value})
+		}
+		resp := noRedirect(t, req)
+		return resp.Header.Get("Location")
+	}
+
+	aliceState, aliceCookie := authorize("web:alice")
+	_, bobCookie := authorize("web:bob")
+	// Alice's state on a browser that did not ask for it (Bob's) attaches nothing.
+	if loc := callback(aliceState, "good", bobCookie); loc != "/preferences?github=expired" {
+		t.Fatalf("another browser's cookie: %s", loc)
+	}
+	if loc := callback(aliceState, "good", nil); loc != "/preferences?github=expired" {
+		t.Fatalf("no cookie: %s", loc)
+	}
+	if loc := callback(aliceState+"x", "good", aliceCookie); loc != "/preferences?github=expired" {
+		t.Fatalf("a forged state: %s", loc)
+	}
+	if loc := callback(aliceState, "bad", aliceCookie); loc != "/preferences?github=failed" {
+		t.Fatalf("a bad code: %s", loc)
+	}
+	if loc := callback(aliceState, "good", aliceCookie); loc != "/preferences?github=connected" {
+		t.Fatalf("connecting: %s", loc)
+	}
+	if code, body := h.do("GET", "/api/v1/github", "web:alice", ""); code != 200 || !strings.Contains(body, `"login":"octo"`) || strings.Contains(body, "gho_") {
+		t.Fatalf("status after: %d %s", code, body)
+	}
+	if _, body := h.do("GET", "/api/v1/github", "web:bob", ""); !strings.Contains(body, `"connected":false`) {
+		t.Fatalf("bob's status: %s", body)
+	}
+
+	if code, body := h.do("GET", "/api/v1/github/repos", "web:alice", ""); code != 200 || !strings.Contains(body, `"fullName":"acme/widget"`) || !strings.Contains(body, `"private":true`) {
+		t.Fatalf("repos: %d %s", code, body)
+	}
+	if code, body := h.do("GET", "/api/v1/github/repos?q=acme/wid", "web:alice", ""); code != 200 || !strings.Contains(body, "acme/widget") {
+		t.Fatalf("search: %d %s", code, body)
+	}
+	if code, body := h.do("GET", "/api/v1/github/branches?repo=acme/widget", "web:alice", ""); code != 200 || !strings.Contains(body, `"branches":["main","dev"]`) {
+		t.Fatalf("branches: %d %s", code, body)
+	}
+	if code, _ := h.do("GET", "/api/v1/github/branches?repo=../etc", "web:alice", ""); code != 400 {
+		t.Fatalf("a bad repo: %d", code)
+	}
+
+	// Alice's machine gets the token over its control socket; Bob's does not get hers.
+	ask := func(hostToken, device string) (string, int) {
+		if code, _ := h.do("POST", "/api/v1/devices/enrol", hostToken, `{"deviceId":"`+device+`"}`); code != 200 {
+			t.Fatalf("enrol: %d", code)
+		}
+		ws, _ := h.host(hostToken, device)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":1,"method":"github.token","params":{"repo":"acme/widget"}}`))
+		_, data, err := ws.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var msg struct {
+			Result struct{ Token string }
+			Error  *struct{ Code int }
+		}
+		json.Unmarshal(data, &msg)
+		if msg.Error != nil {
+			return "", msg.Error.Code
+		}
+		return msg.Result.Token, 0
+	}
+	if tok, code := ask("host:alice", "alice-box"); tok != "gho_octo" {
+		t.Fatalf("alice's machine: %q %d", tok, code)
+	}
+	if tok, code := ask("host:bob", "bob-box"); tok != "" || code != 404 {
+		t.Fatalf("bob's machine: %q %d", tok, code)
+	}
+
+	if code, _ := h.do("DELETE", "/api/v1/github", "web:alice", ""); code != 204 {
+		t.Fatalf("disconnect: %d", code)
+	}
+	if revoked.Load() != 1 {
+		t.Fatalf("revoked %d times", revoked.Load())
+	}
+	if _, body := h.do("GET", "/api/v1/github", "web:alice", ""); !strings.Contains(body, `"connected":false`) {
+		t.Fatalf("after disconnect: %s", body)
+	}
+}
+
+// Without an OAuth app the server says so and serves nothing.
+func TestGitHubUnavailable(t *testing.T) {
+	h := newHarness(t)
+	if _, body := h.do("GET", "/api/v1/github", "web:alice", ""); !strings.Contains(body, `"available":false`) {
+		t.Fatalf("status: %s", body)
+	}
+	if code, _ := h.do("POST", "/api/v1/github/authorize", "web:alice", ""); code != http.StatusNotImplemented {
+		t.Fatalf("authorize: %d", code)
+	}
+	if code, _ := h.do("POST", "/api/v1/github/authorize", "", ""); code != http.StatusUnauthorized {
+		t.Fatalf("authorize without sign-in: %d", code)
+	}
+}

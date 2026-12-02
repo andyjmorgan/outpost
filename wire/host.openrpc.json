@@ -552,6 +552,16 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "github.token",
+      "summary": "The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine asks for it only to clone or fetch a repository a session was started from on GitHub, passes it to Git in its environment and never stores it. 404 when the account has not connected GitHub.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GithubTokenParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GithubTokenResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "host.wake.due",
       "summary": "Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.",
       "x-direction": "plane",
@@ -912,7 +922,7 @@
       "RequestKind": { "type": "string", "enum": ["command", "file_change", "tool", "question", "elicitation", "plan"], "description": "What a request asks the user for." },
       "RequestStatus": { "type": "string", "enum": ["pending", "resolved", "expired", "cancelled"], "description": "A request's status." },
       "AnswerBy": { "type": "string", "enum": ["live", "message", "none"], "description": "How a request can be answered. live: the agent is waiting for a decision; message: only by sending the session a message; none: it cannot be answered." },
-      "PreparationPhase": { "type": "string", "enum": ["preparing", "fetch", "import", "checkout", "finalizing", "cancelling", "cancelled", "failed"], "description": "How far a worktree's preparation has got." },
+      "PreparationPhase": { "type": "string", "enum": ["preparing", "clone", "fetch", "import", "checkout", "finalizing", "cancelling", "cancelled", "failed"], "description": "How far a worktree's preparation has got." },
       "ChannelId": { "type": "integer", "minimum": 1, "description": "Odd when the agent opened the channel, even when the client did." },
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
@@ -2046,6 +2056,19 @@
         },
         "required": ["id"]
       },
+      "GithubTokenParams": {
+        "type": "object",
+        "properties": { "repo": { "type": "string", "description": "owner/name of the repository the token is for." } },
+        "required": ["repo"]
+      },
+      "GithubTokenResult": {
+        "type": "object",
+        "properties": {
+          "token": { "type": "string" },
+          "login": { "type": "string", "description": "The GitHub account the token belongs to." }
+        },
+        "required": ["token", "login"]
+      },
       "HostWakeDueParams": {
         "type": "object",
         "properties": { "ids": { "type": "array", "items": { "type": "string" }, "description": "A notification with more than 32, or one arriving while the last is still being processed, is ignored; undelivered timers come again." } },
@@ -2224,7 +2247,7 @@
           "id": { "type": "string", "description": "The client's id for the command (a UUID): its idempotency key." },
           "sessionId": { "type": "string", "description": "The session acted on; absent only for session.start, which names its session in args." },
           "op": { "type": "string", "description": "session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422." },
-          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background? } }. session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
+          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
         },
         "required": ["id", "op"]
       },
@@ -2289,7 +2312,8 @@
           "startedAt": { "type": "string", "format": "date-time" },
           "reportedAt": { "type": "string", "format": "date-time" },
           "error": { "type": "string" },
-          "fetchFailed": { "type": "boolean" }
+          "fetchFailed": { "type": "boolean" },
+          "github": { "type": "string", "description": "owner/name when the worktree is made from a GitHub repository the machine clones into its own folder; from is then that repository's branch." }
         },
         "required": ["key", "attempt", "branch", "from", "phase", "startedAt", "reportedAt"]
       },

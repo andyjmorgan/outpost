@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS shapes (
 	first_seen    timestamptz NOT NULL DEFAULT now(),
 	last_seen     timestamptz NOT NULL DEFAULT now(),
 	PRIMARY KEY (owner, id)
+);
+CREATE TABLE IF NOT EXISTS github_accounts (
+	owner        text PRIMARY KEY,
+	login        text NOT NULL,
+	token        text NOT NULL,
+	scope        text NOT NULL DEFAULT '',
+	connected_at timestamptz NOT NULL DEFAULT now()
 );`
 
 // OpenPostgres connects and applies the schema (idempotent).

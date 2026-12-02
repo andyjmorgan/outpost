@@ -35,6 +35,8 @@ func main() {
 	hostClient := flag.String("host-client-id", env("OUTPOST_HOST_CLIENT_ID", "outpost-host"), "OAuth client host agents sign in with")
 	otherClients := flag.Bool("accept-other-clients", env("OUTPOST_ACCEPT_OTHER_CLIENTS", "") == "true",
 		"accept user tokens from clients other than the web client (the MCP service forwards claude.ai's, whose client id is registered on the fly)")
+	githubClient := flag.String("github-client-id", env("OUTPOST_GITHUB_CLIENT_ID", ""), "GitHub OAuth app client ID (secret in OUTPOST_GITHUB_CLIENT_SECRET)")
+	githubCallback := flag.String("github-callback-url", env("OUTPOST_GITHUB_CALLBACK_URL", ""), "GitHub OAuth callback URL (default: this server's /api/v1/github/callback)")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	ctx := context.Background()
@@ -69,6 +71,14 @@ func main() {
 	}
 	if *web != "" {
 		s.Web = server.WebApp(*web)
+	}
+	if *githubClient != "" {
+		secret := os.Getenv("OUTPOST_GITHUB_CLIENT_SECRET")
+		if secret == "" {
+			log.Fatal("set OUTPOST_GITHUB_CLIENT_SECRET with --github-client-id")
+		}
+		s.GitHub = &server.GitHub{ClientID: *githubClient, ClientSecret: secret, CallbackURL: *githubCallback}
+		log.Printf("GitHub sign-in on (app %s)", *githubClient)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
