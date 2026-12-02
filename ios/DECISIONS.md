@@ -89,3 +89,13 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - The folder picker's confirm button is "Use" (VoiceOver "Use this folder"); its toolbar is icons only.
   - Cancelling with a typed name, prompt or image asks "Discard this session?" (Discard / Keep editing), and swipe-down is disabled while there is a draft.
 - **Last folder per machine:** kept in `UserDefaults` as `outpost.lastFolder` (the web's `localStorage` equivalent); the last model per agent goes to the account's `defaultModel`.
+- **Machines, owner's calls and mine:**
+  - Rename and Remove are in the row's long-press menu and the machine page's ⋯ menu; the spec has neither because the web has neither.
+  - Remove calls `DELETE /api/v1/devices/{id}` after a small sheet ("Remove {name}?", one line, Cancel and a red-outlined Remove). It closes the connection without the reconnect cycle and forgets the pinned key and local name.
+  - Rename is kept on this device only (`outpost.machineNames`), because the server has no rename. It wins over the hostname everywhere the app names the machine, Activity rows included, and clearing the field goes back to the hostname.
+  - The list and the page are plain rows with hairlines, not cards; the row mark is a bare server symbol in sage or faint, with no tile. Section titles are small uppercase words with no icon.
+  - Software shows `2.1.333 → 2.1.334` beside a sage-outlined "Update" instead of "Update to 2.1.334".
+  - While a chart is scrubbed, the tile's headline shows the value and how long ago in place of the readout chip the spec puts over the chart.
+  - The key-changed callout is two short lines ("This machine's key has changed" / "Expected if you reinstalled the agent. If you didn't, don't connect.") and "Connect anyway" in a red outline, then a confirm sheet, as the spec's iOS addition asks.
+  - The Add sheet keeps one hint line and one footnote instead of the three steps; Copy and Share are icons beside the command.
+  - The machine page leaves out Files and Terminal until those screens exist.
