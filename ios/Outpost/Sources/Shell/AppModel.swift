@@ -20,14 +20,6 @@ final class AppModel {
 
     var toasts: ToastCenter { transport.toasts }
 
-    func use(server: URL) {
-        activity.pause()
-        transport.use(server: server)
-        activity = ActivityStore(backend: transport.manager)
-        seenStates = [:]
-        activity.resume()
-    }
-
     func resume() {
         activity.resume()
         Task { dev = (try? await RelayAPI.config(server: transport.server).dev) ?? dev }

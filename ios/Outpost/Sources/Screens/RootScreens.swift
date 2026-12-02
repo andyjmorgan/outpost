@@ -215,6 +215,7 @@ struct PreferencesScreen: View {
     @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
     @AppStorage("outpost.appearance") private var appearance = "system"
     @State private var server = ""
+    @Environment(\.relaunch) private var relaunch
 
     var body: some View {
         PageScroll(maxWidth: OPSize.form) {
@@ -232,15 +233,24 @@ struct PreferencesScreen: View {
                     }
                 }
             }
+            OPFormSection(title: "Server") {
+                OPSettingsCard {
+                    OPSettingsRow(label: "Address") {
+                        TextField("", text: $server, prompt: Text("http://host.local:18080"))
+                            .opFont(.mono).multilineTextAlignment(.trailing)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
+                            .onSubmit {
+                                guard let url = URL(string: server.trimmingCharacters(in: .whitespaces)), url.scheme != nil,
+                                      url != app.transport.server else { return }
+                                Transport.save(server: url)
+                                relaunch()
+                            }
+                    }
+                }
+            }
             #if DEBUG
             OPFormSection(title: "Developer") {
                 OPSettingsCard {
-                    OPSettingsRow(label: "Server") {
-                        TextField("", text: $server, prompt: Text("http://127.0.0.1:18080"))
-                            .opFont(.mono).multilineTextAlignment(.trailing)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
-                            .onSubmit { if let url = URL(string: server) { app.use(server: url) } }
-                    }
                     Button { navigation.path.append(.transportCheck) } label: {
                         OPSettingsRow(label: "Transport check") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
                     }

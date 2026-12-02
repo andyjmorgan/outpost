@@ -72,13 +72,7 @@ struct TransportCheckView: View {
     }
 
     private func refresh() async {
-        guard let url = URL(string: server) else { status = "Not a URL."; return }
-        transport.use(server: url)
         do {
-            guard try await RelayAPI.config(server: url).dev else {
-                status = "Only dev relays are supported until sign-in is built."
-                return
-            }
             hosts = try await transport.manager.fetchHosts()
             status = "\(hosts.count) machine\(hosts.count == 1 ? "" : "s") listed."
             pinned = await transport.pins.all

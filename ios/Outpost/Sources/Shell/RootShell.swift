@@ -188,6 +188,7 @@ extension View {
 
 struct AccountMenu: View {
     let app: AppModel
+    @Environment(Auth.self) private var auth: Auth?
     @Environment(\.op) private var c
     @Environment(\.colorScheme) private var scheme
     @AppStorage("outpost.appearance") private var appearance = "system"
@@ -196,16 +197,19 @@ struct AccountMenu: View {
         Menu {
             Section {
                 Button {} label: {
-                    Text(app.dev ? "Local server" : "Signed in")
-                    Text(app.dev ? "Development server, no sign-in" : "")
+                    Text(app.dev ? "Local server" : auth?.name ?? "Signed in")
+                    Text(app.dev ? "Development server, no sign-in" : auth?.email ?? "")
                 }
                 .disabled(true)
             }
             Button(scheme == .dark ? "Light mode" : "Dark mode", systemImage: scheme == .dark ? "sun.max" : "moon") {
                 appearance = scheme == .dark ? "light" : "dark"
             }
+            if !app.dev, let auth {
+                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { auth.signOut() }
+            }
         } label: {
-            Text(app.dev ? "LS" : "U")
+            Text(app.dev ? "LS" : Self.initials(auth?.name))
                 .opFont(.overline).textCase(nil)
                 .foregroundStyle(c.mutedForeground)
                 .frame(width: 28, height: 28)
@@ -213,5 +217,10 @@ struct AccountMenu: View {
                 .opHitTarget()
         }
         .accessibilityLabel("Account menu")
+    }
+
+    static func initials(_ name: String?) -> String {
+        let letters = (name ?? "").split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "U" : String(letters).uppercased()
     }
 }

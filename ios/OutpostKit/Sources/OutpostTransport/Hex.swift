@@ -21,7 +21,7 @@ extension Data {
         map { String(format: "%02x", $0) }.joined()
     }
 
-    var base64URLNoPadding: String {
+    public var base64URLNoPadding: String {
         base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")

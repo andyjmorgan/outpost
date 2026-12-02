@@ -12,8 +12,10 @@ struct OutpostApp: App {
         WindowGroup {
             ThemedRoot(palette: palette) {
                 switch startup {
-                case .ready(let app):
-                    RootShell(app: app)
+                case .ready(let auth, let app):
+                    AuthGate(auth: auth, app: app)
+                        .environment(auth)
+                        .environment(\.relaunch, Relaunch { startup = Startup.load() })
                 case .failed(let message):
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }
@@ -25,7 +27,7 @@ struct OutpostApp: App {
 
 @MainActor
 enum Startup {
-    case ready(AppModel)
+    case ready(Auth, AppModel)
     case failed(String)
 
     static func load() -> Startup {
@@ -33,7 +35,11 @@ enum Startup {
         Identity.forgetEverythingOnFreshInstall(in: store)
         do {
             let identity = try Identity.loadOrCreate(in: store)
-            return .ready(AppModel(transport: Transport(identity: identity, pins: PinStore(store: store))))
+            let server = Transport.savedServer
+            let auth = Auth(server: server, identity: identity, store: store)
+            let transport = Transport(identity: identity, pins: PinStore(store: store), server: server,
+                                      accessToken: { try await auth.accessToken() }, identityToken: { try await auth.idToken() })
+            return .ready(auth, AppModel(transport: transport))
         } catch let error as IdentityNotStored {
             return .failed(error.message)
         } catch {
@@ -52,26 +58,43 @@ final class Transport {
     let toasts = ToastCenter()
     private var toastTask: Task<Void, Never>?
 
-    init(identity: Identity, pins: PinStore, server: URL = URL(string: "http://127.0.0.1:18080")!) {
+    /// Saved per device. Debug builds start on this Mac's dev relay; TestFlight builds on the hosted server.
+    static var savedServer: URL {
+        if let saved = UserDefaults.standard.string(forKey: "outpost.server"), let url = URL(string: saved) { return url }
+        #if DEBUG
+        return URL(string: "http://127.0.0.1:18080")!
+        #else
+        return URL(string: "https://outpost.andrewmorgan.ai")!
+        #endif
+    }
+
+    private let accessToken: @Sendable () async throws -> String
+    private let identityToken: @Sendable () async throws -> String
+
+    init(identity: Identity, pins: PinStore, server: URL,
+         accessToken: @escaping @Sendable () async throws -> String,
+         identityToken: @escaping @Sendable () async throws -> String) {
         self.identity = identity
         self.pins = pins
         self.server = server
-        manager = Self.makeManager(server: server, identity: identity, pins: pins)
+        self.accessToken = accessToken
+        self.identityToken = identityToken
+        manager = Self.makeManager(server: server, identity: identity, pins: pins, accessToken: accessToken, identityToken: identityToken)
         listen()
     }
 
-    func use(server: URL) {
-        guard server != self.server else { return }
-        self.server = server
-        manager = Self.makeManager(server: server, identity: identity, pins: pins)
-        listen()
+    /// A new server means a new sign-in, so the caller relaunches the app's start-up after saving it.
+    static func save(server: URL) {
+        UserDefaults.standard.set(server.absoluteString, forKey: "outpost.server")
     }
 
-    var relay: RelayAPI { RelayAPI(server: server, accessToken: { "dev" }) }
+    var relay: RelayAPI { RelayAPI(server: server, accessToken: accessToken) }
 
-    private static func makeManager(server: URL, identity: Identity, pins: PinStore) -> ConnectionManager {
-        ConnectionManager.live(server: server, relay: RelayAPI(server: server, accessToken: { "dev" }),
-                               identity: identity, pins: pins, identityToken: { identity.keyNonce })
+    private static func makeManager(server: URL, identity: Identity, pins: PinStore,
+                                    accessToken: @escaping @Sendable () async throws -> String,
+                                    identityToken: @escaping @Sendable () async throws -> String) -> ConnectionManager {
+        ConnectionManager.live(server: server, relay: RelayAPI(server: server, accessToken: accessToken),
+                               identity: identity, pins: pins, identityToken: identityToken)
     }
 
     private func listen() {
@@ -90,3 +113,12 @@ final class Transport {
     }
 }
 
+
+struct Relaunch {
+    let run: @MainActor () -> Void
+    @MainActor func callAsFunction() { run() }
+}
+
+extension EnvironmentValues {
+    @Entry var relaunch = Relaunch {}
+}
