@@ -584,7 +584,7 @@ private struct StepGallery: View {
     }
 }
 
-/// Replays a run step by step, so the tool stack's moves and the work phrase can be watched; it loops.
+/// Replays a run step by step, so the tool stack's moves and the work phrase can be watched; Grep's second call pushes web search out. It loops.
 private struct ScriptedRun: View {
     let model: SessionScreenModel
     @Binding var open: Set<String>
@@ -601,6 +601,8 @@ private struct ScriptedRun: View {
         ("web_search", ["query": "go select on closed channel"], "completed"),
         ("command", ["command": "go test ./internal/server/..."], "failed"),
         ("tool", ["name": "Read", "input": ["file_path": "internal/server/conn_test.go"]], "completed"),
+        ("tool", ["name": "Grep", "input": ["pattern": "closeOnce"]], "completed"),
+        ("tool", ["name": "Grep", "input": ["pattern": "SetReadDeadline"]], "completed"),
         ("command", ["command": "go test ./internal/server/..."], "running"),
     ]
 

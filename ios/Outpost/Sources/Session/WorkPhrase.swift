@@ -49,7 +49,6 @@ struct WorkPhrase: View {
                 .foregroundStyle(c.faintForeground)
                 .opacity(gone ? 0 : 1)
                 .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.3), value: gone)
-                .padding(.leading, 22)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

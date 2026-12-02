@@ -28,7 +28,6 @@ struct RunLine: View {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 0) {
                             HStack(spacing: 8) {
-                                LiveDot(live: summary.live)
                                 Text(summary.title).fontWeight(.medium).monospacedDigit()
                                     .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
                                 Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
@@ -39,7 +38,6 @@ struct RunLine: View {
                             } else if live, let latest = StepText.latest(items) {
                                 Text(latest).opFont(.monoMicro).foregroundStyle(c.faintForeground)
                                     .lineLimit(1).truncationMode(.tail)
-                                    .padding(.leading, 22)
                             }
                         }
                         Spacer(minLength: 0)
@@ -71,25 +69,6 @@ struct RunLine: View {
                 .transition(.opacity)
             }
         }
-    }
-}
-
-/// Beside the run's title: accent and breathing while it works, faint once it ends.
-private struct LiveDot: View {
-    let live: Bool
-    @State private var dim = false
-    @Environment(\.op) private var c
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Circle().fill(live ? c.accent : c.faintForeground).frame(width: 4, height: 4)
-            .opacity(live && dim ? 0.35 : 1)
-            .padding(.horizontal, 5)
-            .task(id: live && !reduceMotion) {
-                dim = false
-                guard live, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
-            }
     }
 }
 
