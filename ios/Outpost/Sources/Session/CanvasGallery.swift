@@ -70,6 +70,7 @@ struct CanvasGallery: View {
                             .frame(maxHeight: 460)
                             .opBorder(c.border, radius: OPRadius.md)
                     }
+                    SessionPanesGallery()
                     Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
                 }
                 .padding(16)
