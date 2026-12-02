@@ -26,8 +26,9 @@ struct ComposerBar: View {
         }
         .padding(.horizontal, regular ? 32 : 16)
         .padding(.top, 6)
-        .padding(.bottom, 8)
-        .background(c.background)
+        // The home-indicator inset already gives the spec's max(8, inset); the 8 is only for the keyboard.
+        .padding(.bottom, focused.wrappedValue ? 8 : 0)
+        .background(c.background.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
         .sheet(isPresented: $settings) { SessionSettingsSheet(model: model) }
         .onChange(of: picking) { _, items in
