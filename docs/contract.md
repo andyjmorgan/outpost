@@ -103,7 +103,7 @@ Session {
   model: string | null, effort: string | null
   mode: 'ask' | 'accept-edits' | 'auto' | 'full-access'      // section 7
   plan: boolean                                              // plan-only interaction
-  status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // of the latest turn
+  status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // of the latest turn; waiting with no turn for a question a restart left open
   activeTurnId: string | null
   pendingRequest: { id, kind, createdAt } | null             // what "needs you" is
   backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output? }[]   // output: a command's latest line
@@ -597,7 +597,13 @@ On agent start, per session, in one transaction with the cancellation of its eff
    with a notice, and the request becomes `expired`. It is not continued as if answered.
 4. Other unfinished turns, items (background sub-agents included) and background tasks are marked
    interrupted.
-5. Pending questions become `answer: 'message'`. Pending approvals become `expired`.
+5. Pending questions become `answer: 'message'`, and the session stays `waiting` (with no active
+   turn) on the first of them. Every other pending request (an approval, a plan, a tool server's
+   form) becomes `expired`, its card `interrupted`, with a notice saying the machine restarted and
+   a message carries on: neither harness keeps a request across its process (Claude Code's are
+   control requests on its stdin, Codex's are JSON-RPC calls from its app-server; both resume only
+   the conversation). A message sent, or a queued message started, while a question is left
+   resolves it with that message as its feedback; skipping it or `turn.interrupt` puts it down.
 6. If the session is eligible, queue a continuation; otherwise start the oldest queued message.
 
 Eligible means: the latest turn was running; the user had not pressed stop; no request was pending;

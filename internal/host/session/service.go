@@ -330,6 +330,11 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			w.Changes = append(w.Changes, TurnRemoved{SessionID: sess.ID, TurnID: turn.ID}, touch(sess))
 		}
 	case "turn.interrupt":
+		if sess.ActiveTurnID == nil && sess.Status == StatusWaiting {
+			// Stopping a session that waits with no turn puts down what it waits on.
+			err = s.dismissParked(ctx, sess, &w)
+			break
+		}
 		if sess.ActiveTurnID == nil || l.rt == nil {
 			return 0, errf("conflict", "nothing is running in this session")
 		}
@@ -602,8 +607,50 @@ func (s *Service) effectFor(w *Write, sessionID, kind string, payload any, run f
 	}
 }
 
-func isActive(status string) bool {
-	return status == StatusStarting || status == StatusRunning || status == StatusWaiting
+// isActive says whether a turn is under way. A session waiting with no turn (a question left
+// open by a restart) is not: a message starts a new turn.
+func isActive(sess *Session) bool {
+	return sess.Status == StatusStarting || sess.Status == StatusRunning || (sess.Status == StatusWaiting && sess.ActiveTurnID != nil)
+}
+
+// answerParked closes the questions a restart left open, now that the person has said
+// something else: the message they sent answers them, or moves on from them, and the new turn
+// starts without them. A turn the person did not start (a scheduled wake) answers nothing: the
+// questions are put down by the machine. A request already settled in w is left to that.
+func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, text string, byUser bool) error {
+	pending, err := s.store.Requests(ctx, sess.ID, true)
+	if err != nil {
+		return err
+	}
+	settled := map[string]bool{}
+	for _, c := range w.Changes {
+		if r, ok := c.(*Request); ok {
+			settled[r.ID] = true
+		}
+	}
+	now := time.Now().UTC()
+	for _, r := range pending {
+		if r.Answer != AnswerMessage || settled[r.ID] {
+			continue
+		}
+		status := ItemCompleted
+		r.Status = RequestResolved
+		r.Resolution = &Resolution{Decision: "accept", Feedback: text, By: "user", At: now}
+		if !byUser {
+			r.Status, r.Answer, r.Resolution, status = RequestCancelled, AnswerNone, &Resolution{By: "host", At: now}, ItemInterrupted
+		}
+		w.Changes = append(w.Changes, r)
+		if item, err := s.store.Item(ctx, r.ItemID); err != nil {
+			return err
+		} else if item != nil && item.EndedAt == nil {
+			item.Status, item.EndedAt = status, &now
+			w.Changes = append(w.Changes, item)
+		}
+	}
+	if sess.ActiveTurnID == nil {
+		sess.PendingRequest = nil
+	}
+	return nil
 }
 
 // planSend adds a user message to the write: as a steer into the running turn, as a queued
@@ -634,7 +681,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		return &Item{ID: in.MessageID, SessionID: sess.ID, TurnID: turnID, Ordinal: l.itemOrd, Type: "user_message", Status: ItemCompleted,
 			StartedAt: now, EndedAt: &now, Body: body(map[string]any{"text": in.Text, "images": orEmpty(in.Images), "intent": intent})}
 	}
-	if isActive(sess.Status) && sess.ActiveTurnID != nil {
+	if isActive(sess) {
 		caps := s.adapters[sess.Harness].Capabilities()
 		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
 		if steer && s.canSteer(l, sess) {
@@ -646,6 +693,9 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnQueued, Trigger: trigger, StartedAt: now}
 		w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
 		return nil, nil
+	}
+	if err := s.answerParked(ctx, sess, w, in.Text, !in.Scheduled); err != nil {
+		return nil, err
 	}
 	// Nothing is running, but messages are still waiting (left behind by a restart): this one
 	// goes behind them and the oldest goes now, so nothing is overtaken.
@@ -763,8 +813,11 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 		w.Changes = append(w.Changes, TurnRemoved{SessionID: sess.ID, TurnID: turn.ID}, item, touch(sess))
 		return []func(){s.steerEffect(w, l, sess, in)}, nil
 	}
-	if isActive(sess.Status) || sess.ActiveTurnID != nil {
+	if isActive(sess) || sess.ActiveTurnID != nil {
 		return nil, errf("conflict", "the running turn cannot take a message right now; this one goes when it ends")
+	}
+	if err := s.answerParked(ctx, sess, w, in.Text, turn.Trigger == "user"); err != nil {
+		return nil, err
 	}
 	turn.Status, turn.StartedAt = TurnStarting, now
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
@@ -811,7 +864,7 @@ func (s *Service) steerFailed(sessionID string, in TurnInput, cause error) error
 	if requeue {
 		// Nothing running and nothing waiting: it starts now. Otherwise it waits its turn, and
 		// the oldest waiting message goes first if nothing is running.
-		idle := sess.ActiveTurnID == nil && !isActive(sess.Status)
+		idle := sess.ActiveTurnID == nil && !isActive(sess)
 		queued, err := s.store.TurnsWithStatus(ctx, sessionID, TurnQueued)
 		if err != nil {
 			return cause
@@ -1017,7 +1070,9 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	}
 	if req.Answer == AnswerMessage {
 		// The process that asked is gone: the answer goes in as an ordinary message.
-		sess.PendingRequest = nil
+		if err := s.afterParked(ctx, sess, req.ID); err != nil {
+			return nil, err
+		}
 		var parts []string
 		for _, q := range req.Questions {
 			if v := a.Answers[q.ID]; len(v) > 0 {
@@ -1044,6 +1099,52 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	return []func(){s.effectFor(w, sess.ID, "request.answer", map[string]string{"requestId": req.ID}, func(string) error {
 		return rt.Answer(native, Answer{Decision: a.Decision, Answers: a.Answers, Feedback: a.Feedback})
 	})}, nil
+}
+
+// dismissParked closes the requests a restart left open, unanswered, and the session stops
+// waiting.
+func (s *Service) dismissParked(ctx context.Context, sess *Session, w *Write) error {
+	pending, err := s.store.Requests(ctx, sess.ID, true)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	for _, r := range pending {
+		if r.Answer != AnswerMessage {
+			continue
+		}
+		r.Status, r.Resolution = RequestCancelled, &Resolution{By: "user", At: now}
+		w.Changes = append(w.Changes, r)
+		if item, err := s.store.Item(ctx, r.ItemID); err != nil {
+			return err
+		} else if item != nil && item.EndedAt == nil {
+			item.Status, item.EndedAt = ItemDeclined, &now
+			w.Changes = append(w.Changes, item)
+		}
+	}
+	sess.PendingRequest, sess.Status = nil, StatusIdle
+	w.Changes = append(w.Changes, touch(sess))
+	return nil
+}
+
+// afterParked updates a session once request id, left open by a restart, is answered: the
+// next one left open takes its place, or, with no turn, the session no longer waits.
+func (s *Service) afterParked(ctx context.Context, sess *Session, id string) error {
+	pending, err := s.store.Requests(ctx, sess.ID, true)
+	if err != nil {
+		return err
+	}
+	sess.PendingRequest = nil
+	for _, p := range pending {
+		if p.ID != id && p.Answer == AnswerMessage {
+			sess.PendingRequest = &PendingRef{ID: p.ID, Kind: p.Kind, CreatedAt: p.CreatedAt}
+			break
+		}
+	}
+	if sess.PendingRequest == nil && sess.ActiveTurnID == nil && sess.Status == StatusWaiting {
+		sess.Status = StatusIdle
+	}
+	return nil
 }
 
 // afterRequest updates the session and its turn once request id is no longer pending: the next
@@ -1459,6 +1560,9 @@ func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (fun
 			turn.Failure = &Failure{Class: "unknown", Message: "This message was lost before it could be sent."}
 			w.Changes = append(w.Changes, turn)
 			continue
+		}
+		if err := s.answerParked(ctx, sess, w, in.Text, turn.Trigger == "user"); err != nil {
+			return nil, err
 		}
 		turn.Status, turn.StartedAt = TurnStarting, now
 		sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil

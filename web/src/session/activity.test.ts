@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { orderRows, type ActivityRow } from './activity'
+import { needsYou } from '../outpost/sessions'
 
 const row = (id: string, status: string, updatedAt: string) =>
   ({ hostId: 'h', machine: 'm', title: id, folder: '~', session: { id, status, updatedAt } }) as unknown as ActivityRow
@@ -24,5 +25,19 @@ describe('orderRows', () => {
     const pins = new Map<string, number>()
     orderRows([row('a', 'running', '1'), row('b', 'running', '2')], pins)
     expect(ids(orderRows([row('a', 'running', '1'), row('b', 'idle', '3'), row('c', 'failed', '0')], pins))).toEqual(['a', 'c', 'b'])
+  })
+})
+
+describe('needs you', () => {
+  it('ranks a session with a request open among the active ones, whatever its status says', () => {
+    const asked = { ...row('q', 'idle', '0'), session: { ...row('q', 'idle', '0').session, pendingRequest: { id: 'r', kind: 'question', createdAt: '0' } } } as ActivityRow
+    expect(ids(orderRows([row('a', 'idle', '5'), asked, row('b', 'failed', '1')], new Map()))).toEqual(['q', 'b', 'a'])
+  })
+
+  it('is any session waiting or with a request open', () => {
+    expect(needsYou({ status: 'waiting', pendingRequest: null })).toBe(true)
+    expect(needsYou({ status: 'idle', pendingRequest: { id: 'r', kind: 'question', createdAt: '0' } })).toBe(true)
+    expect(needsYou({ status: 'idle', pendingRequest: null })).toBe(false)
+    expect(needsYou({ status: 'running', pendingRequest: null })).toBe(false)
   })
 })

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -72,6 +73,33 @@ const (
 	noticeAnswerLost = "This machine restarted before your answer reached the agent, so it was not applied and the turn was stopped. Send a message to carry on."
 )
 
+// parkable says whether a request outlives the process that asked: only a question, whose
+// answer goes in as a message.
+func parkable(r *Request) bool { return r.Kind == "question" }
+
+// noticeRequestsLost says which requests a restart closed, and what to do now.
+func noticeRequestsLost(lost []*Request) string {
+	var what []string
+	seen := map[string]bool{}
+	for _, r := range lost {
+		w := map[string]string{"command": "approve a command", "file_change": "approve a file change", "tool": "approve a tool call",
+			"elicitation": "answer a tool server", "plan": "review its plan"}[r.Kind]
+		if w == "" {
+			w = "decide something"
+		}
+		if !seen[w] {
+			seen[w] = true
+			what = append(what, w)
+		}
+	}
+	list := strings.Join(what, ", ")
+	if n := len(what); n > 1 {
+		list = strings.Join(what[:n-1], ", ") + " and " + what[n-1]
+	}
+	return "This machine restarted while the agent was waiting for you to " + list + ". The agent's process stopped with it, " +
+		"so that can no longer be answered. Send a message to carry on; the agent asks again if it still needs to."
+}
+
 func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []Effect) error {
 	if p := sess.Preparation; p != nil {
 		if p.stopped() {
@@ -111,7 +139,7 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 	}
 	// An idle session can still have something open: a sub-agent its process was keeping in the
 	// background, which went with the process, or messages queued with nothing running.
-	if sess.ActiveTurnID == nil && len(pending) == 0 && len(sess.BackgroundTasks) == 0 && !isActive(sess.Status) &&
+	if sess.ActiveTurnID == nil && len(pending) == 0 && len(sess.BackgroundTasks) == 0 && !isActive(sess) &&
 		len(open) == 0 && len(queued) == 0 && len(effects) == 0 {
 		return nil
 	}
@@ -146,10 +174,16 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		}
 	}
 
+	// What can still be answered stays open, and the session keeps waiting on the person for
+	// it. Nothing either harness has open survives its process: Claude Code's permission
+	// prompts are control requests on its stdin, Codex's are JSON-RPC calls from its
+	// app-server, and both resume only the conversation. A question's answer still means
+	// something as a message in that conversation; an approval, a plan or a tool server's
+	// form does not (the call it was for is gone), so those are closed, with a notice.
 	var keep *PendingRef
+	var lost []*Request
 	for _, r := range pending {
-		if r.Kind == "question" {
-			// A question can still be answered: the answer goes in as a message.
+		if parkable(r) {
 			r.Answer = AnswerMessage
 			if keep == nil {
 				keep = &PendingRef{ID: r.ID, Kind: r.Kind, CreatedAt: r.CreatedAt}
@@ -163,8 +197,14 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 				item.Status, item.EndedAt = ItemInterrupted, &now
 				w.Changes = append(w.Changes, item)
 			}
+			lost = append(lost, r)
 		}
 		w.Changes = append(w.Changes, r)
+	}
+	if len(lost) > 0 {
+		l.itemOrd++
+		w.Changes = append(w.Changes, &Item{ID: newID("itm"), SessionID: sess.ID, TurnID: lost[0].TurnID, Ordinal: l.itemOrd, Type: "notice",
+			Status: ItemCompleted, StartedAt: now, EndedAt: &now, Body: body(map[string]string{"text": noticeRequestsLost(lost), "tone": "danger"})})
 	}
 	// An answer recorded as given but perhaps never delivered: the request it was for is gone
 	// with the process, so the card says it was not applied rather than showing it as done.
@@ -238,7 +278,12 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 	}
 	sess.PendingRequest, sess.BackgroundTasks = keep, []BackgroundTask{}
 	if resend == nil {
+		// Waiting, with no turn, while a question is left to answer: the session still needs
+		// the person, and says so.
 		sess.ActiveTurnID, sess.Status = nil, StatusIdle
+		if keep != nil {
+			sess.Status = StatusWaiting
+		}
 	}
 	w.Changes = append(w.Changes, touch(sess))
 	if _, err := s.commit(ctx, w); err != nil {

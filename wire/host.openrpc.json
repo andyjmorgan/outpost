@@ -2309,7 +2309,7 @@
           "effort": { "type": ["string", "null"] },
           "mode": { "type": "string", "description": "ask | accept-edits | auto | full-access" },
           "plan": { "type": "boolean" },
-          "status": { "type": "string", "description": "idle | starting | running | waiting | failed: of the latest turn." },
+          "status": { "type": "string", "description": "idle | starting | running | waiting | failed: of the latest turn. Also waiting, with no active turn, while a question a restart left open (answer: message) is pending." },
           "activeTurnId": { "type": ["string", "null"] },
           "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
           "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "null or empty when there are none." },
