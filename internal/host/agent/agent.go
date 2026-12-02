@@ -63,6 +63,9 @@ type Options struct {
 	Binary string
 }
 
+// probeEvery spaces out the looks for an agent CLI installed after startup.
+var probeEvery = 10 * time.Second
+
 // Agent is one agent run.
 type Agent struct {
 	opts       Options
@@ -77,6 +80,8 @@ type Agent struct {
 	Router     *rpc.Router
 	toolsMu    sync.Mutex // tools changes when a CLI is updated from a client
 	tools      map[string]string
+	probing    bool      // a background look for a missing CLI is running
+	probedAt   time.Time // when the last one started
 	tempDir    string
 	stop       context.CancelFunc
 	// OpenURL is the login-link service (nil when off).
@@ -281,8 +286,52 @@ func (a *Agent) Capabilities() []string {
 		metrics.Capability, session.InspectIfRunningCapability}, methods...)
 }
 
+// probeMissing looks again, in the background, for an agent CLI that was not there when the
+// agent started, so one installed since shows up in a later hello without a restart. It never
+// blocks hello (a stalled `--version` would stall host.info), runs one probe at a time and at
+// most every probeEvery.
+func (a *Agent) probeMissing() {
+	if !a.opts.DetectTools {
+		return
+	}
+	a.toolsMu.Lock()
+	missing := a.tools["codex"] == "" || a.tools["claude"] == ""
+	due := missing && !a.probing && time.Since(a.probedAt) >= probeEvery
+	if due {
+		a.probing, a.probedAt = true, time.Now()
+	}
+	a.toolsMu.Unlock()
+	if !due {
+		return
+	}
+	go func() {
+		defer func() {
+			a.toolsMu.Lock()
+			a.probing = false
+			a.toolsMu.Unlock()
+		}()
+		env := a.opts.Env()
+		for _, tool := range []string{"codex", "claude"} {
+			a.toolsMu.Lock()
+			have := a.tools[tool] != ""
+			a.toolsMu.Unlock()
+			if have || hostenv.LookPath(env, tool) == "" {
+				continue
+			}
+			if v := hostenv.Version(env, tool); v != "" {
+				a.toolsMu.Lock()
+				if a.tools[tool] == "" {
+					a.tools[tool] = v
+				}
+				a.toolsMu.Unlock()
+			}
+		}
+	}()
+}
+
 // Hello builds host.hello.
 func (a *Agent) Hello() wire.HostHelloParams {
+	a.probeMissing()
 	h := wire.HostHelloParams{
 		DeviceID: a.opts.DeviceID, InstanceID: a.instanceID, StartedAt: a.startedAt.Format(time.RFC3339Nano),
 		Hostname: a.facts.Hostname, OS: runtime.GOOS, Arch: runtime.GOARCH, User: a.facts.User, Home: a.opts.Home,

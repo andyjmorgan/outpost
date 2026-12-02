@@ -531,3 +531,34 @@ func TestFilesRefuseTheAgentsState(t *testing.T) {
 		t.Fatalf("read of the state directory: %v", err)
 	}
 }
+
+// An agent CLI installed after the agent started shows up in the next hello, without a restart.
+func TestHelloFindsLateInstalledCLI(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "PATH=" + bin}
+	a := agent.New(agent.Options{DeviceID: "dev-test", Version: "test", Home: home,
+		DetectTools: true, Env: func() []string { return append([]string(nil), env...) }})
+	t.Cleanup(func() { a.Shutdown(2 * time.Second) })
+	if h := a.Hello(); h.Codex != nil {
+		t.Fatalf("codex before install = %+v", h.Codex)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 9.8.7'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agent.SetProbeEvery(t, 0)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h := a.Hello()
+		if h.Codex != nil && h.Codex.Version == "9.8.7" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("codex after install = %+v", h.Codex)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
