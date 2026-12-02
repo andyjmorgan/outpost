@@ -295,6 +295,8 @@ func cmdRun(args []string) error {
 	if binErr == nil && guard.Start() {
 		return restartInto(bin)
 	}
+	// The agent once it exists, so a rollback can stop what it started first.
+	var started atomic.Pointer[agent.Agent]
 	if guard.Watching() {
 		// Armed before anything that could hang, so a start that never gets as far as
 		// connecting is caught too. A rollback replaces this process with the binary put back.
@@ -304,6 +306,9 @@ func cmdRun(args []string) error {
 		}
 		t := time.AfterFunc(window, func() {
 			if guard.Fail(fmt.Sprintf("%s did not connect within %s of starting", version, window)) {
+				if a := started.Load(); a != nil {
+					a.Shutdown(5 * time.Second)
+				}
 				log.Fatal(restartInto(bin))
 			}
 		})
@@ -369,6 +374,7 @@ func cmdRun(args []string) error {
 	}
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin})
+	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The
 	// control plane's socket gets no router: it can relay to this machine, not run things on it.
@@ -549,6 +555,9 @@ func cmdUpdate(args []string) error {
 	dir, err := config.Dir()
 	if err != nil {
 		return err
+	}
+	if *rollback && *check {
+		return errors.New("--rollback changes the binary: it does not go with --check")
 	}
 	if *rollback {
 		bin, err := binaryPath()

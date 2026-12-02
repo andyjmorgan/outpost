@@ -171,7 +171,16 @@ func TestAFailedRollbackStaysOnProbation(t *testing.T) {
 
 func TestProbationEndsWhenAnotherVersionRuns(t *testing.T) {
 	f, u := updated(t)
+	// v0.1.7 started just before v0.1.8 was put in place: v0.1.8 is still to be proven.
 	g := &Guard{StateDir: u.StateDir, Binary: f.binary, Current: "v0.1.7", Probe: fileVersion}
+	if g.Start() || g.Watching() {
+		t.Fatal("v0.1.7 is not the version on probation")
+	}
+	if st, _ := LoadState(u.StateDir); st.Pending == nil || st.Pending.Version != "v0.1.8" {
+		t.Fatalf("pending: %+v", st.Pending)
+	}
+	// v0.1.7 is back on disk (put back by hand): v0.1.8's probation is over.
+	os.WriteFile(f.binary, []byte("old agent v0.1.7"), 0o755)
 	if g.Start() || g.Watching() {
 		t.Fatal("v0.1.7 is not the version on probation")
 	}

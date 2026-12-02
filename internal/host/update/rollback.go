@@ -128,8 +128,18 @@ func (g *Guard) Start() (restored bool) {
 			return
 		}
 		if s.Pending.Version != g.Current {
-			// Another version runs (put back by hand, or a newer one): probation is over.
-			s.Pending = nil
+			// Another version runs. If the pending one is on disk, it was installed and not yet
+			// started (this process began before it was put in place): it is still to be proven.
+			// Otherwise (put back by hand, or replaced) its probation is over.
+			probe := g.Probe
+			if probe == nil {
+				probe = RunVersion
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if onDisk, err := probe(ctx, g.Binary); err != nil || onDisk != s.Pending.Version {
+				s.Pending = nil
+			}
 			return
 		}
 		s.Pending.Starts++
