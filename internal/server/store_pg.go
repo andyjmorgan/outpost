@@ -124,3 +124,9 @@ func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, err
 }
 
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+
+func (p *PostgresStore) CountDevices(ctx context.Context) (int64, error) {
+	var n int64
+	err := p.pool.QueryRow(ctx, "SELECT count(*) FROM devices").Scan(&n)
+	return n, err
+}

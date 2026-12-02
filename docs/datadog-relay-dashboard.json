@@ -1,0 +1,174 @@
+{
+  "title": "Outpost relay",
+  "description": "Connected accounts, devices, client WebSockets and application traffic observed by the Outpost relay.",
+  "layout_type": "ordered",
+  "widgets": [
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Registered and connected devices",
+        "requests": [
+          {
+            "queries": [
+              {
+                "name": "value",
+                "data_source": "metrics",
+                "query": "max:outpost.devices.registered{service:outpost}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "value",
+                "alias": "Registered"
+              }
+            ],
+            "response_format": "timeseries",
+            "display_type": "line"
+          },
+          {
+            "queries": [
+              {
+                "name": "value",
+                "data_source": "metrics",
+                "query": "sum:outpost.relay.devices.connected{service:outpost}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "value",
+                "alias": "Connected"
+              }
+            ],
+            "response_format": "timeseries",
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Connected users on each relay",
+        "requests": [
+          {
+            "queries": [
+              {
+                "name": "value",
+                "data_source": "metrics",
+                "query": "max:outpost.relay.users.connected{service:outpost} by {host}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "value",
+                "alias": "Connected users"
+              }
+            ],
+            "response_format": "timeseries",
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Client sockets by type",
+        "requests": [
+          {
+            "queries": [
+              {
+                "name": "value",
+                "data_source": "metrics",
+                "query": "sum:outpost.relay.client.connections{service:outpost} by {client_type}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "value",
+                "alias": "Sockets"
+              }
+            ],
+            "response_format": "timeseries",
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Connected users by client type on each relay",
+        "requests": [
+          {
+            "queries": [
+              {
+                "name": "value",
+                "data_source": "metrics",
+                "query": "max:outpost.relay.client.users{service:outpost} by {host,client_type}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "value",
+                "alias": "Users"
+              }
+            ],
+            "response_format": "timeseries",
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "WebSocket messages per minute",
+        "requests": [
+          {
+            "queries": [
+              {
+                "name": "value",
+                "data_source": "metrics",
+                "query": "sum:outpost.relay.websocket.messages{service:outpost} by {channel,direction}.as_rate()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "value * 60",
+                "alias": "Messages per minute"
+              }
+            ],
+            "response_format": "timeseries",
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "WebSocket bytes per minute",
+        "requests": [
+          {
+            "queries": [
+              {
+                "name": "value",
+                "data_source": "metrics",
+                "query": "sum:outpost.relay.websocket.bytes{service:outpost} by {channel,direction}.as_rate()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "value * 60",
+                "alias": "Bytes per minute"
+              }
+            ],
+            "response_format": "timeseries",
+            "display_type": "line"
+          }
+        ]
+      }
+    }
+  ]
+}

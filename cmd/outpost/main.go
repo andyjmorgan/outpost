@@ -4,11 +4,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/server"
@@ -101,5 +104,28 @@ func main() {
 	}
 	mux.Handle("/", s.Handler())
 	log.Printf("outpost %s listening on %s", version, *addr)
-	log.Fatal((&http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe())
+	provider, err := s.StartMetricExport(ctx, version)
+	if err != nil {
+		log.Fatalf("telemetry: %v", err)
+	}
+	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	if provider != nil {
+		stop, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		go func() {
+			<-stop.Done()
+			_ = srv.Close()
+		}()
+	}
+	err = srv.ListenAndServe()
+	if provider != nil {
+		flush, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if e := provider.Shutdown(flush); e != nil {
+			log.Printf("flushing telemetry: %v", e)
+		}
+	}
+	if !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
 }
