@@ -49,11 +49,13 @@ private struct SessionContent: View {
     @State private var toTop = 0
     @State private var toLatest = 0
     @State private var focusedOnce = false
+    @State private var editingAgent = false
     private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
     @Environment(Auth.self) private var auth: Auth?
 
     private var canManage: Bool { model.canSteer && model.session?.agent == nil }
+    private var agent: AgentListItem? { AgentListItem(app: app, hostId: model.hostId, session: model.session) }
 
     private var sessionMenu: some View {
         Menu {
@@ -70,6 +72,9 @@ private struct SessionContent: View {
                    systemImage: quiet ? "list.bullet.indent" : "list.bullet") {
                 let next = !quiet
                 Task { try? await app.preferences.save(["quiet": .bool(next)]) }
+            }
+            if let agent, agent.canEdit {
+                Button("Edit agent", systemImage: "pencil") { editingAgent = true }
             }
             if canManage {
                 Section {
@@ -193,6 +198,7 @@ private struct SessionContent: View {
                 ToolbarItem(placement: .topBarTrailing) { sessionMenu }
             }
         }
+        .modifier(NamedAgentEditing(app: app, item: agent, session: model.session, trigger: $editingAgent) { navigation?.path = [] })
         .alert("Rename session", isPresented: $renaming) {
             TextField("Session name", text: $newTitle)
             Button("Cancel", role: .cancel) {}
@@ -307,12 +313,17 @@ private struct SessionContent: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if regular {
+            if regular, agent == nil {
                 Text(title).opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(1)
             }
             HStack(spacing: 6) {
-                Text([row?.machine, row?.folder].compactMap { $0 }.joined(separator: " · "))
-                    .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+                if let agent {
+                    NamedAgentTitle(name: title, job: agent.job, machine: agent.machine, iconUrl: agent.iconUrl,
+                                    harness: agent.harness, working: agent.live)
+                } else {
+                    Text([row?.machine, row?.folder].compactMap { $0 }.joined(separator: " · "))
+                        .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+                }
                 if let branch = model.session?.git?.branch {
                     HStack(spacing: 4) {
                         OPIcon.gitBranch.view(size: 12)
@@ -338,7 +349,20 @@ private struct SessionContent: View {
     }
 
     /// Phone: the machine, folder and branch ride under the title instead of taking a row of their own.
-    private var compactTitle: some View {
+    @ViewBuilder private var compactTitle: some View {
+        if let agent {
+            HStack(spacing: 6) {
+                if case .ready = model.connection {} else { connectionDot }
+                NamedAgentTitle(name: title, job: agent.job, machine: agent.machine, iconUrl: agent.iconUrl,
+                                harness: agent.harness, working: agent.live)
+            }
+            .frame(maxWidth: 260)
+        } else {
+            placeTitle
+        }
+    }
+
+    private var placeTitle: some View {
         VStack(spacing: 0) {
             Text(title).opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(1)
             HStack(spacing: 6) {
