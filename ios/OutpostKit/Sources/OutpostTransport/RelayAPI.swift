@@ -56,9 +56,12 @@ public actor RelayAPI {
     private let session: URLSession
 
     public init(server: URL, accessToken: @escaping @Sendable () async throws -> String) {
+        self.init(server: server, accessToken: accessToken, config: .ephemeral)
+    }
+
+    init(server: URL, accessToken: @escaping @Sendable () async throws -> String, config: URLSessionConfiguration) {
         self.server = server
         self.accessToken = accessToken
-        let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.timeoutIntervalForRequest = 15
@@ -79,7 +82,8 @@ public actor RelayAPI {
 
     public func ticket() async throws -> String {
         struct Body: Decodable { let ticket: String }
-        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v1/ws-ticket")).ticket
+        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v1/ws-ticket",
+                                                                                  headers: ["X-Outpost-Client": "ios"])).ticket
     }
 
     /// The account's preferences, kept on the server so they follow the user to every device.
@@ -117,9 +121,11 @@ public actor RelayAPI {
         _ = try await request("DELETE", "api/v1/devices/\(id)")
     }
 
-    private func request(_ method: String, _ path: String, timeout: TimeInterval = 15, body: Data? = nil) async throws -> Data {
+    private func request(_ method: String, _ path: String, timeout: TimeInterval = 15, body: Data? = nil,
+                         headers: [String: String] = [:]) async throws -> Data {
         var request = URLRequest(url: server.appending(path: path))
         request.httpMethod = method
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
