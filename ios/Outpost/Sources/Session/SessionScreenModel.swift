@@ -25,6 +25,7 @@ final class SessionScreenModel {
     private(set) var attachments: [Attachment] = []
     private(set) var models: [CatalogModel] = []
     private(set) var home: String?
+    private(set) var hostname: String?
     private(set) var answering: Set<String> = []
     var error: String?
 
@@ -114,6 +115,7 @@ final class SessionScreenModel {
             let conn = try await manager.connect(hostId)
             let info = try await conn.call(HostMethods.hostInfo)
             home = info.host?.home
+            hostname = info.host?.hostname
             connection = .ready(scopes: Set(info.scopes))
             await view.attach(HostSessionSource(conn))
             Task { [weak self] in
@@ -237,6 +239,28 @@ final class SessionScreenModel {
             self.error = Self.describe(error)
             return false
         }
+    }
+
+    // MARK: Worktree setup
+
+    /// Answers whether the machine took it; a refusal is left in `error`.
+    func cancelSetup(attempt: String) async -> Bool {
+        do { _ = try await commands.worktreeCancel(attempt: attempt); return true } catch {
+            self.error = Self.describe(error)
+            return false
+        }
+    }
+
+    func retrySetup(attempt: String, branch: String, from: String, text: String?) async -> Bool {
+        do { _ = try await commands.worktreeRetry(attempt: attempt, branch: branch, from: from, text: text); return true } catch {
+            self.error = Self.describe(error)
+            return false
+        }
+    }
+
+    func worktreeDraft() async throws -> WorktreeDraft {
+        let conn = try await manager.connect(hostId)
+        return try await conn.call(HostMethods.sessionWorktreeDraft, SessionIdParams(sessionId: sessionId))
     }
 
     func stopTask(_ taskId: String) async {

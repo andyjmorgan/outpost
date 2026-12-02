@@ -87,16 +87,31 @@ private struct SessionContent: View {
         app.activity.rows.first { $0.hostId == model.hostId && $0.session.id == model.sessionId }
     }
 
+    private var isConnected: Bool {
+        if case .ready = model.connection { return true }
+        return false
+    }
+
     private var title: String {
         model.session?.displayTitle ?? row?.title ?? "Session"
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if regular { header }
-            conversation
+            if let prep = model.session?.preparation {
+                WorktreeSetup(prep: prep, model: model, connected: isConnected)
+                    .transition(.opacity)
+            } else {
+                if regular { header }
+                conversation
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.session?.preparation == nil)
+        .onChange(of: model.session?.preparation == nil) { was, cleared in
+            if cleared, !was { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.session?.preparation == nil {
             VStack(spacing: 0) {
                 if let pinned = model.pinnedRequest {
                     ScrollView { RequestCard(request: pinned, model: model, pinned: true,
@@ -112,6 +127,7 @@ private struct SessionContent: View {
             }
             .animation(OPMotion.pinnedIn, value: model.pinnedRequest?.id)
             .background(c.background)
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

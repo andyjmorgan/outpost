@@ -64,6 +64,12 @@ struct CanvasGallery: View {
                         ContextMeter(used: 184_000, window: 200_000)
                     }
                     .opFont(.caption2).foregroundStyle(c.faintForeground)
+                    ForEach(Self.preparations, id: \.0) { label, prep, connected in
+                        Text("worktree setup · \(label)").opFont(.overline).foregroundStyle(c.faintForeground)
+                        WorktreeSetup(prep: prep, model: model, preview: true, connected: connected)
+                            .frame(maxHeight: 460)
+                            .opBorder(c.border, radius: OPRadius.md)
+                    }
                     Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
                 }
                 .padding(16)
@@ -116,6 +122,35 @@ struct CanvasGallery: View {
         if let resolution { json["resolution"] = resolution }
         return try! JSONValue.object(json).decode(SessionRequest.self)
     }
+
+    static func preparation(_ phase: String, from: String = "published origin/main", operation: String? = nil,
+                            done: Int? = nil, total: Int? = nil, error: String? = nil, fetchFailed: Bool? = nil,
+                            quietFor: TimeInterval = 4) -> SessionPreparation {
+        let now = Date()
+        var json: [String: JSONValue] = [
+            "phase": .string(phase), "key": "k", "attempt": .string("a-\(phase)"), "branch": "claude/session-67d3d7",
+            "from": .string(from), "commit": "7e23269c1f",
+            "startedAt": .string(ISO8601DateFormatter().string(from: now.addingTimeInterval(-64))),
+            "reportedAt": .string(ISO8601DateFormatter().string(from: now.addingTimeInterval(-quietFor))),
+        ]
+        if let operation { json["operation"] = .string(operation) }
+        if let done { json["done"] = .number(Double(done)) }
+        if let total { json["total"] = .number(Double(total)) }
+        if let error { json["error"] = .string(error) }
+        if let fetchFailed { json["fetchFailed"] = .bool(fetchFailed) }
+        return try! JSONValue.object(json).decode(SessionPreparation.self)
+    }
+
+    static let preparations: [(String, SessionPreparation, Bool)] = [
+        ("fetch", preparation("fetch", operation: "Receiving objects", done: 1234, total: 3336), true),
+        ("checkout, local branch", preparation("checkout", from: "main", operation: "Updating files", done: 5, total: 10), true),
+        ("no progress for 2 minutes", preparation("checkout", operation: "Updating files", done: 5, total: 10, quietFor: 130), true),
+        ("reconnecting", preparation("checkout", operation: "Updating files", done: 5, total: 10), false),
+        ("finalizing", preparation("finalizing"), true),
+        ("cancelled", preparation("cancelled"), true),
+        ("fetch failed", preparation("failed", error: "Git could not fetch the branch. Check the connection and remote address.", fetchFailed: true), true),
+        ("failed", preparation("failed", from: "main", error: "branch claude/session-67d3d7 already exists"), true),
+    ]
 
     static let pending: [SessionRequest] = [
         request("r1", "command", "Run a command", detail: ["command": "rm -rf build && make release", "cwd": "~/src/outpost"]),

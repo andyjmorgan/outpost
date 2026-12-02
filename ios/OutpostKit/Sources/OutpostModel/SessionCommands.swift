@@ -61,6 +61,17 @@ public struct SessionCommands: Sendable {
         try await run("session.configure", args)
     }
 
+    public func worktreeCancel(attempt: String) async throws -> Int {
+        try await run("worktree.cancel", ["attempt": .string(attempt)])
+    }
+
+    /// `text` is the edited first prompt, left out when the draft never loaded.
+    public func worktreeRetry(attempt: String, branch: String, from: String, text: String?) async throws -> Int {
+        var args: [String: JSONValue] = ["attempt": .string(attempt), "branch": .string(branch), "from": .string(from)]
+        if let text { args["text"] = .string(text) }
+        return try await run("worktree.retry", args)
+    }
+
     public func rename(_ title: String) async throws -> Int {
         try await run("session.rename", ["title": .string(title)])
     }
