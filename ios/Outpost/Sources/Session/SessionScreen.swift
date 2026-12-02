@@ -47,7 +47,7 @@ private struct SessionContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if regular { header }
             conversation
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -69,6 +69,11 @@ private struct SessionContent: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !regular {
+                ToolbarItem(placement: .principal) { compactTitle }
+            }
+        }
         .onChange(of: model.error) { _, error in
             guard let error else { return }
             app.toasts.show(OPToast(id: "session-error", kind: .error, title: error))
@@ -108,6 +113,32 @@ private struct SessionContent: View {
         .padding(.horizontal, regular ? 32 : 16)
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+    }
+
+    private var place: String {
+        [row?.machine, row?.folder, model.session?.git?.branch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Phone: the machine, folder and branch ride under the title instead of taking a row of their own.
+    private var compactTitle: some View {
+        VStack(spacing: 0) {
+            Text(title).opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(1)
+            HStack(spacing: 6) {
+                if case .ready = model.connection {} else { connectionDot }
+                Text(place).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .frame(maxWidth: 240)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var connectionDot: some View {
+        switch model.connection {
+        case .connecting: Circle().fill(c.info).frame(width: 6, height: 6).pulsing(true).accessibilityLabel("Connecting")
+        case .ready: EmptyView()
+        case .failed(let reason): Circle().fill(reason.isFinal ? c.danger : c.faintForeground).frame(width: 6, height: 6)
+            .accessibilityLabel(reason.isFinal ? "Refused" : "Offline")
+        }
     }
 
     @ViewBuilder private var connectionPill: some View {
@@ -216,7 +247,7 @@ private struct SessionContent: View {
                         return .handled
                     }
                     .padding(.vertical, 4).padding(.horizontal, 6)
-                    .frame(minHeight: 28)
+                    .frame(minHeight: 36)
                     .accessibilityLabel("Message")
                 if model.showsStop {
                     Button {
@@ -226,6 +257,7 @@ private struct SessionContent: View {
                         OPIcon.square.view(size: 14).foregroundStyle(c.danger)
                             .frame(width: 28, height: 28)
                             .background(c.danger.opacity(0.15), in: RoundedRectangle(cornerRadius: OPRadius.md))
+                            .frame(width: 36, height: 36)
                             .opHitTarget()
                     }
                     .buttonStyle(.plain)
@@ -244,6 +276,7 @@ private struct SessionContent: View {
                     .frame(width: 28, height: 28)
                     .background(c.accent, in: RoundedRectangle(cornerRadius: OPRadius.md))
                     .opacity(model.canSend ? 1 : 0.5)
+                    .frame(width: 36, height: 36)
                     .opHitTarget()
                 }
                 .buttonStyle(.plain)
@@ -256,18 +289,8 @@ private struct SessionContent: View {
             .overlay(RoundedRectangle(cornerRadius: OPRadius.lg + 3).inset(by: -3)
                 .stroke(c.accent.opacity(0.15), lineWidth: 3).opacity(composerFocused ? 1 : 0))
             .padding(.horizontal, regular ? 32 : 16)
-            .padding(.vertical, 8)
-            statusLine
+            .padding(.top, 8)
+            .padding(.bottom, 6)
         }
-    }
-
-    private var statusLine: some View {
-        let s = model.session
-        let parts = [s.map { Harness($0.harness).displayName }, s?.model, s?.effort, s.map(\.mode)].compactMap { $0 }.filter { !$0.isEmpty }
-        return Text(parts.joined(separator: " · "))
-            .opFont(.caption2).foregroundStyle(c.faintForeground).lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, regular ? 36 : 20)
-            .padding(.bottom, 4)
     }
 }
