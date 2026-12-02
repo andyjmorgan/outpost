@@ -54,10 +54,10 @@ struct CanvasItemView: View {
                 }
             }
         case "tool":
-            StepRow(item: item, icon: .wrench, label: item.text("name") ?? "Tool",
+            StepRow(item: item, icon: .wrench, label: toolLabel(item.text("name")),
                     summary: toolSummary(item.body["input"]), mono: true, open: $open) {
-                if let input = item.body["input"] { CodeBlock(text: compactJSON(input)) }
-                if let output = item.body["output"], output != .null { CodeBlock(text: output.stringValue ?? compactJSON(output)) }
+                if let input = item.body["input"] { JSONOrText(value: input) }
+                if let output = item.body["output"], output != .null { JSONOrText(value: output) }
             }
         case "plan":
             StepRow(item: item, icon: .listChecks, label: "Plan", summary: "", mono: false, open: $open, startsOpen: true) {
@@ -206,6 +206,7 @@ struct StepRow<Detail: View>: View {
                     icon.view(size: 14).foregroundStyle(failed ? c.danger : c.faintForeground)
                     if showsLabel {
                         Text(label).opFont(.footnoteMedium).foregroundStyle(failed ? c.danger : c.foreground)
+                            .lineLimit(1).layoutPriority(1)
                     }
                     Text(summary).opFont(mono ? .monoCode : .footnote).foregroundStyle(c.mutedForeground)
                         .lineLimit(1).truncationMode(.tail)
@@ -483,15 +484,16 @@ struct RequestCard: View {
             if request.kind == "elicitation", let link = request.detail["url"]?.stringValue, let url = URL(string: link) {
                 Link(destination: url) {
                     HStack(spacing: 6) {
-                        OPIcon.symbol("arrow.up.right.square").view(size: 14)
                         Text(link).opFont(.mono).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        OPIcon.symbol("arrow.up.right.square").view(size: 14)
                     }
                     .foregroundStyle(c.accent)
                 }
                 .padding(.top, 12)
             }
             if request.kind == "tool", let input = request.detail["input"], request.detail["command"] == nil {
-                CodeBlock(text: compactJSON(input)).padding(.top, 12)
+                JSONOrText(value: input).padding(.top, 12)
             }
             if wizard {
                 wizardTabs.padding(.top, 12)
@@ -731,6 +733,14 @@ extension Array where Element == String {
     }
 }
 
+/// MCP tools arrive as mcp__<server>__<tool> and read as "server · tool".
+func toolLabel(_ name: String?) -> String {
+    guard let name else { return "Tool" }
+    let parts = name.components(separatedBy: "__")
+    if parts.count >= 3, parts[0] == "mcp" { return parts[1] + " · " + parts[2...].joined(separator: "__") }
+    return name
+}
+
 /// A tool row's summary is the input's most telling field; raw JSON only when it has none of them.
 func toolSummary(_ input: JSONValue?) -> String {
     guard let input else { return "" }
@@ -913,6 +923,31 @@ struct MessageMeta: View {
         let id = "ses_" + UUID().uuidString.lowercased()
         if await model.fork(newSessionId: id, fromItemId: item.id, title: name.trimmingCharacters(in: .whitespaces)) {
             navigation?.open(hostId: model.hostId, session: id, agent: false)
+        }
+    }
+}
+
+/// JSON shown as a tree, whether it came as an object or as text that parses as one; anything else as code.
+struct JSONOrText: View {
+    let value: JSONValue
+
+    private var tree: OrderedJSON? {
+        if let text = value.stringValue {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let first = trimmed.first, first == "{" || first == "[" else { return nil }
+            return OrderedJSON.parse(trimmed)
+        }
+        switch value {
+        case .object, .array: return OrderedJSON.parse(compactJSON(value))
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        if let tree {
+            OPJsonTree(value: tree)
+        } else {
+            CodeBlock(text: value.stringValue ?? compactJSON(value))
         }
     }
 }

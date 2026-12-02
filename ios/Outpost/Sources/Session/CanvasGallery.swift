@@ -54,7 +54,7 @@ struct CanvasGallery: View {
     }
 
     static func request(_ id: String, _ kind: String, _ title: String, detail: JSONValue = [:],
-                        options: [(String, String)] = [("cancel", "Deny and stop"), ("decline", "Deny"), ("accept", "Allow")],
+                        options: [(String, String)] = [("accept", "Allow"), ("decline", "Deny"), ("cancel", "Deny and stop")],
                         questions: JSONValue = [], status: String = "pending", resolution: JSONValue? = nil) -> SessionRequest {
         var json: [String: JSONValue] = [
             "id": .string(id), "sessionId": "gallery", "turnId": "t", "itemId": "i", "kind": .string(kind), "status": .string(status),
@@ -89,10 +89,10 @@ struct CanvasGallery: View {
              "options": [["label": "iPhone"], ["label": "iPad"], ["label": "Mac"]], "multi": true, "freeText": true],
         ]),
         request("r6", "plan", "Approve the plan", detail: ["plan": "1. Port the record layer\n2. Add the **KK** handshake\n3. Run the vectors"],
-                options: [("decline", "Keep planning"), ("accept", "Approve")]),
+                options: [("accept", "Approve"), ("decline", "Keep planning")]),
         request("r7", "elicitation", "GitHub needs your input", detail: ["message": "Sign in to GitHub to continue.", "server": "GitHub",
                                                                        "url": "https://github.com/login/device"],
-                options: [("cancel", "Cancel"), ("decline", "Decline"), ("accept", "I've signed in")]),
+                options: [("accept", "I've signed in"), ("decline", "Decline"), ("cancel", "Cancel")]),
     ]
 
     static func resolution(_ decision: String, by: String = "user", answers: JSONValue? = nil) -> JSONValue {
@@ -146,7 +146,9 @@ struct CanvasGallery: View {
         item(4, "command", .object(["command": "go test ./internal/securechannel/...", "output": "ok  \tgithub.com/andyjmorgan/outpost/internal/securechannel\t0.412s", "exitCode": 0])),
         item(5, "command", .object(["command": "npm run build", "output": "error TS2339: Property 'seal' does not exist", "exitCode": 2]), status: "failed"),
         item(6, "command", .object(["command": "make test"]), status: "running"),
-        item(7, "tool", .object(["name": "Read", "input": ["path": "/srv/outpost/README.md"], "output": "# Outpost"])),
+        item(7, "tool", .object(["name": "mcp__github__get_pull_request", "input": ["owner": "andyjmorgan", "repo": "outpost", "pull_number": 83, "include": ["files", "reviews"]],
+                                 "output": .string(#"{"number":83,"title":"Generate Swift models from the schema","state":"open","draft":true,"files":[{"path":"wire/host.openrpc.json","additions":412,"deletions":7}],"reviews":[]}"#)])),
+        item(14, "tool", .object(["name": "Read", "input": ["file_path": "/srv/outpost/README.md"], "output": "# Outpost\n\nRun agents on your machines from anywhere."])),
         item(8, "file_change", .object(["changes": [["path": "internal/server/server.go", "diff": """
             --- a/internal/server/server.go
             +++ b/internal/server/server.go
