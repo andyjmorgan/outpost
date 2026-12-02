@@ -33,6 +33,13 @@ private struct SessionContent: View {
     @State private var open: Set<String> = []
     @State private var pinnedToBottom = true
     @State private var showsJump = false
+    @State private var showsAgents = false
+
+    /// Background commands of their own; an agent's task belongs on its card.
+    private func independentTasks(_ subagents: [SessionItem]) -> [SessionBackgroundTask] {
+        let linked = Set(subagents.map(\.id))
+        return (model.session?.backgroundTasks ?? []).filter { task in task.itemId.map { !linked.contains($0) } ?? true }
+    }
     @FocusState private var composerFocused: Bool
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
@@ -211,6 +218,19 @@ private struct SessionContent: View {
                 showsJump = distance > 240
             }
 
+            .overlay(alignment: .bottom) {
+                let subagents = model.view.state.items.filter { $0.type == "subagent" && $0.parentItemId == nil }
+                let tasks = independentTasks(subagents)
+                if !subagents.isEmpty || !tasks.isEmpty {
+                    AgentsPill(subagents: subagents, tasks: tasks) { showsAgents = true }
+                        .padding(.bottom, 8)
+                        .sheet(isPresented: $showsAgents) {
+                            AgentsSheet(subagents: subagents, tasks: tasks,
+                                        childrenOf: { agent in model.view.state.items.filter { $0.parentItemId == agent.id } },
+                                        model: model)
+                        }
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if showsJump {
                     Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: {

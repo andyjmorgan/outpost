@@ -142,6 +142,10 @@ final class SessionScreenModel {
         }
     }
 
+    func stopTask(_ taskId: String) async {
+        do { _ = try await commands.stopTask(taskId) } catch { self.error = Self.describe(error) }
+    }
+
     func older() async { await view.older() }
 
     static func describe(_ error: Error) -> String {

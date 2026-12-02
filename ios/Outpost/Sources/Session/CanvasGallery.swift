@@ -7,9 +7,12 @@ struct CanvasGallery: View {
     let app: AppModel
     @State private var model: SessionScreenModel?
     @State private var open: Set<String> = []
+    @State private var showsJump = false
+    @State private var showsAgents = false
     @Environment(\.op) private var c
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             if let model {
                 VStack(alignment: .leading, spacing: 12) {
@@ -35,10 +38,49 @@ struct CanvasGallery: View {
                     Text("request · pinned elsewhere").opFont(.overline).foregroundStyle(c.faintForeground)
                     WaitingMarker(request: Self.pending[0])
                     Text("request · resolved").opFont(.overline).foregroundStyle(c.faintForeground)
-                    ForEach(Self.resolved, id: \.id) { RequestCard(request: $0, model: model, pinned: false, preview: true) }
+                    ForEach(Self.resolved, id: \.id) { ResolvedRequest(request: $0, model: model, preview: true) }
+                    ForEach(Self.subagents, id: \.id) { agent in
+                        Text("subagent · \(agent.status)\(agent.body["activity"]?.stringValue.map { " · " + $0 } ?? "")")
+                            .opFont(.overline).foregroundStyle(c.faintForeground)
+                        SubagentCard(item: agent, children: Self.children(of: agent),
+                                     task: Self.tasks.first { $0.itemId == agent.id }, model: model, preview: true)
+                    }
+                    Text("agents pill · opens the sheet").opFont(.overline).foregroundStyle(c.faintForeground)
+                    HStack {
+                        Spacer()
+                        AgentsPill(subagents: Self.subagents, tasks: Self.independentTasks) { showsAgents = true }
+                        Spacer()
+                    }
+                    Text("agents pill · one background task").opFont(.overline).foregroundStyle(c.faintForeground)
+                    HStack {
+                        Spacer()
+                        AgentsPill(subagents: [], tasks: [Self.independentTasks[0]]) { showsAgents = true }
+                        Spacer()
+                    }
+                    Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
                 }
                 .padding(16)
+                .sheet(isPresented: $showsAgents) {
+                    AgentsSheet(subagents: Self.subagents, tasks: Self.independentTasks,
+                                childrenOf: Self.children(of:), model: model, preview: true)
+                }
             }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { g in
+            g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY
+        } action: { _, distance in
+            showsJump = distance > 240
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if showsJump {
+                Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: {
+                    Label("Jump to latest", systemImage: "arrow.down")
+                }
+                .opStyle(.secondary, size: .small)
+                .opShadow(.lg)
+                .padding(16)
+            }
+        }
         }
         .background(c.background)
         .navigationTitle("Canvas gallery")
@@ -117,6 +159,52 @@ struct CanvasGallery: View {
         request("d6", "command", "Run a command", detail: ["command": "make deploy"], status: "resolved", resolution: resolution("decline", by: "host")),
         request("d7", "command", "Run a command", detail: ["command": "ls"], status: "expired"),
         request("d8", "tool", "Use WebFetch", status: "cancelled"),
+    ]
+
+    static func agent(_ n: Int, _ title: String, status: String, body extra: [String: JSONValue]) -> SessionItem {
+        var body: [String: JSONValue] = ["title": .string(title), "agentType": "general-purpose", "prompt": "Find every caller of seal() and check its nonce.",
+                                         "childSessionId": "child", "model": "claude-sonnet-5-5"]
+        body.merge(extra) { $1 }
+        return SessionItem(id: "a\(n)", sessionId: "gallery", turnId: "t", ordinal: 100 + n, type: "subagent", status: status,
+                           startedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-Double(40 + n * 37))),
+                           endedAt: status == "running" ? nil : ISO8601DateFormatter().string(from: .now.addingTimeInterval(-20)),
+                           body: .object(body))
+    }
+
+    static let subagents: [SessionItem] = [
+        agent(1, "Audit nonce handling", status: "running", body: ["role": "Explorer", "toolCount": 14, "turnCount": 3, "background": true]),
+        agent(2, "Check the relay writer", status: "running", body: ["activity": "waiting", "toolCount": 6, "turnCount": 1]),
+        agent(3, "Summarise the spec diff", status: "completed", body: ["toolCount": 9, "turnCount": 2,
+                                                                          "result": "Three methods changed; **none** break the wire format."]),
+        agent(4, "Run the vectors", status: "failed", body: ["toolCount": 2, "turnCount": 1]),
+    ]
+
+    static func children(of agent: SessionItem) -> [SessionItem] {
+        let steps: [(String, JSONValue, String)] = [
+            ("reasoning", ["text": "Searching for seal( across the transport package."], "completed"),
+            ("command", ["command": "rg -n 'seal\\(' OutpostKit/Sources"], "completed"),
+            ("tool", ["name": "Read", "input": ["file_path": "OutpostKit/Sources/OutpostTransport/CipherState.swift"]], "completed"),
+            ("tool", ["name": "Read", "input": ["file_path": "OutpostKit/Sources/OutpostTransport/RecordCodec.swift"]], "completed"),
+            ("assistant_message", ["text": "Every caller advances the nonce only after a successful seal."], "completed"),
+        ]
+        return steps.enumerated().map { n, step in
+            SessionItem(id: "\(agent.id)-\(n)", sessionId: "gallery", turnId: "t", parentItemId: agent.id, ordinal: n, type: step.0,
+                        status: step.2, startedAt: agent.startedAt, body: step.1)
+        }
+    }
+
+    static let tasks: [SessionBackgroundTask] = [
+        SessionBackgroundTask(id: "task_a1", kind: "agent", title: "Audit nonce handling", itemId: "a1",
+                              startedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-77))),
+    ] + independentTasks
+
+    static let independentTasks: [SessionBackgroundTask] = [
+        SessionBackgroundTask(id: "task_c1", kind: "command", title: "npm run dev -- --port 5173",
+                              startedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-312)),
+                              output: "  VITE v6.0.3  ready in 412 ms\n  ➜  Local:   http://localhost:5173/"),
+        SessionBackgroundTask(id: "task_c2", kind: "command", title: "go test ./... -run TestRelay -count=50",
+                              startedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-48)),
+                              output: "ok  \tgithub.com/andyjmorgan/outpost/internal/relay\t3.204s"),
     ]
 
     static let markdown = """

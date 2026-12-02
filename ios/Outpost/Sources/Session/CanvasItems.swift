@@ -69,6 +69,9 @@ struct CanvasItemView: View {
             NoticeView(item: item)
         case "compaction":
             CompactionView(item: item)
+        case "subagent":
+            SubagentCard(item: item, children: model.view.state.items.filter { $0.parentItemId == item.id },
+                         task: model.session?.backgroundTasks.first { $0.itemId == item.id }, model: model)
         default:
             UnknownView(what: "item type \"\(item.type)\"", value: item.body)
         }
@@ -345,7 +348,7 @@ struct RequestItemView: View {
             } else if request.status == "pending" {
                 RequestCard(request: request, model: model, pinned: false)
             } else {
-                RequestCard(request: request, model: model, pinned: false)
+                ResolvedRequest(request: request, model: model)
             }
         }
     }
@@ -381,6 +384,36 @@ struct WaitingMarker: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(request.title), needs you")
+    }
+}
+
+/// The one-line outcome; tapping it opens the original card, read-only, with what was chosen.
+struct ResolvedRequest: View {
+    let request: SessionRequest
+    let model: SessionScreenModel
+    var preview = false
+    @State private var expanded = false
+    @Environment(\.op) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 0) {
+                    ResolvedRequestRow(request: request)
+                    OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "expanded" : "collapsed")
+            if expanded {
+                RequestCard(request: request, model: model, pinned: false, preview: preview)
+                    .transition(.opacity)
+            }
+        }
     }
 }
 
@@ -679,7 +712,7 @@ struct RequestCard: View {
                 answer(option.decision, isAccept ? answers : nil)
             } label: {
                 Text(option.decision == "cancel" && option.label == "Deny and stop" ? "Stop"
-                     : wizard && isAccept ? "Submit answers" : option.label)
+                     : wizard && isAccept ? "Submit" : option.label)
                     .lineLimit(1).fixedSize(horizontal: !stacked, vertical: false)
                     .frame(maxWidth: stacked ? .infinity : nil)
             }

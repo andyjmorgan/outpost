@@ -41,6 +41,10 @@ public struct SessionCommands: Sendable {
         try await run("session.archive", ["archived": .bool(archived)])
     }
 
+    public func stopTask(_ taskId: String) async throws -> Int {
+        try await run("task.stop", ["taskId": .string(taskId)])
+    }
+
     public func delete() async throws -> Int {
         try await run("session.delete", [:])
     }
