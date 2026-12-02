@@ -323,7 +323,12 @@ export function NewSessionDialog({
     ? (candidates.length === 1 ? candidates[0] : measured?.id)
     : preferred;
   const checkingUsage = !measured && (candidates.length > 0 || !preferencesReady || (hostId && !here?.error && !info));
-  const usageStatus = checkingUsage ? "Checking usage…" : "Usage unavailable";
+  const noneInstalled = !!info && !harnesses.some((h) => h.installed);
+  const usageStatus = checkingUsage
+    ? "Checking usage…"
+    : noneInstalled
+      ? "Neither Claude Code nor Codex is installed on this machine"
+      : "Usage unavailable";
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
   const usable = !!harnessId && harness.installed && harness.supported;
   // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.

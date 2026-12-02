@@ -274,8 +274,39 @@ func (a *Agent) Capabilities() []string {
 		wire.MethodStreamError, wire.MethodStreamAck, metrics.Capability, session.InspectIfRunningCapability}, methods...)
 }
 
+// probeMissing looks again for an agent CLI that was not there when the agent started, so one
+// installed since shows up without a restart. A tool still missing costs a PATH scan, no process.
+func (a *Agent) probeMissing() {
+	if !a.opts.DetectTools {
+		return
+	}
+	var env []string
+	for _, tool := range []string{"codex", "claude"} {
+		a.toolsMu.Lock()
+		have := a.tools[tool] != ""
+		a.toolsMu.Unlock()
+		if have {
+			continue
+		}
+		if env == nil {
+			env = a.opts.Env()
+		}
+		if hostenv.LookPath(env, tool) == "" {
+			continue
+		}
+		if v := hostenv.Version(env, tool); v != "" {
+			a.toolsMu.Lock()
+			if a.tools[tool] == "" {
+				a.tools[tool] = v
+			}
+			a.toolsMu.Unlock()
+		}
+	}
+}
+
 // Hello builds host.hello.
 func (a *Agent) Hello() wire.HostHelloParams {
+	a.probeMissing()
 	h := wire.HostHelloParams{
 		DeviceID: a.opts.DeviceID, InstanceID: a.instanceID, StartedAt: a.startedAt.Format(time.RFC3339Nano),
 		Hostname: a.facts.Hostname, OS: runtime.GOOS, Arch: runtime.GOARCH, User: a.facts.User, Home: a.opts.Home,
