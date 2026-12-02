@@ -347,20 +347,56 @@ struct OPAgentIcon: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: OPRadius.xs).fill(c.accent)
-            if let url, url.scheme == "https" {
-                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { initial }
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
             } else {
                 initial
             }
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: OPRadius.xs))
+        .task(id: url) {
+            guard let url, url.scheme == "https" else { image = nil; return }
+            image = await AgentIcons.shared.image(url)
+        }
     }
+
+    @State private var image: UIImage?
 
     private var initial: some View {
         Text(name.trimmingCharacters(in: .whitespaces).first.map(String.init) ?? "")
             .font(.custom(OPFont.Face.sansSemiBold, fixedSize: (side * 0.68).rounded()))
             .foregroundStyle(c.onAccent)
+    }
+}
+
+/// Agent icons from the web, drawn once each; an SVG is drawn by the offline diagram renderer.
+@MainActor
+final class AgentIcons {
+    static let shared = AgentIcons()
+    private var done: [URL: UIImage] = [:]
+    private var failed: Set<URL> = []
+    private var running: [URL: Task<UIImage?, Never>] = [:]
+
+    func image(_ url: URL) async -> UIImage? {
+        if let hit = done[url] { return hit }
+        if failed.contains(url) { return nil }
+        if let task = running[url] { return await task.value }
+        let task = Task<UIImage?, Never> {
+            var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 15)
+            request.setValue(nil, forHTTPHeaderField: "Referer")
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
+                  data.count < 512 * 1024 else { return nil }
+            if let image = UIImage(data: data) { return image }
+            guard let text = String(data: data, encoding: .utf8), text.contains("<svg") else { return nil }
+            return try? await DiagramRenderer.shared.rasterize(svg: text).image
+        }
+        running[url] = task
+        let image = await task.value
+        running[url] = nil
+        if let image { done[url] = image } else { failed.insert(url) }
+        return image
     }
 }
 
