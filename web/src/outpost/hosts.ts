@@ -112,7 +112,8 @@ async function readRelayHosts(): Promise<RelayHost[]> {
   // listing asked for after the removal can say so.
   for (const h of hosts) if ((removed.get(h.hostId) ?? Infinity) < asked) removed.delete(h.hostId)
   relayReconnected()
-  return hosts
+  // One asked for before the removal still lists it: leave it out.
+  return hosts.filter((h) => !removed.has(h.hostId))
 }
 
 /** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
