@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Settings, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Callout } from '../components/Callout'
@@ -114,7 +114,6 @@ function SessionPage() {
     setDraftState(text)
   }
   const [sending, setSending] = useState(false)
-  const [settings, setSettings] = useState(false)
   // The changes panel: what is uncommitted (true), or one commit a git step made.
   // A commit is read where its command ran, when the agent said so.
   const [changes, setChanges] = useState<boolean | { sha: string; subject?: string; cwd?: string }>(false)
@@ -661,9 +660,9 @@ function SessionPage() {
               <Button variant="ghost" size="iconSm" className="order-1" aria-label="Attach an image" title="Attach an image" disabled={!canSteer || !session || preparing} onClick={() => picker.current?.click()}>
                 <Plus />
               </Button>
-              {!session?.agent && <Button variant="ghost" size="iconSm" className="order-1" aria-label="Session settings" title="Model, reasoning and permissions" disabled={!canSteer || !session || preparing} onClick={() => setSettings(true)}>
-                <Settings />
-              </Button>}
+              {!session?.agent && (
+                <SessionSettings hostId={hostId} session={session} desktop={desktop} disabled={!canSteer || preparing} onConfigure={(args) => run('session.configure', args)} />
+              )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
                 <Button variant="danger" size="iconSm" className="order-4 mr-1 border-transparent bg-danger/15 hover:bg-danger/25" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
@@ -705,7 +704,6 @@ function SessionPage() {
       {/* A commit a git step made opens over either layout. */}
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
-      {settings && session && <SessionSettings hostId={hostId} session={session} onConfigure={(args) => run('session.configure', args)} onClose={() => setSettings(false)} />}
       {!desktop && sheet && session && <SessionSheet conn={conn} session={session} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
