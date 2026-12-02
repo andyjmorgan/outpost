@@ -66,7 +66,7 @@ export function GitHubConnect() {
   return (
     <FormSection title="Integrations">
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
-        <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>}>
+        <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>} hint="Build straight from GitHub repos">
           <button
             type="button"
             disabled={busy}
