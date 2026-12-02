@@ -10,5 +10,6 @@ let package = Package(
     targets: [
         .target(name: "OutpostTransport"),
         .testTarget(name: "OutpostTransportTests", dependencies: ["OutpostTransport"]),
+        .testTarget(name: "OutpostTransportLiveTests", dependencies: ["OutpostTransport"]),
     ]
 )

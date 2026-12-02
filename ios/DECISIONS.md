@@ -16,3 +16,10 @@ Choices I made where the spec and handover were silent. Each one can be reversed
   - This is how the tests check every intermediate value, as the spec asks.
   - Production code never sets the flag, so key material isn't copied anywhere else.
 - **Ephemeral key "zeroing":** CryptoKit has no way to wipe a private key. The initiator drops its reference after message 2, which is the closest equivalent to the web's `fill(0)`.
+- **Project generation:** `ios/project.yml` is the source, built with xcodegen. The generated `Outpost.xcodeproj` isn't checked in, so it can't drift from the YAML or cause merge conflicts.
+- **Live transport tests:**
+  - `OutpostTransportLiveTests` runs against a dev relay only when `OUTPOST_DEV_RELAY` is set; otherwise every test is skipped.
+  - It checks each outcome in the captured-traffic note against the real host agent.
+  - To run it, start the §6 relay and host, then run `OUTPOST_DEV_RELAY=http://127.0.0.1:18080 swift test` in `ios/OutpostKit`.
+- **Toasts:** the connection manager emits `ToastEvent`s as data, with the web's ids, copy and durations. The app shows them with a plain stand-in until the design-system banner exists in slice 3.
+- **First reconnect toast:** the 600 ms grace on try 1 is implemented as the spec prescribes. A reconnect that finishes inside it shows neither the loading toast nor the success toast.

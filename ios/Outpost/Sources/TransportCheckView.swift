@@ -1,18 +1,19 @@
 import OutpostTransport
 import SwiftUI
 
-/// Debug-only: proves the transport end to end against a dev relay. Replaced by the shell in slice 4.
+/// Debug-only: drives the transport end to end against a dev relay. Replaced by the shell in slice 4.
 struct TransportCheckView: View {
+    let transport: Transport
     @State private var server = "http://127.0.0.1:18080"
-    @State private var rows: [Row] = []
+    @State private var hosts: [RelayHost] = []
+    @State private var results: [String: Result] = [:]
+    @State private var pinned: [PinnedHost] = []
     @State private var status = ""
-    @State private var running = false
-    private let identity = Identity()
 
-    struct Row: Identifiable {
-        let id: String
-        var lines: [String]
-        var ok: Bool?
+    enum Result: Equatable {
+        case connecting
+        case ready(hostname: String, scopes: String)
+        case failed(CloseReason)
     }
 
     var body: some View {
@@ -23,86 +24,130 @@ struct TransportCheckView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    Button(running ? "Connecting…" : "Connect to every machine") { Task { await run() } }
-                        .disabled(running)
+                        .onSubmit { Task { await refresh() } }
+                    Button("Refresh machines") { Task { await refresh() } }
                     if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Section("This device") {
-                    LabeledContent("Client id", value: identity.clientId).font(.footnote.monospaced())
+                    LabeledContent("Client id", value: transport.identity.clientId).font(.footnote.monospaced())
+                    LabeledContent("Pinned machines", value: "\(pinned.count)")
                 }
-                ForEach(rows) { row in
-                    Section(row.id) {
-                        ForEach(row.lines, id: \.self) { Text($0).font(.footnote.monospaced()) }
-                        if let ok = row.ok {
-                            Label(ok ? "Encrypted channel works" : "Failed", systemImage: ok ? "checkmark.circle" : "xmark.octagon")
-                                .foregroundStyle(ok ? .green : .red)
+                ForEach(hosts, id: \.hostId) { host in
+                    Section(host.name ?? host.hostId) {
+                        LabeledContent("Relay says", value: host.dialableKey == nil ? "offline" : "online")
+                        LabeledContent("Pin", value: pinned.contains { $0.hostId == host.hostId } ? "KK next time" : "none, IK next time")
+                        row(results[host.hostId])
+                        Button("Connect") { Task { await connect(host.hostId) } }
+                        if results[host.hostId] == .failed(.known(.hostKeyChanged)) {
+                            Button("I reinstalled it, connect anyway", role: .destructive) {
+                                Task { await connect(host.hostId, acceptingNewKey: true) }
+                            }
                         }
                     }
                 }
             }
             .navigationTitle("Transport check")
+            .task { await refresh() }
+            .task(id: transport.server) {
+                for await hostId in transport.manager.back {
+                    await connect(hostId)
+                }
+            }
+        }
+        .overlay(alignment: .top) { ToastStack(transport: transport) }
+    }
+
+    @ViewBuilder private func row(_ result: Result?) -> some View {
+        switch result {
+        case .connecting:
+            ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+        case .ready(let hostname, let scopes):
+            Label("Encrypted channel to \(hostname)", systemImage: "checkmark.circle").foregroundStyle(.green)
+            Text("Scopes: \(scopes)").font(.footnote.monospaced())
+        case .failed(let reason):
+            Label(reason.message, systemImage: "xmark.octagon").foregroundStyle(.red)
+            Text("Reason code: \(reason.code)").font(.footnote.monospaced()).foregroundStyle(.secondary)
+        case nil:
+            EmptyView()
         }
     }
 
-    private func run() async {
-        running = true
-        defer { running = false }
-        rows = []
+    private func refresh() async {
         guard let url = URL(string: server) else { status = "Not a URL."; return }
+        transport.use(server: url)
         do {
-            let config = try await RelayAPI.config(server: url)
-            guard config.dev else { status = "Only dev relays are supported until sign-in is built."; return }
-            let api = RelayAPI(server: url, accessToken: { "dev" })
-            let hosts = try await api.hosts()
+            guard try await RelayAPI.config(server: url).dev else {
+                status = "Only dev relays are supported until sign-in is built."
+                return
+            }
+            hosts = try await transport.manager.fetchHosts()
             status = "\(hosts.count) machine\(hosts.count == 1 ? "" : "s") listed."
-            for host in hosts {
-                rows.append(Row(id: host.name ?? host.hostId, lines: []))
-                await check(host, api: api, server: url, index: rows.count - 1)
+            pinned = await transport.pins.all
+            for host in hosts where host.dialableKey != nil && results[host.hostId] == nil {
+                await connect(host.hostId)
             }
         } catch {
             status = "Failed: \(error)"
         }
     }
 
-    private func check(_ host: RelayHost, api: RelayAPI, server: URL, index: Int) async {
-        func log(_ line: String) { rows[index].lines.append(line) }
-        guard let key = host.dialableKey else {
-            log(CloseReason.known(.hostOffline).message)
-            rows[index].ok = false
-            return
-        }
+    private func connect(_ hostId: String, acceptingNewKey: Bool = false) async {
+        results[hostId] = .connecting
         do {
-            let channel = try await HostChannel.open(
-                server: server, hostId: host.hostId, hostKey: key,
-                identity: identity, pattern: .ik, ticket: try await api.ticket()
-            )
-            log("IK handshake done")
-            let auth = try await channel.call("auth.token", .object(["idToken": .string(identity.keyNonce)]))
-            log("auth.token scopes: \(auth["scopes"].map(describe) ?? "?")")
-            let info = try await channel.call("host.info")
-            log("hostname: \(info["host"]?["hostname"]?.stringValue ?? "?")")
-            log("agent: \(info["host"]?["agentVersion"]?.stringValue ?? "?")")
-            await channel.close()
-
-            let kk = try await HostChannel.open(
-                server: server, hostId: host.hostId, hostKey: key,
-                identity: identity, pattern: .kk, ticket: try await api.ticket()
-            )
-            let again = try await kk.call("host.info")
-            log("KK host.info scopes: \(again["scopes"].map(describe) ?? "?")")
-            await kk.close()
-            rows[index].ok = true
+            let manager = transport.manager
+            let conn = acceptingNewKey ? try await manager.acceptNewKey(hostId) : try await manager.connect(hostId)
+            let info = try await conn.call("host.info", nil, timeout: .seconds(30))
+            let scopes: String = if case .array(let items)? = info["scopes"] {
+                items.compactMap(\.stringValue).joined(separator: ", ")
+            } else { "?" }
+            results[hostId] = .ready(hostname: info["host"]?["hostname"]?.stringValue ?? hostId, scopes: scopes)
         } catch let closed as ChannelClosed {
-            log("\(closed.reason.code): \(closed.reason.message)")
-            rows[index].ok = false
+            results[hostId] = .failed(closed.reason)
+            if !closed.reason.isFinal { await transport.manager.recover(hostId) }
+        } catch let error as RpcError {
+            results[hostId] = .failed(.error(error.message))
         } catch {
-            log("\(error)")
-            rows[index].ok = false
+            results[hostId] = .failed(.error(String(describing: error)))
         }
+        pinned = await transport.pins.all
     }
+}
 
-    private func describe(_ value: JSONValue) -> String {
-        if case .array(let items) = value { return items.compactMap(\.stringValue).joined(separator: ", ") }
-        return "\(value)"
+/// Plain stand-in for the design system's banner (slice 3).
+struct ToastStack: View {
+    let transport: Transport
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(transport.toasts, id: \.id) { toast in
+                HStack(spacing: 10) {
+                    switch toast.kind {
+                    case .loading: ProgressView()
+                    case .success: Image(systemName: "checkmark.circle").foregroundStyle(.green)
+                    case .error: Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+                    }
+                    Text(toast.title).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if let trailing = toast.trailing {
+                        Text(trailing).font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                    }
+                    if case .retry(let hostId)? = toast.action {
+                        Button("Retry") {
+                            transport.dismiss(toast)
+                            Task { await transport.manager.retry(hostId) }
+                        }
+                        .frame(minWidth: 44, minHeight: 44)
+                    }
+                }
+                .font(.footnote)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .animation(.default, value: transport.toasts)
     }
 }

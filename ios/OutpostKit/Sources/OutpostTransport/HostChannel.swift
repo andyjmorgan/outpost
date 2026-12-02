@@ -96,7 +96,13 @@ public actor HostChannel {
         }
         c.scheme = c.scheme == "http" ? "ws" : "wss"
         c.path = "/api/v1/clients/connect"
-        c.queryItems = [URLQueryItem(name: "host", value: hostId), URLQueryItem(name: "ticket", value: ticket)]
+        // Go reads '+' in a query as a space, so encode everything but the unreserved set.
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        func encode(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? s }
+        c.percentEncodedQueryItems = [
+            URLQueryItem(name: "host", value: encode(hostId)),
+            URLQueryItem(name: "ticket", value: encode(ticket)),
+        ]
         guard let url = c.url else { throw URLError(.badURL) }
         return url
     }
@@ -221,6 +227,14 @@ public actor HostChannel {
 
     // MARK: Internals
 
+    func sendRawFrameForTests(_ frame: Data) async throws {
+        try await socket.send(frame)
+    }
+
+    func sendMessageForTests(_ message: Data) throws {
+        try send(message)
+    }
+
     private func send(_ message: Data) throws {
         let records = try encoder.records(for: message)
         let frames = try records.map { Data([FrameKind.transport.rawValue]) + (try tx.seal($0)) }
@@ -238,7 +252,7 @@ public actor HostChannel {
 
     private var sendQueue: Task<Void, Never>?
 
-    private func startReceiving() {
+    func startReceiving() {
         let socket = socket
         receiveLoop = Task {
             while true {
