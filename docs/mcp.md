@@ -21,8 +21,9 @@ that may steer can have the agent show it all of that anyway. Read-only, it call
 
 A question or a request for permission is an entry of its own, saying what was asked and how it
 was answered, and by whom when that was not the person. What a session is waiting on now is in
-`waitingOn`, with the tool, command, paths or plan it is about and whether it can be answered as
-the agent waits (`answerBy`). The tools under Steering answer one or send a message.
+`waitingOn`, with the tool, command, paths or plan it is about, the options it offers or the
+questions it asks, and whether it can be answered as the agent waits (`answerBy`). The tools under
+Steering answer one or send a message.
 
 ## Steering
 
