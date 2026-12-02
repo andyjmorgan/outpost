@@ -61,7 +61,7 @@ struct CanvasGallery: View {
                 }
                 .padding(16)
                 .sheet(isPresented: $showsAgents) {
-                    AgentsSheet(subagents: Self.subagents, tasks: Self.independentTasks,
+                    AgentsSheet(subagents: Self.subagents, tasks: Self.tasks,
                                 childrenOf: Self.children(of:), model: model, preview: true)
                 }
             }

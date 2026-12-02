@@ -225,7 +225,7 @@ private struct SessionContent: View {
                     AgentsPill(subagents: subagents, tasks: tasks) { showsAgents = true }
                         .padding(.bottom, 8)
                         .sheet(isPresented: $showsAgents) {
-                            AgentsSheet(subagents: subagents, tasks: tasks,
+                            AgentsSheet(subagents: subagents, tasks: model.session?.backgroundTasks ?? [],
                                         childrenOf: { agent in model.view.state.items.filter { $0.parentItemId == agent.id } },
                                         model: model)
                         }

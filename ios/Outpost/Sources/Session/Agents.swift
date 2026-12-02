@@ -187,7 +187,6 @@ struct AgentsPill: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .frame(maxWidth: 224)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(tasks.count) background \(tasks.count == 1 ? "task" : "tasks") running")
                 }
@@ -196,6 +195,7 @@ struct AgentsPill: View {
             .fontWeight(.medium)
             .foregroundStyle(c.mutedForeground)
             .frame(height: 28)
+            .fixedSize()
             .background(c.card, in: Capsule())
             .overlay(Capsule().stroke(c.border, lineWidth: 1))
             .opShadow(.lg)
@@ -223,13 +223,18 @@ struct AgentsSheet: View {
     @State private var tab = 0
     @Environment(\.op) private var c
 
+    private var independent: [SessionBackgroundTask] {
+        let linked = Set(subagents.map(\.id))
+        return tasks.filter { task in task.itemId.map { !linked.contains($0) } ?? true }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     Picker("", selection: $tab) {
                         Text("Sub-agents \(subagents.count)").tag(0)
-                        Text("Background tasks \(tasks.count)").tag(1)
+                        Text("Background tasks \(independent.count)").tag(1)
                     }
                     .pickerStyle(.segmented)
                     .padding(.bottom, 8)
@@ -240,8 +245,8 @@ struct AgentsSheet: View {
                                          task: tasks.first { $0.itemId == agent.id }, model: model, preview: preview)
                         }
                     } else {
-                        if tasks.isEmpty { empty("No background tasks running.") }
-                        ForEach(tasks, id: \.id) { TaskRow(task: $0, model: model, preview: preview) }
+                        if independent.isEmpty { empty("No background tasks running.") }
+                        ForEach(independent, id: \.id) { TaskRow(task: $0, model: model, preview: preview) }
                     }
                 }
                 .padding(16)
