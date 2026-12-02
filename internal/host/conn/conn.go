@@ -152,9 +152,9 @@ func (c *Client) ChangeWake(ctx context.Context, id string, at *time.Time) error
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	method := "host.wake.set"
+	method := wire.MethodHostWakeSet
 	if at == nil {
-		method = "host.wake.clear"
+		method = wire.MethodHostWakeClear
 	}
 	_, err := s.call(ctx, method, map[string]any{"id": id, "at": at})
 	return err
@@ -290,7 +290,7 @@ func (c *Client) once(ctx context.Context) (connected bool, err error) {
 		c.cfg.Announce(s.Notify)
 	}
 	if c.cfg.Wake != nil {
-		if err := s.Notify("host.wake.ready", struct{}{}); err != nil {
+		if err := s.Notify(wire.MethodHostWakeReady, struct{}{}); err != nil {
 			return true, err
 		}
 	}
@@ -395,14 +395,12 @@ func (s *session) readLoop() error {
 // local answers the control plane's host.ping and runs its host.wake.due; everything else goes
 // to the router.
 func (s *session) local(msg *wire.Message) bool {
-	if msg.Method == "host.wake.due" && !msg.IsRequest() && s.c.cfg.Wake != nil {
-		var p struct {
-			IDs []string `json:"ids"`
-		}
-		if json.Unmarshal(msg.Params, &p) == nil && len(p.IDs) <= 32 && s.processingWakes.CompareAndSwap(false, true) {
+	if msg.Method == wire.MethodHostWakeDue && !msg.IsRequest() && s.c.cfg.Wake != nil {
+		var p wire.HostWakeDueParams
+		if json.Unmarshal(msg.Params, &p) == nil && len(p.IDS) <= 32 && s.processingWakes.CompareAndSwap(false, true) {
 			go func() {
 				defer s.processingWakes.Store(false)
-				for _, id := range p.IDs {
+				for _, id := range p.IDS {
 					if s.ctx.Err() != nil {
 						return
 					}
@@ -410,7 +408,7 @@ func (s *session) local(msg *wire.Message) bool {
 						continue
 					}
 					ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-					_, _ = s.call(ctx, "host.wake.clear", map[string]string{"id": id})
+					_, _ = s.call(ctx, wire.MethodHostWakeClear, map[string]string{"id": id})
 					cancel()
 				}
 			}()

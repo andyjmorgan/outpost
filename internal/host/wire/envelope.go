@@ -1,8 +1,11 @@
 // Package wire is the host agent's socket format: JSON-RPC 2.0 messages, one per WebSocket text
 // frame. The method params and results (types.gen.go) and the method names (methods.gen.go) are
-// generated from wire/host.openrpc.json by a generator kept outside this repo; change the document
-// and regenerate them rather than editing them. This file is the hand-written envelope around them.
+// generated from wire/host.openrpc.json by internal/tools/wiregen; change the document and run
+// `go generate ./internal/host/wire` rather than editing them. This file is the hand-written
+// envelope around them.
 package wire
+
+//go:generate go run ../../tools/wiregen
 
 import (
 	"crypto/rand"

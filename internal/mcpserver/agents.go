@@ -59,7 +59,7 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 	// Machine selection is already complete and the host derives the permanent ID.
 	var created hostSession
 	args := map[string]string{"name": in.Name, "job": in.Job, "harness": in.Harness, "prompt": in.Prompt, "iconUrl": in.IconURL, "requestKey": in.RequestKey}
-	if err := c.Call(ctx, "agents.create", args, &created); err != nil {
+	if err := c.Call(ctx, wire.MethodAgentsCreate, args, &created); err != nil {
 		var rpcErr *wire.Error
 		if errors.As(err, &rpcErr) {
 			switch {

@@ -321,17 +321,15 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		if json.Unmarshal(msg.Params, &hello) == nil {
 			h.hello.Store(&hello)
 		}
-	case "host.key":
-		var p struct {
-			PublicKey string `json:"publicKey"`
-		}
+	case wire.MethodHostKey:
+		var p wire.HostKeyParams
 		if json.Unmarshal(msg.Params, &p) == nil && len(p.PublicKey) == 64 {
 			h.key.Store(&p.PublicKey)
 		}
-	case "host.wake.ready":
+	case wire.MethodHostWakeReady:
 		h.wakesEnabled = true
 		s.deliverWakes(h)
-	case "host.wake.set", "host.wake.clear":
+	case wire.MethodHostWakeSet, wire.MethodHostWakeClear:
 		s.changeWake(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {

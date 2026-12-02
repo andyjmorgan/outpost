@@ -584,10 +584,10 @@ func (s *Server) watchAll(ctx context.Context, u user, machine string) ([]watche
 			Sub      string        `json:"sub"`
 			Sessions []hostSession `json:"sessions"`
 		}
-		if err := c.Call(ctx, "sessions.watch", nil, &res); err != nil {
+		if err := c.Call(ctx, wire.MethodSessionsWatch, nil, &res); err != nil {
 			return watched{h: h, skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
 		}
-		_ = c.Call(ctx, "subscription.cancel", map[string]string{"sub": res.Sub}, nil)
+		_ = c.Call(ctx, wire.MethodSubscriptionCancel, map[string]string{"sub": res.Sub}, nil)
 		return watched{h: h, sessions: res.Sessions}
 	}), nil
 }
@@ -741,15 +741,15 @@ func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session 
 	level := "full"
 	var err error
 	if full {
-		err = c.Call(ctx, "session.read", args, &res)
+		err = c.Call(ctx, wire.MethodSessionRead, args, &res)
 	}
-	if !full || err != nil && (strings.Contains(err.Error(), "scope") || strings.Contains(err.Error(), "session.read")) {
+	if !full || err != nil && (strings.Contains(err.Error(), "scope") || strings.Contains(err.Error(), wire.MethodSessionRead)) {
 		level = "summary"
-		err = c.Call(ctx, "session.recent", args, &res)
+		err = c.Call(ctx, wire.MethodSessionRecent, args, &res)
 	}
 	if err != nil {
 		// An agent from before either call refuses it by name, as one a grant may not make.
-		if strings.Contains(err.Error(), "session.recent") || strings.Contains(strings.ToLower(err.Error()), "method not found") {
+		if strings.Contains(err.Error(), wire.MethodSessionRecent) || strings.Contains(strings.ToLower(err.Error()), "method not found") {
 			return SessionRead{}, fmt.Errorf("the Outpost agent on %s is too old to read a session this way; update it", h.Name)
 		}
 		return SessionRead{}, err
@@ -803,7 +803,7 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 	}
 	defer c.Close()
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "sessionId": session, "op": op, "args": args}
-	if err := c.Call(ctx, "command", cmd, nil); err != nil {
+	if err := c.Call(ctx, wire.MethodCommand, cmd, nil); err != nil {
 		if needsSteer(err) {
 			return nil, SessionRead{}, readOnlyOn(h)
 		}
@@ -1030,7 +1030,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 		args["worktree"] = map[string]any{"branch": in.Branch, "from": strings.TrimSpace(in.From), "background": true}
 	}
 	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
-	if err := c.Call(ctx, "command", cmd, nil); err != nil {
+	if err := c.Call(ctx, wire.MethodCommand, cmd, nil); err != nil {
 		if needsSteer(err) {
 			return nil, SessionRead{}, readOnlyOn(h)
 		}
