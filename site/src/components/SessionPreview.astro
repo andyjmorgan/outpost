@@ -1,0 +1,42 @@
+---
+import GitBranch from '@lucide/astro/icons/git-branch';
+import MessageSquare from '@lucide/astro/icons/message-square';
+import SquareTerminal from '@lucide/astro/icons/square-terminal';
+import FileDiff from '@lucide/astro/icons/file-diff';
+import Check from '@lucide/astro/icons/check';
+import codexMark from '../../../web/public/harness/openai-ink.svg?url';
+---
+<div class="preview">
+  <div class="preview-bar"><span class="online"><i></i> devbox</span><span>Example MCP assignment</span></div>
+  <div class="preview-heading">
+    <strong>Tighten retry handling</strong>
+    <span><GitBranch size={13} aria-hidden="true" /> fix/retry-limit</span>
+  </div>
+  <fieldset class="viewer">
+    <legend class="sr-only">Choose an example session view</legend>
+    <input type="radio" name="view" id="chat" checked /><label for="chat"><MessageSquare size={14} aria-hidden="true" /> Session</label>
+    <input type="radio" name="view" id="diff" /><label for="diff"><FileDiff size={14} aria-hidden="true" /> Changes</label>
+    <input type="radio" name="view" id="term" /><label for="term"><SquareTerminal size={14} aria-hidden="true" /> Terminal</label>
+    <div class="screen" data-screen="chat">
+      <div class="prompt">Stop after three attempts and cover the timeout case.</div>
+      <div class="response"><img src={codexMark} alt="" width="17" height="17" /><strong>Codex</strong></div>
+      <p>The retry loop now stops at three attempts. The timeout test passes.</p>
+      <div class="result"><Check size={14} aria-hidden="true" /> Tests passed</div>
+    </div>
+    <div class="screen" data-screen="diff">
+      <div class="file-line">client/retry.go <span>+1 −1</span></div>
+      <pre class="code"><code><span>  func retry(send func() error) error &#123;</span>
+<span class="del">−   for attempt := 0; attempt &lt;= 3; attempt++ &#123;</span>
+<span class="add">+   for attempt := 0; attempt &lt; 3; attempt++ &#123;</span>
+<span>      err = send()</span></code></pre>
+    </div>
+    <div class="screen" data-screen="term">
+      <div class="file-line">devbox <span>~/work/client</span></div>
+      <pre class="shell"><code><span>$</span> go test ./client -run TestRetryTimeout -v
+=== RUN   TestRetryTimeout
+<span>--- PASS: TestRetryTimeout (0.01s)
+PASS</span>
+ok    client    0.014s</code></pre>
+    </div>
+  </fieldset>
+</div>

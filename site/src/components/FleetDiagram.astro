@@ -1,0 +1,61 @@
+---
+import Smartphone from '@lucide/astro/icons/smartphone';
+import Monitor from '@lucide/astro/icons/monitor';
+import Workflow from '@lucide/astro/icons/workflow';
+import Laptop from '@lucide/astro/icons/laptop';
+import Server from '@lucide/astro/icons/server';
+import Cpu from '@lucide/astro/icons/cpu';
+import LockKeyhole from '@lucide/astro/icons/lock-keyhole';
+import Network from '@lucide/astro/icons/network';
+import GitBranch from '@lucide/astro/icons/git-branch';
+import mark from '../../../web/public/brand/outpost-dark.svg?url';
+import claude from '../../../web/public/harness/claude.svg?url';
+import codex from '../../../web/public/harness/openai-ink.svg?url';
+import '../styles/fleet.css';
+
+const clients = [
+  { icon: Smartphone, label: 'iOS app', detail: 'iPhone' },
+  { icon: Monitor, label: 'Web console', detail: 'Android / desktop' },
+  { icon: Workflow, label: 'MCP server', detail: 'For other agents' },
+];
+const machines = [
+  { id: 'studio-mac', os: 'macOS', icon: Laptop, agent: 'Codex', task: 'Review the iOS build', state: 'Needs input', tone: 'amber', branch: 'fix/ios-build' },
+  { id: 'devbox', os: 'Linux', icon: Cpu, agent: 'Claude Code', task: 'Tighten retry handling', state: 'Working', tone: 'sage', branch: 'fix/retry-limit' },
+  { id: 'build-01', os: 'Linux', icon: Server, agent: 'Codex', task: 'Run integration tests', state: 'Complete', tone: 'blue', branch: 'test/integration' },
+];
+---
+<fieldset class="fleet" aria-describedby="fleet-description">
+  <legend class="sr-only">Choose a machine in the example fleet</legend>
+  <p id="fleet-description" class="sr-only">The iOS app, web console and MCP server each reach your connected machines through Outpost Cloud. Select a machine to inspect its example session.</p>
+  {machines.map((host,i) => <input class="sr-only fleet-choice" type="radio" name="fleet-host" id={'host-'+host.id} checked={i === 1} aria-controls={'session-'+host.id} />)}
+  <div class="fleet-heading"><strong><Network size={17} aria-hidden="true" />Example fleet</strong><span>Select a machine</span></div>
+  <div class="fleet-map">
+    <div class="client-list">
+      {clients.map(({ icon: Icon, label, detail }) => <div class="client-node">
+        <span class="node-icon"><Icon size={20} stroke-width={1.6} aria-hidden="true" /></span>
+        <span><strong>{label}</strong><small>{detail}</small></span>
+      </div>)}
+    </div>
+    <svg class="wires inbound" viewBox="0 0 140 194" preserveAspectRatio="none" aria-hidden="true"><path d="M0 29H28C67 29 60 97 103 97H140M0 97H140M0 165H28C67 165 60 97 103 97H140"/></svg>
+    <svg class="mobile-wires inbound" viewBox="0 0 300 32" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0V6Q50 16 65 16H135Q150 16 150 32M150 0V32M250 0V6Q250 16 235 16H165Q150 16 150 32"/></svg>
+    <div class="cloud-node"><span class="cloud-mark"><img src={mark} width="46" height="46" alt="" /></span><strong>Outpost Cloud</strong><small><LockKeyhole size={12} aria-hidden="true" /> End-to-end encrypted</small></div>
+    <svg class="wires outbound" viewBox="0 0 140 194" preserveAspectRatio="none" aria-hidden="true">
+      <path class="route-1" d="M0 97H23C70 97 68 29 112 29H140"/><path class="route-2" d="M0 97H140"/><path class="route-3" d="M0 97H23C70 97 68 165 112 165H140"/>
+    </svg>
+    <svg class="mobile-wires outbound" viewBox="0 0 300 32" preserveAspectRatio="none" aria-hidden="true">
+      <path class="route-1" d="M150 0Q150 16 135 16H65Q50 16 50 26V32"/><path class="route-2" d="M150 0V32"/><path class="route-3" d="M150 0Q150 16 165 16H235Q250 16 250 26V32"/>
+    </svg>
+    <div class="host-list">
+      {machines.map(({ icon: Icon, id, os }) => <label class="host-node" for={'host-'+id}>
+        <span class="node-icon"><Icon size={21} stroke-width={1.6} aria-hidden="true" /></span>
+        <span><strong>{id}</strong><small>{os}</small></span><i aria-hidden="true"></i>
+      </label>)}
+    </div>
+  </div>
+  <div class="fleet-sessions" aria-live="polite">
+    {machines.map(({ id, agent, task, state, tone, branch }) => <div class="host-session" id={'session-'+id}>
+      <img class:list={[{'codex': agent === 'Codex'}]} src={agent === 'Codex' ? codex : claude} alt={agent} width="19" height="19" />
+      <strong>{task}</strong><span class="session-branch"><GitBranch size={13} aria-hidden="true" />{branch}</span><span class={'session-state '+tone}><i></i>{state}</span>
+    </div>)}
+  </div>
+</fieldset>
