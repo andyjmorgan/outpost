@@ -9,7 +9,8 @@ struct AgentScheduleTests {
     func at(_ text: String) -> Date { Schedules.instant(text)! }
 
     @Test func untouchedSchedulesStayUnderTheirOriginalGrant() throws {
-        let saved: [AgentSchedule?] = [nil, .daily(time: "02:00", zone: "Europe/Dublin"), .once(at: "2020-03-11T00:00:11.123Z")]
+        let saved: [AgentSchedule?] = [nil, .daily(time: "02:00", zone: "Europe/Dublin"),
+                                       .interval(at: "2020-03-11T00:00:11.123Z", hours: 4)]
         for zone in [dublin, TimeZone.gmt] {
             for schedule in saved {
                 let draft = ScheduleDraft(saved: schedule, timeZone: zone)
@@ -19,13 +20,29 @@ struct AgentScheduleTests {
     }
 
     @Test func assignmentOnlyEditsKeepTheStoredInstantAndOffIsCancellation() throws {
-        let saved = AgentSchedule.once(at: "2099-10-25T01:30:42.123456+01:00")
+        let saved = AgentSchedule.interval(at: "2099-10-25T01:30:42.123456+01:00", hours: 3)
         var draft = ScheduleDraft(saved: saved, timeZone: dublin)
         draft.task = "Write the report."
         #expect(try Schedules.change(draft, saved: saved, timeZone: dublin)
-            == .set(.once(at: "2099-10-25T01:30:42.123456+01:00", task: "Write the report.")))
+            == .set(.interval(at: "2099-10-25T01:30:42.123456+01:00", hours: 3, task: "Write the report.")))
         draft.kind = .off
         #expect(try Schedules.change(draft, saved: saved, timeZone: dublin) == .cancel)
+    }
+
+    @Test func aOneTimeScheduleFromAnOlderMachineShowsAsOffAndIsLeftAlone() throws {
+        let legacy = AgentSchedule(AgentScheduleSpec(kind: "once", at: "2099-10-25T01:30:00Z"))
+        #expect(legacy == nil)
+        let draft = ScheduleDraft(saved: legacy, timeZone: dublin)
+        #expect(draft.kind == .off)
+        #expect(try Schedules.change(draft, saved: legacy, timeZone: dublin) == .unchanged)
+    }
+
+    @Test func listsWakesAndTheOneWakeOfAnOlderMachine() {
+        let wakes = [AgentWake(id: "w1", at: "2099-01-01T00:00:00Z", message: "Check.")]
+        #expect(Schedules.pendingWakes(AgentScheduleState(revision: "", wakes: wakes)) == wakes)
+        #expect(Schedules.pendingWakes(AgentScheduleState(revision: "", wakes: [], wakeAt: "2099-01-01T00:00:00Z"))
+            == [AgentWake(id: "", at: "2099-01-01T00:00:00Z")])
+        #expect(Schedules.pendingWakes(AgentScheduleState(revision: "", wakes: [])).isEmpty)
     }
 
     @Test func typedClockTimes() {
@@ -71,11 +88,11 @@ struct AgentScheduleTests {
         #expect(try Schedules.change(draft, saved: nil, now: now, timeZone: dublin)
             == .set(.interval(at: "2026-12-02T14:00:00.000Z", hours: 6, task: "")))
 
-        draft.kind = .once
         draft.date = "2026-12-03"
         draft.firstTime = "9"
+        draft.hours = "2"
         #expect(try Schedules.change(draft, saved: nil, now: now, timeZone: dublin)
-            == .set(.once(at: "2026-12-03T09:00:00.000Z", task: "")))
+            == .set(.interval(at: "2026-12-03T09:00:00.000Z", hours: 2, task: "")))
 
         draft.kind = .daily
         draft.time = "7:30pm"
@@ -88,7 +105,7 @@ struct AgentScheduleTests {
 
     @Test func aSkippedWallTimeIsRefused() {
         var draft = ScheduleDraft(saved: nil, now: at("2027-03-01T00:00:00Z"), timeZone: dublin)
-        draft.kind = .once
+        draft.kind = .interval
         draft.date = "2027-03-28"
         draft.firstTime = "01:30"
         #expect(throws: ScheduleProblem.missing) {
@@ -104,7 +121,7 @@ struct AgentScheduleTests {
     }
 
     @Test func specsRoundTrip() {
-        for schedule: AgentSchedule in [.once(at: "a", task: "t"), .daily(time: "09:00", zone: "UTC"), .interval(at: "b", hours: 3)] {
+        for schedule: AgentSchedule in [.interval(at: "a", hours: 1, task: "t"), .daily(time: "09:00", zone: "UTC"), .interval(at: "b", hours: 3)] {
             #expect(AgentSchedule(schedule.spec) == schedule)
         }
         #expect(AgentSchedule(AgentScheduleSpec(kind: "weekly")) == nil)

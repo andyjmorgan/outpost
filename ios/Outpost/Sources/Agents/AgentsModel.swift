@@ -15,6 +15,8 @@ struct AgentsBackend: Sendable {
     /// Answers the new revision.
     var saveProfile: @Sendable (_ hostId: String, _ id: String, _ form: AgentProfileForm, _ revision: String?, _ effort: String?) async throws -> String?
     var setSchedule: @Sendable (_ hostId: String, _ params: AgentsSetScheduleParams) async throws -> AgentScheduleState
+    /// Cancels one pending wake. One that has run or gone already is not an error.
+    var cancelWake: @Sendable (_ hostId: String, _ sessionId: String, _ id: String) async throws -> Void
     var delete: @Sendable (_ hostId: String, _ id: String) async throws -> Void
     var models: @Sendable (_ hostId: String, _ harness: String) async throws -> [CatalogModel]
 
@@ -37,6 +39,12 @@ struct AgentsBackend: Sendable {
             },
             setSchedule: { hostId, params in
                 try await manager.connect(hostId).call(HostMethods.agentsSetSchedule, params, timeout: .seconds(30))
+            },
+            cancelWake: { hostId, sessionId, id in
+                do {
+                    _ = try await manager.connect(hostId)
+                        .call(HostMethods.agentsSetWake, AgentsSetWakeParams(sessionId: sessionId, cancel: true, id: id), timeout: .seconds(30))
+                } catch let error as RpcError where error.code == 404 {}
             },
             delete: { hostId, id in
                 _ = try await manager.connect(hostId).call(HostMethods.agentsDelete, AgentIdParams(id: id), timeout: .seconds(30))
@@ -190,6 +198,8 @@ final class AgentEditorModel: Identifiable {
     let savedSchedule: AgentSchedule?
     let initialTiming: ScheduleDraft
     var timing: ScheduleDraft
+    /// Ids of pending wakes to cancel on save.
+    var removedWakes: [String] = []
     var tab: Tab
     private(set) var models: [CatalogModel]?
     private var modelsKey = ""
@@ -243,7 +253,7 @@ final class AgentEditorModel: Identifiable {
     var title: String { creating ? "New agent" : "Edit agent" }
     var confirmLabel: String { creating ? "Create" : "Save" }
     var valid: Bool { scheduleOnly || (draft.complete && draft.iconUrlValid) }
-    var dirty: Bool { (hasProfile && draft != (original ?? blank)) || timing != initialTiming }
+    var dirty: Bool { (hasProfile && draft != (original ?? blank)) || timing != initialTiming || !removedWakes.isEmpty }
     var busy: Bool { saving || deleting }
 
     var harness: Harness { Harness(draft.harness) }
@@ -323,9 +333,10 @@ final class AgentEditorModel: Identifiable {
                 revision = next ?? revision
                 profileSaved = true
             }
-            if schedule != nil, change != .unchanged {
+            if schedule != nil, change != .unchanged || !removedWakes.isEmpty {
                 do {
-                    try await setSchedule(change)
+                    if change != .unchanged { try await setSchedule(change) }
+                    for wake in removedWakes { try await backend.cancelWake(draft.machine, id, wake) }
                 } catch {
                     if profileSaved { throw AgentRefusal(text: "Profile saved. Schedule: \(AgentsBackend.refusal(error))") }
                     throw error

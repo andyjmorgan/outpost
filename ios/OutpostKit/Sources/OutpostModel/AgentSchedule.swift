@@ -1,16 +1,15 @@
 import Foundation
 import OutpostTransport
 
-/// A named agent's saved assignment. A port of web/src/agents/schedule.ts.
+/// A named agent's saved recurring assignment; one-off runs are wakes. A port of web/src/agents/schedule.ts.
 public enum AgentSchedule: Equatable, Sendable {
-    case once(at: String, task: String? = nil)
     case daily(time: String, zone: String, task: String? = nil)
     case interval(at: String, hours: Int, task: String? = nil)
 
+    /// Nil for a one-time schedule from a machine before recurring-only schedules: it shows as Off and is left alone.
     public init?(_ spec: AgentScheduleSpec?) {
         guard let spec else { return nil }
         switch spec.kind {
-        case "once": self = .once(at: spec.at ?? "", task: spec.task)
         case "daily": self = .daily(time: spec.time ?? "", zone: spec.zone ?? "", task: spec.task)
         case "interval": self = .interval(at: spec.at ?? "", hours: spec.hours ?? 0, task: spec.task)
         default: return nil
@@ -19,7 +18,6 @@ public enum AgentSchedule: Equatable, Sendable {
 
     public var spec: AgentScheduleSpec {
         switch self {
-        case .once(let at, let task): AgentScheduleSpec(kind: "once", at: at, task: task)
         case .daily(let time, let zone, let task): AgentScheduleSpec(kind: "daily", time: time, zone: zone, task: task)
         case .interval(let at, let hours, let task): AgentScheduleSpec(kind: "interval", at: at, hours: hours, task: task)
         }
@@ -27,7 +25,6 @@ public enum AgentSchedule: Equatable, Sendable {
 
     public var kind: ScheduleKind {
         switch self {
-        case .once: .once
         case .daily: .daily
         case .interval: .interval
         }
@@ -35,26 +32,25 @@ public enum AgentSchedule: Equatable, Sendable {
 
     public var task: String? {
         switch self {
-        case .once(_, let task), .daily(_, _, let task), .interval(_, _, let task): task
+        case .daily(_, _, let task), .interval(_, _, let task): task
         }
     }
 
-    /// The first run of a once or interval schedule.
+    /// The first run of an interval schedule.
     var at: String? {
         switch self {
-        case .once(let at, _), .interval(let at, _, _): at
+        case .interval(let at, _, _): at
         case .daily: nil
         }
     }
 }
 
 public enum ScheduleKind: String, CaseIterable, Sendable {
-    case off, once, daily, interval
+    case off, daily, interval
 
     public var label: String {
         switch self {
         case .off: "Off"
-        case .once: "Once"
         case .daily: "Every day"
         case .interval: "Every X hours"
         }
@@ -142,22 +138,17 @@ public enum Schedules {
         guard let at = original.map(instant) ?? localDate(stamp, timeZone), localStamp(at, timeZone) == stamp else {
             throw .missing
         }
-        let hours = Int(draft.hours)
-        if draft.kind == .interval {
-            guard draft.hours.wholeMatch(of: /[0-9]+/) != nil, let hours, hours >= 1,
-                  Double(millis(at)) + Double(hours) * Double(hour) <= Double(lastMillis) else { throw .hours }
-        }
-        if sameTask, original != nil {
-            if draft.kind == .once, case .once = saved { return .unchanged }
-            if draft.kind == .interval, case .interval(_, let savedHours, _) = saved, hours == savedHours { return .unchanged }
-        }
-        var keepAnchor = false
-        if original != nil, case .interval = saved, draft.kind == .interval { keepAnchor = true }
-        if at <= now, !keepAnchor { throw .past }
-        let instant = original ?? isoString(at)
-        return draft.kind == .interval
-            ? .set(.interval(at: instant, hours: hours ?? 0, task: draft.task))
-            : .set(.once(at: instant, task: draft.task))
+        guard draft.hours.wholeMatch(of: /[0-9]+/) != nil, let hours = Int(draft.hours), hours >= 1,
+              Double(millis(at)) + Double(hours) * Double(hour) <= Double(lastMillis) else { throw .hours }
+        if sameTask, original != nil, case .interval(_, let savedHours, _) = saved, hours == savedHours { return .unchanged }
+        if at <= now, original == nil { throw .past }
+        return .set(.interval(at: original ?? isoString(at), hours: hours, task: draft.task))
+    }
+
+    /// Pending wakes, soonest first. A host from before several wakes reports its one wake without an id.
+    public static func pendingWakes(_ state: AgentScheduleState) -> [AgentWake] {
+        if !state.wakes.isEmpty { return state.wakes }
+        return state.wakeAt.map { [AgentWake(id: "", at: $0)] } ?? []
     }
 
     /// The next three runs of an interval, keeping the first run's phase after downtime.

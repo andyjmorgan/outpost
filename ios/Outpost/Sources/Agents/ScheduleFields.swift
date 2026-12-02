@@ -9,6 +9,9 @@ struct ScheduleFields: View {
     let saved: AgentSchedule?
     var now: Date = .now
     var zone: TimeZone = .current
+    /// Wakes to cancel when the editor is saved.
+    var removedWakes: [String] = []
+    var onRemoveWake: ((String) -> Void)?
     @State private var choosingDate = false
     @State private var choosingZone = false
     @FocusState private var timeFocused: Bool
@@ -33,7 +36,7 @@ struct ScheduleFields: View {
                 AgentHairline()
                 AgentLine(label: "Interval") { IntervalStepper(hours: $draft.hours) }
             }
-            if draft.kind == .once || draft.kind == .interval {
+            if draft.kind == .interval {
                 AgentHairline()
                 firstRun
             }
@@ -70,6 +73,8 @@ struct ScheduleFields: View {
                 .padding(.top, 12)
             }
             notes.padding(.top, 12)
+            let wakes = Schedules.pendingWakes(state).filter { !removedWakes.contains($0.id) }
+            if !wakes.isEmpty { WakeList(wakes: wakes, onRemove: onRemoveWake).padding(.top, 12) }
         }
         .sheet(isPresented: $choosingDate) {
             ScheduleMonthSheet(date: $draft.date, now: now, zone: zone)
@@ -144,12 +149,54 @@ struct ScheduleFields: View {
                Schedules.clockTime(draft.time) == time, draft.zone == savedZone {
                 Text("Next run · \(ScheduleCalendar.moment(next))")
             }
-            if let wake = state.wakeAt.flatMap(Schedules.instant) {
-                Text("Temporary wake · \(ScheduleCalendar.moment(wake))")
-            }
         }
         .opFont(.caption)
         .foregroundStyle(c.mutedForeground)
+    }
+}
+
+/// Pending wakes, soonest first; one with an id can be removed.
+private struct WakeList: View {
+    let wakes: [AgentWake]
+    let onRemove: ((String) -> Void)?
+    @Environment(\.op) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Wakes").opFont(.footnoteMedium).foregroundStyle(c.foreground)
+            VStack(spacing: 0) {
+                ForEach(wakes, id: \.self) { wake in
+                    if wake != wakes.first { AgentHairline() }
+                    row(wake)
+                }
+            }
+            .opBorder(c.border, radius: OPRadius.md)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Wakes")
+        }
+    }
+
+    private func row(_ wake: AgentWake) -> some View {
+        let moment = Schedules.instant(wake.at).map(ScheduleCalendar.moment) ?? wake.at
+        return HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(moment).opFont(.footnote).foregroundStyle(c.mutedForeground)
+                if let message = wake.message, !message.isEmpty {
+                    Text(message).opFont(.callout).foregroundStyle(c.foreground).lineLimit(3)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            if !wake.id.isEmpty, let onRemove {
+                Button { onRemove(wake.id) } label: {
+                    OPIcon.x.view(size: 11).foregroundStyle(c.mutedForeground)
+                        .frame(width: 24, height: 24).contentShape(Rectangle().inset(by: -6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove wake at \(moment)")
+            }
+        }
+        .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 8)
     }
 }
 

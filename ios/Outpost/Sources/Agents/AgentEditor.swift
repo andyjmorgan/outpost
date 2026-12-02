@@ -30,7 +30,9 @@ struct AgentEditorSheet: View {
                         if model.tab == .profile, model.hasProfile {
                             AgentProfileFields(model: model, expanded: $expanded, nameFocused: $nameFocused)
                         } else if let state = model.schedule {
-                            ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule)
+                            ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, removedWakes: model.removedWakes) {
+                                model.removedWakes.append($0)
+                            }
                         }
                         if let error = model.error {
                             Text(error).opFont(.footnote).foregroundStyle(c.danger).padding(.top, 12)

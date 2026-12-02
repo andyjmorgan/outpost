@@ -19,8 +19,10 @@ struct AgentsGallery: View {
         case edit = "Edit agent"
         case refused = "Save refused"
         case daily = "Schedule: every day"
-        case once = "Schedule: once"
         case interval = "Schedule: every 6 hours"
+        case wakes = "Wakes"
+        case legacyWake = "Wake: older machine"
+        case legacyOnce = "Schedule: once, older machine"
         case badInterval = "Schedule: bad interval"
         case scheduleOnly = "Schedule only"
         case deleteRefused = "Delete refused"
@@ -88,7 +90,7 @@ private struct AgentsGalleryCase: View {
                     if selected == .opening, let first = items.first { _ = await list.edit(first, session: Fixtures.session(first)) }
                     if selected == .deleteRefused, let first = items.first { list.confirming = first }
                 }
-        case .create, .edit, .refused, .daily, .once, .interval, .badInterval, .scheduleOnly:
+        case .create, .edit, .refused, .daily, .interval, .wakes, .legacyWake, .legacyOnce, .badInterval, .scheduleOnly:
             VStack(spacing: 16) {
                 if let editor { ScheduleSummary(editor: editor) }
                 Button("Open editor") { editor = Fixtures.editor(selected, backend: list.backend) }
@@ -153,11 +155,12 @@ private struct ScheduleSummary: View {
     var body: some View {
         let text: String = {
             guard editor.schedule != nil else { return "No schedule part" }
+            let removed = editor.removedWakes.isEmpty ? "" : " · cancels \(editor.removedWakes.joined(separator: ", "))"
             do {
                 return switch try Schedules.change(editor.timing, saved: editor.savedSchedule) {
-                case .unchanged: "Schedule unchanged"
-                case .cancel: "Cancels the schedule"
-                case .set(let s): String(describing: s)
+                case .unchanged: "Schedule unchanged" + removed
+                case .cancel: "Cancels the schedule" + removed
+                case .set(let s): String(describing: s) + removed
                 }
             } catch let problem as ScheduleProblem {
                 return problem.message
@@ -204,20 +207,37 @@ private enum Fixtures {
     }
 
     static func schedule(_ c: AgentsGallery.Case) -> AgentSchedule? {
-        let soon = Date.now.addingTimeInterval(3 * 3600)
-        return switch c {
-        case .daily, .scheduleOnly: .daily(time: "09:00", zone: "Europe/Dublin", task: "Write the morning report.")
-        case .once: .once(at: Schedules.isoString(soon))
-        case .interval, .badInterval: .interval(at: Schedules.isoString(Date.now.addingTimeInterval(-26 * 3600)), hours: 6, task: "Review")
+        switch c {
+        case .daily, .scheduleOnly, .legacyWake: .daily(time: "09:00", zone: "Europe/Dublin", task: "Write the morning report.")
+        case .interval, .badInterval, .wakes: .interval(at: Schedules.isoString(Date.now.addingTimeInterval(-26 * 3600)), hours: 6, task: "Review")
         default: nil
         }
     }
 
     static func state(_ c: AgentsGallery.Case) -> AgentScheduleState {
         let next = Schedules.isoString(Date.now.addingTimeInterval(20 * 3600))
-        return AgentScheduleState(schedule: schedule(c)?.spec, nextAt: schedule(c) == nil ? nil : next, revision: "s1",
-                                  wakeAt: c == .daily ? Schedules.isoString(Date.now.addingTimeInterval(40 * 60)) : nil)
+        let spec = c == .legacyOnce ? AgentScheduleSpec(kind: "once", at: soon(3 * 3600)) : schedule(c)?.spec
+        return AgentScheduleState(schedule: spec, nextAt: spec == nil ? nil : next, revision: "s1", wakes: wakes(c),
+                                  wakeAt: c == .legacyWake ? soon(40 * 60) : nil)
     }
+
+    static func wakes(_ c: AgentsGallery.Case) -> [AgentWake] {
+        switch c {
+        case .daily:
+            [AgentWake(id: "w0", at: soon(40 * 60), message: "Check the installer’s macOS run.")]
+        case .wakes:
+            [
+                AgentWake(id: "w1", at: soon(25 * 60),
+                          message: "Check whether the installer passed its macOS check, and merge it if it did. If it failed again, read the log, "
+                              + "find the flaky step, open an issue with what you found and ping me with a link before you retry anything."),
+                AgentWake(id: "w2", at: soon(3 * 3600)),
+                AgentWake(id: "w3", at: soon(26 * 3600), message: "Write up the week’s releases."),
+            ]
+        default: []
+        }
+    }
+
+    static func soon(_ seconds: TimeInterval) -> String { Schedules.isoString(Date.now.addingTimeInterval(seconds)) }
 
     @MainActor static func editor(_ c: AgentsGallery.Case, backend: AgentsBackend) -> AgentEditorModel? {
         let navi = items[0]
@@ -226,7 +246,7 @@ private enum Fixtures {
             return AgentEditorModel(creating: machines, mode: "full-access", defaultModels: ["codex": "gpt-5.4"], backend: backend)
         case .edit, .refused:
             return AgentEditorModel(editing: navi, profile: profile(navi), revision: "r1", schedule: state(.edit), backend: backend)
-        case .daily, .once, .interval:
+        case .daily, .interval, .wakes, .legacyWake, .legacyOnce:
             let model = AgentEditorModel(editing: navi, profile: profile(navi), revision: "r1", schedule: state(c), backend: backend)
             model.tab = .schedule
             return model
@@ -274,7 +294,10 @@ private enum Fixtures {
             },
             setSchedule: { _, params in
                 try await Task.sleep(for: .milliseconds(400))
-                return AgentScheduleState(schedule: params.schedule, revision: "s2")
+                return AgentScheduleState(schedule: params.schedule, revision: "s2", wakes: [])
+            },
+            cancelWake: { _, _, _ in
+                try await Task.sleep(for: .milliseconds(300))
             },
             delete: { _, _ in
                 try await Task.sleep(for: .milliseconds(600))
