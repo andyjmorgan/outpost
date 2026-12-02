@@ -45,7 +45,7 @@ struct LoginScreen: View {
                 Text("Welcome back").opFont(.title2).foregroundStyle(c.foreground).padding(.top, 24)
                 Text("Sign in to reach your machines").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
                 HStack(spacing: 16) {
-                    ForEach(Auth.Provider.allCases) { provider in
+                    ForEach(Auth.Provider.offered) { provider in
                         Button { Task { await auth.signIn(with: provider) } } label: {
                             provider.glyph.foregroundStyle(c.foreground)
                                 .frame(width: 48, height: 48)

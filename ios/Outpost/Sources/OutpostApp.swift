@@ -69,13 +69,16 @@ final class Transport {
 
     /// Saved per device. Debug builds start on this Mac's dev relay; TestFlight builds on the hosted server.
     static var savedServer: URL {
-        if let saved = UserDefaults.standard.string(forKey: "outpost.server"), let url = URL(string: saved) { return url }
+        if let saved = UserDefaults.standard.string(forKey: "outpost.server"), saved != legacyServer,
+           let url = URL(string: saved) { return url }
         #if DEBUG
         return URL(string: "http://127.0.0.1:18080")!
         #else
-        return URL(string: "https://outpost.andrewmorgan.ai")!
+        return URL(string: "https://dash.agentoutpost.app")!
         #endif
     }
+
+    private static let legacyServer = "https://outpost.andrewmorgan.ai"
 
     private let accessToken: @Sendable () async throws -> String
     private let identityToken: @Sendable () async throws -> String

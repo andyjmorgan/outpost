@@ -113,6 +113,8 @@ final class Auth {
     enum Provider: String, CaseIterable, Identifiable {
         case google, github, microsoft, apple
         var id: String { rawValue }
+
+        static let offered: [Provider] = [.google, .github, .microsoft]
     }
 
     func signIn(with provider: Provider) async {
