@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SideTab: String, CaseIterable, Identifiable {
-    case details, changes, files, agents
+    case details, changes, files, agents, jobs
     var id: String { rawValue }
 
     var name: String {
@@ -10,6 +10,7 @@ enum SideTab: String, CaseIterable, Identifiable {
         case .changes: "Changes"
         case .files: "Files"
         case .agents: "Agents"
+        case .jobs: "Background jobs"
         }
     }
 
@@ -19,6 +20,7 @@ enum SideTab: String, CaseIterable, Identifiable {
         case .changes: .fileDiff
         case .files: .folder
         case .agents: .workflow
+        case .jobs: .listTodo
         }
     }
 }
@@ -48,7 +50,7 @@ struct SidePane<Content: View>: View {
     let select: (SideTab) -> Void
     var shown: (SideTab) -> Void = { _ in }
     @ViewBuilder let content: (SideTab) -> Content
-    @State private var mounted: Set<SideTab> = [.agents]
+    @State private var mounted: Set<SideTab> = []
     @State private var dragFrom: Double?
     @State private var live: Double?
     @State private var hovering = false
@@ -94,10 +96,17 @@ struct SidePane<Content: View>: View {
             ZStack {
                 ForEach(tabs) { item in
                     if mounted.contains(item) {
-                        content(item)
-                            .opacity(item == tab ? 1 : 0)
-                            .disabled(item != tab)
-                            .accessibilityHidden(item != tab)
+                        VStack(spacing: 0) {
+                            Text(item.name).opFont(.footnoteStrong).foregroundStyle(c.foreground)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                                .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+                                .accessibilityAddTraits(.isHeader)
+                            content(item).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .opacity(item == tab ? 1 : 0)
+                        .disabled(item != tab)
+                        .accessibilityHidden(item != tab)
                     }
                 }
             }
@@ -109,22 +118,15 @@ struct SidePane<Content: View>: View {
         let selected = item == tab
         let badge = badges[item].flatMap { $0 > 0 ? $0 : nil }
         return Button { select(item) } label: {
-            HStack(spacing: 6) {
-                item.icon.view(size: OPSize.iconButton)
-                if selected {
-                    Text(item.name).opFont(.caption).fontWeight(.medium)
-                    if let badge { Text("\(badge)").opFont(.monoMicro).monospacedDigit().foregroundStyle(c.faintForeground) }
+            item.icon.view(size: OPSize.iconButton)
+                .foregroundStyle(selected ? c.foreground : c.mutedForeground)
+                .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
+                .overlay {
+                    if selected { RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border, lineWidth: 1) }
                 }
-            }
-            .foregroundStyle(selected ? c.foreground : c.mutedForeground)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .overlay {
-                if selected { RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border, lineWidth: 1) }
-            }
-            .overlay(alignment: .topTrailing) { if !selected, let badge { corner(badge) } }
-            .frame(height: OPSize.hitTarget)
-            .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) { if let badge { corner(badge) } }
+                .frame(height: OPSize.hitTarget)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)

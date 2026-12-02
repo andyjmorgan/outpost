@@ -21,7 +21,7 @@ struct SessionPanesGallery: View {
             framed {
                 HStack(spacing: 0) {
                     Color.clear.frame(maxWidth: .infinity)
-                    SidePane(tabs: SideTab.allCases, badges: [.changes: Self.changes.files.count, .agents: 2], tab: paneTab,
+                    SidePane(tabs: SideTab.allCases, badges: [.changes: Self.changes.files.count, .agents: 2, .jobs: 1], tab: paneTab,
                              open: $paneOpen, width: $paneWidth, row: 760, select: { paneTab = $0; paneOpen = true }) { tab in
                         switch tab {
                         case .details: ScrollView { DetailsBody(details: Self.claude, phase: .shown, workspace: Self.workspace) }
@@ -29,6 +29,7 @@ struct SessionPanesGallery: View {
                         case .files: FilesSheet(start: "/Users/me/src/outpost", home: "/Users/me", list: Self.list, read: Self.read,
                                                 inline: true)
                         case .agents: Text("No sub-agents in this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        case .jobs: Text("Nothing is running in the background.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                         }
                     }
                 }

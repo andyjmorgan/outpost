@@ -106,7 +106,7 @@ private struct SessionContent: View {
         .accessibilityLabel("Session menu")
     }
     @State private var showsAgents = false
-    @State private var agentsTab = 0
+    @State private var agentsTab: SideTab = .agents
 
     private var work: SessionWork {
         SessionWork(items: model.view.state.items, background: model.session?.backgroundTasks ?? [], recent: model.recentTasks)
@@ -323,7 +323,7 @@ private struct SessionContent: View {
         var tabs: [SideTab] = [.details]
         if panes?.git?.isRepo == true { tabs.append(.changes) }
         if isConnected { tabs.append(.files) }
-        tabs.append(.agents)
+        tabs += [.agents, .jobs]
         return tabs
     }
 
@@ -331,8 +331,8 @@ private struct SessionContent: View {
 
     private var paneBadges: [SideTab: Int] {
         let work = work
-        let working = work.working + work.tasks.count
-        return [.changes: panes?.git?.files.count ?? 0, .agents: working > 0 ? working : work.totalAgents]
+        return [.changes: panes?.git?.files.count ?? 0, .agents: work.working > 0 ? work.working : work.totalAgents,
+                .jobs: work.tasks.count]
     }
 
     private func show(_ tab: SideTab) {
@@ -346,7 +346,9 @@ private struct SessionContent: View {
         case .details: pane = .details
         case .changes: pane = .changes
         case .files: pane = .files
-        case .agents: showsAgents = true
+        case .agents, .jobs:
+            agentsTab = tab
+            showsAgents = true
         }
     }
 
@@ -356,7 +358,7 @@ private struct SessionContent: View {
                      switch tab {
                      case .changes: panes.refreshGit(cwd: session.cwd, after: .zero)
                      case .files: filesStamp += 1
-                     case .details, .agents: break
+                     case .details, .agents, .jobs: break
                      }
                  }) { tab in
             switch tab {
@@ -369,6 +371,8 @@ private struct SessionContent: View {
                            inline: true, stamp: filesStamp)
             case .agents:
                 agentsPane(session)
+            case .jobs:
+                AgentsSheet(work: work, childrenOf: children(of:), model: model, panel: .jobs)
             }
         }
     }
@@ -377,7 +381,7 @@ private struct SessionContent: View {
         let work = work
         let opened = child.flatMap(work.agent)
         return ZStack {
-            AgentsSheet(work: work, childrenOf: children(of:), model: model, inline: true)
+            AgentsSheet(work: work, childrenOf: children(of:), model: model, panel: .agents)
                 .opacity(opened == nil ? 1 : 0)
                 .disabled(opened != nil)
             if let opened {

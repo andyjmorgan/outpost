@@ -70,6 +70,7 @@ extension OPIcon {
     static let layers = OPIcon.symbol("square.3.layers.3d")
     static let listChecks = OPIcon.symbol("checklist")
     static let listCollapse = OPIcon.asset("lucide.list-collapse")
+    static let listTodo = OPIcon.asset("lucide.list-todo")
     static let listTree = OPIcon.symbol("list.bullet.indent")
     static let loader2 = OPIcon.asset("lucide.loader-circle")
     static let loaderCircle = OPIcon.asset("lucide.loader-circle")

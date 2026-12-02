@@ -352,7 +352,7 @@ struct ChildCanvas: View {
 /// Floats at the bottom of the conversation: how many sub-agents are working, and the background tasks.
 struct AgentsPill: View {
     let work: SessionWork
-    let action: (Int) -> Void
+    let action: (SideTab) -> Void
     @Environment(\.op) private var c
 
     var body: some View {
@@ -370,7 +370,7 @@ struct AgentsPill: View {
         let showsTasks = failure != nil || !tasks.isEmpty || (total == 0 && !work.recentTasks.isEmpty)
         return HStack(spacing: 0) {
             if total > 0 {
-                half(0) {
+                half(.agents) {
                     HStack(spacing: 6) {
                         OPIcon.users.view(size: 14).foregroundStyle(work.working > 0 ? c.accent : c.mutedForeground)
                         Text("\(work.working > 0 ? work.working : total)").opFont(.monoSmall).monospacedDigit()
@@ -382,7 +382,7 @@ struct AgentsPill: View {
             if let failure {
                 let agent = failure.task.kind == "subagent"
                 let name = failure.task.title.isEmpty ? (agent ? "Sub-agent" : "Background task") : failure.task.title
-                half(agent ? 0 : 1) {
+                half(agent ? .agents : .jobs) {
                     HStack(spacing: 6) {
                         (agent ? OPIcon.users : OPIcon.squareTerminal).view(size: 14)
                         Text(agent ? name : Self.shortName(name)).lineLimit(1)
@@ -393,7 +393,7 @@ struct AgentsPill: View {
                 }
                 .accessibilityLabel("\(name) failed")
             } else if tasks.count == 1 {
-                half(1) {
+                half(.jobs) {
                     HStack(spacing: 6) {
                         OPIcon.squareTerminal.view(size: 14).foregroundStyle(c.info)
                         Text(Self.shortName(tasks[0].title)).lineLimit(1)
@@ -408,7 +408,7 @@ struct AgentsPill: View {
                 }
                 .accessibilityLabel("1 background task running")
             } else if showsTasks {
-                half(1) {
+                half(.jobs) {
                     HStack(spacing: 6) {
                         OPIcon.squareTerminal.view(size: 14).foregroundStyle(tasks.isEmpty ? c.mutedForeground : c.info)
                         Text("\(tasks.count)").opFont(.monoSmall).monospacedDigit()
@@ -427,7 +427,7 @@ struct AgentsPill: View {
         .opShadow(.lg)
     }
 
-    private func half(_ tab: Int, @ViewBuilder _ label: () -> some View) -> some View {
+    private func half(_ tab: SideTab, @ViewBuilder _ label: () -> some View) -> some View {
         Button { action(tab) } label: {
             label().padding(.horizontal, 10).frame(maxHeight: .infinity).contentShape(Rectangle())
         }
@@ -445,46 +445,39 @@ struct AgentsPill: View {
     }
 }
 
-/// The pill's sheet: Sub-agents and Background tasks, each with a count.
+/// The pill's sheet: Sub-agents and Background tasks, each with a count. A side pane panel shows only its own list.
 struct AgentsSheet: View {
     let work: SessionWork
     let childrenOf: (SessionItem) -> [SessionItem]
     let model: SessionScreenModel
     var preview = false
-    var inline = false
-    @State private var tab: Int
+    var panel: SideTab?
+    @State private var tab: SideTab
     @Environment(\.op) private var c
 
     init(work: SessionWork, childrenOf: @escaping (SessionItem) -> [SessionItem], model: SessionScreenModel,
-         preview: Bool = false, inline: Bool = false, tab: Int = 0) {
+         preview: Bool = false, panel: SideTab? = nil, tab: SideTab = .agents) {
         self.work = work
         self.childrenOf = childrenOf
         self.model = model
         self.preview = preview
-        self.inline = inline
+        self.panel = panel
         _tab = State(initialValue: tab)
     }
 
+    private var shown: SideTab { panel ?? tab }
+
     var body: some View {
-        if inline {
-            VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    strip("Sub-agents", work.totalAgents, 0)
-                    strip("Background tasks", work.tasks.count, 1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 12)
-                .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
-                ScrollView { lists.padding(12) }
-                    .background(c.background)
-            }
+        if panel != nil {
+            ScrollView { lists.padding(12) }
+                .background(c.background)
         } else {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("", selection: $tab) {
-                            Text("Sub-agents \(work.totalAgents)").tag(0)
-                            Text("Background tasks \(work.tasks.count)").tag(1)
+                            Text("Sub-agents \(work.totalAgents)").tag(SideTab.agents)
+                            Text("Background tasks \(work.tasks.count)").tag(SideTab.jobs)
                         }
                         .pickerStyle(.segmented)
                         .padding(.bottom, 8)
@@ -503,7 +496,7 @@ struct AgentsSheet: View {
 
     private var lists: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if tab == 0 {
+            if shown == .agents {
                 if work.totalAgents == 0 { empty("No sub-agents in this session.") }
                 ForEach(work.agents, id: \.id) { agent in
                     SubagentCard(item: agent, children: childrenOf(agent), task: work.task(for: agent), model: model, preview: preview)
@@ -530,24 +523,6 @@ struct AgentsSheet: View {
         Text("Just finished").opFont(.overline).foregroundStyle(c.faintForeground)
             .padding(.top, 8)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private func strip(_ label: String, _ count: Int, _ value: Int) -> some View {
-        let on = tab == value
-        return Button { tab = value } label: {
-            HStack(spacing: 4) {
-                Text(label).opFont(.caption).fontWeight(.medium)
-                Text("\(count)").opFont(.monoMicro).monospacedDigit().foregroundStyle(c.faintForeground)
-            }
-            .foregroundStyle(on ? c.foreground : c.mutedForeground)
-            .padding(.horizontal, 6)
-            .frame(height: 34)
-            .overlay(alignment: .bottom) { Rectangle().fill(on ? c.foreground : .clear).frame(height: 1) }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(label), \(count)")
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func empty(_ text: String) -> some View {

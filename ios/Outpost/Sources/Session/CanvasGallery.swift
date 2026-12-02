@@ -713,13 +713,23 @@ private struct RequestsAndAgentsGallery: View {
             AgentsPill(work: work(at: shownAt)) { _ in shownAt = .now }
             Spacer()
         }
-        Text("agents · sub-agents, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
-        AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, inline: true)
+        Text("agents pane · sub-agents, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
+        AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, panel: .agents)
             .frame(height: 420)
             .opBorder(c.border, radius: OPRadius.md)
-        Text("agents · background tasks, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
-        AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, inline: true, tab: 1)
+        Text("background jobs pane · running, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
+        AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, panel: .jobs)
             .frame(height: 300)
+            .opBorder(c.border, radius: OPRadius.md)
+        Text("background jobs pane · only sub-agents running").opFont(.overline).foregroundStyle(c.faintForeground)
+        AgentsSheet(work: SessionWork(items: G.subagents, background: [Self.taskOnly]), childrenOf: G.children(of:), model: model,
+                    preview: true, panel: .jobs)
+            .frame(height: 120)
+            .opBorder(c.border, radius: OPRadius.md)
+        Text("agents pane · empty").opFont(.overline).foregroundStyle(c.faintForeground)
+        AgentsSheet(work: SessionWork(items: [], background: [G.independentTasks[0]]), childrenOf: G.children(of:), model: model,
+                    preview: true, panel: .agents)
+            .frame(height: 120)
             .opBorder(c.border, radius: OPRadius.md)
     }
 }
