@@ -1075,6 +1075,39 @@ func TestResumedSubAgentRecordsItsLatestFinish(t *testing.T) {
 	}
 }
 
+func TestChildRequestOutlivesParentTurnAndExpiresWithProcess(t *testing.T) {
+	r := newRig(t, false)
+	id, rt := bgAgent(r)
+	apply := func(ev AdapterEvent) {
+		t.Helper()
+		if err := r.svc.apply(r.ctx, id, rt, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "child-q", ParentKey: "bg", Kind: "question", Title: "Continue?"}})
+	req, _ := r.store.RequestByNative(r.ctx, id, "child-q")
+	card := r.bgItem(id)
+	item, _ := r.store.Item(r.ctx, req.ItemID)
+	sess, _ := r.store.Session(r.ctx, id)
+	if item.ParentItemID == nil || *item.ParentItemID != card.ID || req.TurnID != card.TurnID || sess.ActiveTurnID != nil || sess.Status != StatusIdle {
+		t.Fatalf("the child request must stay in the child's canvas: %+v, %+v", item, sess)
+	}
+	apply(AdapterEvent{Kind: EventTurnStarted})
+	apply(AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted})
+	req, _ = r.store.Request(r.ctx, req.ID)
+	if req.Status != RequestPending {
+		t.Fatal("ending the parent turn cancelled the child's request", req)
+	}
+	sess, _ = r.store.Session(r.ctx, id)
+	if err := r.svc.recoverSession(r.ctx, sess, nil); err != nil {
+		t.Fatal(err)
+	}
+	req, _ = r.store.Request(r.ctx, req.ID)
+	if req.Status != RequestExpired || req.Answer != AnswerNone {
+		t.Fatal("a child's answer must never be redirected to the parent after restart", req)
+	}
+}
+
 func TestNamedProfileRetriesAndPermanentChat(t *testing.T) {
 	r := newRig(t, true)
 	save := func(id, name, revision string) (*Session, error) {
@@ -1172,5 +1205,23 @@ func TestAWriteAnnouncesItsSessionOnce(t *testing.T) {
 	var got Session
 	if err := json.Unmarshal(events[1].Entity, &got); err != nil || got.Title == nil || *got.Title != "renamed" {
 		t.Fatalf("announced %s (%v)", events[1].Entity, err)
+	}
+}
+
+func TestChildCommandRejectsCardsOutsideTheSession(t *testing.T) {
+	r := newRig(t, true)
+	id := r.start("")
+	other := r.start("")
+	if err := r.svc.AddItem(r.ctx, other, "subagent", map[string]string{"childSessionId": "native-child"}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := r.store.Items(r.ctx, other, 0, 10)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("child setup: %v %v", items, err)
+	}
+	for _, op := range []string{"subagent.send", "subagent.stop"} {
+		if _, err := r.cmd(id, op, map[string]string{"itemId": items[0].ID, "text": "hello"}); code(err) != "not_found" {
+			t.Fatalf("%s accepted a foreign item: %v", op, err)
+		}
 	}
 }

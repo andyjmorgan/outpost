@@ -292,7 +292,7 @@ func (a *Agent) Capabilities() []string {
 	methods := a.Router.Methods()
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,
-		metrics.Capability, session.InspectIfRunningCapability}, methods...)
+		metrics.Capability, session.InspectIfRunningCapability, session.SubagentControlCapability}, methods...)
 }
 
 // probeMissing looks again, in the background, for an agent CLI that was not there when the

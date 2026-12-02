@@ -183,7 +183,13 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 	var keep *PendingRef
 	var lost []*Request
 	for _, r := range pending {
-		if parkable(r) {
+		item, err := s.store.Item(ctx, r.ItemID)
+		if err != nil {
+			return err
+		}
+		if parkable(r) && item != nil && item.ParentItemID == nil {
+			// A parent question can still be answered by sending a parent message.
+			// A child request belongs to the native process that opened it.
 			r.Answer = AnswerMessage
 			if keep == nil {
 				keep = &PendingRef{ID: r.ID, Kind: r.Kind, CreatedAt: r.CreatedAt}
@@ -191,9 +197,7 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		} else {
 			r.Status, r.Answer = RequestExpired, AnswerNone
 			r.Resolution = &Resolution{By: "host", At: now}
-			if item, err := s.store.Item(ctx, r.ItemID); err != nil {
-				return err
-			} else if item != nil {
+			if item != nil {
 				item.Status, item.EndedAt = ItemInterrupted, &now
 				w.Changes = append(w.Changes, item)
 			}

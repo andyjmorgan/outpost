@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Clock, Cpu, FolderGit2, FolderOpen, GitBranch, Layers, Server } from 'lucide-react'
+import { Clock, Cpu, FolderGit2, FolderOpen, GitBranch, Layers, Server, Users } from 'lucide-react'
 import { SessionIcon } from './HarnessIcon'
 import { cn, relativeTime } from '../lib'
 import type { ActivityRow } from '../session/activity'
@@ -23,7 +23,9 @@ function Card({ row }: { row: ActivityRow }) {
   const st = sessionState(s, row.stale)
   const branch = s.git?.branch || s.preparation?.branch
   const model = [s.model, s.effort].filter(Boolean).join(' · ')
-  const tasks = s.backgroundTasks?.length ?? 0
+  const background = s.backgroundTasks ?? []
+  const agents = background.filter((task) => task.kind === 'subagent').length
+  const tasks = background.length - agents
   return (
     <>
       <div className="flex items-start gap-2.5">
@@ -39,6 +41,7 @@ function Card({ row }: { row: ActivityRow }) {
         {branch && <Line icon={s.git?.worktree ? <FolderGit2 /> : <GitBranch />} mono>{branch}</Line>}
         <Line icon={<FolderOpen />} mono>{row.folder}</Line>
         {model && <Line icon={<Cpu />}>{model}</Line>}
+        {agents > 0 && <Line icon={<Users />}>{agents === 1 ? '1 sub-agent' : `${agents} sub-agents`} in background</Line>}
         {tasks > 0 && <Line icon={<Layers />}>{tasks === 1 ? '1 background task' : `${tasks} background tasks`}</Line>}
         <Line icon={<Clock />}>Active {relativeTime(s.updatedAt)}</Line>
       </div>

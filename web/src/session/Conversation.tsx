@@ -145,7 +145,7 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
 
 /**
  * A session's items as a conversation: what was said in full, what was done as runs of steps,
- * each sub-agent's own steps inside its card, and a note where a turn ended in a way the items
+ * a card opening each sub-agent's own canvas, and a note where a turn ended in a way the items
  * do not show.
  */
 export function Conversation({
@@ -155,6 +155,7 @@ export function Conversation({
   canSteer,
   onAnswer,
   quiet = false,
+  childWorking,
   image,
   loopback,
   fork,
@@ -168,6 +169,7 @@ export function Conversation({
   canSteer: boolean
   onAnswer: Ctx['onAnswer']
   /** Fold each run of steps into one line. */
+  childWorking?: boolean
   quiet?: boolean
   image?: (path: string) => Promise<string>
   loopback?: (port: number, pathAndQuery: string) => Promise<number>
@@ -182,7 +184,8 @@ export function Conversation({
     const blocks: Block[] = []
     for (const i of items) {
       if (blank(i)) continue
-      // A step whose parent has not been read yet (it is on an older page) stands on its own.
+      // A child whose card is on an older page still belongs to that child's canvas.
+      if (i.parentItemId && !ids.has(i.parentItemId) && childWorking === undefined) continue
       if (i.parentItemId && ids.has(i.parentItemId)) {
         const siblings = kids.get(i.parentItemId)
         if (siblings) siblings.push(i)
@@ -195,7 +198,7 @@ export function Conversation({
       else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })
     }
     return { blocks, kids }
-  }, [items, requests])
+  }, [items, requests, childWorking])
   // Rebuilt only when an icon arrives or changes, so rows do not redraw on every update.
   const found = serverIconsOf(items)
   const iconSig = [...found].map(([s, i]) => s + '=' + i).join(',')
@@ -229,7 +232,7 @@ export function Conversation({
         const id = turnOf(b)
         const turn = id ? turns.get(id) : undefined
         const closes = turnOf(blocks[n + 1]) !== id
-        const running = turnRunning(turn)
+        const running = childWorking === undefined ? turnRunning(turn) : childWorking && n === blocks.length - 1
         return (
           <div key={b.kind === 'item' ? b.item.id : b.items[0].id} id={b.kind === 'item' ? 'item-' + b.item.id : undefined} data-item-id={b.kind === 'item' ? b.item.id : undefined} className="space-y-3">
             {b.kind === 'item' ? (

@@ -160,7 +160,7 @@ type / body:
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
     | 'tool'           { name, server: string | null, input, output, isError, icon? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry
     | 'plan'           { steps: { text, status }[] }
-    | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, background? }
+    | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, agentId?, role?, activity?, idleAt?, canAcceptDirectInput?, toolCount?, turnCount?, lastTool?, background? }
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
@@ -179,6 +179,10 @@ best it can and never fails on it.
   older clients. Its `childSessionId` identifies the native Codex thread.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
+
+Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates native tool item and turn IDs. Claude reports tool uses and identifies separate runs with `run_id`. Older data can omit either count. An explicit `activity: "idle"` on a running card identifies an idle child. A terminal item status takes precedence. The Claude native agent identity is `agentId`.
+
+Hosts advertising `session.subagent.control` accept `subagent.send { itemId, text, images? }` and `subagent.stop { itemId }` through the usual steer-scoped `command`. The item must belong to that Outpost session. A send targets the active Codex child turn or starts a turn on the same addressable child thread. A refused send leaves the draft available for retry. Claude task Stop uses `task.stop { taskId }`. The view-scoped `claude.sessions.agentHistory` reads one native session and agent by ID, with a `before` UUID for older pages.
 
 `parentItemId` nests a sub-agent's items under its `subagent` item. An adapter that meets a native
 shape it cannot map draws it as `tool` or `unknown`, and records the shape (Fabric's unknown-shape

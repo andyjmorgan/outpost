@@ -342,6 +342,44 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		after = append(after, s.effect(&w, sess.ID, "turn.interrupt", func() error { return rt.Interrupt() }))
 	case "request.answer":
 		after, err = s.planAnswer(ctx, l, sess, &w, cmd.Args)
+	case "subagent.send", "subagent.stop":
+		var a struct {
+			ItemID string   `json:"itemId"`
+			Text   string   `json:"text"`
+			Images []string `json:"images"`
+		}
+		if json.Unmarshal(cmd.Args, &a) != nil || a.ItemID == "" || (cmd.Op == "subagent.send" && strings.TrimSpace(a.Text) == "" && len(a.Images) == 0) {
+			return 0, errf("invalid", "%s needs a child item and send needs text or an image", cmd.Op)
+		}
+		if len(a.Images) > 0 && !may.Paths {
+			return 0, errNoPaths
+		}
+		item, err := s.store.Item(ctx, a.ItemID)
+		if err != nil {
+			return 0, err
+		}
+		if item == nil || item.SessionID != sess.ID || item.Type != "subagent" {
+			return 0, errf("not_found", "no such sub-agent in this session")
+		}
+		if sess.Harness != "codex" {
+			return 0, errf("unavailable", "this harness does not accept direct child commands")
+		}
+		rt := l.rt
+		if rt == nil && cmd.Op == "subagent.send" {
+			rt, err = s.runtime(ctx, l, sess.ID, "")
+			if err != nil {
+				return 0, err
+			}
+		}
+		child, ok := rt.(interface {
+			ChildCommand(*Item, string, TurnInput) error
+		})
+		if !ok {
+			return 0, errf("conflict", "this child has no available process")
+		}
+		if err := child.ChildCommand(item, cmd.Op, TurnInput{MessageID: cmd.ID, Text: a.Text, Images: a.Images}); err != nil {
+			return 0, errf("conflict", "%v", err)
+		}
 	case "task.stop":
 		var a struct {
 			TaskID string `json:"taskId"`
@@ -1155,13 +1193,23 @@ func (s *Service) afterRequest(ctx context.Context, sess *Session, id string, w 
 		return err
 	}
 	sess.PendingRequest = nil
+	parentWaiting := false
 	for _, p := range pending {
-		if p.ID != id {
+		if p.ID == id {
+			continue
+		}
+		if sess.PendingRequest == nil {
 			sess.PendingRequest = &PendingRef{ID: p.ID, Kind: p.Kind, CreatedAt: p.CreatedAt}
-			break
+		}
+		if sess.Status == StatusWaiting && !parentWaiting {
+			item, err := s.store.Item(ctx, p.ItemID)
+			if err != nil {
+				return err
+			}
+			parentWaiting = item == nil || item.ParentItemID == nil
 		}
 	}
-	if sess.PendingRequest == nil && sess.Status == StatusWaiting {
+	if !parentWaiting && sess.Status == StatusWaiting {
 		sess.Status = StatusRunning
 		if sess.ActiveTurnID != nil {
 			if turn, err := s.store.Turn(ctx, *sess.ActiveTurnID); err != nil {
@@ -1343,12 +1391,27 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if r == nil || r.Key == "" {
 			return nil
 		}
-		turn, err := activeTurn()
-		if err != nil || turn == nil {
-			return err
+		var parent *Item
+		if r.ParentKey != "" {
+			parent, err = s.itemByKey(ctx, l, sessionID, r.ParentKey)
+			if err != nil {
+				return err
+			}
+		}
+		var turnID string
+		if parent != nil {
+			turnID = parent.TurnID
+		} else {
+			turn, err := activeTurn()
+			if err != nil || turn == nil {
+				return err
+			}
+			turnID = turn.ID
+			turn.Status, sess.Status = TurnWaiting, StatusWaiting
+			w.Changes = append(w.Changes, turn)
 		}
 		l.itemOrd++
-		req := &Request{ID: newID("req"), SessionID: sessionID, TurnID: turn.ID, NativeID: r.Key, Kind: r.Kind, Status: RequestPending, Title: r.Title,
+		req := &Request{ID: newID("req"), SessionID: sessionID, TurnID: turnID, NativeID: r.Key, Kind: r.Kind, Status: RequestPending, Title: r.Title,
 			Detail: r.Detail, Options: r.Options, Questions: r.Questions, Answer: cmp.Or(r.Answer, AnswerLive), CreatedAt: now}
 		if len(req.Detail) == 0 {
 			req.Detail = json.RawMessage(`{}`)
@@ -1365,14 +1428,16 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if req.Questions == nil {
 			req.Questions = []Question{}
 		}
-		item := &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turn.ID, Ordinal: l.itemOrd, Type: "request", Status: ItemWaiting,
+		item := &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turnID, Ordinal: l.itemOrd, Type: "request", Status: ItemWaiting,
 			StartedAt: now, Body: body(map[string]string{"requestId": req.ID})}
+		if parent != nil {
+			item.ParentItemID = &parent.ID
+		}
 		req.ItemID = item.ID
-		turn.Status, sess.Status = TurnWaiting, StatusWaiting
 		if sess.PendingRequest == nil {
 			sess.PendingRequest = &PendingRef{ID: req.ID, Kind: req.Kind, CreatedAt: now}
 		}
-		w.Changes = append(w.Changes, req, item, turn, touch(sess))
+		w.Changes = append(w.Changes, req, item, touch(sess))
 
 	case EventRequestClosed:
 		req, err := s.store.RequestByNative(ctx, sessionID, ev.RequestKey)
@@ -1405,6 +1470,14 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 				return err
 			} else if item != nil {
 				tasks[i].ItemID = item.ID
+				if tasks[i].Kind == "command" && item.Type == "command" && !terminal(item.Status) {
+					var command map[string]any
+					if json.Unmarshal(item.Body, &command) == nil && command["background"] != true {
+						command["background"] = true
+						item.Body = body(command)
+						w.Changes = append(w.Changes, item)
+					}
+				}
 			}
 		}
 		// A task starting or ending is news; its progress only updates the list.
@@ -1432,7 +1505,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			if exited {
 				// Nothing the process left running can still be running: a sub-agent it was
 				// keeping in the background went with it.
-				if err := s.closeItems(ctx, sess.ID, &w, TurnInterrupted, true); err != nil {
+				if err := s.closeItems(ctx, sess, &w, TurnInterrupted, true); err != nil {
 					return err
 				}
 				w.Changes = append(w.Changes, touch(sess))
@@ -1499,19 +1572,10 @@ func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status st
 		}
 		w.Changes = append(w.Changes, turn)
 	}
-	requests, err := s.store.Requests(ctx, sess.ID, true)
-	if err != nil {
+	if err := s.closeItems(ctx, sess, w, status, exited); err != nil {
 		return err
 	}
-	for _, r := range requests {
-		r.Status, r.Answer = RequestCancelled, AnswerNone
-		r.Resolution = &Resolution{By: "host", At: now}
-		w.Changes = append(w.Changes, r)
-	}
-	if err := s.closeItems(ctx, sess.ID, w, status, exited); err != nil {
-		return err
-	}
-	sess.ActiveTurnID, sess.PendingRequest, sess.Status, sess.LastError = nil, nil, StatusIdle, nil
+	sess.ActiveTurnID, sess.Status, sess.LastError = nil, StatusIdle, nil
 	if status == TurnFailed {
 		sess.Status, sess.LastError = StatusFailed, failure
 	}
@@ -1523,21 +1587,39 @@ func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status st
 // item marked "background":true (a sub-agent, a background shell command, a monitor: any tool
 // whose work outlives its call) is left alone unless the process is gone (exited); its adapter
 // ends it when its work does.
-func (s *Service) closeItems(ctx context.Context, sessionID string, w *Write, status string, exited bool) error {
+func (s *Service) closeItems(ctx context.Context, sess *Session, w *Write, status string, exited bool) error {
 	now := time.Now().UTC()
-	open, err := s.store.OpenItems(ctx, sessionID)
+	open, err := s.store.OpenItems(ctx, sess.ID)
 	if err != nil {
 		return err
 	}
-	for _, item := range open {
-		if !exited && bytes.Contains(item.Body, []byte(`"background":true`)) {
-			continue // still working in the background; its adapter says when it ends
+	kept := map[string]bool{}
+	for _, item := range open { // ordinal order, so a child's card precedes its steps
+		if !exited && (bytes.Contains(item.Body, []byte(`"background":true`)) || item.ParentItemID != nil && kept[*item.ParentItemID]) {
+			kept[item.ID] = true
+			continue
 		}
 		item.Status, item.EndedAt = ItemInterrupted, &now
 		if status == TurnCompleted && item.Type != "request" && !exited {
 			item.Status = ItemCompleted
 		}
 		w.Changes = append(w.Changes, item)
+	}
+	requests, err := s.store.Requests(ctx, sess.ID, true)
+	if err != nil {
+		return err
+	}
+	sess.PendingRequest = nil
+	for _, r := range requests {
+		if kept[r.ItemID] {
+			if sess.PendingRequest == nil {
+				sess.PendingRequest = &PendingRef{ID: r.ID, Kind: r.Kind, CreatedAt: r.CreatedAt}
+			}
+			continue
+		}
+		r.Status, r.Answer = RequestCancelled, AnswerNone
+		r.Resolution = &Resolution{By: "host", At: now}
+		w.Changes = append(w.Changes, r)
 	}
 	return nil
 }

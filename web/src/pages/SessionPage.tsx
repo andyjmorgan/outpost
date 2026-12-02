@@ -13,10 +13,14 @@ import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
-import { imagesIn, upload, type Attachment } from '../session/attachments'
+import { useAttachments } from '../session/useAttachments'
+import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
+import { AgentNavigation, taskCard, type AgentSelection } from '../session/SubagentCard'
+import { SubagentCanvas } from '../session/SubagentCanvas'
+import { sessionWork } from '../session/sessionWork'
 import { ChangesList, ChangesPanel } from '../session/ChangesPanel'
 import { SidePane, useSidePane, type PaneTab } from '../session/SidePane'
 import { useWireCapture, WireDebug } from '../session/WireDebug'
@@ -129,6 +133,7 @@ function SessionPage() {
   const wide = useMedia(DESKTOP)
   const [paneFits, setPaneFits] = useState(true)
   const desktop = wide && paneFits
+  const [selected, setSelected] = useState<AgentSelection | null>(null)
   const side = useSidePane()
   // Once this browser may open a terminal here, the tab stays through a dropped connection: its
   // shell lives on the machine, and the view rejoins it.
@@ -191,28 +196,7 @@ function SessionPage() {
   }, [conn, hostId, harness])
   const modelName = snap.session?.model ? (modelNames[snap.session.model] ?? snap.session.model) : ''
   const measure = useRef<CanvasRenderingContext2D | null>(null)
-  const [attachments, setAttachments] = useState<Attachment[]>([])
-  const held = useRef(attachments)
-  held.current = attachments
-  // A preview is an object URL: let it go with the attachment, and with the page.
-  const unattach = (ids: Set<string>) => {
-    for (const a of held.current) if (ids.has(a.id)) URL.revokeObjectURL(a.url)
-    setAttachments((list) => list.filter((x) => !ids.has(x.id)))
-  }
-  useEffect(() => () => held.current.forEach((a) => URL.revokeObjectURL(a.url)), [])
-  const picker = useRef<HTMLInputElement>(null)
-  // An image is sent to the machine as soon as it is attached, so sending the message is instant.
-  const attach = (files: File[]) => {
-    if (!conn || !home || session?.preparation) return
-    for (const file of files) {
-      const a: Attachment = { id: crypto.randomUUID(), name: file.name || 'image', url: URL.createObjectURL(file) }
-      setAttachments((list) => [...list, a])
-      upload(conn, home, sessionId, file).then(
-        (path) => setAttachments((list) => list.map((x) => (x.id === a.id ? { ...x, path } : x))),
-        (e) => setAttachments((list) => list.map((x) => (x.id === a.id ? { ...x, error: refusal(e) } : x))),
-      )
-    }
-  }
+  const { attachments, unattach, picker, attach } = useAttachments(session?.preparation ? undefined : conn, home, sessionId)
   const prefs = usePreferences()
   const debugEnabled = prefs.wireDebug === true
   const [debugSheet, setDebugSheet] = useState(false)
@@ -264,11 +248,13 @@ function SessionPage() {
   // What the session is waiting on, oldest first. The oldest is held above the composer, for a
   // browser that may answer it; where it was asked it is only marked.
   const waitingOn = useMemo(
-    () =>
-      [...snap.requests.values()]
-        .filter((r) => r.status === 'pending')
-        .sort((a, b) => (a.createdAt && b.createdAt ? a.createdAt.localeCompare(b.createdAt) : 0)),
-    [snap.requests],
+    () => {
+      const childRequests = new Set(snap.items.filter(i => i.type === 'request' && i.parentItemId).map(i => i.body?.requestId))
+      return [...snap.requests.values()]
+        .filter((r) => r.status === 'pending' && !childRequests.has(r.id))
+        .sort((a, b) => (a.createdAt && b.createdAt ? a.createdAt.localeCompare(b.createdAt) : 0))
+    },
+    [snap.requests, snap.items],
   )
   const pinnedRequest = canSteer ? waitingOn[0] : undefined
   // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
@@ -400,16 +386,66 @@ function SessionPage() {
   const ctxWindow = session?.contextUsage?.window
   const usage = useMemo(() => lastContext(sessionId, ctxUsed !== undefined && ctxWindow !== undefined ? { used: ctxUsed, window: ctxWindow } : null), [sessionId, ctxUsed, ctxWindow])
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
-  const tasks = session?.backgroundTasks ?? []
+  const work = useMemo(() => sessionWork(items, session?.backgroundTasks ?? []), [items, session?.backgroundTasks])
   const setup = useLingeringSetup(session?.preparation)
 
   // Until the worktree exists there is nothing to message, browse or diff: the setup card holds the canvas.
   const preparing = !!session?.preparation
 
   const WIDTH = 'mx-auto w-full max-w-3xl px-4 md:max-w-none md:px-8'
-  const sideAgents = items.filter((i) => i.type === 'subagent')
-  const sideLive = sideAgents.filter((a) => a.status === 'running' || a.status === 'waiting').length + tasks.length
+  const stopChild = (item: Item, task?: AgentSelection['task']) => {
+    if (item.body?.childSessionId) run('subagent.stop', { itemId: item.id })
+    else if (task || item.body?.agentId) run('task.stop', { taskId: task?.id ?? item.body.agentId })
+  }
+  const openChild = (next: AgentSelection) => {
+    setSelected(next)
+    if (desktop) side.show('agents')
+  }
+  const closeChild = () => {
+    setSelected(null)
+    selected?.back?.()
+  }
+  const childControls = !!machine?.capabilities?.includes('session.subagent.control')
+  let child: React.ReactNode = null
+  if (selected) {
+    const currentTask = work.background.find((t) => t.id === selected.task?.id) ?? work.linked.get(selected.item.id)
+    const item =
+      items.find(
+        (i) =>
+          i.type === 'subagent' &&
+          (i.id === selected.item.id || i.id === currentTask?.itemId || (selected.task && i.body?.agentId === selected.task.id)),
+      ) ??
+      (currentTask
+        ? taskCard(currentTask)
+        : selected.task && selected.item.status === 'running'
+          ? { ...selected.item, status: 'completed' as const }
+          : selected.item)
+    const steps = items.filter((i) => i.parentItemId === item.id)
+    const waiting = steps.some((s) => s.type === 'request' && snap.requests.get(s.body?.requestId)?.status === 'pending')
+    const selection = { item: waiting ? { ...item, status: 'waiting' as const } : item, steps, task: currentTask }
+    child = (
+      <SubagentCanvas
+        key={item.id}
+        inline={desktop}
+        selection={selection}
+        ctx={agentCtx}
+        onClose={closeChild}
+        conn={conn}
+        home={home}
+        sessionId={sessionId}
+        nativeId={machine?.capabilities?.includes('claude.sessions.agentHistory') ? session?.nativeId : undefined}
+        requests={snap.requests}
+        older={snap.hasMore ? () => void view.older() : undefined}
+        send={
+          item.body?.childSessionId && item.body?.canAcceptDirectInput !== false && childControls && canSteer
+            ? (text, id, images) => command(hostId, 'subagent.send', sessionId, { itemId: item.id, text, images }, id)
+            : undefined
+        }
+      />
+    )
+  }
   return (
+    <AgentNavigation.Provider value={{open:openChild,childControls,selected:selected?.item.id,linked:work.linked,harness:session?.harness,stop:canSteer ? stopChild : undefined}}>
     <div className="flex min-h-0 flex-1">
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-border" data-session-status={session?.status}>
@@ -552,8 +588,7 @@ function SessionPage() {
         </div>
       </div>
         {!desktop && <Agents
-          items={items}
-          tasks={tasks}
+          work={work}
           canSteer={canSteer}
           onStop={(taskId) => run('task.stop', { taskId })}
           ctx={agentCtx}
@@ -683,14 +718,14 @@ function SessionPage() {
           active={wide}
           onFits={setPaneFits}
           available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
-          badges={{ changes: git?.files.length || undefined, agents: sideLive || (sideAgents.length + tasks.length) || undefined }}
+          badges={{ changes: git?.files.length || undefined, agents: (work.working + work.tasks.length) || work.agentCount || undefined }}
           render={(tab, shown) =>
             tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
-            : <Agents inline items={items} tasks={tasks} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
+            : desktop && child ? child : <Agents inline work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
           }
         />
       )}
@@ -775,6 +810,8 @@ function SessionPage() {
           navigate('/activity')
         }}
       />
+      {!desktop && child}
     </div>
+    </AgentNavigation.Provider>
   )
 }

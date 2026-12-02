@@ -95,6 +95,8 @@ const (
 	MethodClaudeSessionsImport = "claude.sessions.import"
 	// MethodClaudeSessionsHistory: A page of a session's history, oldest first: the transcript's messages and its sub-agents' in one order, each with its uuid and its position in that order. The last limit messages, or with before the limit messages just before that one (404 when no message has that uuid). Strings cut at 4000 characters, at most 1 MiB filled from the newest, truncated when older messages exist.
 	MethodClaudeSessionsHistory = "claude.sessions.history"
+	// MethodClaudeSessionsAgentHistory: Read one Claude sub-agent transcript by its native session and agent IDs. Pages are ordered within that agent and include its tool calls and results.
+	MethodClaudeSessionsAgentHistory = "claude.sessions.agentHistory"
 	// MethodClaudeSessionsRemove: Drop a session from the registry; delete its transcript (~/.claude/projects/<slug>/<id>.jsonl) only when deleteTranscript is true. Refused (409) while a process of this agent runs it or it is live in a terminal.
 	MethodClaudeSessionsRemove = "claude.sessions.remove"
 	// MethodHostOpenUrl: A process the agent spawned opened a URL (its BROWSER or xdg-open is the agent's open-url helper): a login link to show in the session it is attributed to. Only callers that descend from a process the agent spawned, presenting that spawn's token, get here. redirectPort is the loopback port the URL's redirect_uri names (the only port http.loopbackGet then accepts, for 10 minutes). The URL never carries the callback's one-time code. Sent only to the owner's browsers whose key holds steer, never to a delegated key or the control plane.
@@ -247,6 +249,7 @@ var Methods = []MethodInfo{
 	{Name: MethodClaudeSessionsHostList, Direction: "plane", Notification: false},
 	{Name: MethodClaudeSessionsImport, Direction: "plane", Notification: false},
 	{Name: MethodClaudeSessionsHistory, Direction: "plane", Notification: false},
+	{Name: MethodClaudeSessionsAgentHistory, Direction: "plane", Notification: false},
 	{Name: MethodClaudeSessionsRemove, Direction: "plane", Notification: false},
 	{Name: MethodHostOpenUrl, Direction: "agent", Notification: true},
 	{Name: MethodHttpLoopbackGet, Direction: "plane", Notification: false},

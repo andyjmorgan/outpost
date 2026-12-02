@@ -24,6 +24,8 @@ def out(o):
 def note(method, params=None, **more):
     out({'method': method, 'params': params or more})
 
+child_turn = None
+terminals = []
 id_prefix = ''
 thread, turn, n, pending, shell, form = 'thr-1', None, 0, None, 'ls', None
 for line in sys.stdin:
@@ -34,6 +36,36 @@ for line in sys.stdin:
     method = m.get('method')
     if method == 'initialize':
         out({'id': m['id'], 'result': {'userAgent': 'fake', 'codexHome': '/nowhere'}})
+    elif method == 'thread/backgroundTerminals/list':
+        out({'id':m['id'], 'result':{'data':terminals, 'nextCursor':None}})
+    elif method == 'thread/backgroundTerminals/terminate':
+        terminals = [t for t in terminals if t['processId'] != m['params']['processId']]
+        out({'id':m['id'], 'result':{}})
+    elif method in ('turn/start','turn/steer','turn/interrupt') and m['params'].get('threadId') == 'child-counts':
+        args = m['params']
+        if args.get('input') and args['input'][0]['text'] == 'Try this child message.':
+            out({'id':m['id'], 'error':{'code':-32600,'message':'Child input temporarily unavailable'}})
+            continue
+        if method == 'turn/interrupt':
+            assert args['turnId'] == child_turn
+            out({'id':m['id'],'result':{}})
+            note('turn/completed', threadId='child-counts', turn={'id':child_turn,'status':'interrupted'})
+            child_turn = None
+            continue
+        if method == 'turn/start':
+            assert child_turn is None
+            child_turn = 'followup-' + str(m['id'])
+            out({'id':m['id'], 'result':{'turn':{'id':child_turn}}})
+            note('turn/started', threadId='child-counts', turn={'id':child_turn})
+        else:
+            assert args['expectedTurnId'] == child_turn
+            out({'id':m['id'],'result':{'turnId':child_turn}})
+        note('item/completed',threadId='child-counts',turnId=child_turn,item={'type':'userMessage','id':args['clientUserMessageId'],'content':args['input']})
+        note('item/completed',threadId='child-counts',turnId=child_turn,item={'type':'agentMessage','id':'reply-'+str(m['id']),'text':'The count is saved on the completed card.'})
+        if args['input'][0]['text'] == 'Wait for my next message.':
+            continue
+        note('turn/completed',threadId='child-counts',turn={'id':child_turn,'status':'completed'})
+        child_turn = None
     elif method in ('thread/start', 'thread/resume'):
         if method == 'thread/resume':
             if m['params']['threadId'].startswith('unborn-'):
@@ -96,17 +128,39 @@ for line in sys.stdin:
             if turn is None:
                 continue
         note('turn/started', threadId=thread, turn={'id': turn, 'status': 'inProgress'})
-        if os.environ.get('FAKE_CODEX_ODD'):  # a notification no client has a mapping for
+        if os.environ.get('FAKE_CODEX_ODD') and text != 'Review the agent cards':  # exercises the wire debug view
             note('something/new', threadId=thread, secret='do-not-leak', depth=3)
         note('item/started', threadId=thread, turnId=turn, item={'type': 'userMessage', 'id': 'u' + key, 'content': m['params']['input']})
         note('item/started', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a' + key, 'text': ''})
-        for word in ('Looking ', 'at ', text):
+        words = ('I’ll trace the live counters ', 'and check what the completed card keeps.') if text == 'Review the agent cards' else ('Looking ', 'at ', text)
+        for word in words:
             note('item/agentMessage/delta', threadId=thread, turnId=turn, itemId='a' + key, delta=word)
-        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a' + key, 'text': 'Looking at ' + text})
+        note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a' + key, 'text': ''.join(words)})
         if 'sign in' in text and os.environ.get('BROWSER'):
             # What a CLI does to log in: hand its browser a link that calls back to this machine.
             import subprocess
             subprocess.run(os.environ['BROWSER'] + " 'https://auth.example.invalid/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A4321%2Fcallback'", shell=True, timeout=20)
+        if text == 'Review the agent cards':
+            terminals = [{'command':'go test ./...', 'itemId':'test-process', 'processId':'test-terminal', 'cwd':os.getcwd()}]
+            note('item/started', threadId=thread, turnId=turn, item={'type':'commandExecution','id':'test-process','command':'go test ./...','status':'inProgress'})
+            for child, title in [('child-history','check_completed_cards'),('child-counts','trace_tool_counts')]:
+                def event(method, **params):
+                    note(method, threadId=child, **params)
+                def child_item(kind, key, **body):
+                    event('item/completed', turnId=child_turn,item=dict(type=kind,id=child+'-'+key,**body))
+                note('item/started',threadId=thread,item={'type':'subAgentActivity','id':'spawn-'+child,'agentThreadId':child,'agentPath':'/root/'+title,'model':'gpt-5.3-codex','kind':'started'})
+                note('thread/started',thread={'id':child,'parentThreadId':thread,'agentRole':'Explorer','canAcceptDirectInput':True})
+                child_turn = child+'-1'
+                event('turn/started',turn={'id':child_turn})
+                child_item('userMessage','prompt',content=[{'type':'text','text':'Trace tool calls through to the completed card.'}])
+                for j,cmd in enumerate(['rg toolCount web/src','cat web/src/session/SubagentCard.tsx','ls web/src/session']):
+                    child_item('commandExecution',str(j),command=cmd,status='completed',exitCode=0)
+                child_item('agentMessage','report',text='The child thread reports tool calls with stable item IDs.')
+                if child == 'child-history':
+                    event('turn/completed',turn={'id':child_turn,'status':'completed'})
+            note('turn/completed',threadId=thread,turn={'id':turn,'status':'completed'})
+            turn = None
+            continue
         if text == 'hang':
             continue
         if text == 'die':

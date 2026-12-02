@@ -9,36 +9,30 @@ is marked so.
 - **Full access (YOLO) is the default permission mode.** It is a user preference (`defaultMode` in
   docs/contract.md, section 10a), changeable per session in the New session dialog.
 
-## Sub-agents on the canvas (from T3 Code)
+## Sub-agents
 
-- **A card per sub-agent, inline in the conversation.** The title and disclosure chevron sit at the
-  left. The status sits at the top right with elapsed time underneath. The timer stops when the
-  agent finishes. The second line shows the provider mark, delegated model and agent type when
-  known. The running step has a line of its own. Expanding the card reveals the conversation.
-- **A floating pill at the bottom of the session** with a people icon and a number: how many
-  sub-agents are working, or how many there were once none is. Beside it, a second half for
-  background tasks (a count, the one task's name and running time, or a failure for a few seconds
-  after one fails). Each half opens the Agents sheet on its own tab. On a desktop the same lists sit
-  in the session's side pane instead.
-- Not built yet: a done-over-total count on the pill ("1/5"), and "Waiting on a subagent" as the
-  session's own status line while it is blocked on one.
+The parent conversation, desktop Agents pane and mobile Sub-agents sheet use the same card.
+The title starts with a status symbol. Working uses the activity-green dot, Complete a check,
+and explicitly Idle a hollow circle. Waiting, Failed and Stopped have distinct symbols and
+accessible names. Below the title are the provider mark, reported model and optional role.
+The bottom row shows the three most-used tool icons with the conversation's existing bump
+animation, total calls, and an opposing-arrows icon with the turn count. Elapsed time and a
+separate Stop control sit on the right. Completed cards retain their totals and final duration.
+A dash means unavailable. A count with a plus is the observed lower bound for older data.
 
-- **The Agents sheet** (asked for on 2026-11-30, from T3 Code on a phone). The pill opens a bottom
-  sheet with a grab handle that closes it, and two tabs, "Sub-agents" and "Background tasks", each
-  with its count. Sub-agent rows use the same header as their conversation cards.
-  Tapping the row opens the sub-agent's conversation in a panel of its own. A background task
-  row has its own round stop button at the right edge, and tapping the row jumps to its card; tasks
-  that ended in the last minute stay listed under "Just finished". A visible "Agents" title, a
-  round close button and a stop button on a sub-agent row are still pending.
+Opening the card selects the child's own canvas. On desktop it occupies the Agents pane while
+the parent remains usable. A phone presents it full-screen. Back returns to the originating
+mobile sheet or conversation. The child's history follows Quiet mode, including expandable
+runs and actionable requests. Its composer names the recipient. Codex can accept a new turn
+or a steer to the current child turn. A harness or connection without direct delivery shows
+a disabled input with the reason. Stop targets only the selected child.
 
-- **A sub-agent is a canvas, with no result box** (decided 2026-11-30). Sub-agents can be spoken to
-  again and can talk back and forth with their parent, so a "final result" is wrong as soon as that
-  happens. The card shows what the sub-agent was told and what it did and said, in order, and its
-  state follows its own turns (working again when spoken to again). Waiting is not a step.
-
-Contract support: `subagent` items with `parentItemId` nesting, `childSessionId`, and status per item.
-The "doing now" line is the latest running child item, described in a few words. A background
-task's stop is `task.stop`.
+The floating control counts working agents and independent background tasks. Its halves open
+the corresponding tabs. Join Claude agent tasks to conversation cards by item or native agent
+identity. A task-only agent opens its own transcript. Background commands have their own rows
+with elapsed time, latest available output, Stop and a link to the originating item. Ended
+tasks stay under **Just finished** for a minute. Codex background terminals come from the
+app-server's terminal list when available.
 
 ## Quiet mode
 

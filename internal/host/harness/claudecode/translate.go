@@ -39,8 +39,9 @@ type Translator struct {
 	tasks        []session.BackgroundTask
 	// What is known of each task beyond the CLI's list of them, by task id, and the task each
 	// starting tool call began.
-	taskInfo map[string]*session.BackgroundTask
-	taskOf   map[string]string
+	taskInfo   map[string]*session.BackgroundTask
+	taskOf     map[string]string
+	agentTasks map[string]*tool // stable across run notifications and resumed tasks
 	// A tool call that starts a task (a sub-agent, a background command, a monitor) can return
 	// while the task goes on, so its card follows the task and not the call.
 	taskOpen map[string]bool  // tool_use ids whose task has started and not ended
@@ -83,6 +84,9 @@ type block struct {
 type tool struct {
 	id, name, parent string
 	kind             string
+	calls            map[string]bool
+	runs             map[string]int // count reported by each native run
+	activeRun        string
 	body             map[string]any
 }
 
@@ -245,6 +249,7 @@ type line struct {
 	Request         json.RawMessage `json:"request"`
 	Response        json.RawMessage `json:"response"`
 	Tasks           json.RawMessage `json:"tasks"`
+	RunID           string          `json:"run_id"`
 	TaskID          string          `json:"task_id"`
 	Summary         string          `json:"summary"`
 	ToolUseID       string          `json:"tool_use_id"`
@@ -265,6 +270,7 @@ type line struct {
 	ResultText     json.RawMessage `json:"result"`
 	APIErrorStatus *int            `json:"api_error_status"`
 	Usage          *struct {
+		ToolUses   *int  `json:"tool_uses"`
 		Input      int64 `json:"input_tokens"`
 		Output     int64 `json:"output_tokens"`
 		CacheRead  int64 `json:"cache_read_input_tokens"`
@@ -301,7 +307,16 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		t.unknown("claude line without a type", raw)
 		return
 	}
-	emit := func(e session.AdapterEvent) { res.Events = append(res.Events, e) }
+	parent := ""
+	if l.ParentToolUseID != nil && *l.ParentToolUseID != "" {
+		parent = "tool:" + *l.ParentToolUseID
+	}
+	emit := func(e session.AdapterEvent) {
+		if e.Request != nil {
+			e.Request.ParentKey = parent
+		}
+		res.Events = append(res.Events, e)
+	}
 	if t.draining() {
 		// The stopped turn's last words. Shown nowhere (its turn is settled, and the one running
 		// now is not theirs), except that a question it asks is refused, so the CLI moves on.
@@ -315,17 +330,13 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		}
 	}
 	working := func() {
-		if !t.inTurn {
+		if !t.inTurn && parent == "" {
 			if t.Current() == "" {
 				t.turnSeq++ // no prompt of ours is waiting: the CLI started this one by itself
 			}
 			t.inTurn = true
 			emit(session.AdapterEvent{Kind: session.EventTurnStarted})
 		}
-	}
-	parent := ""
-	if l.ParentToolUseID != nil && *l.ParentToolUseID != "" {
-		parent = "tool:" + *l.ParentToolUseID
 	}
 	// Child messages identify the actual model, including when the Agent call omitted it.
 	reportChildModel := func(model string) {
@@ -411,12 +422,25 @@ func (t *Translator) Line(raw []byte) (res Result) {
 					in.Key = "tool:" + l.ToolUseID
 					t.taskOf[l.ToolUseID] = l.TaskID
 					if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "subagent" {
-						in.AgentType = cmp.Or(started.AgentType, str(tl.body["agentType"]))
-						if in.AgentType != tl.body["agentType"] {
-							tl.body["agentType"] = in.AgentType
-							emit(tl.event(session.ItemRunning))
+						if t.agentTasks == nil {
+							t.agentTasks = map[string]*tool{}
 						}
+						t.agentTasks[l.TaskID] = tl
+						tl.body["agentId"] = l.TaskID
+						in.AgentType = cmp.Or(started.AgentType, str(tl.body["agentType"]))
+						tl.body["agentType"] = in.AgentType
 					}
+				}
+				if tl := t.agentTasks[l.TaskID]; tl != nil {
+					in.Key = "tool:" + tl.id
+					tl.activeRun = l.RunID
+					tl.recordRun(l.RunID, nil)
+					emit(tl.event(session.ItemRunning))
+				}
+				// The background list can arrive first. Link its row to the agent's card
+				// as soon as the tool use is known, even if the agent sends no progress.
+				if t.listed(l.TaskID) {
+					emit(t.TasksEvent())
 				}
 			}
 		case l.Subtype == "task_progress":
@@ -438,16 +462,30 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			}
 			changed := in.Tools != p.Usage.ToolUses || in.LastTool != p.LastTool
 			in.Tools, in.LastTool = p.Usage.ToolUses, p.LastTool
+			if tl := t.agentTasks[l.TaskID]; tl != nil && l.Usage != nil {
+				tl.recordRun(l.RunID, l.Usage.ToolUses)
+				tl.body["lastTool"] = in.LastTool
+				emit(tl.event(session.ItemRunning))
+			}
 			if changed && t.listed(l.TaskID) {
 				emit(t.TasksEvent())
 			}
 		case l.Subtype == "task_notification":
 			// A task ended. If its tool call had already returned (it was running in the
 			// background), this is when its card stops saying it is working.
+			agent := t.agentTasks[l.TaskID]
+			if agent != nil {
+				if l.Usage != nil {
+					agent.recordRun(l.RunID, l.Usage.ToolUses)
+				}
+				emit(agent.event(agent.finished(l.Status, l.Summary)))
+			}
 			delete(t.taskOpen, l.ToolUseID)
 			if tl := t.detached[l.ToolUseID]; tl != nil {
 				delete(t.detached, l.ToolUseID)
-				emit(tl.event(tl.finished(l.Status, l.Summary)))
+				if tl != agent {
+					emit(tl.event(tl.finished(l.Status, l.Summary)))
+				}
 			}
 			// A task that ended. The list normally follows, but a task can also just vanish.
 			for i, task := range t.tasks {
@@ -559,6 +597,19 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				}
 			case "tool_use":
 				emit(t.toolUse(c.ID, c.Name, c.Input, parent, m.Model))
+				if l.ParentToolUseID != nil && c.ID != "" {
+					if tl := cmp.Or(t.tools[*l.ParentToolUseID], t.detached[*l.ParentToolUseID]); tl != nil && tl.kind == "subagent" {
+						if tl.calls == nil {
+							tl.calls = map[string]bool{}
+						}
+						if !tl.calls[c.ID] {
+							tl.calls[c.ID] = true
+							count, _ := tl.body["toolCount"].(int)
+							tl.body["toolCount"] = max(count, len(tl.calls))
+							emit(tl.event(session.ItemRunning))
+						}
+					}
+				}
 			case "redacted_thinking", "server_tool_use", "web_search_tool_result", "image", "document":
 			default:
 				t.unknown("claude content/"+c.Type, raw)
@@ -605,6 +656,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 	case "control_request":
 		var req struct {
 			Subtype     string          `json:"subtype"`
+			AgentID     string          `json:"agent_id"`
 			ToolName    string          `json:"tool_name"`
 			Input       json.RawMessage `json:"input"`
 			Title       string          `json:"title"`
@@ -616,6 +668,9 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			URL         string          `json:"url"`
 		}
 		_ = json.Unmarshal(l.Request, &req)
+		if agent := t.agentTasks[req.AgentID]; parent == "" && agent != nil {
+			parent = "tool:" + agent.id
+		}
 		if t.draining() {
 			response := map[string]any{"behavior": "deny", "message": "The user stopped this turn.", "interrupt": true}
 			if req.Subtype == "elicitation" {
@@ -936,6 +991,30 @@ func (tl *tool) finished(status, summary string) string {
 	return session.ItemCompleted
 }
 
+func (tl *tool) recordRun(run string, tools *int) {
+	if tl.runs == nil {
+		tl.runs = map[string]int{}
+	}
+	// Older CLIs lack run ids. Their progress still supplies a tool count for this call.
+	run = cmp.Or(run, tl.activeRun)
+	if _, exists := tl.runs[run]; !exists {
+		tl.runs[run] = 0
+	}
+	if _, unknown := tl.runs[""]; !unknown {
+		tl.body["turnCount"] = len(tl.runs)
+	} else {
+		delete(tl.body, "turnCount")
+	}
+	if tools != nil {
+		tl.runs[run] = max(*tools, tl.runs[run])
+		sum := 0
+		for _, n := range tl.runs {
+			sum += n
+		}
+		tl.body["toolCount"] = max(sum, len(tl.calls))
+	}
+}
+
 func (tl *tool) event(status string) session.AdapterEvent {
 	body, _ := json.Marshal(tl.body)
 	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "tool:" + tl.id, ParentKey: tl.parent, Type: tl.kind, Status: status, Body: body}}
@@ -977,10 +1056,19 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 	text, cut := tail(contentText(content))
 	if tl.kind == "subagent" {
 		var result struct {
+			AgentID       string `json:"agentId"`
+			ToolCount     *int   `json:"totalToolUseCount"`
 			ResolvedModel string `json:"resolvedModel"`
 			AgentType     string `json:"agentType"`
 		}
 		if json.Unmarshal(structured, &result) == nil {
+			if result.AgentID != "" {
+				tl.body["agentId"] = result.AgentID
+			}
+			if result.ToolCount != nil {
+				known, _ := tl.body["toolCount"].(int)
+				tl.body["toolCount"] = max(known, *result.ToolCount)
+			}
 			if result.ResolvedModel != "" {
 				tl.body["model"] = result.ResolvedModel
 			}
