@@ -1592,11 +1592,6 @@ struct MessageMeta: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if let time {
-                Text(time, format: .dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits))
-                    .opFont(.monoTiny).foregroundStyle(c.faintForeground)
-                    .accessibilityLabel(time.formatted(date: .complete, time: .shortened))
-            }
             glyph(copied ? .check : .symbol("doc.on.doc"), tint: copied ? c.success : c.faintForeground,
                   label: copied ? "Copied" : "Copy the message") {
                 UIPasteboard.general.string = item.text("text") ?? ""
@@ -1607,6 +1602,11 @@ struct MessageMeta: View {
             }
             if let onFork {
                 glyph(.symbol("arrow.triangle.branch"), tint: c.faintForeground, label: "Fork from here", action: onFork)
+            }
+            if let time {
+                Text(time, format: .dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits))
+                    .opFont(.monoTiny).foregroundStyle(c.faintForeground)
+                    .accessibilityLabel(time.formatted(date: .complete, time: .shortened))
             }
         }
     }
