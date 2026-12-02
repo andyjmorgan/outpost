@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -50,7 +51,7 @@ Usage:
   outpost-host config     set local options on the running host (--wire-log=true or --wire-log=false)
   outpost-host browsers   list the browsers this machine trusts; "browsers forget <id>" ends one
   outpost-host status     enrolment, service, connection and update state
-  outpost-host update     install the newest release now and restart the service (--check: only look; --rollback: go back)
+  outpost-host update     install the newest release now and restart the service (--check: only look; --rollback: go back; --force: even while a session waits on you)
   outpost-host logs       the service's log (-f to follow)
   outpost-host unenrol    revoke the sign-in, remove the service and local state
   outpost-host uninstall  remove the service only
@@ -482,7 +483,7 @@ func cmdRun(args []string) error {
 			if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_FIRST")); err == nil {
 				first = d // tests
 			}
-			if u.Run(ctx, update.Loop{First: first, Busy: func() bool { return turnsRunning(a) }}) != nil {
+			if u.Run(ctx, update.Loop{First: first, Busy: func() update.Hold { return sessionsBusy(a) }}) != nil {
 				updated.Store(true)
 				cancel()
 			}
@@ -553,25 +554,20 @@ func autoUpdater(dir, bin string, binErr error, controlPlane string, off bool) *
 	return &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir, Logf: log.Printf}
 }
 
-// turnsRunning reports whether any session is in the middle of a turn. A session waiting on the
-// person (an approval, a question) does not count: it may wait for days, and it survives a restart.
-func turnsRunning(a *agent.Agent) bool {
+// sessionsBusy says what restarting the agent now would cut short. When the record cannot be
+// read it counts as a running turn: the update waits, but no longer than for a turn.
+func sessionsBusy(a *agent.Agent) update.Hold {
 	if a.Sessions2 == nil {
-		return false
+		return update.Hold{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	sub, _, sessions, err := a.Sessions2.Watch(ctx)
+	turns, needYou, err := a.Sessions2.Busy(ctx)
 	if err != nil {
-		return false
+		log.Printf("update: reading the sessions: %v", err)
+		return update.Hold{Turns: 1}
 	}
-	sub.Close()
-	for _, s := range sessions {
-		if s.Status == session.StatusStarting || s.Status == session.StatusRunning {
-			return true
-		}
-	}
-	return false
+	return update.Hold{Turns: turns, NeedYou: needYou}
 }
 
 func cmdUpdate(args []string) error {
@@ -579,6 +575,7 @@ func cmdUpdate(args []string) error {
 	check := fs.Bool("check", false, "only say whether a newer release exists")
 	noRestart := fs.Bool("no-restart", false, "replace the binary but leave the running service alone")
 	rollback := fs.Bool("rollback", false, "put back the binary the last update replaced (needs no network)")
+	force := fs.Bool("force", false, "restart even while a session waits on you (its pending request is lost)")
 	_ = fs.Parse(args)
 	dir, err := config.Dir()
 	if err != nil {
@@ -592,6 +589,14 @@ func cmdUpdate(args []string) error {
 		if err != nil {
 			return err
 		}
+		if err := restartAllowed(dir, *noRestart, *force); err != nil {
+			return err
+		}
+		if d := runningAgent(dir); d != nil && update.Newer(version, d.Version) {
+			// Already put back, and the restart was held off: only the restart is left.
+			fmt.Printf("%s is already back at %s; the service still runs %s.\n", version, bin, d.Version)
+			return restartService(*noRestart, "the previous binary")
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		back, err := update.Rollback(ctx, dir, bin, version, "rolled back by hand (outpost-host update --rollback)", nil)
@@ -599,6 +604,9 @@ func cmdUpdate(args []string) error {
 			return err
 		}
 		fmt.Printf("Put %s back at %s. Updates skip %s from now on; `outpost-host update` installs it again.\n", back, bin, version)
+		if err := restartAllowed(dir, *noRestart, *force); err != nil {
+			return fmt.Errorf("%w. The service runs %s until it next restarts", err, back)
+		}
 		return restartService(*noRestart, "the previous binary")
 	}
 	controlPlane := os.Getenv("OUTPOST_CONTROL_PLANE")
@@ -629,6 +637,15 @@ func cmdUpdate(args []string) error {
 		return nil
 	}
 	if !newer {
+		// The service may still run an older version: an update installed this one and is
+		// holding the restart back until nothing needs you.
+		if d := runningAgent(dir); d != nil && !*check && update.Newer(d.Version, version) {
+			fmt.Printf("Up to date, but the service still runs %s.\n", d.Version)
+			if err := restartAllowed(dir, *noRestart, *force); err != nil {
+				return err
+			}
+			return restartService(*noRestart, "this binary")
+		}
 		fmt.Println("Up to date.")
 		return nil
 	}
@@ -636,13 +653,66 @@ func cmdUpdate(args []string) error {
 		fmt.Printf("%s is available: run `outpost-host update`.\n", rel.Version)
 		return nil
 	}
+	if err := restartAllowed(dir, *noRestart, *force); err != nil {
+		return err
+	}
 	actx, acancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer acancel()
 	if err := u.Apply(actx, rel); err != nil {
 		return err
 	}
 	fmt.Printf("Installed %s at %s (the previous binary is kept at %s).\n", rel.Version, bin, update.PrevPath(bin))
+	// Something may have started waiting on you during the download.
+	if err := restartAllowed(dir, *noRestart, *force); err != nil {
+		return fmt.Errorf("%w. The running service restarts into %s by itself, at a check once nothing needs you", err, rel.Version)
+	}
 	return restartService(*noRestart, "the new binary")
+}
+
+// restartAllowed checks what restarting the service would cut short. Running turns get a
+// warning: they are picked up again after the restart. A session waiting on the person needs
+// --force, because the agent that asked goes with the process: a question can still be
+// answered afterwards, an approval, plan or form cannot.
+func restartAllowed(dir string, noRestart, force bool) error {
+	if noRestart || runningAgent(dir) == nil {
+		// With no agent running, nothing can take an answer now: recovery settles what is open
+		// when it starts.
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	turns, needYou, err := session.BusyIn(ctx, filepath.Join(dir, "sessions.db"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: cannot tell what the restart would interrupt: %v\n", err)
+		return nil
+	}
+	return restartCheck(update.Hold{Turns: turns, NeedYou: needYou}, force, os.Stderr)
+}
+
+// runningAgent is what the running agent says about itself, or nil when none is running.
+func runningAgent(dir string) *config.Status {
+	st, err := config.LoadStatus(dir)
+	if err != nil || st.PID <= 0 || syscall.Kill(st.PID, 0) != nil {
+		return nil
+	}
+	return st
+}
+
+// restartCheck is restartAllowed's decision, given what is held up.
+func restartCheck(h update.Hold, force bool, warn io.Writer) error {
+	if h.Quiet() {
+		return nil
+	}
+	if h.NeedYou > 0 && !force {
+		return fmt.Errorf("not restarting: %s. Answer them first, or run with --force: a pending approval, plan or form "+
+			"is lost when the agent restarts (a question can still be answered)", h)
+	}
+	fmt.Fprintf(warn, "warning: restarting although %s; ", h)
+	if h.NeedYou > 0 {
+		fmt.Fprint(warn, "requests the agent can no longer take are marked as interrupted, and ")
+	}
+	fmt.Fprintln(warn, "a turn cut short is picked up again where the agent can resume it.")
+	return nil
 }
 
 // restartService restarts the installed service so it runs what is now on disk.
@@ -754,7 +824,16 @@ func updateLine(dir string) string {
 	if err != nil {
 		s = nil
 	}
-	return updateSummary(s) + rollbackNote(s)
+	return waitingNote(s) + updateSummary(s) + rollbackNote(s)
+}
+
+// waitingNote is what a release that is ready to go in waits for, first: it is why the
+// machine is not on the newest version yet.
+func waitingNote(s *update.State) string {
+	if s == nil || s.Waiting == "" {
+		return ""
+	}
+	return fmt.Sprintf("waiting — %s (%s goes in after); ", s.Waiting, s.WaitingFor)
 }
 
 // rollbackNote is what probation and the last rollback left, whether or not updates are on.
