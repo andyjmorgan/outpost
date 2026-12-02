@@ -25,8 +25,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost
         PRODUCT_NAME: Outpost
         MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         SWIFT_VERSION: "6.0"
+        DEVELOPMENT_TEAM: NYG9V7955H
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Outpost/Outpost.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: Outpost
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Outpost/Info.plist

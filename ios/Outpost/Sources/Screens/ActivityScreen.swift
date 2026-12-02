@@ -54,7 +54,7 @@ struct ActivityScreen: View {
             }
             if !app.activity.loaded {
                 Text("Loading…").opFont(.footnote).foregroundStyle(c.mutedForeground)
-            } else if app.activity.rows.isEmpty {
+            } else if sessions.isEmpty {
                 OPListCard {
                     OPListEmpty(icon: .activity, title: "No sessions yet") { EmptyView() }
                 }
@@ -62,7 +62,7 @@ struct ActivityScreen: View {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     VStack(alignment: .leading, spacing: regular ? 24 : 16) {
                         ForEach(Group.allCases, id: \.self) { group in
-                            let rows = app.activity.rows.filter { Group.of($0.session) == group }
+                            let rows = sessions.filter { Group.of($0.session) == group }
                             if !rows.isEmpty { section(group, rows, now: context.date) }
                         }
                     }
@@ -80,6 +80,9 @@ struct ActivityScreen: View {
             }
         }
     }
+
+    /// Named agents have their own page; Activity is for plain sessions only.
+    private var sessions: [ActivityRow] { app.activity.rows.filter { $0.session.agent == nil } }
 
     private func section(_ group: Group, _ rows: [ActivityRow], now: Date) -> some View {
         let open = !folded.contains(group.rawValue)
