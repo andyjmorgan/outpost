@@ -56,7 +56,8 @@ Usage:
   outpost-host version
 
 Environment: OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR (default ~/.config/outpost-host),
-OUTPOST_UPDATE=off (no automatic updates), OUTPOST_UPDATE_SOURCE (server or github).
+OUTPOST_UPDATE=off (no automatic updates), OUTPOST_UPDATE_SOURCE (server or github),
+OUTPOST_WIRE_LOG=1 (keep session wire logs on this machine).
 Run "outpost-host <command> -h" for a command's flags.
 `
 
@@ -277,6 +278,7 @@ func cmdRun(args []string) error {
 	noLoginEnv := fs.Bool("no-login-env", false, "do not capture the login shell's environment for children")
 	noOpenURL := fs.Bool("no-open-url", false, "do not catch the URLs children open (BROWSER, xdg-open) as login links")
 	noUpdate := fs.Bool("no-update", false, "do not update this agent automatically (also OUTPOST_UPDATE=off)")
+	wireLog := fs.Bool("wire-log", os.Getenv("OUTPOST_WIRE_LOG") == "1", "save raw session CLI messages in the local state directory (also OUTPOST_WIRE_LOG=1)")
 	terminalIdle := fs.Duration("terminal-idle", process.DefaultTerminalIdle, "close a terminal after this long without input or output (0: never)")
 	_ = fs.Parse(args)
 	idle := *terminalIdle
@@ -373,7 +375,7 @@ func cmdRun(args []string) error {
 		mcpURL = "https://outpost-mcp.andrewmorgan.ai/mcp"
 	}
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
-		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin})
+		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog})
 	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The
@@ -658,7 +660,7 @@ func cmdInstall(args []string) error {
 		return err
 	}
 	env := map[string]string{}
-	for _, name := range append([]string{"OUTPOST_CONTROL_PLANE", "OUTPOST_ISSUER", "OUTPOST_CONFIG_DIR"}, update.ServiceEnv...) {
+	for _, name := range append([]string{"OUTPOST_CONTROL_PLANE", "OUTPOST_ISSUER", "OUTPOST_CONFIG_DIR", "OUTPOST_WIRE_LOG"}, update.ServiceEnv...) {
 		if v := os.Getenv(name); v != "" {
 			env[name] = v
 		}

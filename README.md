@@ -82,6 +82,12 @@ OUTPOST_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/outpost-host-dev" \
 
 Open [the local Outpost app](http://127.0.0.1:8080). This loopback setup skips Outpost sign-in. To run a coding session, use a CLI you’ve signed in to on this machine.
 
+## Capture CLI messages on your machine
+
+To troubleshoot Claude Code or Codex, start the host with `outpost-host run --wire-log`. For an installed service, run `OUTPOST_WIRE_LOG=1 outpost-host install` on that machine. To turn capture off again, run `OUTPOST_WIRE_LOG=0 outpost-host install`. Installing restarts the service.
+
+Capture is off by default. Once enabled, the host records both directions from session startup, including while your browser is closed. Each session gets a private daily file at `~/.config/outpost-host/wire-logs/YYYY-MM-DD.<session-id>.jsonl` (under `OUTPOST_CONFIG_DIR` if set). Each line contains a UTC timestamp, the session ID, the direction (`in` from the CLI or `out` to it), and the raw message. Outpost keeps the files on this machine and clears files older than the seven most recent UTC dates while the host is running.
+
 ## Explore the project
 
 | If you want to | Start here |

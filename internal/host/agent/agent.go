@@ -50,6 +50,8 @@ type Options struct {
 	// (<StateDir>/claude/sessions.json), the session store and the shape log. Empty keeps the
 	// registry in memory and the session store in a temporary directory.
 	StateDir string
+	// WireLog saves session CLI messages in the machine's private state directory.
+	WireLog bool
 	// StablePromptURL is the control plane's shared prompt for named agents.
 	StablePromptURL string
 	MCPURL          string
@@ -83,6 +85,7 @@ type Agent struct {
 	probing    bool      // a background look for a missing CLI is running
 	probedAt   time.Time // when the last one started
 	tempDir    string
+	journal    *wireJournal
 	stop       context.CancelFunc
 	// OpenURL is the login-link service (nil when off).
 	OpenURL *openurl.Service
@@ -155,7 +158,7 @@ func New(opts Options) *Agent {
 	// No legacy registry: Outpost never adopts another product's session state.
 	a.Sessions = registry.Open(stateDir, claudeHome, "")
 	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
-	a.startSessions(opts, f)
+	a.startSessions(ctx, opts, f)
 	// A client can ask for a CLI to be updated; host.info then reports the new version.
 	(&tools.Service{Env: opts.Env, Registry: os.Getenv("OUTPOST_TOOLS_REGISTRY"), Refresh: func(tool, version string) {
 		a.toolsMu.Lock()
@@ -173,7 +176,7 @@ func New(opts Options) *Agent {
 
 // startSessions opens the session store and serves the session contract. The record lives in
 // the state directory; without one (tests) it goes in a temporary directory.
-func (a *Agent) startSessions(opts Options, f fence.Fence) {
+func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) {
 	dir := opts.StateDir
 	if dir == "" {
 		tmp, err := os.MkdirTemp("", "outpost-sessions-")
@@ -197,8 +200,22 @@ func (a *Agent) startSessions(opts Options, f fence.Fence) {
 	shapes.register(a.Router)
 	debug := &wireDebug{captures: make(map[debugKey]*capture)}
 	debug.register(a.Router)
-	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record, OnWire: debug.record}
-	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record, OnWire: debug.record}
+	onWire := debug.record
+	journal, err := openWireJournal(dir, opts.WireLog)
+	if err != nil {
+		log.Printf("local wire log: %v", err)
+	} else if journal != nil {
+		a.journal = journal
+		go journal.expire(ctx)
+		if opts.WireLog {
+			onWire = func(id, direction string, line []byte) {
+				debug.record(id, direction, line)
+				journal.record(id, direction, line)
+			}
+		}
+	}
+	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
+	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
 	if links := a.OpenURL; links != nil {
 		// Each session process carries a token, so a URL it (or anything it starts) opens is
 		// known to be that session's.
@@ -395,6 +412,9 @@ func (a *Agent) Shutdown(grace time.Duration) {
 	a.codex.Close()
 	if a.Sessions2 != nil {
 		_ = a.Sessions2.Close()
+	}
+	if a.journal != nil {
+		_ = a.journal.dir.Close()
 	}
 	if a.tempDir != "" {
 		_ = os.RemoveAll(a.tempDir)
