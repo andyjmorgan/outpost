@@ -103,11 +103,12 @@ export function MachinesPage() {
     }
   }
   const actions = (row: Row) => (
-    <div className="flex shrink-0 items-center justify-end gap-0.5">
-      <Button variant="ghost" size="iconSm" aria-label={`Rename ${row.label}`} title="Rename" onClick={(e) => { e.stopPropagation(); setEditing(row.hostId) }}>
+    // The row opens the machine on a click or Enter; the buttons' own presses stop here.
+    <div className="flex shrink-0 items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <Button variant="ghost" size="iconSm" aria-label={`Rename ${row.label}`} title="Rename" onClick={() => setEditing(row.hostId)}>
         <Pencil />
       </Button>
-      <Button variant="ghost" size="iconSm" className="hover:text-danger" aria-label={`Remove ${row.label}`} title="Remove" onClick={(e) => { e.stopPropagation(); setRemoveError(undefined); setRemoving(row) }}>
+      <Button variant="ghost" size="iconSm" className="hover:text-danger" aria-label={`Remove ${row.label}`} title="Remove" onClick={() => { setRemoveError(undefined); setRemoving(row) }}>
         <Trash2 />
       </Button>
     </div>

@@ -55,8 +55,16 @@ export async function renameMachine(hostId: string, displayName: string): Promis
  * browser drops its connection and forgets the key it pinned.
  */
 export async function removeMachine(hostId: string): Promise<void> {
-  const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}`, { method: 'DELETE' })
-  if (!res.ok && res.status !== 404) throw new Error(`the server answered ${res.status}`)
+  // Before asking: the server drops the machine's socket while it answers, and nothing may try
+  // to reconnect, or say it could not, from then on.
+  removed.add(hostId)
+  try {
+    const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}`, { method: 'DELETE' })
+    if (!res.ok && res.status !== 404) throw new Error(`the server answered ${res.status}`)
+  } catch (e) {
+    removed.delete(hostId)
+    throw e
+  }
   const pending = open.get(hostId)
   open.delete(hostId)
   clearTimeout(recovering.get(hostId)?.timer)
@@ -69,6 +77,9 @@ export async function removeMachine(hostId: string): Promise<void> {
   pending?.then((c) => c.close(), () => {})
   await unpinHost(hostId)
 }
+
+/** Machines removed from this browser: never reconnected to. */
+const removed = new Set<string>()
 
 let listing: Promise<RelayHost[]> | undefined
 
@@ -91,7 +102,9 @@ async function readRelayHosts(): Promise<RelayHost[]> {
     if (res.status === 401) throw new ChannelClosed('signed_out')
     throw new Error(`the server answered ${res.status}`)
   }
-  const { hosts } = await res.json()
+  const { hosts } = (await res.json()) as { hosts: RelayHost[] }
+  // A removed machine enrolled again comes back with the same id: reach it again.
+  for (const h of hosts) removed.delete(h.hostId)
   relayReconnected()
   return hosts
 }
@@ -230,6 +243,7 @@ function unwatch(hostId: string) {
  * so. Only name the machine once the relay has answered.
  */
 export async function recover(hostId: string, now = false) {
+  if (removed.has(hostId)) return
   let state = recovering.get(hostId)
   if (state && (!now || state.running)) return
   if (!state) {
@@ -247,10 +261,15 @@ export async function recover(hostId: string, now = false) {
   try {
     await connect(hostId)
     recovering.delete(hostId)
+    if (removed.has(hostId)) return
     if (!state.afterRelay && !relayPoll) {
       toast.success(`Reconnected to ${names.get(hostId) || 'your machine'}`, { id, classNames: connectionToastClasses, description: undefined, duration: 2000, action: undefined })
     }
   } catch (e) {
+    if (removed.has(hostId)) {
+      recovering.delete(hostId)
+      return
+    }
     if (relayPoll) return
     const reason = reasonOf(e)
     if (FINAL.has(reason)) {
