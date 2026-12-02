@@ -214,3 +214,66 @@ func TestAnUpdateThatCannotBeRecordedIsNotInstalled(t *testing.T) {
 		t.Fatalf("binary is %q", got)
 	}
 }
+
+func TestApplyHonoursARollbackMadeAfterCheck(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	rel, newer, err := u.Check(context.Background())
+	if err != nil || !newer {
+		t.Fatalf("Check = %v, %v", newer, err)
+	}
+	// While the service waited for a quiet moment, a person installed v0.1.8 and took it out again.
+	ChangeState(u.StateDir, func(s *State) { s.RolledBack = "v0.1.8" })
+	if err := u.Apply(context.Background(), rel); !errors.Is(err, ErrHeld) {
+		t.Fatalf("Apply = %v, want it held back", err)
+	}
+	if f.download.Load() != 0 || f.installed() != "old agent" {
+		t.Fatal("installed anyway")
+	}
+	u.Retry = true
+	if err := u.Apply(context.Background(), rel); err != nil {
+		t.Fatalf("Apply with Retry = %v", err)
+	}
+}
+
+func TestNoFurtherUpdateDuringProbation(t *testing.T) {
+	f, u := updated(t)
+	// v0.1.8 runs, on probation, and v0.1.9 comes out.
+	f.version, f.body = "v0.1.9", []byte("new agent v0.1.9")
+	f.signRelease()
+	u.Current = "v0.1.8"
+	g := f.guard(u)
+	g.Start()
+	rel, newer, err := u.Check(context.Background())
+	if err != nil || !newer {
+		t.Fatalf("Check = %v, %v", newer, err)
+	}
+	if err := u.Apply(context.Background(), rel); !errors.Is(err, ErrHeld) {
+		t.Fatalf("Apply = %v, want it held back", err)
+	}
+	if prev, _ := os.ReadFile(PrevPath(f.binary)); string(prev) != "old agent v0.1.7" {
+		t.Fatalf("the previous binary is now %q", prev)
+	}
+	if st, _ := LoadState(u.StateDir); st.Result != ResultHeld {
+		t.Errorf("result %q", st.Result)
+	}
+	// Once v0.1.8 has connected, v0.1.9 goes in.
+	g.Healthy()
+	if err := u.Apply(context.Background(), rel); err != nil {
+		t.Fatal(err)
+	}
+	if prev, _ := os.ReadFile(PrevPath(f.binary)); string(prev) != "new agent v0.1.8" {
+		t.Fatalf("the previous binary is %q", prev)
+	}
+}
+
+func TestARollbackThatCannotBeRecordedDoesNotHappen(t *testing.T) {
+	f, u := updated(t)
+	os.Mkdir(filepath.Join(u.StateDir, "update.json.tmp"), 0o700)
+	if _, err := Rollback(context.Background(), u.StateDir, f.binary, "v0.1.8", "x", fileVersion); err == nil {
+		t.Fatal("rolled back without recording it")
+	}
+	if got := f.installed(); got != "new agent v0.1.8" {
+		t.Fatalf("binary is %q", got)
+	}
+}

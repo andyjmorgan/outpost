@@ -121,8 +121,9 @@ put back, without the network, when the new one
 The probation record and the reason for a rollback are in `update.json` in the state directory,
 and on the `updates:` line of `outpost-host status`. Automatic updates then skip the version that
 was taken out until a newer one is published; `outpost-host update` installs it again if you
-ask. `outpost-host update --rollback` does the same by hand at any time, from
-`outpost-host.prev`.
+ask. A version on probation isn't replaced by a newer one until it has connected, so
+`outpost-host.prev` is always a version that worked. `outpost-host update --rollback` puts it
+back by hand at any time.
 
 A network outage during probation also counts as not connecting. The rollback is then harmless:
 the previous version keeps running, and the next release updates it as usual.

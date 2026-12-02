@@ -165,6 +165,10 @@ func (u *Updater) verify(ctx context.Context, rel *Release) error {
 // ErrChecksum means a download did not match the signed digest. It was deleted, not run.
 var ErrChecksum = errors.New("checksum mismatch")
 
+// ErrHeld means the release waits: it was rolled back here, or the running version has not yet
+// finished its probation. `outpost-host update` installs it anyway.
+var ErrHeld = errors.New("held back")
+
 // ErrDowngrade means the release is not newer than what is running.
 var ErrDowngrade = errors.New("not newer than the running version")
 
@@ -173,7 +177,11 @@ var ErrDowngrade = errors.New("not newer than the running version")
 func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 	defer func() {
 		if err != nil {
-			u.save(func(s *State) { s.Result, s.Error = ResultFailed, err.Error() })
+			result := ResultFailed
+			if errors.Is(err, ErrHeld) {
+				result = ResultHeld
+			}
+			u.save(func(s *State) { s.Result, s.Error = result, err.Error() })
 		}
 	}()
 	if !Newer(u.Current, rel.Version) {
@@ -192,6 +200,16 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 			return lerr
 		}
 		defer unlock()
+		// What may have changed since Check, under the lock: a rollback by hand, or probation.
+		if st, _ := LoadState(u.StateDir); st != nil && !u.Retry {
+			if st.RolledBack == rel.Version {
+				return fmt.Errorf("%s was rolled back on this machine: %w", rel.Version, ErrHeld)
+			}
+			if p := st.Pending; p != nil && p.Version == u.Current {
+				// Replacing it now would make the unproven version the one to go back to.
+				return fmt.Errorf("%s is still on probation: %w", u.Current, ErrHeld)
+			}
+		}
 	}
 	if onDisk, perr := probe(ctx, u.Binary); perr == nil && onDisk == rel.Version {
 		// Already in place (`outpost-host update --no-restart` while this agent ran): the

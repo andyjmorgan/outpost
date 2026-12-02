@@ -65,15 +65,25 @@ func Rollback(ctx context.Context, stateDir, binary, from, reason string, probe 
 		_ = os.Remove(name)
 		return "", err
 	}
+	// The decision is recorded before the binary changes, so the version taken out is held back
+	// even if the process dies right after: otherwise the updater would install it again.
+	if stateDir != "" {
+		if err := ChangeState(stateDir, func(s *State) {
+			s.RolledBack, s.RolledBackTo, s.RolledBackAt, s.RollbackReason = from, back, time.Now().UTC(), reason
+		}); err != nil {
+			_ = os.Remove(name)
+			return "", fmt.Errorf("recording the rollback: %w", err)
+		}
+	}
 	if err := os.Rename(name, binary); err != nil {
 		_ = os.Remove(name)
 		return "", err
 	}
 	syncDir(dir)
 	if stateDir != "" {
+		// Best effort: a start of the version put back ends the probation of the other anyway.
 		_ = ChangeState(stateDir, func(s *State) {
 			s.Current, s.Pending, s.Result, s.Error = back, nil, ResultRolledBack, ""
-			s.RolledBack, s.RolledBackTo, s.RolledBackAt, s.RollbackReason = from, back, time.Now().UTC(), reason
 		})
 	}
 	return back, nil
