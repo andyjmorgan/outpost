@@ -178,12 +178,16 @@ func (g *Guard) Healthy() {
 	if !g.watching {
 		return
 	}
-	g.watching = false
-	_ = ChangeState(g.StateDir, func(s *State) {
+	if err := ChangeState(g.StateDir, func(s *State) {
 		if s.Pending != nil && s.Pending.Version == g.Current {
 			s.Pending = nil
 		}
-	})
+	}); err != nil {
+		// Still on probation on disk: the next connect tries again.
+		g.logf("update: cannot record that %s is up: %v", g.Current, err)
+		return
+	}
+	g.watching = false
 	g.logf("update: %s is up and connected; the previous binary stays at %s (`outpost-host update --rollback`)", g.Current, PrevPath(g.Binary))
 }
 
