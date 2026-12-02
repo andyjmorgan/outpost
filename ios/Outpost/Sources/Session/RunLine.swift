@@ -49,8 +49,10 @@ struct RunLine: View {
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
-            WorkPhrase(live: working || items.contains { $0.status == "running" },
-                       turnId: items.first?.turnId ?? "", turnRunning: turnRunning)
+            if model.workPhrases {
+                WorkPhrase(live: working || items.contains { $0.status == "running" },
+                           turnId: items.first?.turnId ?? "", turnRunning: turnRunning)
+            }
             if expanded {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(items, id: \.id) { CanvasItemView(item: $0, model: model, open: $open) }

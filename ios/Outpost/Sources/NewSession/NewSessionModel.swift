@@ -92,13 +92,13 @@ final class NewSessionModel {
     }
 
     private func loadPreferences() async {
-        if let p = try? await app.transport.relay.preferences() {
-            if let h = p["defaultHarness"]?.stringValue { defaultHarness = h }
-            if let m = p["defaultMode"]?.stringValue { defaultMode = m }
-            if case .object(let models)? = p["defaultModel"] {
-                defaultModels = models.compactMapValues(\.stringValue)
-            }
-        }
+        let prefs = app.preferences
+        if !prefs.isLoaded { _ = await prefs.refresh() }
+        defaultHarness = prefs.defaultHarness
+        defaultMode = prefs.defaultMode
+        defaultModels = Dictionary(uniqueKeysWithValues: Harness.allCases.compactMap { h in
+            prefs.defaultModel(for: h.rawValue).map { (h.rawValue, $0) }
+        })
         if !preferencesLoaded { mode = defaultMode }
         preferencesLoaded = true
     }
@@ -421,8 +421,8 @@ final class NewSessionModel {
         guard (defaultModels[start.harness.rawValue] ?? "") != start.model else { return }
         defaultModels[start.harness.rawValue] = start.model
         let merged = JSONValue.object(defaultModels.mapValues(JSONValue.string))
-        let relay = app.transport.relay
-        Task { _ = try? await relay.savePreferences(["defaultModel": merged]) }
+        let prefs = app.preferences
+        Task { try? await prefs.save(["defaultModel": merged]) }
     }
 
     // MARK: Folder listing

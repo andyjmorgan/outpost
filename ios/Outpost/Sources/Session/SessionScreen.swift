@@ -36,7 +36,7 @@ private struct SessionContent: View {
     @State private var renaming = false
     @State private var newTitle = ""
     @State private var deleting = false
-    @AppStorage("outpost.quiet") private var quiet = true
+    private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
 
     private var canManage: Bool { model.canSteer && model.session?.agent == nil }
@@ -44,7 +44,10 @@ private struct SessionContent: View {
     private var sessionMenu: some View {
         Menu {
             Button(quiet ? "Show every step" : "Fold the steps",
-                   systemImage: quiet ? "list.bullet.indent" : "list.bullet") { quiet.toggle() }
+                   systemImage: quiet ? "list.bullet.indent" : "list.bullet") {
+                let next = !quiet
+                Task { try? await app.preferences.save(["quiet": .bool(next)]) }
+            }
             if canManage {
                 Section {
                     Button("Rename", systemImage: "pencil") {
@@ -129,6 +132,8 @@ private struct SessionContent: View {
             .background(c.background)
             }
         }
+        .onChange(of: app.preferences.followUp, initial: true) { _, value in model.followUp = value }
+        .onChange(of: app.preferences.workPhrases, initial: true) { _, value in model.workPhrases = value }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

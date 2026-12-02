@@ -27,6 +27,7 @@ final class SessionScreenModel {
     private(set) var home: String?
     /// The account's `followUp`: "queue" waits for the turn to end, anything else steers into it.
     var followUp = "steer"
+    var workPhrases = true
     private(set) var queuedBusy: Set<String> = []
     private(set) var hostname: String?
     private(set) var answering: Set<String> = []
