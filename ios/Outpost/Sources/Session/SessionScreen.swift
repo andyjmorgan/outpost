@@ -183,7 +183,8 @@ private struct SessionContent: View {
                             case .work(let items):
                                 let turn = model.view.state.turns[block.turnId]
                                 let working = ["running", "starting"].contains(turn?.status ?? "") && conversation.closesTurn(at: index)
-                                RunLine(items: items, working: working, model: model, open: $open)
+                                RunLine(items: items, working: working,
+                                        turnRunning: ["running", "starting"].contains(turn?.status ?? ""), model: model, open: $open)
                             }
                             if conversation.closesTurn(at: index), let turn = model.view.state.turns[block.turnId] {
                                 TurnNote(turn: turn)

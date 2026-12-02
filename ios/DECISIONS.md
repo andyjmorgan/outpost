@@ -41,7 +41,7 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **App icon:** built from the brand-mark SVG on a full-bleed 916 × 916 square. The chip stays on the top edge and the extra 33 units go at the bottom, rather than centring the bounding box, which would float the chip off its edge. There are default, dark and tinted variants.
 - **Text fields use a modifier, `.opField()`, not a `TextFieldStyle`.** Swift 6 rejects the style's configuration crossing to the main actor.
 - **Measured-width layout:** `\.layoutIsRegular` is set at the root from the window's width (at least 768 pt), never from `horizontalSizeClass`. Components read it instead of the size class the spec snippets use.
-- **Phone navigation is a drawer, not tabs.**
+- **Phone navigation is a drawer, not tabs (owner confirmed: Claude and ChatGPT do the same).**
   - The spec disagrees with itself here. Section 05's navigation note prescribes a `TabView`; section 14 says the drawer becomes a stack's root list; the handover's non-negotiable 3 says "drawer and stack navigation".
   - I followed the handover: below 768 pt the hamburger opens the same 256 pt navigation the web's drawer has, over one `NavigationStack`.
   - The question is raised with the owner in the exchange folder.
@@ -60,3 +60,4 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **Activity, owner's calls:** rows have no complete checkmark and no long-press preview. Swiping left shows one action: Stop for an active session, Mark complete for an idle one, Delete for a complete one (after the spec's "Delete this session?" confirmation, a long swipe included). A long swipe runs it. Rows sit on the page with inset hairlines instead of a bordered card, at 48 pt minimum height.
 - **Session screen on iPhone, owner's calls:** the machine, folder and branch sit under the title in the navigation bar instead of in a row of their own. The harness · model · mode line under the composer is gone.
 - **iPhone is portrait only (owner's call).** iPad keeps all four orientations. A landscape Pro Max no longer reaches the sidebar layout; the 768 pt switch now only matters on iPad.
+- **Work phrases are on with no preference yet.** The spec's "Spicy status messages" toggle is an account preference; it lands with Preferences in slice 7. The italic is synthesised, since the Plex italic face isn't bundled.

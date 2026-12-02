@@ -6,6 +6,7 @@ import SwiftUI
 struct RunLine: View {
     let items: [SessionItem]
     let working: Bool
+    var turnRunning = false
     let model: SessionScreenModel
     @Binding var open: Set<String>
     @Environment(\.op) private var c
@@ -32,7 +33,7 @@ struct RunLine: View {
                             .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
                         Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
                         Spacer(minLength: 0)
-                        ToolStack(items: items)
+                        ToolStack(items: items, animated: summary.live)
                         OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
@@ -48,6 +49,8 @@ struct RunLine: View {
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityValue(expanded ? "expanded" : "collapsed")
             }
+            WorkPhrase(live: working || items.contains { $0.status == "running" },
+                       turnId: items.first?.turnId ?? "", turnRunning: turnRunning)
             if expanded {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(items, id: \.id) { CanvasItemView(item: $0, model: model, open: $open) }
@@ -61,22 +64,27 @@ struct RunLine: View {
     }
 }
 
-/// The icons of the steps in a run, alike ones counted together; a failed step's icon is red.
+/// The run's three most used tools as overlapping chips, most used in front. They move as the run goes:
+/// a newcomer flies in, a change of rank slides them, another call hops a chip, a failure shakes it red.
 struct ToolStack: View {
     let items: [SessionItem]
+    var animated = true
     @Environment(\.op) private var c
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let groups = Self.groups(items)
-        HStack(spacing: -4) {
-            ForEach(groups, id: \.key) { group in
-                group.icon.view(size: 11)
-                    .foregroundStyle(group.failed ? c.danger : c.mutedForeground)
-                    .frame(width: 18, height: 18)
-                    .background(c.elevated, in: Circle())
-                    .overlay(Circle().stroke(group.failed ? c.danger.opacity(0.45) : c.border, lineWidth: 1))
+        let moving = animated && !reduceMotion
+        ZStack(alignment: .trailing) {
+            ForEach(Array(groups.enumerated()), id: \.element.key) { rank, group in
+                ToolChip(group: group, moving: moving)
+                    .offset(x: -CGFloat(groups.count - 1 - rank) * 11)
+                    .zIndex(Double(10 - rank))
+                    .transition(moving ? .modifier(active: FlyIn(progress: 0), identity: FlyIn(progress: 1)) : .identity)
             }
         }
+        .frame(width: groups.isEmpty ? 0 : 18 + CGFloat(groups.count - 1) * 11, height: 18, alignment: .trailing)
+        .animation(moving ? .easeOut(duration: 0.42) : nil, value: groups.map(\.key))
         .accessibilityHidden(true)
     }
 
@@ -123,5 +131,66 @@ struct TurnNote: View {
         default:
             EmptyView()
         }
+    }
+}
+
+private struct ToolChip: View {
+    let group: ToolStack.Group
+    let moving: Bool
+    @Environment(\.op) private var c
+
+    var body: some View {
+        group.icon.view(size: 11)
+            .foregroundStyle(group.failed ? c.danger : c.mutedForeground)
+            .frame(width: 18, height: 18)
+            .background(c.elevated, in: Circle())
+            .overlay(Circle().stroke(group.failed ? c.danger.opacity(0.45) : c.border, lineWidth: 1))
+            .animation(moving ? .easeOut(duration: 0.2) : nil, value: group.failed)
+            .keyframeAnimator(initialValue: Motion(), trigger: moving ? group.count : 0) { chip, m in
+                chip.offset(y: m.y).scaleEffect(x: m.sx, y: m.sy, anchor: .bottom)
+            } keyframes: { _ in
+                KeyframeTrack(\.y) {
+                    CubicKeyframe(-5, duration: 0.12)
+                    CubicKeyframe(0, duration: 0.09)
+                    CubicKeyframe(-1, duration: 0.07)
+                    CubicKeyframe(0, duration: 0.06)
+                }
+                KeyframeTrack(\.sx) {
+                    CubicKeyframe(0.95, duration: 0.12)
+                    CubicKeyframe(1.08, duration: 0.09)
+                    CubicKeyframe(0.98, duration: 0.07)
+                    CubicKeyframe(1, duration: 0.06)
+                }
+                KeyframeTrack(\.sy) {
+                    CubicKeyframe(1.06, duration: 0.12)
+                    CubicKeyframe(0.92, duration: 0.09)
+                    CubicKeyframe(1.02, duration: 0.07)
+                    CubicKeyframe(1, duration: 0.06)
+                }
+            }
+            .keyframeAnimator(initialValue: 0.0, trigger: moving && group.failed) { chip, x in
+                chip.offset(x: x)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(-3, duration: 0.06)
+                    CubicKeyframe(3, duration: 0.08)
+                    CubicKeyframe(-2, duration: 0.08)
+                    CubicKeyframe(2, duration: 0.08)
+                    CubicKeyframe(0, duration: 0.1)
+                }
+            }
+    }
+
+    struct Motion { var y = 0.0; var sx = 1.0; var sy = 1.0 }
+}
+
+private struct FlyIn: ViewModifier {
+    var progress: Double
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: 22 * (1 - progress))
+            .scaleEffect(0.8 + 0.2 * progress)
+            .opacity(0.25 + 0.75 * progress)
     }
 }

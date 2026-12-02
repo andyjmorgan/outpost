@@ -13,6 +13,8 @@ struct CanvasGallery: View {
         ScrollView {
             if let model {
                 VStack(alignment: .leading, spacing: 12) {
+                    Text("run · live, scripted").opFont(.overline).foregroundStyle(c.faintForeground)
+                    ScriptedRun(model: model, open: $open)
                     Text("run · folded").opFont(.overline).foregroundStyle(c.faintForeground)
                     RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: model, open: $open)
                     Text("run · working").opFont(.overline).foregroundStyle(c.faintForeground)
@@ -157,4 +159,40 @@ struct CanvasGallery: View {
         item(12, "assistant_message", .object(["text": "Starting on the record layer"]), status: "interrupted"),
         item(13, "hologram", .object(["shape": "a type this build has never seen", "count": 3])),
     ]
+}
+
+/// Replays a run step by step, so the tool stack's moves and the work phrase can be watched; it loops.
+private struct ScriptedRun: View {
+    let model: SessionScreenModel
+    @Binding var open: Set<String>
+    @State private var items: [SessionItem] = []
+
+    private static let script: [(String, JSONValue, String)] = [
+        ("reasoning", ["text": "Reading the relay writer first."], "completed"),
+        ("command", ["command": "ls internal/server"], "completed"),
+        ("tool", ["name": "Read", "input": ["file_path": "internal/server/server.go"]], "completed"),
+        ("command", ["command": "go build ./..."], "completed"),
+        ("file_change", ["changes": [["path": "internal/server/server.go"]]], "completed"),
+        ("tool", ["name": "Read", "input": ["file_path": "internal/server/conn.go"]], "completed"),
+        ("tool", ["name": "Read", "input": ["file_path": "internal/server/relay.go"]], "completed"),
+        ("web_search", ["query": "go select on closed channel"], "completed"),
+        ("command", ["command": "go test ./internal/server/..."], "failed"),
+        ("tool", ["name": "Read", "input": ["file_path": "internal/server/conn_test.go"]], "completed"),
+        ("command", ["command": "go test ./internal/server/..."], "running"),
+    ]
+
+    var body: some View {
+        RunLine(items: items, working: true, turnRunning: true, model: model, open: $open)
+            .task {
+                while !Task.isCancelled {
+                    items = []
+                    for (n, step) in Self.script.enumerated() {
+                        guard (try? await Task.sleep(for: .seconds(1.6))) != nil else { return }
+                        items.append(SessionItem(id: "s\(n)", sessionId: "gallery", turnId: "scripted", ordinal: n, type: step.0,
+                                                 status: step.2, startedAt: ISO8601DateFormatter().string(from: .now), body: step.1))
+                    }
+                    guard (try? await Task.sleep(for: .seconds(25))) != nil else { return }
+                }
+            }
+    }
 }
