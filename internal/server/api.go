@@ -280,7 +280,7 @@ func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
 			delete(s.tickets, k)
 		}
 	}
-	s.tickets[t] = ticket{owner: owner, expires: now.Add(ticketTTL)}
+	s.tickets[t] = ticket{owner: owner, clientType: classifyClient(r, ""), expires: now.Add(ticketTTL)}
 	s.mu.Unlock()
 	writeJSON(w, map[string]string{"ticket": t})
 }

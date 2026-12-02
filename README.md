@@ -111,6 +111,7 @@ Capture records new messages in both directions, including while your browser is
 | --- | --- |
 | Follow a message from browser to host | [Browser transport](web/src/outpost), [Noise protocol and record format](internal/securechannel), [host trust and grants](internal/host/peer) |
 | Work on the relay or either coding CLI | [Relay server](internal/server), [Claude Code and Codex adapters](internal/host/harness), [host RPC contract](wire/host.openrpc.json) |
+| Monitor connections and relay traffic | [OpenTelemetry metrics and Datadog setup](docs/relay-telemetry.md) |
 | Run your own MCP service | [MCP configuration](docs/mcp.md#configuration), [service entry point](cmd/outpost-mcp) |
 | Install a released build or manage host updates | [GitHub releases](https://github.com/andyjmorgan/outpost/releases), [release and update guide](docs/releases.md) |
 
