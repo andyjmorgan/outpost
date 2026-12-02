@@ -244,14 +244,14 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if row := listed(false); row == nil || row.ArchivedAt != nil {
 		t.Fatalf("a reopened session: %+v", row)
 	}
-	manage := func(action string, definition *wire.AgentSchedule, revision *string) mcpserver.AgentScheduleResult {
+	manage := func(action string, definition *mcpserver.Schedule, revision *string) mcpserver.AgentScheduleResult {
 		t.Helper()
 		return callTool[mcpserver.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{
 			Machine: r.hostID, Session: created.SessionID, Action: action, Schedule: definition, Revision: revision,
 		})
 	}
 	empty := manage("get", nil, nil)
-	daily := &wire.AgentSchedule{Kind: "daily", Time: time.Now().UTC().Add(12 * time.Hour).Format("15:04"), Zone: "UTC", Task: canary}
+	daily := &mcpserver.Schedule{Kind: "daily", Time: time.Now().UTC().Add(12 * time.Hour).Format("15:04"), Zone: "UTC", Task: canary}
 	saved := manage("set", daily, &empty.Revision)
 	if saved.Schedule == nil || *saved.Schedule != *daily || saved.NextAt == nil || saved.Revision == "" {
 		t.Fatalf("daily assignment not confirmed: %+v", saved)
@@ -283,7 +283,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if cleared := manage("cancel", nil, &saved.Revision); cleared.Schedule != nil || cleared.NextAt != nil {
 		t.Fatalf("cancel kept the schedule: %+v", cleared)
 	}
-	once := &wire.AgentSchedule{Kind: "once", At: time.Now().Add(time.Second).Format(time.RFC3339Nano), Task: "Write today's ship report."}
+	once := &mcpserver.Schedule{Kind: "once", At: time.Now().Add(time.Second).Format(time.RFC3339Nano), Task: "Write today's ship report."}
 	manage("set", once, nil)
 	deadline = time.Now().Add(5 * time.Second)
 	for {

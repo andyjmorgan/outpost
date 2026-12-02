@@ -452,9 +452,7 @@ func (s *Server) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ a
 		}
 		if c != nil {
 			defer c.Close()
-			var info struct {
-				Scopes []string `json:"scopes"`
-			}
+			var info wire.HostInfoResult
 			if err := c.Call(ctx, wire.MethodHostInfo, nil, &info); err != nil {
 				m.Access, m.Error = AccessError, err.Error()
 			}
@@ -520,32 +518,36 @@ type Sessions struct {
 	Skipped []Machine `json:"skipped,omitempty"`
 }
 
-// hostSession is the part of the host's session row this tool reads (docs/contract.md, section 3).
+// hostSession is a host's session row, with its times read.
 type hostSession struct {
-	Preparation *struct {
-		Phase  string
-		Branch string
-		Error  string
-	} `json:"preparation"`
-	ID      string  `json:"id"`
-	Harness string  `json:"harness"`
-	Title   *string `json:"title"`
-	Cwd     string  `json:"cwd"`
-	Git     *struct {
-		Repo   string  `json:"repo"`
-		Branch *string `json:"branch"`
-	} `json:"git"`
-	Model          *string `json:"model"`
-	Status         string  `json:"status"`
-	PendingRequest *struct {
-		Kind string `json:"kind"`
-	} `json:"pendingRequest"`
-	BackgroundTasks []json.RawMessage `json:"backgroundTasks"`
-	LastError       *struct {
-		Message string `json:"message"`
-	} `json:"lastError"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	ArchivedAt *time.Time `json:"archivedAt"`
+	wire.Session
+	updated  time.Time
+	archived *time.Time
+}
+
+func hostSessionOf(w wire.Session) (hostSession, error) {
+	updated, err := readTime(w.UpdatedAt)
+	if err != nil {
+		return hostSession{}, err
+	}
+	archived, err := readTimePtr(w.ArchivedAt)
+	return hostSession{Session: w, updated: updated, archived: archived}, err
+}
+
+// readTime reads a date-time as encoding/json reads a time.Time.
+func readTime(s string) (time.Time, error) {
+	var t time.Time
+	quoted, _ := json.Marshal(s)
+	err := t.UnmarshalJSON(quoted)
+	return t, err
+}
+
+func readTimePtr(s *string) (*time.Time, error) {
+	if s == nil {
+		return nil, nil
+	}
+	t, err := readTime(*s)
+	return &t, err
 }
 
 // watched is one machine's session rows, or why it was not asked.
@@ -580,15 +582,22 @@ func (s *Server) watchAll(ctx context.Context, u user, machine string) ([]watche
 			return watched{h: h, skipped: m}
 		}
 		defer c.Close()
-		var res struct {
-			Sub      string        `json:"sub"`
-			Sessions []hostSession `json:"sessions"`
+		var res wire.SessionsWatchResult
+		err = c.Call(ctx, wire.MethodSessionsWatch, nil, &res)
+		var sessions []hostSession
+		for _, w := range res.Sessions {
+			if err != nil {
+				break
+			}
+			var hs hostSession
+			hs, err = hostSessionOf(w)
+			sessions = append(sessions, hs)
 		}
-		if err := c.Call(ctx, wire.MethodSessionsWatch, nil, &res); err != nil {
+		if err != nil {
 			return watched{h: h, skipped: &Machine{ID: h.ID, Name: h.Name, Online: true, Access: AccessError, Error: err.Error()}}
 		}
-		_ = c.Call(ctx, wire.MethodSubscriptionCancel, map[string]string{"sub": res.Sub}, nil)
-		return watched{h: h, sessions: res.Sessions}
+		_ = c.Call(ctx, wire.MethodSubscriptionCancel, wire.SubscriptionCancelParams{Sub: res.Sub}, nil)
+		return watched{h: h, sessions: sessions}
 	}), nil
 }
 
@@ -617,7 +626,7 @@ func (s *Server) sessionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 	out := Sessions{Sessions: []Session{}, Skipped: skippedOf(results)}
 	for _, r := range results {
 		for _, hs := range r.sessions {
-			if hs.ArchivedAt == nil || in.Archived {
+			if hs.archived == nil || in.Archived {
 				out.Sessions = append(out.Sessions, sessionRow(r.h, hs))
 			}
 		}
@@ -672,8 +681,8 @@ type SessionRead struct {
 }
 
 func sessionRow(h relayHost, hs hostSession) Session {
-	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.UpdatedAt,
-		ArchivedAt: hs.ArchivedAt, BackgroundN: len(hs.BackgroundTasks)}
+	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: hs.Harness, Cwd: hs.Cwd, Status: hs.Status, UpdatedAt: hs.updated,
+		ArchivedAt: hs.archived, BackgroundN: len(hs.BackgroundTasks)}
 	if hs.Title != nil {
 		row.Title = *hs.Title
 	}
@@ -681,7 +690,7 @@ func sessionRow(h relayHost, hs hostSession) Session {
 		row.Branch = *hs.Git.Branch
 	}
 	if hs.Preparation != nil {
-		row.SetupPhase, row.Branch, row.LastError = hs.Preparation.Phase, hs.Preparation.Branch, hs.Preparation.Error
+		row.SetupPhase, row.Branch, row.LastError = hs.Preparation.Phase, hs.Preparation.Branch, wire.Val(hs.Preparation.Error, "")
 	}
 	if hs.Model != nil {
 		row.Model = *hs.Model
@@ -731,13 +740,8 @@ func (s *Server) reachGated(ctx context.Context, u user, machine string) (*clien
 // gets the summary. Without full (the account is read-only) it is the summary whatever the
 // machine's key may do: a machine that missed the change to read-only still holds steer.
 func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session string, messages int, full bool) (SessionRead, error) {
-	var res struct {
-		Session   hostSession     `json:"session"`
-		WaitingOn *SessionWaiting `json:"waitingOn"`
-		Entries   []SessionEntry  `json:"entries"`
-		HasMore   bool            `json:"hasMore"`
-	}
-	args := map[string]any{"sessionId": session, "limit": messages}
+	var res wire.SessionRecent
+	args := wire.SessionRecentParams{SessionID: session, Limit: wire.Ptr(int64(messages))}
 	level := "full"
 	var err error
 	if full {
@@ -754,10 +758,42 @@ func (s *Server) read(ctx context.Context, c *client.Conn, h relayHost, session 
 		}
 		return SessionRead{}, err
 	}
-	if res.Entries == nil {
-		res.Entries = []SessionEntry{}
+	return readOf(h, res, level)
+}
+
+// readOf is session_read's answer from what the machine sent.
+func readOf(h relayHost, res wire.SessionRecent, level string) (SessionRead, error) {
+	hs, err := hostSessionOf(res.Session)
+	if err != nil {
+		return SessionRead{}, err
 	}
-	return SessionRead{Session: sessionRow(h, res.Session), WaitingOn: res.WaitingOn, Entries: res.Entries, HasMore: res.HasMore, Detail: level}, nil
+	out := SessionRead{Session: sessionRow(h, hs), Entries: make([]SessionEntry, len(res.Entries)), HasMore: res.HasMore, Detail: level}
+	for i, e := range res.Entries {
+		at, err := readTime(e.At)
+		if err != nil {
+			return SessionRead{}, err
+		}
+		out.Entries[i] = SessionEntry{Kind: e.Kind, At: at, Text: e.Text, Status: wire.Val(e.Status, ""), Detail: wire.Val(e.Detail, ""),
+			Clipped: wire.Val(e.Clipped, false)}
+	}
+	if w := res.WaitingOn; w != nil {
+		created, err := readTime(w.CreatedAt)
+		if err != nil {
+			return SessionRead{}, err
+		}
+		out.WaitingOn = &SessionWaiting{ID: w.ID, Kind: w.Kind, Title: w.Title, Tool: wire.Val(w.Tool, ""), Command: wire.Val(w.Command, ""),
+			Paths: w.Paths, Plan: wire.Val(w.Plan, ""), Detail: wire.Val(w.Detail, ""), AnswerBy: wire.Val(w.AnswerBy, ""),
+			Options: raws(w.Options), Questions: raws(w.Questions), CreatedAt: created}
+	}
+	return out, nil
+}
+
+// raws keeps each of a list as JSON, for a tool answer that passes it on as the host sent it.
+func raws[T any](in []T) []json.RawMessage {
+	return wire.Each(in, func(v T) json.RawMessage {
+		raw, _ := json.Marshal(v)
+		return raw
+	})
 }
 
 func (s *Server) sessionRead(ctx context.Context, req *mcp.CallToolRequest, in SessionReadInput) (*mcp.CallToolResult, SessionRead, error) {
@@ -802,8 +838,7 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 		return nil, early, err
 	}
 	defer c.Close()
-	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "sessionId": session, "op": op, "args": args}
-	if err := c.Call(ctx, wire.MethodCommand, cmd, nil); err != nil {
+	if err := c.Call(ctx, wire.MethodCommand, command(session, op, args), nil); err != nil {
 		if needsSteer(err) {
 			return nil, SessionRead{}, readOnlyOn(h)
 		}
@@ -820,6 +855,16 @@ func (s *Server) steer(ctx context.Context, req *mcp.CallToolRequest, machine, s
 		return nil, SessionRead{Entries: []SessionEntry{}, Error: "done, but the session could not be read back: " + err.Error()}, nil
 	}
 	return nil, out, nil
+}
+
+// command is a command for the host, with a fresh idempotency key.
+func command(session, op string, args map[string]any) wire.Command {
+	raw, _ := json.Marshal(args)
+	cmd := wire.Command{ID: "mcp-" + hex.EncodeToString(randomBytes(12)), Op: op, Args: raw}
+	if session != "" {
+		cmd.SessionID = &session
+	}
+	return cmd
 }
 
 func randomBytes(n int) []byte {
@@ -954,8 +999,8 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 			if !slices.Contains(f.Agents, hs.Harness) {
 				f.Agents = append(f.Agents, hs.Harness)
 			}
-			if hs.UpdatedAt.After(f.LastUsed) {
-				f.LastUsed = hs.UpdatedAt
+			if hs.updated.After(f.LastUsed) {
+				f.LastUsed = hs.updated
 			}
 		}
 		for _, f := range byPath {
@@ -1029,8 +1074,7 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.Branch = strings.TrimSpace(in.Branch); in.Branch != "" {
 		args["worktree"] = map[string]any{"branch": in.Branch, "from": strings.TrimSpace(in.From), "background": true}
 	}
-	cmd := map[string]any{"id": "mcp-" + hex.EncodeToString(randomBytes(12)), "op": "session.start", "args": args}
-	if err := c.Call(ctx, wire.MethodCommand, cmd, nil); err != nil {
+	if err := c.Call(ctx, wire.MethodCommand, command("", "session.start", args), nil); err != nil {
 		if needsSteer(err) {
 			return nil, SessionRead{}, readOnlyOn(h)
 		}

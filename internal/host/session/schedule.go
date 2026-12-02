@@ -13,12 +13,30 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
+// AgentSchedule is a named agent's standing assignment, as the store keeps it.
+type AgentSchedule struct {
+	Kind string `json:"kind"`
+	At   string `json:"at,omitempty"`
+	Time string `json:"time,omitempty"`
+	Zone string `json:"zone,omitempty"`
+	Task string `json:"task,omitempty"`
+}
+
+// ScheduleState is a named agent's schedule and its temporary wake. Only the opaque token and
+// NextAt go to the control plane.
+type ScheduleState struct {
+	Schedule *AgentSchedule `json:"schedule"`
+	NextAt   *time.Time     `json:"nextAt,omitempty"`
+	Revision string         `json:"revision"`
+	WakeAt   *time.Time     `json:"wakeAt,omitempty"`
+}
+
 type scheduleRow struct {
-	wire.ScheduleState
+	ScheduleState
 	session, token, caller string
 }
 
-func nextOccurrence(a *wire.AgentSchedule, after time.Time, previous *time.Time) (time.Time, error) {
+func nextOccurrence(a *AgentSchedule, after time.Time, previous *time.Time) (time.Time, error) {
 	switch a.Kind {
 	case "once":
 		at, err := time.Parse(time.RFC3339Nano, a.At)
@@ -114,15 +132,15 @@ func (c scheduleChange) apply(ctx context.Context, tx *sql.Tx) error {
 
 // scheduleEdit is what agents.setSchedule asks for.
 type scheduleEdit struct {
-	Schedule *wire.AgentSchedule
+	Schedule *AgentSchedule
 	Cancel   bool
 	Revision *string
 }
 
-func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, caller string) (wire.ScheduleState, error) {
+func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, caller string) (ScheduleState, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	var state wire.ScheduleState
+	var state ScheduleState
 	sess, err := s.store.Session(ctx, id)
 	if err != nil {
 		return state, err
@@ -174,7 +192,7 @@ func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, c
 		}
 		next := &scheduleRow{
 			session: id, caller: caller, token: wire.NewUUID(),
-			ScheduleState: wire.ScheduleState{Schedule: definition, NextAt: &at, Revision: wire.NewUUID()},
+			ScheduleState: ScheduleState{Schedule: definition, NextAt: &at, Revision: wire.NewUUID()},
 		}
 		if err = s.ChangeWake(ctx, next.token, &at); err != nil {
 			return state, err
@@ -190,7 +208,7 @@ func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, c
 	if prev != "" && s.ChangeWake != nil {
 		_ = s.ChangeWake(ctx, prev, nil)
 	}
-	result := wire.ScheduleState{WakeAt: state.WakeAt}
+	result := ScheduleState{WakeAt: state.WakeAt}
 	if change.next != nil {
 		result = change.next.ScheduleState
 		result.WakeAt = state.WakeAt
@@ -248,7 +266,7 @@ func (s *Service) registerSchedules(r *rpc.Router) {
 		return scheduleWire(state), nil
 	}), false)
 	r.Handle(wire.MethodAgentsSetSchedule, rpc.Typed(func(c *rpc.Call, p *wire.AgentsSetScheduleParams) (any, error) {
-		edit := scheduleEdit{Schedule: scheduleSpec(p.Schedule), Cancel: wire.Val(p.Cancel, false), Revision: p.Revision}
+		edit := scheduleEdit{Schedule: scheduleFromWire(p.Schedule), Cancel: wire.Val(p.Cancel, false), Revision: p.Revision}
 		if (edit.Schedule == nil) != edit.Cancel {
 			return nil, wire.Errorf(wire.CodeBadParams, "pass a schedule or cancel")
 		}
@@ -267,16 +285,16 @@ func (s *Service) registerSchedules(r *rpc.Router) {
 	}), false)
 }
 
-// scheduleSpec is a schedule as a client sent it.
-func scheduleSpec(in *wire.AgentScheduleSpec) *wire.AgentSchedule {
+// scheduleFromWire is a schedule as a client sent it.
+func scheduleFromWire(in *wire.AgentScheduleSpec) *AgentSchedule {
 	if in == nil {
 		return nil
 	}
-	return &wire.AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, "")}
+	return &AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, "")}
 }
 
 // scheduleWire is a schedule's state as the contract sends it.
-func scheduleWire(st wire.ScheduleState) wire.AgentScheduleState {
+func scheduleWire(st ScheduleState) wire.AgentScheduleState {
 	out := wire.AgentScheduleState{NextAt: wire.TimePtr(st.NextAt), Revision: st.Revision, WakeAt: wire.TimePtr(st.WakeAt)}
 	if a := st.Schedule; a != nil {
 		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task)}

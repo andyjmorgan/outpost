@@ -6,12 +6,10 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 func TestDailyScheduleFollowsLocalDates(t *testing.T) {
-	daily := &wire.AgentSchedule{Kind: "daily", Time: "01:30", Zone: "Europe/Dublin"}
+	daily := &AgentSchedule{Kind: "daily", Time: "01:30", Zone: "Europe/Dublin"}
 	for _, tc := range []struct{ after, previous, want string }{
 		{"2026-03-28T02:00:00Z", "", "2026-03-30T00:30:00Z"}, // the spring clock skips 01:30
 		{"2026-10-24T02:00:00Z", "", "2026-10-25T00:30:00Z"}, // the first 01:30
@@ -35,7 +33,7 @@ func TestDailyScheduleFollowsLocalDates(t *testing.T) {
 			t.Errorf("next after %s = %v, %v; want %s", tc.after, at, err, tc.want)
 		}
 	}
-	for _, invalid := range []wire.AgentSchedule{
+	for _, invalid := range []AgentSchedule{
 		{Kind: "daily", Time: "25:30", Zone: "UTC"}, {Kind: "daily", Time: "09:00", Zone: "wrong"},
 		{Kind: "once", At: "2001-01-01T09:00:00Z"}, {Kind: "weekly"},
 	} {
@@ -70,8 +68,8 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 	if err := r.svc.SetWake(r.ctx, id, &wakeAt, ""); err != nil {
 		t.Fatal(err)
 	}
-	daily := &wire.AgentSchedule{Kind: "daily", Time: "09:00", Zone: "Europe/Dublin", Task: "  Review the last 24 hours.\nSummarize what shipped.\n"}
-	save := func(def *wire.AgentSchedule, rev *string) (wire.ScheduleState, error) {
+	daily := &AgentSchedule{Kind: "daily", Time: "09:00", Zone: "Europe/Dublin", Task: "  Review the last 24 hours.\nSummarize what shipped.\n"}
+	save := func(def *AgentSchedule, rev *string) (ScheduleState, error) {
 		return r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: def, Cancel: def == nil, Revision: rev}, "delegate")
 	}
 	state, err := save(daily, nil)
