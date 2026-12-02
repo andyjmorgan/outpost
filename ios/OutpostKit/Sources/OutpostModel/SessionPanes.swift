@@ -80,14 +80,16 @@ public struct ChangedFile: Hashable, Sendable, Identifiable {
     public let kind: ChangeKind
     public let additions: Int
     public let deletions: Int
+    public let oldPath: String?
 
     public var id: String { path }
 
-    public init(path: String, kind: ChangeKind, additions: Int = 0, deletions: Int = 0) {
+    public init(path: String, kind: ChangeKind, additions: Int = 0, deletions: Int = 0, oldPath: String? = nil) {
         self.path = path
         self.kind = kind
         self.additions = additions
         self.deletions = deletions
+        self.oldPath = oldPath
     }
 
     public var folder: String {
@@ -170,6 +172,150 @@ public enum PatchText {
         if text.hasSuffix("\n") { text.removeLast() }
         if result.truncated == true { text += "\n… the rest is too long to show" }
         return text
+    }
+}
+
+/// What one commit changed, read with `git.diff { head: sha, stat: true }`.
+public struct CommitChanges: Equatable, Sendable {
+    public let files: [ChangedFile]
+    /// Each file's diff, by path, unless the commit's diff was too long to read whole.
+    public let diffs: [String: String]?
+
+    public init(files: [ChangedFile], diffs: [String: String]?) {
+        self.files = files
+        self.diffs = diffs
+    }
+
+    public init(_ result: GitDiffResult) {
+        let parts = CommitDiff.split(result.diff ?? "")
+        let files = (result.files ?? []).map { f in
+            ChangedFile(path: f.path, kind: f.oldPath != nil ? .renamed : parts[f.path]?.kind ?? .modified,
+                        additions: f.additions, deletions: f.deletions, oldPath: f.oldPath)
+        }
+        self.init(files: files, diffs: result.truncated == true ? nil : parts.mapValues(\.text))
+    }
+
+    public var additions: Int { files.reduce(0) { $0 + $1.additions } }
+    public var deletions: Int { files.reduce(0) { $0 + $1.deletions } }
+
+    /// A file's diff when the whole commit was read; a rename read alone would look like a new file.
+    public func known(_ file: ChangedFile) -> String? {
+        if let diff = diffs?[file.path] { return diff }
+        if let old = file.oldPath { return "Renamed from \(old). The commit is too long to show what changed in it." }
+        return nil
+    }
+}
+
+public enum CommitDiff {
+    private static let stop = try! NSRegularExpression(pattern: "^(@@|Binary files|GIT binary patch)", options: .anchorsMatchLines)
+    private static let hunk = try! NSRegularExpression(pattern: "^@@", options: .anchorsMatchLines)
+    private static let plus = try! NSRegularExpression(pattern: "^\\+\\+\\+ (.*)$", options: .anchorsMatchLines)
+    private static let renameTo = try! NSRegularExpression(pattern: "^rename to (.*)$", options: .anchorsMatchLines)
+    private static let diffLine = try! NSRegularExpression(pattern: "^diff --git (.*)$", options: .anchorsMatchLines)
+    private static let quotedB = try! NSRegularExpression(pattern: "\"b/(?:[^\"\\\\]|\\\\.)*\"$")
+    private static let plainB = try! NSRegularExpression(pattern: " b/(.*)$")
+    private static let pathHeader = try! NSRegularExpression(pattern: "^(diff --git|index |--- |\\+\\+\\+ )")
+
+    private static func group(_ re: NSRegularExpression, _ s: String, _ n: Int = 1) -> String? {
+        guard let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let r = Range(m.range(at: n), in: s) else { return nil }
+        return String(s[r])
+    }
+
+    private static func offset(_ re: NSRegularExpression, _ s: String) -> String.Index? {
+        re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)).flatMap { Range($0.range, in: s)?.lowerBound }
+    }
+
+    private static func dropB(_ path: String) -> String { path.hasPrefix("b/") ? String(path.dropFirst(2)) : path }
+
+    /// A whole diff cut into its files, each found by the path it has after the change.
+    public static func split(_ diff: String) -> [String: (text: String, kind: ChangeKind)] {
+        var out: [String: (text: String, kind: ChangeKind)] = [:]
+        for chunk in chunks(diff) {
+            let header = offset(stop, chunk).map { String(chunk[..<$0]) } ?? chunk
+            let to: String?
+            if let p = group(plus, header), p != "/dev/null" {
+                to = dropB(unquote(p))
+            } else if let renamed = group(renameTo, header) {
+                to = unquote(renamed)
+            } else {
+                let line = group(diffLine, header) ?? ""
+                to = group(quotedB, line, 0).map { dropB(unquote($0)) } ?? group(plainB, line)
+            }
+            guard let to else { continue }
+            let kind: ChangeKind = header.contains(lineStarting: "new file mode") ? .added
+                : header.contains(lineStarting: "deleted file mode") ? .deleted
+                : header.contains(lineStarting: "rename from") ? .renamed : .modified
+            out[to] = (body(chunk), kind)
+        }
+        return out
+    }
+
+    private static func chunks(_ diff: String) -> [String] {
+        var out: [String] = []
+        var current: [Substring] = []
+        for line in diff.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("diff --git ") {
+                if !current.isEmpty { out.append(current.joined(separator: "\n")) }
+                current = [line]
+            } else if !current.isEmpty {
+                current.append(line)
+            }
+        }
+        if !current.isEmpty { out.append(current.joined(separator: "\n")) }
+        return out
+    }
+
+    /// A file's part of a diff: what its header says beyond the paths, then its hunks.
+    public static func body(_ chunk: String) -> String {
+        let at = offset(hunk, chunk)
+        let head = String(chunk[..<(at ?? chunk.endIndex)]).components(separatedBy: "\n")
+            .filter { !$0.isEmpty && pathHeader.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) == nil }
+        var hunks: [String] = []
+        if let at {
+            var rest = String(chunk[at...])
+            if rest.hasSuffix("\n") { rest.removeLast() }
+            hunks = [rest]
+        }
+        return (head + hunks).joined(separator: "\n")
+    }
+
+    /// One file read alone from a commit.
+    public static func file(_ result: GitDiffResult) -> String {
+        body(result.diff ?? "") + (result.truncated == true ? "\n… the rest is too long to show" : "")
+    }
+
+    /// A path as git writes it in a diff header: C-quoted when it holds odd characters.
+    public static func unquote(_ raw: String) -> String {
+        let p = raw.hasSuffix("\t") ? String(raw.dropLast()) : raw
+        guard p.hasPrefix("\""), p.count >= 2 else { return p }
+        let chars = Array(p.unicodeScalars.dropFirst().dropLast())
+        let escapes: [Unicode.Scalar: UInt8] = ["n": 10, "t": 9, "r": 13, "\"": 34, "\\": 92, "a": 7, "b": 8, "f": 12, "v": 11]
+        var bytes: [UInt8] = []
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            guard ch == "\\", i + 1 < chars.count else {
+                bytes += Array(String(ch).utf8)
+                i += 1
+                continue
+            }
+            let octal = chars[(i + 1)...].prefix(3)
+            if octal.count == 3, octal.allSatisfy({ ("0"..."7").contains($0) }), let v = UInt8(String(String.UnicodeScalarView(octal)), radix: 8) {
+                bytes.append(v)
+                i += 4
+            } else {
+                let next = chars[i + 1]
+                bytes += escapes[next].map { [$0] } ?? Array(String(next).utf8)
+                i += 2
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
+private extension String {
+    func contains(lineStarting prefix: String) -> Bool {
+        hasPrefix(prefix) || contains("\n" + prefix)
     }
 }
 
