@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDown, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, SendHorizontal, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
+import { MobileMenuContext } from '../components/PageHeader'
 import { Callout } from '../components/Callout'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
@@ -95,6 +96,7 @@ function lastContext(sessionId: string, now: ContextUsage | null | undefined): C
 }
 
 function SessionPage() {
+  const mobileMenu = useContext(MobileMenuContext)
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
   const composer = composerOf(hostId + '\n' + sessionId)
   const host = useHost(hostId)
@@ -459,9 +461,10 @@ function SessionPage() {
     <AgentNavigation.Provider value={{open:openChild,childControls,selected:selected?.item.id,linked:work.linked,harness:session?.harness,stop:canSteer ? stopChild : undefined}}>
     <div className="flex min-h-0 flex-1">
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-border" data-session-status={session?.status}>
+      <header className="shrink-0 border-b border-border" data-session-status={session?.status}>
         <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
-          <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground">
+          {mobileMenu}
+          <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 hidden size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground md:grid">
             <ChevronLeft className="size-4" />
           </Link>
           {session?.agent && <SessionIcon session={session} size="inline" working={session.status === 'starting' || session.status === 'running'} />}
@@ -551,7 +554,7 @@ function SessionPage() {
             </DropdownMenu>
           )}
         </div>
-      </div>
+      </header>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={pane} role="region" aria-label="Conversation" onScroll={(e) => syncScrollPosition(e.currentTarget)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">

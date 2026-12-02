@@ -1,20 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, LogOut, Menu, SlidersHorizontal, Moon, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Sun, X } from 'lucide-react'
+import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../ui/components/dropdown-menu'
-import { cn, DESKTOP, initials, useMedia } from '../lib'
-import { isDev, logout, me } from '../auth'
-import { toggleTheme, useTheme } from '../theme'
+import { MobileMenuContext } from './PageHeader'
+import { cn, DESKTOP, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { useActivity, type ActivityRow } from '../session/activity'
@@ -32,16 +23,12 @@ import { NewSessionButton } from '../pages/NewSessionDialog'
 type NavItem = { name: string; href: string; icon: typeof Server; color: string }
 
 const ACTIVITY: NavItem = { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' }
-const FOOTER: NavItem[] = [
-  { name: 'Machines', href: '/machines', icon: Server, color: 'text-info' },
-]
 
 const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors'
-const ROW_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
+const ROW_REST = 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground'
 
 const RING: Record<string, string> = { warning: 'outline outline-1 outline-offset-1 outline-warning', danger: 'outline outline-1 outline-offset-1 outline-danger' }
 const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors'
-const SUB_REST = 'text-muted-foreground hover:bg-elevated hover:text-foreground'
 
 /**
  * Under Activity in the sidebar: the first ten sessions still in play, in Activity's order. With
@@ -76,7 +63,7 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
           onOpen()
         }}
         data-state={r.session.status}
-        className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : SUB_REST)}
+        className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
         <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'} working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', RING[st.tone])} />
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
@@ -101,10 +88,10 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
       {!collapsed && <h2 className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-faint-foreground">Terminals</h2>}
       {[...machines].sort((a, b) => a[1].localeCompare(b[1])).map(([hostId, machine]) => {
         const win = windows.find((w) => w.hostId === hostId)
-        const showing = win && (win.mode === 'docked' ? pathname === terminalPath(hostId) : !win.hidden)
+        const current = win?.mode === 'docked' && pathname === terminalPath(hostId)
         return (
-          <button key={hostId} type="button" aria-label={machine} aria-current={showing ? 'true' : undefined}
-            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0', showing ? 'bg-elevated text-foreground' : SUB_REST)}
+          <button key={hostId} type="button" aria-label={machine} aria-current={current ? 'page' : undefined}
+            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0', current ? 'bg-elevated text-foreground' : ROW_REST)}
             onPointerEnter={(e) => { if (collapsed && e.pointerType !== 'touch') setHint(e.currentTarget) }}
             onPointerLeave={() => setHint(null)}
             onFocus={(e) => { if (collapsed) setHint(e.currentTarget) }}
@@ -197,7 +184,6 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
   const [collapsed, toggleCollapsed] = useCollapsed()
   const tmux = useTmux()
-  const theme = useTheme()
   useKeyboardViewport()
   // Below md the sidebar is a drawer moved off screen when closed: it must then be out of the tab
   // order and hidden from assistive technology, and opening it puts focus inside it.
@@ -206,9 +192,9 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   const drawer = useRef<HTMLElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (desktop) return
-    if (open) drawer.current?.querySelector<HTMLElement>('button, a[href]')?.focus()
-    else if (drawer.current?.contains(document.activeElement)) opener.current?.focus()
+    if (desktop || !open) return
+    drawer.current?.querySelector<HTMLElement>('button, a[href]')?.focus()
+    return () => opener.current?.focus({ preventScroll: true })
   }, [open, desktop])
   useEffect(() => {
     if (!open || desktop) return
@@ -223,6 +209,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setOpen(false)} />
       )}
       <aside
+        id="app-navigation"
         ref={drawer}
         inert={stowed}
         aria-hidden={stowed || undefined}
@@ -242,11 +229,11 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <nav className={cn('flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')} aria-label="Main">
           <div className="flex items-center gap-1">
             <NavLink
-              to={ACTIVITY.href}
+              to={ACTIVITY.href} end
               onClick={() => setOpen(false)}
               title={collapsed ? ACTIVITY.name : undefined}
               aria-label={ACTIVITY.name}
-              className={({ isActive }) => cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0', isActive || (collapsed && pathname.includes('/sessions/')) ? 'bg-elevated text-foreground' : ROW_REST)}
+              className={({ isActive }) => cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
             >
               <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
               <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
@@ -265,19 +252,15 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <Terminals collapsed={collapsed} tmux={tmux} />
         <SidebarUsage collapsed={collapsed} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
-          {FOOTER.map((item) => (
-            <NavLink
-              key={item.href}
-              to={item.href}
-              onClick={() => setOpen(false)}
-              title={collapsed ? item.name : undefined}
-              aria-label={item.name}
-              className={({ isActive }) => cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0', isActive && !fill ? 'bg-elevated text-foreground' : ROW_REST)}
-            >
-              <item.icon className={cn('size-4 shrink-0', item.color)} />
-              <span className={cn('truncate', collapsed && 'md:hidden')}>{item.name}</span>
-            </NavLink>
-          ))}
+          <NavLink
+            to="/machines" end={fill}
+            onClick={() => setOpen(false)}
+            title={collapsed ? 'Machines' : undefined} aria-label="Machines"
+            className={({ isActive }) => cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+          >
+            <Server className="size-4 shrink-0" />
+            <span className={cn('truncate', collapsed && 'md:hidden')}>Machines</span>
+          </NavLink>
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
             <NavLink
               to="/preferences"
@@ -306,50 +289,24 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background px-3 md:px-5">
-          <Button ref={opener} variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}>
-            <Menu />
-          </Button>
-          <div className="flex-1" />
-          <Button variant="ghost" size="icon" onClick={() => toggleTheme()} aria-label="Toggle theme" title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
-            {theme === 'dark' ? <Sun /> : <Moon />}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account menu">
-                <span className="grid size-6 place-items-center rounded-full bg-elevated text-[10px] font-semibold">{initials(me()?.name, me()?.email)}</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>
-                <p className="truncate text-sm font-medium">{me()?.name ?? me()?.email ?? 'Signed in'}</p>
-                <p className="mt-1 truncate text-xs text-muted-foreground">{isDev() ? 'Development server, no sign-in' : me()?.email}</p>
-              </DropdownMenuLabel>
-              {!isDev() && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => logout()}>
-                    <LogOut /> Sign out
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </header>
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <NeedsYou />
-        {fill ? (
-          // A session fills the screen: the conversation scrolls, the composer stays put.
-          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
-        ) : (
-          <main className="flex-1 overflow-y-auto overscroll-contain">
-            <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 md:space-y-6 md:p-6 lg:p-8">{children}</div>
-          </main>
-        )}
-        <FloatingTerminals tmux={tmux} />
+      <MobileMenuContext.Provider value={
+        <Button ref={opener} variant="ghost" size="icon" className="-my-1.5 -ml-2 size-11 shrink-0 md:hidden" aria-label="Open navigation" aria-controls="app-navigation" aria-expanded={open} onClick={() => setOpen(true)}>
+          <Menu className="size-4" />
+        </Button>
+      }>
+        <div inert={!desktop && open} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <NeedsYou />
+          {fill ? (
+            // A session fills the screen: the conversation scrolls, the composer stays put.
+            <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
+          ) : (
+            <main className="flex-1 overflow-y-auto overscroll-contain">
+              <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 md:space-y-6 md:p-6 lg:p-8">{children}</div>
+            </main>
+          )}
+          <FloatingTerminals tmux={tmux} />
         </div>
-      </div>
+      </MobileMenuContext.Provider>
     </div>
   )
 }
