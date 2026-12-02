@@ -186,40 +186,41 @@ extension View {
 
 // MARK: - Account menu
 
-struct AccountMenu: View {
+/// Who is signed in, and the way out: the first thing in Preferences.
+struct AccountSection: View {
     let app: AppModel
     @Environment(Auth.self) private var auth: Auth?
     @Environment(\.op) private var c
-    @Environment(\.colorScheme) private var scheme
-    @AppStorage("outpost.appearance") private var appearance = "system"
 
     var body: some View {
-        Menu {
-            Section {
-                Button {} label: {
-                    Text(app.dev ? "Local server" : auth?.name ?? "Signed in")
-                    Text(app.dev ? "Development server, no sign-in" : auth?.email ?? "")
+        OPFormSection(title: "Account") {
+            OPSettingsCard {
+                HStack(spacing: 12) {
+                    Text(app.dev ? "LS" : Self.initials(auth?.name))
+                        .opFont(.overline).textCase(nil)
+                        .foregroundStyle(c.mutedForeground)
+                        .frame(width: 32, height: 32)
+                        .background(c.elevated, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(app.dev ? "Local server" : auth?.name ?? "Signed in").opFont(.calloutMedium).foregroundStyle(c.foreground)
+                            .lineLimit(1)
+                        Text(app.dev ? "No sign-in" : auth?.email ?? "").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if !app.dev, let auth {
+                        Button("Sign out") {
+                            app.preferences.clear()
+                            Task { await auth.signOut() }
+                        }
+                        .opStyle(.dangerOutline, size: .small)
+                    }
                 }
-                .disabled(true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .accessibilityElement(children: .combine)
             }
-            Button(scheme == .dark ? "Light mode" : "Dark mode", systemImage: scheme == .dark ? "sun.max" : "moon") {
-                appearance = scheme == .dark ? "light" : "dark"
-            }
-            if !app.dev, let auth {
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    app.preferences.clear()
-                    Task { await auth.signOut() }
-                }
-            }
-        } label: {
-            Text(app.dev ? "LS" : Self.initials(auth?.name))
-                .opFont(.overline).textCase(nil)
-                .foregroundStyle(c.mutedForeground)
-                .frame(width: 28, height: 28)
-                .background(c.elevated, in: Circle())
-                .opHitTarget()
         }
-        .accessibilityLabel("Account menu")
     }
 
     static func initials(_ name: String?) -> String {

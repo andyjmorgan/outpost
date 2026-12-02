@@ -75,8 +75,8 @@ private struct OPText: ViewModifier {
 
     func body(content: Content) -> some View {
         let s = style.spec
-        // Reading dynamicTypeSize here makes SwiftUI re-run this when the content size changes.
-        let font = dynamicTypeSize == .large ? style.uiFont() : style.uiFont()
+        // From the environment, not the screen, so the app's own text size setting applies.
+        let font = style.uiFont(for: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize)))
         let lineHeight = s.lineHeight * font.pointSize / s.size
         let gap = max(0, lineHeight - font.lineHeight)
         content

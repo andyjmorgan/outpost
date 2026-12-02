@@ -17,7 +17,6 @@ struct RootScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if regular { ToolbarItem(placement: .principal) { Color.clear } }
-                ToolbarItem(placement: .topBarTrailing) { AccountMenu(app: app) }
             }
             .toolbarBackground(c.background, for: .navigationBar)
     }

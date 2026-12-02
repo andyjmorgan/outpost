@@ -18,7 +18,8 @@ struct PreferencesScreen: View {
                            machineName: { host in
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
-                           loadShapes: { try await app.transport.relay.reportedShapes() }) {
+                           loadShapes: { try await app.transport.relay.reportedShapes() },
+                           account: AnyView(AccountSection(app: app))) {
             #if DEBUG
             OPFormSection(title: "Developer") {
                 OPSettingsCard {
@@ -48,6 +49,7 @@ struct PreferencesContent<Developer: View>: View {
     let toasts: ToastCenter
     var machineName: (RelayHost) -> String = { $0.name ?? $0.hostId }
     var loadShapes: (() async throws -> [ReportedShape])?
+    var account: AnyView?
     @ViewBuilder var developer: Developer
 
     @Environment(\.layoutIsRegular) private var regular
@@ -61,6 +63,7 @@ struct PreferencesContent<Developer: View>: View {
     var body: some View {
         PageScroll(maxWidth: OPSize.form) {
             if regular { OPPageHeader(title: "Preferences") { EmptyView() } }
+            if let account { account }
             OPFormSection(title: "Appearance") {
                 OPSettingsCard {
                     PickRow(label: "Mode", selection: $appearance,
