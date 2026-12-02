@@ -39,11 +39,7 @@ struct SubagentCard: View {
                         counter(.symbol("arrow.right.arrow.left"), item.body["turnCount"]?.intValue, label: "turns")
                         Spacer(minLength: 0)
                         if let task, item.status == "running", model.canSteer || preview {
-                            Button { if !preview { Task { await model.stopTask(task.id) } } } label: {
-                                Text("Stop").lineLimit(1)
-                            }
-                            .opStyle(.dangerOutline, size: .small)
-                            .accessibilityLabel("Stop \(title)")
+                            StopSquare(label: "Stop \(title)") { if !preview { Task { await model.stopTask(task.id) } } }
                         }
                     }
                 }
@@ -276,8 +272,8 @@ private struct TaskRow: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            OPIcon.squareTerminal.view(size: 14).foregroundStyle(c.info).padding(.top, 2)
+        HStack(alignment: .center, spacing: 10) {
+            OPIcon.squareTerminal.view(size: 14).foregroundStyle(c.info)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(task.title).opFont(.monoCode).foregroundStyle(c.foreground).lineLimit(1)
@@ -294,13 +290,28 @@ private struct TaskRow: View {
                 }
             }
             if model.canSteer || preview {
-                Button { if !preview { Task { await model.stopTask(task.id) } } } label: { Text("Stop").lineLimit(1) }
-                    .opStyle(.dangerOutline, size: .small)
-                    .accessibilityLabel("Stop \(task.title)")
+                StopSquare(label: "Stop \(task.title)") { if !preview { Task { await model.stopTask(task.id) } } }
             }
         }
         .padding(10)
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
+    }
+}
+
+struct StopSquare: View {
+    let label: String
+    let action: () -> Void
+    @Environment(\.op) private var c
+
+    var body: some View {
+        Button(action: action) {
+            OPIcon.square.view(size: 10).foregroundStyle(c.danger)
+                .frame(width: 24, height: 24)
+                .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.danger.opacity(0.45), lineWidth: 1))
+                .contentShape(Rectangle().inset(by: -10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
