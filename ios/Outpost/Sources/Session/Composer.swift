@@ -351,7 +351,7 @@ private struct SettingsRows: View {
         let current = session.model.flatMap { id in model.models.first { $0.id == id || $0.resolved == id } }
         let mode = PermissionMode.of(session)
         VStack(alignment: .leading, spacing: 0) {
-            row("Model", icon: "cpu", value: current?.label ?? session.model ?? "Default") {
+            row("Model", value: current?.label ?? session.model ?? "Default") {
                 Picker("Model", selection: Binding(get: { current?.id ?? session.model ?? "" }, set: { id in
                     guard !id.isEmpty, id != (current?.id ?? session.model) else { return }
                     Task { await model.configure(["model": .string(id)]) }
@@ -363,7 +363,7 @@ private struct SettingsRows: View {
             }
             .disabled(model.models.isEmpty)
             if let efforts = current?.efforts, !efforts.isEmpty {
-                row("Reasoning", icon: "brain", value: session.effort.map(EffortLabel.of) ?? "Default") {
+                row("Reasoning", value: session.effort.map(EffortLabel.of) ?? "Default") {
                     Picker("Reasoning", selection: Binding(get: { session.effort ?? "" }, set: { effort in
                         guard !effort.isEmpty, effort != session.effort else { return }
                         Task { await model.configure(["effort": .string(effort)]) }
@@ -375,7 +375,7 @@ private struct SettingsRows: View {
                     }
                 }
             }
-            row("Permissions", icon: "lock.shield", value: mode.label, tint: mode == .fullAccess ? c.danger : c.foreground) {
+            row("Permissions", value: mode.label, tint: mode == .fullAccess ? c.danger : c.foreground) {
                 Picker("Permissions", selection: Binding(get: { mode }, set: { new in
                     guard new != mode else { return }
                     Task { await model.configure(new.args) }
@@ -386,18 +386,17 @@ private struct SettingsRows: View {
                 }
             }
             Text(mode.hint).opFont(.caption).foregroundStyle(c.faintForeground).lineLimit(1)
-                .padding(.leading, 28).padding(.top, -6)
+                .padding(.top, -6)
         }
     }
 
     /// The value is drawn in the app's type rather than the system menu's, so it fits a narrow column.
-    private func row<P: View>(_ label: String, icon: String, value: String, tint: Color? = nil,
+    private func row<P: View>(_ label: String, value: String, tint: Color? = nil,
                               @ViewBuilder picker: () -> P) -> some View {
         Menu {
             picker().pickerStyle(.inline)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 12)).foregroundStyle(c.mutedForeground).frame(width: 18)
                 Text(label).opFont(.footnote).foregroundStyle(c.foreground).lineLimit(1)
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
