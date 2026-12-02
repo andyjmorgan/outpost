@@ -66,3 +66,4 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **Sub-agents can't be messaged from iOS yet.** The child canvas shows the conversation and Stop, with a note in place of the input, until the host exposes a delivery path the app can use.
 - **Composer (owner's calls):** the status line is back as the spec draws it (agent mark, model, effort, mode, context ring). Send and Stop are outlines, not fills. There is no focus ring. The box is one line until the field is selected; selected, the text takes the full top row and Attach, Settings, Stop and Send sit on a row below.
 - **The soft keyboard's Return is a newline; Send sends** (the spec's prescribed deviation from the web). A hardware Return or ⌘Return sends, and Shift-Return is a newline.
+- **Composer Stop shows only while the session is starting or running (owner's call).** The spec also shows it while waiting; a waiting session's request card has Stop instead.
