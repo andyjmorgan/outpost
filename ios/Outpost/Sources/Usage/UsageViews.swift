@@ -104,6 +104,7 @@ struct UsageSheet: View {
     let accounts: [UsageStore.Account]
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -112,6 +113,7 @@ struct UsageSheet: View {
                     UsageDetail(accounts: accounts, now: context.date)
                 }
                 .padding(16)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .background(c.background)
             .navigationTitle("Usage")
@@ -126,7 +128,7 @@ struct UsageSheet: View {
             }
             .toolbarBackground(c.background, for: .navigationBar)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(contentHeight > 0 ? [.height(contentHeight + 72), .large] : [.medium, .large])
         .presentationDragIndicator(.visible)
     }
 }
