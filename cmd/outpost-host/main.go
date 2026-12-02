@@ -295,6 +295,20 @@ func cmdRun(args []string) error {
 	if binErr == nil && guard.Start() {
 		return restartInto(bin)
 	}
+	if guard.Watching() {
+		// Armed before anything that could hang, so a start that never gets as far as
+		// connecting is caught too. A rollback replaces this process with the binary put back.
+		window := update.DefaultHealthWindow
+		if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_HEALTH_WINDOW")); err == nil && d > 0 {
+			window = d // tests
+		}
+		t := time.AfterFunc(window, func() {
+			if guard.Fail(fmt.Sprintf("%s did not connect within %s of starting", version, window)) {
+				log.Fatal(restartInto(bin))
+			}
+		})
+		defer t.Stop()
+	}
 	dev, devErr := config.LoadDevice(dir)
 	var target string
 	var tokens conn.TokenSource
@@ -424,19 +438,6 @@ func cmdRun(args []string) error {
 	defer cancel()
 	log.Printf("outpost-host %s: device %s, connecting to %s", version, dev.DeviceID, target)
 	var updated atomic.Bool
-	if guard.Watching() {
-		window := update.DefaultHealthWindow
-		if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_HEALTH_WINDOW")); err == nil && d > 0 {
-			window = d // tests
-		}
-		t := time.AfterFunc(window, func() {
-			if guard.Fail(fmt.Sprintf("%s did not connect within %s of starting", version, window)) {
-				updated.Store(true)
-				cancel()
-			}
-		})
-		defer t.Stop()
-	}
 	if updateFrom == "" {
 		// On a dev hub there is no enrolment to follow: only a server named outright.
 		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))

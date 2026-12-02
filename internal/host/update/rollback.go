@@ -116,6 +116,13 @@ func (g *Guard) Start() (restored bool) {
 		return false
 	}
 	var p *Pending
+	// Under the install lock: an update being installed right now has recorded its probation
+	// but not yet replaced the binary, and this start must not end that probation.
+	unlock, err := lockInstall(g.StateDir)
+	if err != nil {
+		g.logf("update: cannot check for probation: %v", err)
+		return false
+	}
 	_ = ChangeState(g.StateDir, func(s *State) {
 		if s.Pending == nil {
 			return
@@ -129,6 +136,7 @@ func (g *Guard) Start() (restored bool) {
 		cp := *s.Pending
 		p = &cp
 	})
+	unlock()
 	if p == nil {
 		return false
 	}
