@@ -99,6 +99,7 @@ struct SubagentStatus: View {
                 } else {
                     OPIcon.check.view(size: 12).foregroundStyle(c.mutedForeground)
                 }
+            case "waiting": OPIcon.clock.view(size: 12).foregroundStyle(c.warning)
             case "failed": OPIcon.circleAlert.view(size: 12).foregroundStyle(c.danger)
             default: OPIcon.symbol("stop.circle").view(size: 12).foregroundStyle(c.mutedForeground)
             }
@@ -159,7 +160,7 @@ struct AgentsPill: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        let working = subagents.filter { $0.status == "running" }.count
+        let working = subagents.filter { $0.status == "running" || $0.status == "waiting" }.count
         Button(action: action) {
             HStack(spacing: 0) {
                 if !subagents.isEmpty {
