@@ -61,6 +61,12 @@ public actor ConnectionManager {
     private let identityToken: @Sendable () async throws -> String
     private let open: @Sendable (OpenRequest) async throws -> HostConnection
     private let sleep: @Sendable (Duration) async throws -> Void
+    private var onTrusted: (@Sendable (String, HostConnection) async -> Void)?
+
+    /// Called once each time a machine accepts this device's sign-in and is pinned.
+    public func whenTrusted(_ handler: @escaping @Sendable (String, HostConnection) async -> Void) {
+        onTrusted = handler
+    }
 
     private var live: [String: HostConnection] = [:]
     private var dials: [String: Task<HostConnection, Error>] = [:]
@@ -177,6 +183,7 @@ public actor ConnectionManager {
             hostId: hostId, hostKey: keyHex, name: listed.name ?? pin?.name ?? "",
             pairedAt: pin?.pairedAt ?? ISO8601DateFormatter().string(from: Date())
         ))
+        if let onTrusted { Task { await onTrusted(hostId, conn) } }
         return conn
     }
 

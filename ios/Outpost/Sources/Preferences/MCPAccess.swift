@@ -132,7 +132,7 @@ final class MCPAccess {
 
     /// Off is always sent, so it is ordered after another device's change under way. Turning on always goes to
     /// the machine, which fetches the key again, so a rotated secret is picked up.
-    private nonisolated static func apply(_ want: McpSetting?, on conn: HostConnection) async throws -> McpState? {
+    nonisolated static func apply(_ want: McpSetting?, on conn: HostConnection) async throws -> McpState? {
         let has = try await conn.call(HostMethods.grantsList).mcp
         guard let want, !(want.enabled && !has.configured) else { return has }
         return try await conn.call(HostMethods.mcpSet, want)

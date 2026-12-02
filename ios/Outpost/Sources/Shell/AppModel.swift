@@ -26,6 +26,18 @@ final class AppModel {
         machineNames = namesStore.all
         activity.renamed = machineNames
         usage.names = machineNames
+        let preferences = preferences
+        Task {
+            // A machine that has just trusted this phone gets the account's MCP setting, as the web carries it over.
+            await transport.manager.whenTrusted { _, conn in
+                guard await preferences.refresh() else { return }
+                let want = await MainActor.run {
+                    McpSetting(enabled: preferences.mcp, steer: preferences.mcpSteer,
+                               fullAccess: preferences.mcpFullAccess, revision: preferences.mcpRevision)
+                }
+                _ = try? await MCPAccess.apply(want, on: conn)
+            }
+        }
     }
 
     func renameMachine(_ hostId: String, to name: String?) {
