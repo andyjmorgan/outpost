@@ -82,29 +82,37 @@ func validate(doc *object) []string {
 	return problems
 }
 
-// emit builds the JSON Schema bundle quicktype reads and the names of its object schemas, one
-// --src each. Scalars referenced by name (ChannelId, Offset) inline as integers.
-func emit(doc *object) ([]byte, []string, error) {
+// emit builds the JSON Schema bundles quicktype reads, one for Go and one for TypeScript, and
+// the names of their object schemas, one --src each. Scalars referenced by name (ChannelId,
+// Offset) inline as integers.
+func emit(doc *object) (goBundle, tsBundle []byte, names []string, err error) {
 	components, _ := asObject(doc, "components")
 	schemas, _ := asObject(components, "schemas")
-	var names []string
 	for _, name := range schemas.keys {
 		if s, ok := schemas.vals[name].(*object); ok && str(s.vals["type"]) == "object" {
 			names = append(names, name)
 		}
 	}
-	bundle := &object{vals: map[string]any{}}
-	bundle.set("$schema", "http://json-schema.org/draft-07/schema#")
-	bundle.set("definitions", rewrite(schemas))
-	out, err := json.MarshalIndent(bundle, "", " ")
-	if err != nil {
-		return nil, nil, err
+	bundle := func(forGo bool) ([]byte, error) {
+		b := &object{vals: map[string]any{}}
+		b.set("$schema", "http://json-schema.org/draft-07/schema#")
+		b.set("definitions", rewrite(schemas, forGo, false))
+		out, err := json.MarshalIndent(b, "", " ")
+		return append(out, '\n'), err
 	}
-	return append(out, '\n'), names, nil
+	if goBundle, err = bundle(true); err != nil {
+		return nil, nil, nil, err
+	}
+	if tsBundle, err = bundle(false); err != nil {
+		return nil, nil, nil, err
+	}
+	return goBundle, tsBundle, names, nil
 }
 
-// rewrite points $refs at the bundle's definitions and drops what quicktype mishandles.
-func rewrite(node any) any {
+// rewrite points $refs at the bundle's definitions, drops what quicktype mishandles, and turns
+// the Go extensions (gotypes.go) into what quicktype understands when forGo, or drops them.
+// ordered is set inside a schema marked x-go-ordered.
+func rewrite(node any, forGo, ordered bool) any {
 	switch n := node.(type) {
 	case *object:
 		if ref, ok := n.vals["$ref"].(string); ok {
@@ -112,6 +120,9 @@ func rewrite(node any) any {
 			out := &object{vals: map[string]any{}}
 			out.set("$ref", strings.Replace(ref, "#/components/schemas/", "#/definitions/", 1))
 			return out
+		}
+		if b, _ := n.vals[goOrdered].(bool); b {
+			ordered = true
 		}
 		out := &object{vals: map[string]any{}}
 		for _, k := range n.keys {
@@ -121,13 +132,26 @@ func rewrite(node any) any {
 				// wire keeps plain strings.
 				continue
 			}
-			out.set(k, rewrite(v))
+			if k == goOrdered || k == goOmitzero {
+				continue
+			}
+			out.set(k, rewrite(v, forGo, ordered))
+			if props, ok := v.(*object); ok && k == "properties" && forGo && ordered {
+				order := make([]any, len(props.keys))
+				for i, name := range props.keys {
+					order[i] = name
+				}
+				out.set("quicktypePropertyOrder", order)
+			}
+		}
+		if b, _ := n.vals[goOmitzero].(bool); b && forGo {
+			out.set("description", strings.TrimPrefix(str(n.vals["description"])+"\n"+omitzeroMark, "\n"))
 		}
 		return out
 	case []any:
 		out := make([]any, len(n))
 		for i, v := range n {
-			out[i] = rewrite(v)
+			out[i] = rewrite(v, forGo, ordered)
 		}
 		return out
 	}

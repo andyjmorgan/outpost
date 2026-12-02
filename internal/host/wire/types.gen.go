@@ -2,6 +2,8 @@
 
 package wire
 
+import "encoding/json"
+
 type EmptyResult map[string]interface{}
 
 type HostPingParams struct {
@@ -594,9 +596,9 @@ type SessionsFoldersResult struct {
 
 // A folder sessions have worked in, and when one last did.
 type FolderUse struct {
-	LastUsed string `json:"lastUsed"`
 	// Absolute path; a repository's main folder for a session in a worktree of its own.
-	Path string `json:"path"`
+	Path     string `json:"path"`
+	LastUsed string `json:"lastUsed"`
 }
 
 type ClaudeSessionsResult struct {
@@ -845,10 +847,10 @@ type ToolVersion struct {
 
 type MCPSetting struct {
 	Enabled bool `json:"enabled"`
-	// Assigned by the server on each change; a machine refuses one older than the last it took.
-	Revision *int64 `json:"revision,omitempty"`
 	// The MCP key may steer; otherwise it only reads (view).
 	Steer bool `json:"steer"`
+	// Assigned by the server on each change; a machine refuses one older than the last it took.
+	Revision *int64 `json:"revision,omitempty"`
 }
 
 type GrantsListResult struct {
@@ -858,32 +860,32 @@ type GrantsListResult struct {
 
 // A key the machine trusts.
 type ClientKey struct {
-	AddedAt  string       `json:"addedAt"`
-	ClientID string       `json:"clientId"`
-	Grant    *ClientGrant `json:"grant,omitempty"`
-	LastUsed *string      `json:"lastUsed,omitempty"`
-	Name     *string      `json:"name,omitempty"`
+	ClientID string `json:"clientId"`
 	// Hex.
-	PublicKey string   `json:"publicKey"`
-	Scopes    []string `json:"scopes"`
+	PublicKey string       `json:"publicKey"`
+	Name      *string      `json:"name,omitempty"`
+	Scopes    []string     `json:"scopes"`
+	AddedAt   string       `json:"addedAt"`
+	LastUsed  *string      `json:"lastUsed,omitempty"`
+	Grant     *ClientGrant `json:"grant,omitempty"`
 }
 
 type ClientGrant struct {
-	// The browser that applied it.
-	By       string `json:"by"`
 	ID       string `json:"id"`
 	LastUsed string `json:"lastUsed"`
+	// The browser that applied it.
+	By string `json:"by"`
 }
 
 type MCPState struct {
+	Enabled bool `json:"enabled"`
+	Steer   bool `json:"steer"`
 	// The MCP key's client id, while enabled.
 	ClientID *string `json:"clientId,omitempty"`
-	// False on a machine with no Outpost MCP service to fetch the key from.
-	Configured bool `json:"configured"`
-	Enabled    bool `json:"enabled"`
 	// The last setting revision the machine took.
 	Revision int64 `json:"revision"`
-	Steer    bool  `json:"steer"`
+	// False on a machine with no Outpost MCP service to fetch the key from.
+	Configured bool `json:"configured"`
 }
 
 type SessionIDParams struct {
@@ -901,56 +903,56 @@ type SessionsWatchResult struct {
 // One conversation with a harness in one folder (docs/contract.md, section 3). Unknown
 // fields are ignored.
 type Session struct {
-	ActiveTurnID *string       `json:"activeTurnId"`
-	Agent        *SessionAgent `json:"agent,omitempty"`
-	ArchivedAt   *string       `json:"archivedAt"`
+	Preparation *SessionPreparation `json:"preparation,omitempty"`
+	ID          string              `json:"id"`
+	Agent       *SessionAgent       `json:"agent,omitempty"`
+	// claude | codex
+	Harness  string  `json:"harness"`
+	NativeID *string `json:"nativeId"`
+	Title    *string `json:"title"`
+	// prompt, harness or user.
+	TitleBy *string     `json:"titleBy,omitempty"`
+	Cwd     string      `json:"cwd"`
+	Git     *SessionGit `json:"git"`
+	Model   *string     `json:"model"`
+	Effort  *string     `json:"effort"`
+	// ask | accept-edits | auto | full-access
+	Mode string `json:"mode"`
+	Plan bool   `json:"plan"`
+	// idle | starting | running | waiting | failed: of the latest turn.
+	Status         string          `json:"status"`
+	ActiveTurnID   *string         `json:"activeTurnId"`
+	PendingRequest *PendingRequest `json:"pendingRequest"`
 	// null or empty when there are none.
 	BackgroundTasks []SessionBackgroundTask `json:"backgroundTasks"`
+	LastError       *SessionFailure         `json:"lastError"`
 	ContextUsage    *ContextUsage           `json:"contextUsage"`
-	CreatedAt       string                  `json:"createdAt"`
-	Cwd             string                  `json:"cwd"`
-	Effort          *string                 `json:"effort"`
 	// Other clients can drive it (Codex's shared daemon).
 	External   bool               `json:"external"`
+	CreatedAt  string             `json:"createdAt"`
+	UpdatedAt  string             `json:"updatedAt"`
+	ArchivedAt *string            `json:"archivedAt"`
 	ForkedFrom *SessionForkedFrom `json:"forkedFrom,omitempty"`
-	Git        *SessionGit        `json:"git"`
-	// claude | codex
-	Harness   string          `json:"harness"`
-	ID        string          `json:"id"`
-	LastError *SessionFailure `json:"lastError"`
-	// ask | accept-edits | auto | full-access
-	Mode           string              `json:"mode"`
-	Model          *string             `json:"model"`
-	NativeID       *string             `json:"nativeId"`
-	PendingRequest *PendingRequest     `json:"pendingRequest"`
-	Plan           bool                `json:"plan"`
-	Preparation    *SessionPreparation `json:"preparation,omitempty"`
-	// idle | starting | running | waiting | failed: of the latest turn.
-	Status string  `json:"status"`
-	Title  *string `json:"title"`
-	// prompt, harness or user.
-	TitleBy   *string `json:"titleBy,omitempty"`
-	UpdatedAt string  `json:"updatedAt"`
 }
 
 // Set on a named agent's permanent session.
 type SessionAgent struct {
-	IconURL  string `json:"iconUrl"`
 	Job      string `json:"job"`
+	IconURL  string `json:"iconUrl"`
 	Revision string `json:"revision"`
 }
 
 type SessionBackgroundTask struct {
-	AgentType *string `json:"agentType,omitempty"`
 	ID        string  `json:"id"`
-	ItemID    *string `json:"itemId,omitempty"`
 	Kind      string  `json:"kind"`
+	Title     string  `json:"title"`
+	ItemID    *string `json:"itemId,omitempty"`
+	StartedAt *string `json:"startedAt,omitempty"`
+	AgentType *string `json:"agentType,omitempty"`
+	Tools     *int64  `json:"tools,omitempty"`
 	LastTool  *string `json:"lastTool,omitempty"`
 	// A command's latest line of output.
-	Output    *string `json:"output,omitempty"`
-	StartedAt *string `json:"startedAt,omitempty"`
-	Title     string  `json:"title"`
-	Tools     *int64  `json:"tools,omitempty"`
+	Output *string `json:"output,omitempty"`
 }
 
 type ContextUsage struct {
@@ -959,18 +961,18 @@ type ContextUsage struct {
 }
 
 type SessionForkedFrom struct {
-	Inexact      *bool   `json:"inexact,omitempty"`
-	ItemID       *string `json:"itemId,omitempty"`
-	NativeID     string  `json:"nativeId"`
-	NativeTurnID *string `json:"nativeTurnId,omitempty"`
 	SessionID    string  `json:"sessionId"`
 	Title        string  `json:"title"`
+	ItemID       *string `json:"itemId,omitempty"`
 	TurnID       string  `json:"turnId"`
+	NativeID     string  `json:"nativeId"`
+	NativeTurnID *string `json:"nativeTurnId,omitempty"`
+	Inexact      *bool   `json:"inexact,omitempty"`
 }
 
 type SessionGit struct {
-	Branch   *string `json:"branch"`
 	Repo     string  `json:"repo"`
+	Branch   *string `json:"branch"`
 	Worktree *string `json:"worktree"`
 }
 
@@ -982,27 +984,27 @@ type SessionFailure struct {
 }
 
 type PendingRequest struct {
-	CreatedAt string `json:"createdAt"`
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // A worktree being prepared for the session (session.start with worktree.background).
 type SessionPreparation struct {
+	// preparing, fetch, checkout, import, finalizing, failed or cancelled.
+	Phase       string  `json:"phase"`
+	Operation   *string `json:"operation,omitempty"`
+	Done        *int64  `json:"done,omitempty"`
+	Total       *int64  `json:"total,omitempty"`
+	Commit      *string `json:"commit,omitempty"`
+	Key         string  `json:"key"`
 	Attempt     string  `json:"attempt"`
 	Branch      string  `json:"branch"`
-	Commit      *string `json:"commit,omitempty"`
-	Done        *int64  `json:"done,omitempty"`
+	From        string  `json:"from"`
+	StartedAt   string  `json:"startedAt"`
+	ReportedAt  string  `json:"reportedAt"`
 	Error       *string `json:"error,omitempty"`
 	FetchFailed *bool   `json:"fetchFailed,omitempty"`
-	From        string  `json:"from"`
-	Key         string  `json:"key"`
-	Operation   *string `json:"operation,omitempty"`
-	// preparing, fetch, checkout, import, finalizing, failed or cancelled.
-	Phase      string `json:"phase"`
-	ReportedAt string `json:"reportedAt"`
-	StartedAt  string `json:"startedAt"`
-	Total      *int64 `json:"total,omitempty"`
 }
 
 type SessionSubscribeParams struct {
@@ -1013,83 +1015,83 @@ type SessionSubscribeParams struct {
 
 type SessionSubscribeResult struct {
 	// With mode replay: the events after after, oldest first.
-	Events   []SessionEvent   `json:"events,omitempty"`
+	Events   []SessionEvent   `json:"events,omitzero"`
 	Mode     Mode             `json:"mode"`
 	Snapshot *SessionSnapshot `json:"snapshot,omitempty"`
 	Sub      string           `json:"sub"`
 }
 
 type SessionEvent struct {
+	Seq       int64   `json:"seq"`
 	At        string  `json:"at"`
 	CommandID *string `json:"commandId"`
-	// The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest.
-	// session.removed carries { id }, turn.removed { id, sessionId }.
-	Entity    map[string]interface{} `json:"entity"`
-	Seq       int64                  `json:"seq"`
-	SessionID string                 `json:"sessionId"`
 	// session.updated | session.removed | turn.updated | turn.removed | item.updated |
 	// request.updated; an unknown type still advances the cursor.
-	Type string `json:"type"`
+	Type      string `json:"type"`
+	SessionID string `json:"sessionId"`
+	// The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest.
+	// session.removed carries { id }, turn.removed { id, sessionId }.
+	Entity json.RawMessage `json:"entity"`
 }
 
 // A session at seq: its newest window of items (at most 200 and about 1 MiB), the turns and
 // requests they refer to, and whatever is running, queued or pending.
 type SessionSnapshot struct {
-	// Older items exist (session.page).
-	HasMore bool `json:"hasMore"`
+	Seq     int64   `json:"seq"`
+	Session Session `json:"session"`
+	// Empty, never null, when there are none.
+	Turns []SessionTurn `json:"turns"`
 	// Empty, never null, when there are none.
 	Items []SessionItem `json:"items"`
 	// Empty, never null, when there are none.
 	Requests []SessionRequest `json:"requests"`
-	Seq      int64            `json:"seq"`
-	Session  Session          `json:"session"`
-	// Empty, never null, when there are none.
-	Turns []SessionTurn `json:"turns"`
+	// Older items exist (session.page).
+	HasMore bool `json:"hasMore"`
 }
 
 // One rendered row of a conversation.
 type SessionItem struct {
-	// The fields of its type (docs/contract.md, section 3, Item): e.g. user_message { text,
-	// images, intent }, assistant_message { text, streaming, phase }, command { command, cwd,
-	// exitCode, output, outputTruncated, background }, file_change { changes }, tool { name,
-	// server, input, output, isError, icon? }, request { requestId }. At most 256 KiB.
-	Body         map[string]interface{} `json:"body"`
-	EndedAt      *string                `json:"endedAt"`
-	ID           string                 `json:"id"`
-	NativeID     *string                `json:"nativeId"`
-	Ordinal      int64                  `json:"ordinal"`
-	ParentItemID *string                `json:"parentItemId"`
-	SessionID    string                 `json:"sessionId"`
-	StartedAt    string                 `json:"startedAt"`
-	// running | waiting | completed | failed | interrupted | declined
-	Status string `json:"status"`
-	TurnID string `json:"turnId"`
+	ID           string  `json:"id"`
+	SessionID    string  `json:"sessionId"`
+	TurnID       string  `json:"turnId"`
+	ParentItemID *string `json:"parentItemId"`
+	Ordinal      int64   `json:"ordinal"`
 	// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
 	// subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or
 	// unknown (a native message no adapter maps); a client draws a type it does not know as
 	// best it can.
 	Type string `json:"type"`
+	// running | waiting | completed | failed | interrupted | declined
+	Status    string  `json:"status"`
+	StartedAt string  `json:"startedAt"`
+	EndedAt   *string `json:"endedAt"`
+	NativeID  *string `json:"nativeId"`
+	// The fields of its type (docs/contract.md, section 3, Item): e.g. user_message { text,
+	// images, intent }, assistant_message { text, streaming, phase }, command { command, cwd,
+	// exitCode, output, outputTruncated, background }, file_change { changes }, tool { name,
+	// server, input, output, isError, icon? }, request { requestId }. At most 256 KiB.
+	Body json.RawMessage `json:"body"`
 }
 
 // Something the harness waits on the person for.
 type SessionRequest struct {
-	// live | message | none: how a reply can be delivered.
-	Answer    string `json:"answer"`
-	CreatedAt string `json:"createdAt"`
-	// { command?, cwd?, paths?, tool?, input? }
-	Detail map[string]interface{} `json:"detail"`
-	ID     string                 `json:"id"`
-	ItemID string                 `json:"itemId"`
+	ID        string `json:"id"`
+	SessionID string `json:"sessionId"`
+	TurnID    string `json:"turnId"`
+	ItemID    string `json:"itemId"`
 	// command | file_change | tool | question | elicitation | plan
-	Kind       string                 `json:"kind"`
-	Options    []SessionRequestOption `json:"options"`
-	Questions  []SessionQuestion      `json:"questions"`
-	Resolution *SessionResolution     `json:"resolution"`
-	SessionID  string                 `json:"sessionId"`
+	Kind string `json:"kind"`
 	// pending | resolved | expired | cancelled
 	Status string `json:"status"`
 	Title  string `json:"title"`
-	TurnID string `json:"turnId"`
+	// { command?, cwd?, paths?, tool?, input? }
+	Detail    json.RawMessage        `json:"detail"`
+	Options   []SessionRequestOption `json:"options"`
+	Questions []SessionQuestion      `json:"questions"`
+	// live | message | none: how a reply can be delivered.
+	Answer     string             `json:"answer"`
+	Resolution *SessionResolution `json:"resolution"`
+	CreatedAt  string             `json:"createdAt"`
 }
 
 type SessionRequestOption struct {
@@ -1100,61 +1102,61 @@ type SessionRequestOption struct {
 }
 
 type SessionQuestion struct {
-	// What a form field starts as: option labels, or the typed text. [] is a default of none
-	// chosen; absent is no default.
-	Default  []string `json:"default,omitempty"`
+	ID     string  `json:"id"`
+	Text   string  `json:"text"`
+	Header *string `json:"header,omitempty"`
+	// null for a free-text question without choices.
+	Options  []Option `json:"options"`
+	Multi    bool     `json:"multi"`
 	FreeText bool     `json:"freeText"`
-	Header   *string  `json:"header,omitempty"`
-	ID       string   `json:"id"`
-	// A typed answer must be a number or a whole number.
-	Input *Input `json:"input,omitempty"`
-	Multi bool   `json:"multi"`
 	// May be left out of the answers (a form field the tool server does not require). Absent:
 	// an answer is needed.
 	Optional *bool `json:"optional,omitempty"`
-	// null for a free-text question without choices.
-	Options []Option `json:"options"`
-	Text    string   `json:"text"`
+	// What a form field starts as: option labels, or the typed text. [] is a default of none
+	// chosen; absent is no default.
+	Default []string `json:"default,omitzero"`
+	// A typed answer must be a number or a whole number.
+	Input *Input `json:"input,omitempty"`
 }
 
 type Option struct {
-	Description *string `json:"description,omitempty"`
 	Label       string  `json:"label"`
+	Description *string `json:"description,omitempty"`
 }
 
 type SessionResolution struct {
-	Answers map[string][]string `json:"answers,omitempty"`
-	At      string              `json:"at"`
+	Decision *string             `json:"decision,omitempty"`
+	Answers  map[string][]string `json:"answers,omitempty"`
+	Feedback *string             `json:"feedback,omitempty"`
 	// user | delegate | host | harness
-	By       string  `json:"by"`
-	Decision *string `json:"decision,omitempty"`
-	Feedback *string `json:"feedback,omitempty"`
+	By string `json:"by"`
 	// What answered for the person when by is delegate.
 	Via *string `json:"via,omitempty"`
+	At  string  `json:"at"`
 }
 
 type SessionTurn struct {
-	ContinuationOf *string         `json:"continuationOf"`
-	EndedAt        *string         `json:"endedAt"`
-	Failure        *SessionFailure `json:"failure"`
-	ID             string          `json:"id"`
-	NativeID       *string         `json:"nativeId"`
-	Ordinal        int64           `json:"ordinal"`
-	SessionID      string          `json:"sessionId"`
-	StartedAt      string          `json:"startedAt"`
+	ID        string `json:"id"`
+	SessionID string `json:"sessionId"`
+	Ordinal   int64  `json:"ordinal"`
 	// queued | starting | running | waiting | completed | interrupted | failed
 	Status string `json:"status"`
 	// user | steer | background | continuation
-	Trigger string        `json:"trigger"`
-	Usage   *SessionUsage `json:"usage"`
+	Trigger        string          `json:"trigger"`
+	NativeID       *string         `json:"nativeId"`
+	ContinuationOf *string         `json:"continuationOf"`
+	StartedAt      string          `json:"startedAt"`
+	EndedAt        *string         `json:"endedAt"`
+	Usage          *SessionUsage   `json:"usage"`
+	Failure        *SessionFailure `json:"failure"`
 }
 
 // Tokens.
 type SessionUsage struct {
-	CacheRead  int64 `json:"cacheRead"`
-	CacheWrite int64 `json:"cacheWrite"`
 	Input      int64 `json:"input"`
 	Output     int64 `json:"output"`
+	CacheRead  int64 `json:"cacheRead"`
+	CacheWrite int64 `json:"cacheWrite"`
 	Reasoning  int64 `json:"reasoning"`
 }
 
@@ -1210,7 +1212,7 @@ type Command struct {
 	// via? } (409 when already answered, with data.resolution). task.stop { taskId }. A named
 	// agent's session refuses rename, archive and delete; one preparing a worktree accepts only
 	// worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
-	Args map[string]interface{} `json:"args,omitempty"`
+	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
 	// session.start, session.rename, session.configure, session.archive, session.delete,
@@ -1222,73 +1224,73 @@ type Command struct {
 }
 
 type SessionPage struct {
-	HasMore bool `json:"hasMore"`
 	// Empty, never null, when there are none.
 	Items []SessionItem `json:"items"`
 	// Empty, never null, when there are none.
-	Requests []SessionRequest `json:"requests"`
-	// Empty, never null, when there are none.
 	Turns []SessionTurn `json:"turns"`
+	// Empty, never null, when there are none.
+	Requests []SessionRequest `json:"requests"`
+	HasMore  bool             `json:"hasMore"`
 }
 
 type SessionRecent struct {
-	// Oldest first.
-	Entries   []SessionRecentEntry  `json:"entries"`
-	HasMore   bool                  `json:"hasMore"`
 	Session   Session               `json:"session"`
 	WaitingOn *SessionRecentRequest `json:"waitingOn"`
+	// Oldest first.
+	Entries []SessionRecentEntry `json:"entries"`
+	HasMore bool                 `json:"hasMore"`
 }
 
 type SessionRecentEntry struct {
-	At string `json:"at"`
-	// The middle of a long text was left out.
-	Clipped *bool `json:"clipped,omitempty"`
-	// The rest of a step, in session.read only.
-	Detail *string `json:"detail,omitempty"`
 	// user, assistant, step, request, notice, or (session.read) thought.
 	Kind string `json:"kind"`
+	At   string `json:"at"`
+	Text string `json:"text"`
 	// A step's: running, completed, failed…
 	Status *string `json:"status,omitempty"`
-	Text   string  `json:"text"`
+	// The rest of a step, in session.read only.
+	Detail *string `json:"detail,omitempty"`
+	// The middle of a long text was left out.
+	Clipped *bool `json:"clipped,omitempty"`
 }
 
 type SessionRecentRequest struct {
-	// live | message | none
-	AnswerBy  *string `json:"answerBy,omitempty"`
-	Command   *string `json:"command,omitempty"`
-	CreatedAt string  `json:"createdAt"`
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Title   string   `json:"title"`
+	Tool    *string  `json:"tool,omitempty"`
+	Command *string  `json:"command,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
+	Plan    *string  `json:"plan,omitempty"`
 	// In session.read only.
-	Detail    *string                `json:"detail,omitempty"`
-	ID        string                 `json:"id"`
-	Kind      string                 `json:"kind"`
+	Detail *string `json:"detail,omitempty"`
+	// live | message | none
+	AnswerBy  *string                `json:"answerBy,omitempty"`
 	Options   []SessionRequestOption `json:"options,omitempty"`
-	Paths     []string               `json:"paths,omitempty"`
-	Plan      *string                `json:"plan,omitempty"`
 	Questions []SessionQuestion      `json:"questions,omitempty"`
-	Title     string                 `json:"title"`
-	Tool      *string                `json:"tool,omitempty"`
+	CreatedAt string                 `json:"createdAt"`
 }
 
 type SessionDetails struct {
-	Context *SessionContext `json:"context"`
-	// The agent was not running and, as asked (ifRunning), was not started: only what the store
-	// knows.
-	Dormant    *bool              `json:"dormant,omitempty"`
 	FetchedAt  string             `json:"fetchedAt"`
-	LastTurn   *SessionUsage      `json:"lastTurn"`
+	Context    *SessionContext    `json:"context"`
 	MCPServers []SessionMCPServer `json:"mcpServers"`
 	Total      *SessionUsage      `json:"total"`
+	LastTurn   *SessionUsage      `json:"lastTurn"`
+	// The agent was not running and, as asked (ifRunning), was not started: only what the store
+	// knows.
+	Dormant *bool `json:"dormant,omitempty"`
 }
 
 type SessionContext struct {
-	AutoCompactAt *int64       `json:"autoCompactAt,omitempty"`
-	Commands      int64        `json:"commands"`
-	MCPTools      int64        `json:"mcpTools"`
-	MemoryFiles   []MemoryFile `json:"memoryFiles"`
-	Parts         []Part       `json:"parts"`
-	Skills        int64        `json:"skills"`
 	Used          int64        `json:"used"`
 	Window        int64        `json:"window"`
+	AutoCompactAt *int64       `json:"autoCompactAt,omitempty"`
+	Parts         []Part       `json:"parts"`
+	MemoryFiles   []MemoryFile `json:"memoryFiles"`
+	MCPTools      int64        `json:"mcpTools"`
+	Skills        int64        `json:"skills"`
+	Commands      int64        `json:"commands"`
 }
 
 type MemoryFile struct {
@@ -1297,22 +1299,22 @@ type MemoryFile struct {
 }
 
 type Part struct {
-	// used | reserved | deferred
-	Kind   string `json:"kind"`
 	Name   string `json:"name"`
 	Tokens int64  `json:"tokens"`
+	// used | reserved | deferred
+	Kind string `json:"kind"`
 }
 
 type SessionMCPServer struct {
-	Error *string `json:"error,omitempty"`
-	Name  string  `json:"name"`
-	Scope *string `json:"scope,omitempty"`
+	Name string `json:"name"`
+	// connected | connecting | needs_auth | failed | disabled, or what the harness says.
+	Status string  `json:"status"`
+	Tools  int64   `json:"tools"`
+	Scope  *string `json:"scope,omitempty"`
+	Error  *string `json:"error,omitempty"`
 	// Reached over the network (HTTP, SSE or a claude.ai connector), so session.mcpSignIn can
 	// sign it in.
 	SignIn *bool `json:"signIn,omitempty"`
-	// connected | connecting | needs_auth | failed | disabled, or what the harness says.
-	Status string `json:"status"`
-	Tools  int64  `json:"tools"`
 }
 
 type SessionDebugParams struct {
@@ -1324,19 +1326,19 @@ type SessionDebugParams struct {
 
 type SessionDebugPage struct {
 	First int64 `json:"first"`
+	Last  int64 `json:"last"`
 	// Ascending by seq, at most about 256 KiB of raw text.
 	Frames []Frame `json:"frames"`
-	Last   int64   `json:"last"`
 }
 
 type Frame struct {
-	At string `json:"at"`
+	Seq int64  `json:"seq"`
+	At  string `json:"at"`
 	// in: from the CLI; out: to it.
 	Direction Direction `json:"direction"`
+	Raw       string    `json:"raw"`
 	// Bytes cut from the end of a message over 4 MiB.
 	Omitted *int64 `json:"omitted,omitempty"`
-	Raw     string `json:"raw"`
-	Seq     int64  `json:"seq"`
 }
 
 type SessionMCPServerParams struct {
@@ -1345,16 +1347,16 @@ type SessionMCPServerParams struct {
 }
 
 type SessionMCPSignInResult struct {
-	Callback bool   `json:"callback"`
 	URL      string `json:"url"`
+	Callback bool   `json:"callback"`
 }
 
 type WorktreeDraft struct {
+	SessionID string `json:"sessionId"`
+	Text      string `json:"text"`
 	// null when there are none.
 	Images    []string `json:"images"`
 	MessageID string   `json:"messageId"`
-	SessionID string   `json:"sessionId"`
-	Text      string   `json:"text"`
 }
 
 type AgentIDParams struct {
@@ -1365,23 +1367,23 @@ type AgentIDParams struct {
 // agents.saveProfile; agents.saveDefinition reads only id and prompt; agents.readDefinition
 // answers only id and prompt for a standalone definition.
 type AgentProfile struct {
-	// claude | codex
-	Harness *string `json:"harness,omitempty"`
+	// The agent's id (its permanent session's). Absent for agents.create.
+	ID *string `json:"id,omitempty"`
+	// The standing prompt, verbatim.
+	Prompt string  `json:"prompt"`
+	Name   *string `json:"name,omitempty"`
+	Job    *string `json:"job,omitempty"`
 	// http or https.
 	IconURL *string `json:"iconUrl,omitempty"`
-	// The agent's id (its permanent session's). Absent for agents.create.
-	ID    *string `json:"id,omitempty"`
-	Job   *string `json:"job,omitempty"`
-	Mode  *string `json:"mode,omitempty"`
-	Model *string `json:"model,omitempty"`
-	Name  *string `json:"name,omitempty"`
-	Plan  *bool   `json:"plan,omitempty"`
-	// The standing prompt, verbatim.
-	Prompt string `json:"prompt"`
-	// agents.create only: the caller's creation key.
-	RequestKey *string `json:"requestKey,omitempty"`
+	// claude | codex
+	Harness *string `json:"harness,omitempty"`
 	// The revision an edit read.
 	Revision *string `json:"revision,omitempty"`
+	Mode     *string `json:"mode,omitempty"`
+	Plan     *bool   `json:"plan,omitempty"`
+	Model    *string `json:"model,omitempty"`
+	// agents.create only: the caller's creation key.
+	RequestKey *string `json:"requestKey,omitempty"`
 }
 
 type AgentsSetWakeParams struct {
@@ -1406,22 +1408,22 @@ type AgentsSetScheduleParams struct {
 }
 
 type AgentScheduleSpec struct {
-	// once: RFC 3339.
-	At *string `json:"at,omitempty"`
 	// once | daily
 	Kind string `json:"kind"`
-	// Optional assignment text.
-	Task *string `json:"task,omitempty"`
+	// once: RFC 3339.
+	At *string `json:"at,omitempty"`
 	// daily: HH:MM local.
 	Time *string `json:"time,omitempty"`
 	// daily: an IANA zone.
 	Zone *string `json:"zone,omitempty"`
+	// Optional assignment text.
+	Task *string `json:"task,omitempty"`
 }
 
 type AgentScheduleState struct {
+	Schedule *AgentScheduleSpec `json:"schedule"`
 	NextAt   *string            `json:"nextAt,omitempty"`
 	Revision string             `json:"revision"`
-	Schedule *AgentScheduleSpec `json:"schedule"`
 	WakeAt   *string            `json:"wakeAt,omitempty"`
 }
 
@@ -1431,34 +1433,34 @@ type HarnessParams struct {
 }
 
 type ModelsListResult struct {
-	FetchedAt string         `json:"fetchedAt"`
 	Models    []CatalogModel `json:"models"`
+	FetchedAt string         `json:"fetchedAt"`
 }
 
 type CatalogModel struct {
-	Default     *bool    `json:"default,omitempty"`
-	Description *string  `json:"description,omitempty"`
-	Efforts     []string `json:"efforts,omitempty"`
 	ID          string   `json:"id"`
 	Label       string   `json:"label"`
+	Description *string  `json:"description,omitempty"`
+	Efforts     []string `json:"efforts,omitempty"`
+	Default     *bool    `json:"default,omitempty"`
 	// The full model name id stands for, when id is an alias.
 	Resolved *string `json:"resolved,omitempty"`
 }
 
 type UsageReadResult struct {
-	FetchedAt string         `json:"fetchedAt"`
-	Limits    []CatalogLimit `json:"limits"`
-	Plan      *string        `json:"plan,omitempty"`
+	Limits []CatalogLimit `json:"limits"`
+	Plan   *string        `json:"plan,omitempty"`
 	// Why limits is empty.
-	Reason *string `json:"reason,omitempty"`
+	Reason    *string `json:"reason,omitempty"`
+	FetchedAt string  `json:"fetchedAt"`
 }
 
 type CatalogLimit struct {
-	ID       string  `json:"id"`
-	Label    string  `json:"label"`
-	ResetsAt *string `json:"resetsAt,omitempty"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
 	// 0 to 100.
 	UsedPercent   float64 `json:"usedPercent"`
+	ResetsAt      *string `json:"resetsAt,omitempty"`
 	WindowSeconds *int64  `json:"windowSeconds,omitempty"`
 }
 
@@ -1467,12 +1469,12 @@ type ToolsCheckResult struct {
 }
 
 type ToolStatus struct {
-	// A newer version is published.
-	Available bool   `json:"available"`
-	Current   string `json:"current"`
+	Tool    string `json:"tool"`
+	Current string `json:"current"`
 	// Absent when it could not be found out.
 	Latest *string `json:"latest,omitempty"`
-	Tool   string  `json:"tool"`
+	// A newer version is published.
+	Available bool `json:"available"`
 }
 
 type ToolsUpdateParams struct {
@@ -1481,12 +1483,12 @@ type ToolsUpdateParams struct {
 }
 
 type ToolsUpdateResult struct {
-	After   string `json:"after"`
+	Tool    string `json:"tool"`
 	Before  string `json:"before"`
+	After   string `json:"after"`
 	Changed bool   `json:"changed"`
 	// The end of what the updater printed.
 	Output string `json:"output"`
-	Tool   string `json:"tool"`
 }
 
 type ShapesListResult struct {
@@ -1495,9 +1497,9 @@ type ShapesListResult struct {
 }
 
 type RecordedShape struct {
+	Where string `json:"where"`
 	// The outline: the message with every value replaced by its type name.
 	Shape interface{} `json:"shape"`
-	Where string      `json:"where"`
 }
 
 type HostMetricsHistoryResult struct {

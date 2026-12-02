@@ -80,37 +80,48 @@ func run(root string) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	bundle, names, err := emit(obj)
+	goBundle, tsBundle, names, err := emit(obj)
 	if err != nil {
 		return err
 	}
-	schema := filepath.Join(work, "schema.json")
-	if err := os.WriteFile(schema, bundle, 0o644); err != nil {
-		return err
-	}
-	var srcs []string
-	for _, name := range names {
-		srcs = append(srcs, "--src", schema+"#/definitions/"+name)
+	srcs := func(file string, bundle []byte) ([]string, error) {
+		schema := filepath.Join(work, file)
+		var out []string
+		for _, name := range names {
+			out = append(out, "--src", schema+"#/definitions/"+name)
+		}
+		return out, os.WriteFile(schema, bundle, 0o644)
 	}
 
+	goSrcs, err := srcs("schema-go.json", goBundle)
+	if err != nil {
+		return err
+	}
 	goOut := filepath.Join(work, "types.go")
 	if err := npxQuicktype(work, append([]string{"--src-lang", "schema", "--lang", "go", "--package", "wire",
-		"--just-types-and-package"}, append(srcs, "-o", goOut)...)); err != nil {
+		"--just-types-and-package"}, append(goSrcs, "-o", goOut)...)); err != nil {
 		return err
 	}
 	types, err := os.ReadFile(goOut)
 	if err != nil {
 		return err
 	}
+	if types, err = goTypesSource(types); err != nil {
+		return err
+	}
 	if err := writeGo(filepath.Join(root, goTypes), append([]byte(typeHeader), types...)); err != nil {
 		return err
 	}
 
+	tsSrcs, err := srcs("schema-ts.json", tsBundle)
+	if err != nil {
+		return err
+	}
 	// The original acronym style keeps each TypeScript type named as its schema (SessionIdParams,
 	// not SessionIDParams), which HostMethods relies on.
 	tsOut := filepath.Join(work, "hostWire.ts")
 	if err := npxQuicktype(work, append([]string{"--src-lang", "schema", "--lang", "ts", "--just-types",
-		"--prefer-unions", "--acronym-style", "original"}, append(srcs, "-o", tsOut)...)); err != nil {
+		"--prefer-unions", "--acronym-style", "original"}, append(tsSrcs, "-o", tsOut)...)); err != nil {
 		return err
 	}
 	ts, err := os.ReadFile(tsOut)
