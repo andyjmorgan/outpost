@@ -308,14 +308,14 @@ struct ComposerPanel: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        HStack(alignment: .top, spacing: 16) {
             Button(action: addImage) {
                 VStack(spacing: 6) {
                     Image(systemName: "photo.on.rectangle").font(.system(size: 20))
                     Text("Photos").opFont(.footnoteMedium)
                 }
                 .foregroundStyle(model.canAttach ? c.foreground : c.faintForeground)
-                .frame(width: 88, height: 72)
+                .frame(width: 88, height: 88)
                 .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
                 .opBorder(c.border, radius: OPRadius.md)
             }
@@ -323,7 +323,6 @@ struct ComposerPanel: View {
             .disabled(!model.canAttach)
             .accessibilityLabel("Add an image")
             if model.session?.agent == nil, let s = model.session {
-                Rectangle().fill(c.border).frame(height: 1)
                 SettingsRows(model: model, session: s)
             }
         }
