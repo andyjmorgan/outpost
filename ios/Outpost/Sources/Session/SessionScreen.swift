@@ -44,6 +44,11 @@ private struct SessionContent: View {
     @State private var deleting = false
     @State private var panes: SessionPanes?
     @State private var pane: SessionPanes.Pane?
+    @State private var composerPanel = false
+    @State private var choosingPhotos = false
+    @State private var toTop = 0
+    @State private var toLatest = 0
+    @State private var focusedOnce = false
     private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
     @Environment(Auth.self) private var auth: Auth?
@@ -68,18 +73,11 @@ private struct SessionContent: View {
             }
             if canManage {
                 Section {
-                    Button("Rename", systemImage: "pencil") {
-                        newTitle = model.session?.displayTitle ?? ""
-                        renaming = true
-                    }
+                    Button("Rename", systemImage: "pencil") { startRename() }
                     if model.session?.archivedAt != nil {
-                        Button("Reopen", systemImage: "arrow.uturn.backward") { Task { await model.archive(false) } }
+                        Button("Reopen", systemImage: "arrow.uturn.backward") { toggleArchive() }
                     } else {
-                        Button("Mark complete", systemImage: "checkmark.circle") {
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
-                            navigation?.path = []
-                            Task { await model.archive(true) }
-                        }
+                        Button("Mark complete", systemImage: "checkmark.circle") { toggleArchive() }
                     }
                 }
                 Section {
@@ -152,7 +150,8 @@ private struct SessionContent: View {
                         .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .offset(y: 6)))
                 }
-                ComposerBar(model: model, focused: $composerFocused) { pinnedToBottom = true; sent += 1 }
+                ComposerBar(model: model, focused: $composerFocused, panel: $composerPanel,
+                            choosingPhotos: $choosingPhotos) { pinnedToBottom = true; sent += 1 }
             }
             .animation(OPMotion.pinnedIn, value: model.pinnedRequest?.id)
             .background(c.background)
@@ -162,6 +161,12 @@ private struct SessionContent: View {
             if panes == nil { panes = SessionPanes(sessionId: model.sessionId) { [model] in try await model.channel() } }
         }
         .onDisappear { panes?.stop() }
+        .focusedSceneValue(\.sessionKeys, keys)
+        .task(id: model.canSteer) {
+            guard model.canSteer, !focusedOnce, HardwareKeyboard.shared.connected, model.pinnedRequest == nil else { return }
+            focusedOnce = true
+            composerFocused = true
+        }
         .task(id: gitKey) {
             guard isConnected, let cwd = model.session?.cwd else { return }
             panes?.refreshGit(cwd: cwd)
@@ -218,6 +223,57 @@ private struct SessionContent: View {
             UIAccessibility.post(notification: .announcement, argument: "Needs you: \(request.title)")
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
+    }
+
+    private func startRename() {
+        newTitle = model.session?.displayTitle ?? ""
+        renaming = true
+    }
+
+    private func toggleArchive() {
+        if model.session?.archivedAt != nil {
+            Task { await model.archive(false) }
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            navigation?.path = []
+            Task { await model.archive(true) }
+        }
+    }
+
+    // MARK: Keys
+
+    private var subagentsOrTasks: Bool {
+        let subagents = model.view.state.items.filter { $0.type == "subagent" && $0.parentItemId == nil }
+        return !subagents.isEmpty || !independentTasks(subagents).isEmpty
+    }
+
+    private var keys: SessionKeys? {
+        guard let session = model.session, let open = navigation?.openSession,
+              open.hostId == model.hostId, open.sessionId == model.sessionId else { return nil }
+        let presenting = renaming || deleting || pane != nil || model.commit != nil || showsAgents || composerPanel || choosingPhotos
+        if presenting { return nil }
+        let model = model, app = app, quiet = quiet
+        let ready = session.preparation == nil
+        var keys = SessionKeys(archived: session.archivedAt != nil, quiet: quiet)
+        if model.canInterrupt { keys.stop = { Task { await model.interrupt() } } }
+        if ready {
+            keys.scrollToTop = { pinnedToBottom = false; toTop += 1 }
+            keys.jumpToLatest = { pinnedToBottom = true; toLatest += 1 }
+            if model.canSteer { keys.focusComposer = { composerFocused = true } }
+            if model.canAttach { keys.attachImage = { choosingPhotos = true } }
+            if model.canSteer, session.agent == nil { keys.settings = { composerPanel = true } }
+            if subagentsOrTasks { keys.agents = { showsAgents = true } }
+        }
+        if canManage {
+            keys.rename = { startRename() }
+            keys.archive = { toggleArchive() }
+            keys.delete = { deleting = true }
+        }
+        keys.foldSteps = { Task { try? await app.preferences.save(["quiet": .bool(!quiet)]) } }
+        keys.details = { pane = .details }
+        if panes?.git?.isRepo == true { keys.changes = { pane = .changes } }
+        if isConnected { keys.files = { pane = .files } }
+        return keys
     }
 
     // MARK: Panes
@@ -360,6 +416,7 @@ private struct SessionContent: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    Color.clear.frame(height: 0).id("top")
                     if model.view.state.hasMore {
                         Button(model.view.state.loadingOlder ? "Loading…" : "Load older") { Task { await model.older() } }
                             .opStyle(.ghost, size: .small)
@@ -445,6 +502,8 @@ private struct SessionContent: View {
             .defaultScrollAnchor(pinnedToBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: sent) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: toLatest) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
             .onTapGesture { composerFocused = false }
             // Content can grow under the reader (a diagram drawing, an image loading): only an upward move unpins.
             .onScrollGeometryChange(for: ScrollSpot.self) { g in

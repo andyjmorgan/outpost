@@ -22,6 +22,7 @@ struct OutpostApp: App {
             .onAppear { applyAppearance() }
             .onChange(of: appearance) { applyAppearance() }
         }
+        .commands { OutpostCommands() }
     }
 
     /// Set on the window: SwiftUI's preferredColorScheme(nil) doesn't return to the system once Dark or Light was set.
