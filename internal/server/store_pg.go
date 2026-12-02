@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS agent_wakes (
 CREATE INDEX IF NOT EXISTS agent_wakes_due ON agent_wakes(device_id,owner,due_at);
 CREATE INDEX IF NOT EXISTS devices_owner ON devices (owner);
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS preferences (
 	owner      text PRIMARY KEY,
 	doc        jsonb NOT NULL,
@@ -82,8 +83,8 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 
 func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
 	var d Device
-	err := p.pool.QueryRow(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name FROM devices WHERE id = $1`, id).
-		Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name)
+	err := p.pool.QueryRow(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name, display_name FROM devices WHERE id = $1`, id).
+		Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name, &d.DisplayName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -94,15 +95,20 @@ func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
 }
 
 func (p *PostgresStore) List(ctx context.Context, owner string) ([]Device, error) {
-	rows, err := p.pool.Query(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
+	rows, err := p.pool.Query(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name, display_name FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Device, error) {
 		var d Device
-		err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name)
+		err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name, &d.DisplayName)
 		return d, err
 	})
+}
+
+func (p *PostgresStore) Rename(ctx context.Context, owner, id, name string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `UPDATE devices SET display_name = $3 WHERE id = $1 AND owner = $2`, id, owner, name)
+	return tag.RowsAffected() > 0, err
 }
 
 func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, error) {

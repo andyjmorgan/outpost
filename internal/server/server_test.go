@@ -222,6 +222,34 @@ func TestRemovingADeviceDropsItsSocket(t *testing.T) {
 	}
 }
 
+func TestRenamingADeviceSurvivesEnrollingAgain(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","name":"studio-mbp"}`)
+	for _, c := range []struct {
+		token, body string
+		want        int
+	}{
+		{"host:alice", `{"displayName":"Studio Mac"}`, 401},
+		{"web:bob", `{"displayName":"Studio Mac"}`, 404},
+		{"web:alice", `{}`, 400},
+		{"web:alice", `{"displayName":"` + strings.Repeat("x", 65) + `"}`, 400},
+		{"web:alice", `{"displayName":"a\nb"}`, 400},
+		{"web:alice", `{"displayName":"  Studio Mac  "}`, 204},
+	} {
+		if code, body := h.do("PATCH", "/api/v1/devices/box1", c.token, c.body); code != c.want {
+			t.Fatalf("%s renaming with %s: %d %s", c.token, c.body, code, body)
+		}
+	}
+	h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"box1","name":"studio-mbp"}`)
+	if _, body := h.do("GET", "/api/v1/hosts", "web:alice", ""); !strings.Contains(body, `"displayName":"Studio Mac"`) || !strings.Contains(body, `"name":"studio-mbp"`) {
+		t.Fatalf("after enrolling again: %s", body)
+	}
+	h.do("PATCH", "/api/v1/devices/box1", "web:alice", `{"displayName":""}`)
+	if _, body := h.do("GET", "/api/v1/hosts", "web:alice", ""); strings.Contains(body, "displayName") {
+		t.Fatalf("clearing the name: %s", body)
+	}
+}
+
 // OIDCAuth against a stand-in issuer: real discovery, real keys, real signatures.
 func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
@@ -341,6 +369,7 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		{"GET", "/api/v1/hosts", 200},
 		{"POST", "/api/v1/ws-ticket", 200},
 		{"DELETE", "/api/v1/devices/m1", 401},
+		{"PATCH", "/api/v1/devices/m1", 401},
 		{"PUT", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/mcp-access", 200},

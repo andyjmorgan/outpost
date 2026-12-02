@@ -325,6 +325,7 @@ func (s *Server) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*
 type relayHost struct {
 	ID           string `json:"hostId"`
 	Name         string `json:"name"`
+	DisplayName  string `json:"displayName"`
 	OS           string `json:"os"`
 	Arch         string `json:"arch"`
 	AgentVersion string `json:"agentVersion"`
@@ -353,6 +354,10 @@ func (s *Server) hosts(ctx context.Context, u user) ([]relayHost, error) {
 		return nil, err
 	}
 	for i := range out.Hosts {
+		// The name the owner gave it in the web app wins.
+		if out.Hosts[i].DisplayName != "" {
+			out.Hosts[i].Name = out.Hosts[i].DisplayName
+		}
 		if out.Hosts[i].Name == "" {
 			out.Hosts[i].Name = out.Hosts[i].ID
 		}

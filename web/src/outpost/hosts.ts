@@ -16,6 +16,8 @@ export interface RelayHost {
   hostId: string
   online: boolean
   name?: string
+  /** What the owner renamed it to; wins over every other name. */
+  displayName?: string
   hostKey?: string
   connectedAt?: string
   enrolledAt?: string
@@ -29,6 +31,44 @@ export interface RelayHost {
  * has; a machine from before a field was added leaves it out.
  */
 export type HostInfo = Omit<HostInfoResult, 'host'> & { host: Partial<HostHelloParams> }
+
+/**
+ * What to call a machine: the owner's rename, then the machine's own hostname, then the name it
+ * enrolled with.
+ */
+export function machineLabel(relay: Pick<RelayHost, 'displayName' | 'name'> | undefined, hostname?: string): string {
+  return relay?.displayName || hostname || relay?.name || 'Unnamed machine'
+}
+
+/** Renames a machine for this account. An empty name goes back to the machine's own. */
+export async function renameMachine(hostId: string, displayName: string): Promise<void> {
+  const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName }),
+  })
+  if (!res.ok) throw new Error(res.status === 400 ? 'A name is at most 64 characters.' : `the server answered ${res.status}`)
+}
+
+/**
+ * Removes a machine from this account: the server forgets it and disconnects it, and this
+ * browser drops its connection and forgets the key it pinned.
+ */
+export async function removeMachine(hostId: string): Promise<void> {
+  const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}`, { method: 'DELETE' })
+  if (!res.ok && res.status !== 404) throw new Error(`the server answered ${res.status}`)
+  const pending = open.get(hostId)
+  open.delete(hostId)
+  clearTimeout(recovering.get(hostId)?.timer)
+  recovering.delete(hostId)
+  gaveUp.delete(hostId)
+  unwatch(hostId)
+  names.delete(hostId)
+  toast.dismiss('connection-' + hostId)
+  // Closed by this page, so nothing tries to reconnect.
+  pending?.then((c) => c.close(), () => {})
+  await unpinHost(hostId)
+}
 
 let listing: Promise<RelayHost[]> | undefined
 
@@ -77,7 +117,7 @@ async function dial(hostId: string): Promise<HostConnection> {
   const known = pinned.find((h) => h.hostId === hostId)
   const listed = relay.find((h) => h.hostId === hostId)
   if (!listed) throw new ChannelClosed('not_yours')
-  names.set(hostId, listed.name || known?.name || '')
+  names.set(hostId, listed.displayName || listed.name || known?.name || '')
   const recovery = recovering.get(hostId)
   if (recovery && !relayPoll && (!recovery.afterRelay || recovery.attempt > 1)) {
     recovery.afterRelay = false

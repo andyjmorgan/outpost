@@ -6,7 +6,7 @@ import { PageHeader } from '../components/PageHeader'
 import { ListBar, ListCard, ListEmpty, ListHead, ListRows } from '../components/ListCard'
 import { Callout } from '../components/Callout'
 import { Button } from '../ui/components/button'
-import { acceptNewKey, listRelayHosts } from '../outpost/hosts'
+import { acceptNewKey, listRelayHosts, machineLabel, type RelayHost } from '../outpost/hosts'
 import { MachineDetails, PerformanceSection } from '../machine/Performance'
 import { Software } from '../machine/Software'
 import { openShell } from '../terminal/store'
@@ -34,12 +34,12 @@ export function MachinePage() {
   const host = useHost(hostId)
   const navigate = useNavigate()
   const [sessions, setSessions] = useState<Session[] | null>(null)
-  const [label, setLabel] = useState('')
+  const [relay, setRelay] = useState<RelayHost | undefined>()
   const [browsing, setBrowsing] = useState(false)
   useEffect(() => {
     // The name to show while the secure connection is still being set up.
     listRelayHosts().then(
-      (hosts) => setLabel(hosts.find((h) => h.hostId === hostId)?.name ?? ''),
+      (hosts) => setRelay(hosts.find((h) => h.hostId === hostId)),
       () => {},
     )
   }, [hostId])
@@ -56,16 +56,20 @@ export function MachinePage() {
   const canSteer = info?.scopes.includes('steer') ?? false
   const canTerminal = info?.scopes.includes('terminal') ?? false
   const h = info?.host
+  const title = relay || h?.hostname ? machineLabel(relay, h?.hostname) : 'Machine'
+  // Renamed: the machine's own name stays in view underneath.
+  const renamed = !!relay?.displayName && !!h?.hostname && relay.displayName !== h.hostname
   return (
     <>
       <BackLink to="/machines">Machines</BackLink>
       <PageHeader
-        title={h?.hostname ?? (label || 'Machine')}
+        title={title}
+        description={renamed ? h?.hostname : undefined}
         actions={
           <>
             {/* The terminal is for a desktop: a phone has neither the room nor the keys. */}
             <Button variant="outline" className="hidden md:inline-flex" disabled={!conn || !canTerminal} onClick={() => {
-              const to = openShell(hostId, h?.hostname ?? (label || 'Machine'), { title: 'shell' })
+              const to = openShell(hostId, title, { title: 'shell' })
               if (to) navigate(to)
             }}>
               <SquareTerminal /> <span>Terminal</span>
@@ -129,7 +133,7 @@ export function MachinePage() {
       </ListCard>
       {conn && info && <Software conn={conn} info={info} canSteer={canSteer} />}
       <MachineDetails metrics={metrics} />
-      {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h?.hostname ?? 'this machine'}`} onClose={() => setBrowsing(false)} />}
+      {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h ? title : 'this machine'}`} onClose={() => setBrowsing(false)} />}
     </>
   )
 }

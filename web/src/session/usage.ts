@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import { readUsage, type Usage } from '../outpost/catalog'
-import { connect, listRelayHosts, type HostInfo } from '../outpost/hosts'
+import { connect, listRelayHosts, machineLabel, type HostInfo } from '../outpost/hosts'
 import type { Harness } from '../outpost/sessions'
 
 const REFRESH_MS = 5 * 60 * 1000
@@ -47,7 +47,7 @@ export function useAccounts(): Account[] | null {
           hosts.map(async (h) => {
             try {
               const info = (await (await connect(h.hostId)).call('host.info')) as HostInfo
-              const machine = info.host.hostname || h.name || 'Unnamed machine'
+              const machine = machineLabel(h, info.host.hostname)
               await Promise.all(
                 (['claude', 'codex'] as const)
                   .filter((harness) => info.host[harness]?.version)

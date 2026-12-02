@@ -13,7 +13,9 @@ type Device struct {
 	ID    string `json:"hostId"`
 	Owner string `json:"-"`
 	// Name is the label the owner chose at enrolment (the hostname unless they said otherwise).
-	Name         string    `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
+	// DisplayName is what the owner renamed it to in the web app. Enrolling again keeps it.
+	DisplayName  string    `json:"displayName,omitempty"`
 	OS           string    `json:"os,omitempty"`
 	Arch         string    `json:"arch,omitempty"`
 	AgentVersion string    `json:"agentVersion,omitempty"`
@@ -31,6 +33,9 @@ type DeviceStore interface {
 	// Get returns the device, or nil when it is not enrolled.
 	Get(ctx context.Context, id string) (*Device, error)
 	List(ctx context.Context, owner string) ([]Device, error)
+	// Rename sets owner's device's display name ("" goes back to its own); it reports whether
+	// there was one.
+	Rename(ctx context.Context, owner, id, name string) (bool, error)
 	// Remove deletes owner's device; it reports whether there was one.
 	Remove(ctx context.Context, owner, id string) (bool, error)
 }
@@ -54,7 +59,7 @@ func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
 		if old.Owner != d.Owner {
 			return ErrOtherOwner
 		}
-		d.EnrolledAt = old.EnrolledAt
+		d.EnrolledAt, d.DisplayName = old.EnrolledAt, old.DisplayName
 	} else {
 		d.EnrolledAt = time.Now().UTC()
 	}
@@ -81,6 +86,18 @@ func (m *MemoryStore) List(_ context.Context, owner string) ([]Device, error) {
 		}
 	}
 	return out, nil
+}
+
+func (m *MemoryStore) Rename(_ context.Context, owner, id, name string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.devices[id]
+	if !ok || d.Owner != owner {
+		return false, nil
+	}
+	d.DisplayName = name
+	m.devices[id] = d
+	return true, nil
 }
 
 func (m *MemoryStore) Remove(_ context.Context, owner, id string) (bool, error) {
