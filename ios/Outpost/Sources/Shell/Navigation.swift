@@ -28,8 +28,6 @@ enum Route: Hashable, Codable {
     case agentChat(hostId: String, sessionId: String)
     case machine(hostId: String)
     case terminal(hostId: String)
-    case transportCheck
-    case designCatalog
     case canvasGallery
 }
 
@@ -82,7 +80,7 @@ final class AppNavigation {
         set {
             guard let s = try? JSONDecoder().decode(Saved.self, from: newValue) else { return }
             selection = s.selection
-            paths = s.paths
+            paths = s.paths.mapValues { Array($0.prefix { $0 != .canvasGallery }) }
         }
     }
 }

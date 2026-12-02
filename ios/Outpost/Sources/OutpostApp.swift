@@ -15,12 +15,20 @@ struct OutpostApp: App {
                 case .ready(let auth, let app):
                     AuthGate(auth: auth, app: app)
                         .environment(auth)
-                        .environment(\.relaunch, Relaunch { startup = Startup.load() })
                 case .failed(let message):
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }
             }
-            .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
+            .onAppear { applyAppearance() }
+            .onChange(of: appearance) { applyAppearance() }
+        }
+    }
+
+    /// Set on the window: SwiftUI's preferredColorScheme(nil) doesn't return to the system once Dark or Light was set.
+    private func applyAppearance() {
+        let style: UIUserInterfaceStyle = appearance == "dark" ? .dark : appearance == "light" ? .light : .unspecified
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.windows.forEach { $0.overrideUserInterfaceStyle = style }
         }
     }
 }
@@ -83,11 +91,6 @@ final class Transport {
         listen()
     }
 
-    /// A new server means a new sign-in, so the caller relaunches the app's start-up after saving it.
-    static func save(server: URL) {
-        UserDefaults.standard.set(server.absoluteString, forKey: "outpost.server")
-    }
-
     var relay: RelayAPI { RelayAPI(server: server, accessToken: accessToken) }
 
     private static func makeManager(server: URL, identity: Identity, pins: PinStore,
@@ -111,14 +114,4 @@ final class Transport {
         let manager = manager
         toasts.apply(event) { hostId in Task { await manager.retry(hostId) } }
     }
-}
-
-
-struct Relaunch {
-    let run: @MainActor () -> Void
-    @MainActor func callAsFunction() { run() }
-}
-
-extension EnvironmentValues {
-    @Entry var relaunch = Relaunch {}
 }

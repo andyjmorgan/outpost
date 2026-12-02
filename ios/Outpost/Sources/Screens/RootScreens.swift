@@ -65,10 +65,6 @@ struct RouteScreen: View {
                 MachineScreen(app: app, hostId: hostId)
             case .terminal:
                 OPListEmpty(icon: .squareTerminal, title: "Terminals come in slice 8") { EmptyView() }
-            case .transportCheck:
-                TransportCheckView(transport: app.transport)
-            case .designCatalog:
-                DesignCatalogView()
             case .canvasGallery:
                 CanvasGallery(app: app)
             }
@@ -214,16 +210,14 @@ struct PreferencesScreen: View {
     @Environment(\.op) private var c
     @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
     @AppStorage("outpost.appearance") private var appearance = "system"
-    @State private var server = ""
-    @Environment(\.relaunch) private var relaunch
 
     var body: some View {
         PageScroll(maxWidth: OPSize.form) {
             if regular { OPPageHeader(title: "Preferences") { EmptyView() } }
             OPFormSection(title: "Appearance") {
                 OPSettingsCard {
-                    OPSettingsRow(label: "Mode", hint: "Light or dark is kept on this device only.") {
-                        OPPick(label: "Mode", selection: $appearance, options: [("system", "System"), ("dark", "Dark"), ("light", "Light")])
+                    OPSettingsRow(label: "Mode") {
+                        OPPick(label: "Mode", selection: $appearance, options: [("system", "Match system"), ("dark", "Dark"), ("light", "Light")])
                     }
                 }
                 OPOptionCards(selection: $palette, options: OutpostPalette.allCases, accessibilityLabel: "Palette") { option in
@@ -233,32 +227,9 @@ struct PreferencesScreen: View {
                     }
                 }
             }
-            OPFormSection(title: "Server") {
-                OPSettingsCard {
-                    OPSettingsRow(label: "Address") {
-                        TextField("", text: $server, prompt: Text("http://host.local:18080"))
-                            .opFont(.mono).multilineTextAlignment(.trailing)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
-                            .onSubmit {
-                                guard let url = URL(string: server.trimmingCharacters(in: .whitespaces)), url.scheme != nil,
-                                      url != app.transport.server else { return }
-                                Transport.save(server: url)
-                                relaunch()
-                            }
-                    }
-                }
-            }
             #if DEBUG
             OPFormSection(title: "Developer") {
                 OPSettingsCard {
-                    Button { navigation.path.append(.transportCheck) } label: {
-                        OPSettingsRow(label: "Transport check") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
-                    Button { navigation.path.append(.designCatalog) } label: {
-                        OPSettingsRow(label: "Design catalog") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
                     Button { navigation.path.append(.canvasGallery) } label: {
                         OPSettingsRow(label: "Canvas gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
                     }
@@ -267,7 +238,6 @@ struct PreferencesScreen: View {
             }
             #endif
         }
-        .onAppear { server = app.transport.server.absoluteString }
     }
 }
 

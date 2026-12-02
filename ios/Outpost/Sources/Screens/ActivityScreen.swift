@@ -7,7 +7,7 @@ struct ActivityScreen: View {
     let navigation: AppNavigation
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.op) private var c
-    @SceneStorage("outpost.activity.folded") private var foldedRaw = "complete"
+    @State private var foldedRaw = "complete"
 
     enum Group: String, CaseIterable {
         case active, idle, complete
