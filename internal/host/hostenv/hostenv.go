@@ -99,23 +99,30 @@ func loginShellEnv() []string {
 	// Interactive first: Debian's ~/.bashrc stops early for a non-interactive shell, and that is
 	// where nvm, npm prefixes and many installers put PATH, so a plain login shell misses codex.
 	// A profile that hangs or fails interactively still gets the plain login shell.
-	out, ok := runShell(shell, "-i", "-l", "-c", "env -0")
-	if !ok {
-		if out, ok = runShell(shell, "-l", "-c", "env -0"); !ok {
-			return nil
+	// A shell that exits without running env (a .bashrc that execs another shell, which reads
+	// EOF) gives no PATH: that is a failure too.
+	if out, ok := runShell(shell, "-i", "-l", "-c", "env -0"); ok {
+		if env := parseEnv(out); Get(env, "PATH") != "" {
+			return env
 		}
 	}
-	return parseEnv(out)
+	if out, ok := runShell(shell, "-l", "-c", "env -0"); ok {
+		return parseEnv(out)
+	}
+	return nil
 }
 
 // runShell runs shell with args in a new session, so an interactive shell has no terminal to take
-// over, and returns what it printed.
+// over, and returns what it printed. On timeout the whole session goes, not just the shell, and a
+// child still holding stdout open cannot hold the wait past WaitDelay.
 func runShell(shell string, args ...string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shell, args...)
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {

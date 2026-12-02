@@ -28,3 +28,23 @@ func TestLoginShellEnvReadsInteractiveBashrc(t *testing.T) {
 		t.Fatalf("PATH = %q, want the entry ~/.bashrc adds for an interactive shell", path)
 	}
 }
+
+// A .bashrc that replaces the shell, so env never runs interactively, still gets the login PATH.
+func TestLoginShellEnvFallsBackWhenInteractiveGivesNothing(t *testing.T) {
+	if _, err := os.Stat("/bin/bash"); err != nil {
+		t.Skip("no bash")
+	}
+	home := t.TempDir()
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".profile", "export PATH=\"$PATH:/from-profile\"\n"+`[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"`+"\n")
+	write(".bashrc", "case $- in *i*) exec /bin/sh </dev/null;; esac\n")
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/bash")
+	if path := Get(loginShellEnv(), "PATH"); !strings.Contains(path, "/from-profile") {
+		t.Fatalf("PATH = %q, want the login shell's", path)
+	}
+}
