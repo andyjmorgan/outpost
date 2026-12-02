@@ -30,6 +30,7 @@ enum Route: Hashable, Codable {
     case terminal(hostId: String)
     case transportCheck
     case designCatalog
+    case canvasGallery
 }
 
 /// One model for both layouts, so a width change swaps containers without losing place.

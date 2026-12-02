@@ -51,3 +51,8 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **The request-card note's `questionmark.shield` symbol doesn't exist.** The card uses the shipped lucide `shield-question` mark instead, which the iconography note already lists as shipped.
 - **Conversation scrolling:** iOS 18's `defaultScrollAnchor(_:for: .sizeChanges)` anchors to the bottom while the view is within 80 pt of the end, and to the top otherwise. New items and the pinned card coming or going keep the end in view, and nothing moves under someone who has scrolled up. Without this, `LazyVStack` left the conversation offset when the bottom inset shrank.
 - **Drafts persist per machine and session across launches** (the spec's proposal), in `UserDefaults`.
+- **Markdown uses a small in-house block parser for now.**
+  - The spec prescribes Apple's `swift-markdown`, but adding it means downloading a dependency, which needs the owner's go-ahead.
+  - `OutpostModel/MarkdownBlocks.swift` splits replies into headings, paragraphs, nested and task lists, quotes, fenced code, aligned tables and rules. Inline formatting uses Foundation's Markdown parser.
+  - Swapping in `swift-markdown` later changes only the parser.
+- **The canvas gallery** is a debug screen under Preferences › Developer that draws every item shape from fixed data, as the handover asks.

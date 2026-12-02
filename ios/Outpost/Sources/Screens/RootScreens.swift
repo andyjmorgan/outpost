@@ -69,6 +69,8 @@ struct RouteScreen: View {
                 TransportCheckView(transport: app.transport)
             case .designCatalog:
                 DesignCatalogView()
+            case .canvasGallery:
+                CanvasGallery(app: app)
             }
         }
         .background(c.background)
@@ -245,6 +247,10 @@ struct PreferencesScreen: View {
                     .buttonStyle(OPRowButtonStyle())
                     Button { navigation.path.append(.designCatalog) } label: {
                         OPSettingsRow(label: "Design catalog") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
+                    }
+                    .buttonStyle(OPRowButtonStyle())
+                    Button { navigation.path.append(.canvasGallery) } label: {
+                        OPSettingsRow(label: "Canvas gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
                     }
                     .buttonStyle(OPRowButtonStyle())
                 }

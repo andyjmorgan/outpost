@@ -131,7 +131,7 @@ struct AssistantMessageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ProseText(text: item.text("text") ?? "")
+            MarkdownView(text: item.text("text") ?? "")
             if item.status == "running" {
                 RoundedRectangle(cornerRadius: 1).fill(c.accent).frame(width: 6, height: 14).pulsing()
             } else if item.status == "interrupted" {
