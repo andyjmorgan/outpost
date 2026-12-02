@@ -443,7 +443,9 @@ struct ResolvedRequestRow: View {
         if request.status == "expired" { return "Expired before it was answered" }
         if request.status == "cancelled" { return "No longer needed" }
         switch request.kind {
-        case "question": return decision == "accept" ? "Answered" : "Skipped"
+        case "question":
+            if decision == "accept" { return "Answered" }
+            return request.resolution?.feedback?.isEmpty == false ? "Discussed" : "Skipped"
         case "plan": return decision == "accept" ? "Plan approved" : "Kept planning"
         default:
             if request.kind == "elicitation", request.detail["url"]?.stringValue != nil {
@@ -481,10 +483,18 @@ struct RequestCard: View {
     @State private var picked: [String: [String]] = [:]
     @State private var typed: [String: String] = [:]
     @State private var tab = 0
+    @State private var chatting = false
+    @State private var chat = ""
+    @FocusState private var chatFocused: Bool
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
     private var resolved: Bool { request.status != "pending" }
+
+    /// Declining with a note reaches the agent as the user's words; only offered where the harness lists decline.
+    private var canChat: Bool {
+        request.kind == "question" && request.answer == "live" && request.options.contains { $0.decision == "decline" }
+    }
 
     var body: some View {
         let sent = model.answering.contains(request.id) || resolved
@@ -549,6 +559,11 @@ struct RequestCard: View {
                 Text("Needs access to \(blocked)").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 8)
             }
             buttons(sent: sent).padding(.top, 12)
+            if resolved, let note = request.resolution?.feedback, !note.isEmpty {
+                Text(note).opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
+            } else if !resolved, canChat, canAct {
+                chatAbout(sent: sent).padding(.top, 10)
+            }
         }
         .padding(12)
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
@@ -574,6 +589,45 @@ struct RequestCard: View {
     private func answer(_ decision: String, _ answers: [String: [String]]?) {
         guard !preview else { return }
         Task { await model.answer(request, decision: decision, answers: answers) }
+    }
+
+    @ViewBuilder private func chatAbout(sent: Bool) -> some View {
+        if chatting {
+            HStack(spacing: 6) {
+                TextField("", text: $chat, prompt: Text("Chat about this").foregroundStyle(c.faintForeground), axis: .vertical)
+                    .lineLimit(1...4)
+                    .opField()
+                    .focused($chatFocused)
+                    .disabled(sent)
+                    .onSubmit(sendChat)
+                Button(action: sendChat) {
+                    OPIcon.arrowUp.view(size: 12).foregroundStyle(c.accent)
+                        .frame(width: 28, height: 28)
+                        .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.accent.opacity(0.55), lineWidth: 1))
+                        .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .disabled(sent || chat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(chat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+                .accessibilityLabel("Send")
+            }
+        } else {
+            Button {
+                chatting = true
+                chatFocused = true
+            } label: {
+                Text("Chat about this").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    .contentShape(Rectangle().inset(by: -8))
+            }
+            .buttonStyle(.plain)
+            .disabled(sent)
+        }
+    }
+
+    private func sendChat() {
+        let text = chat.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !preview else { return }
+        Task { await model.answer(request, decision: "decline", feedback: text) }
     }
 
     private func next() {

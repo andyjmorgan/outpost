@@ -98,6 +98,13 @@ struct SessionCommandsTests {
         #expect(conn.commands[2]["args"] == ["requestId": "req_1", "decision": "accept"])
     }
 
+    @Test func chattingAboutAQuestionDeclinesWithTheNote() async throws {
+        let conn = CommandRecorder()
+        let commands = SessionCommands(sessionId: "s") { conn }
+        _ = try await commands.answer(request(kind: "question", questions: true), decision: "decline", feedback: "Which is cheaper?")
+        #expect(conn.commands[0]["args"] == ["requestId": "req_1", "decision": "decline", "feedback": "Which is cheaper?"])
+    }
+
     @Test func aCodexFormSendsItsAnswers() async throws {
         let conn = CommandRecorder()
         let commands = SessionCommands(sessionId: "s") { conn }

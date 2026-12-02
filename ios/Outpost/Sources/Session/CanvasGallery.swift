@@ -146,9 +146,10 @@ struct CanvasGallery: View {
                 options: [("accept", "I've signed in"), ("decline", "Decline"), ("cancel", "Cancel")]),
     ]
 
-    static func resolution(_ decision: String, by: String = "user", answers: JSONValue? = nil) -> JSONValue {
+    static func resolution(_ decision: String, by: String = "user", answers: JSONValue? = nil, feedback: String? = nil) -> JSONValue {
         var r: [String: JSONValue] = ["decision": .string(decision), "by": .string(by), "at": "2026-12-01T00:01:00Z"]
         if let answers { r["answers"] = answers }
+        if let feedback { r["feedback"] = .string(feedback) }
         return .object(r)
     }
 
@@ -164,6 +165,10 @@ struct CanvasGallery: View {
             ["id": "q0", "text": "Which platforms should ship?", "options": [["label": "iPhone"], ["label": "iPad"], ["label": "Mac"]], "multi": true, "freeText": true],
             ["id": "q1", "text": "Anything else?", "options": [], "multi": false, "freeText": true],
         ], status: "resolved", resolution: resolution("accept", answers: ["q0": ["iPhone", "iPad"], "q1": ["Ship iPad in the same release"]])),
+        request("d4c", "question", "Claude has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+            ["id": "q0", "text": "Which database should the sessions table live in?",
+             "options": [["label": "Postgres"], ["label": "SQLite"]], "multi": false, "freeText": true],
+        ], status: "resolved", resolution: resolution("decline", feedback: "Neither yet: what does the host already persist to?")),
         request("d5", "plan", "Approve the plan", status: "resolved", resolution: resolution("accept")),
         request("d6", "command", "Run a command", detail: ["command": "make deploy"], status: "resolved", resolution: resolution("decline", by: "host")),
         request("d7", "command", "Run a command", detail: ["command": "ls"], status: "expired"),

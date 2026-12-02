@@ -218,11 +218,11 @@ final class SessionScreenModel {
         do { _ = try await commands.interrupt() } catch { self.error = Self.describe(error) }
     }
 
-    func answer(_ request: SessionRequest, decision: String, answers: [String: [String]]? = nil) async {
+    func answer(_ request: SessionRequest, decision: String, answers: [String: [String]]? = nil, feedback: String? = nil) async {
         answering.insert(request.id)
         defer { answering.remove(request.id) }
         do {
-            _ = try await commands.answer(request, decision: decision, answers: answers)
+            _ = try await commands.answer(request, decision: decision, answers: answers, feedback: feedback)
         } catch {
             self.error = Self.describe(error)
         }

@@ -29,8 +29,10 @@ public struct SessionCommands: Sendable {
 
     /// `answers` goes with `accept` whenever the request has questions, form elicitations included
     /// (the web leaves them out for Codex forms).
-    public func answer(_ request: SessionRequest, decision: String, answers: [String: [String]]? = nil) async throws -> Int {
+    public func answer(_ request: SessionRequest, decision: String, answers: [String: [String]]? = nil,
+                       feedback: String? = nil) async throws -> Int {
         var args: [String: JSONValue] = ["requestId": .string(request.id), "decision": .string(decision)]
+        if let feedback { args["feedback"] = .string(feedback) }
         if decision == "accept", !request.questions.isEmpty, let answers {
             args["answers"] = .object(answers.mapValues { .array($0.map(JSONValue.string)) })
         }
