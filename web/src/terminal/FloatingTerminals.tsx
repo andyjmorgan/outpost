@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Maximize2, Minimize2, Minus, Plus, SquareTerminal, X } from 'lucide-react'
-import { cn } from '../lib'
+import { cn, DESKTOP, useMedia } from '../lib'
 import { closeShell, closeWindow, openShell, patchWindow, terminalPath, tmuxShell, useTerminals, type MachineTerminals } from './store'
 import type { TmuxSession } from './tmux'
 import { TerminalView } from './TerminalView'
@@ -133,7 +133,8 @@ export function FloatingTerminals({ tmux }: { tmux: TmuxSession[] }) {
 
 /** The address a docked terminal fills. With nothing docked there, it is not a place to be. */
 export function TerminalPage() {
+  const desktop = useMedia(DESKTOP)
   const { hostId = '' } = useParams()
   const win = useTerminals().find((w) => w.hostId === hostId)
-  return win?.mode === 'docked' ? null : <Navigate to="/activity" replace />
+  return desktop && win?.mode === 'docked' ? null : <Navigate to="/activity" replace />
 }

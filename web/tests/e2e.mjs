@@ -365,6 +365,18 @@ for (const engine of engines) {
     await page.reload()
     await page.getByText('Looking at again').waitFor()
 
+    const selectedRows = page.locator('#app-navigation :is(a, button):is([aria-current="page"], .bg-elevated)')
+    async function checkSidebarSelection() {
+      const current = new URL(page.url()).pathname
+      await page.locator('#app-navigation a[aria-current="page"]').first().waitFor()
+      for (const toggle of ['Collapse navigation', 'Expand navigation']) {
+        await page.getByRole('button', { name: toggle }).click()
+        const selected = await selectedRows.evaluateAll((rows) => rows.map((row) => row.getAttribute('href')))
+        ok(`only the open entry is highlighted after ${toggle}`, selected.length === 1 && selected[0] === current, JSON.stringify(selected))
+      }
+    }
+    await checkSidebarSelection()
+
     // A second device opens the same session and sees the same conversation.
     const other = await (await browser.newContext({ viewport: { width: 390, height: 470 }, userAgent: pw.devices['iPhone 13'].userAgent })).newPage()
     // Model an image getting its height just after the transcript mounts and seeks to the bottom.
@@ -432,6 +444,7 @@ for (const engine of engines) {
     await keyboardFits(590, 0, 'resize')
     await jump.waitFor({ state: 'hidden' })
     ok('the jump button disappears when a resize reveals the bottom', await atBottom())
+    await keyboardFits(470, 0, 'resize')
     await scrollUp()
     await jump.click()
     await jump.waitFor({ state: 'hidden' })
@@ -470,6 +483,7 @@ for (const engine of engines) {
     // The drawer, closed on a phone, is out of reach; opened, it has the focus.
     const drawer = () => fp.evaluate(() => ({ inert: document.querySelector('aside').inert, hidden: document.querySelector('aside').getAttribute('aria-hidden'), focusIn: document.querySelector('aside').contains(document.activeElement) }))
     const closed = await drawer()
+    ok('phone sessions open navigation from the title row', await fp.locator('[data-session-status]').getByRole('button', { name: 'Open navigation' }).isVisible() && await fp.locator('[data-session-status]').getByRole('link', { name: 'Activity' }).count() === 0)
     await fp.getByRole('button', { name: 'Open navigation' }).click()
     await fp.waitForFunction(() => document.querySelector('aside').contains(document.activeElement))
     const opened = await drawer()
@@ -1772,6 +1786,7 @@ for (const engine of engines) {
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
     ok('reopening after a reload returns to the same conversation', page.url() === permanentUrl)
     ok('an agent chat selects only that agent in navigation', await activeNavLink.count() === 1 && await activeNavLink.getAttribute('href') === new URL(permanentUrl).pathname)
+    await checkSidebarSelection()
     await shot('named-chat')
     await page.getByRole('button', { name: 'Session menu' }).click()
     ok('a permanent chat has no completion or deletion action', !(await page.getByRole('menuitem', { name: /Mark complete|Delete/ }).count()))
