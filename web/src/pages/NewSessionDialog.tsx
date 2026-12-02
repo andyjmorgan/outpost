@@ -33,6 +33,7 @@ import {
   whenBack,
   type HostInfo,
   type RelayHost,
+  machineLabel,
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
@@ -256,7 +257,7 @@ export function NewSessionDialog({
         const rows = relay
           .map((r) => ({
             ...r,
-            label: local.get(r.hostId) || r.name || "Unnamed machine",
+            label: machineLabel(r, local.get(r.hostId)),
           }))
           .sort(
             (a, b) =>

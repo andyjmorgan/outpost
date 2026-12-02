@@ -2,7 +2,7 @@
 // showing it. The Activity page and the sidebar read the same watch.
 
 import { useSyncExternalStore } from 'react'
-import { connect, FINAL, listRelayHosts, reasonOf, type HostInfo } from '../outpost/hosts'
+import { connect, FINAL, listRelayHosts, machineLabel, reasonOf, type HostInfo, type RelayHost } from '../outpost/hosts'
 import { needsYou, watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
@@ -74,6 +74,9 @@ function start(): () => void {
   type Watch = { off: () => void }
   const watches = new Map<string, Watch>()
   const failed = new Set<string>()
+  // Each watched machine's own hostname, so a rename on the server can be shown without
+  // asking the machine again.
+  const hostnames = new Map<string, string>()
   const drop = (hostId: string, only?: Watch) => {
     const w = watches.get(hostId)
     if (!w || (only && w !== only)) return
@@ -85,7 +88,7 @@ function start(): () => void {
     byHost = { ...byHost, [hostId]: rows }
     publish()
   }
-  const watch = async (hostId: string, name?: string) => {
+  const watch = async (hostId: string, relay: RelayHost) => {
     const self: Watch = { off: () => {} }
     watches.set(hostId, self)
     try {
@@ -93,7 +96,8 @@ function start(): () => void {
       const info = (await conn.call('host.info')) as HostInfo
       if (!live || watches.get(hostId) !== self) return
       failed.delete(hostId)
-      const machine = info.host.hostname || name || 'Unnamed machine'
+      hostnames.set(hostId, info.host.hostname ?? '')
+      const machine = machineLabel(relay, info.host.hostname)
       known = { ...known, [hostId]: {
         hostId, machine,
         manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')),
@@ -105,7 +109,8 @@ function start(): () => void {
         conn,
         (sessions) => {
           if (!live || watches.get(hostId) !== self) return
-          byHost = { ...byHost, [hostId]: sessions.map((s) => ({ hostId, machine, session: s, title: sessionTitle(s), folder: tilde(s.cwd, info.host.home) })) }
+          const name = known[hostId]?.machine ?? machine
+          byHost = { ...byHost, [hostId]: sessions.map((s) => ({ hostId, machine: name, session: s, title: sessionTitle(s), folder: tilde(s.cwd, info.host.home) })) }
           publish()
         },
         // The machine would not start the watch: forget it, and the next look starts it again.
@@ -141,7 +146,15 @@ function start(): () => void {
         drop(id)
         disconnected(id)
       }
-      await Promise.all(online.filter((h) => !watches.has(h.hostId)).map((h) => watch(h.hostId, h.name)))
+      // A machine renamed since it was watched: the new name, on its entry and its sessions.
+      for (const h of online) {
+        const was = known[h.hostId]
+        const name = was && machineLabel(h, hostnames.get(h.hostId))
+        if (!was || !name || name === was.machine) continue
+        known = { ...known, [h.hostId]: { ...was, machine: name } }
+        if (byHost[h.hostId]) byHost = { ...byHost, [h.hostId]: byHost[h.hostId].map((row) => ({ ...row, machine: name })) }
+      }
+      await Promise.all(online.filter((h) => !watches.has(h.hostId)).map((h) => watch(h.hostId, h)))
       if (!live) return
       byHost = Object.fromEntries(Object.entries(byHost).filter(([id]) => hosts.some((h) => h.hostId === id)))
       known = Object.fromEntries(Object.entries(known).filter(([id]) => watches.has(id)))
