@@ -78,6 +78,11 @@ struct CanvasGallery: View {
                             .frame(maxHeight: 460)
                             .opBorder(c.border, radius: OPRadius.md)
                     }
+                    ForEach(LoginLinkCard.galleryStates) { state in
+                        Text("link · \(state.id)").opFont(.overline).foregroundStyle(c.faintForeground)
+                        LoginLinkCard(item: state.item, model: model, preview: true, viewOnly: state.viewOnly,
+                                      pasted: state.pasted, phase: state.phase)
+                    }
                     SessionPanesGallery()
                     Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
                 }
