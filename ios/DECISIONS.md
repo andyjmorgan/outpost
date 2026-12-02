@@ -82,3 +82,10 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **The session ⋯ menu leaves out Details, Files and Changes until those screens exist.** "Show every step" is kept on this device for now; the spec makes it the account `quiet` preference, which lands with Preferences.
 - **The composer has one + that opens a fly-up panel instead of Attach and a settings cog (owner's call).** The panel holds a Photos tile, then Model, Reasoning and Permissions rows with pickers that apply at once; it replaces the settings sheet.
 - **Permission hints are one short line each (owner's wording),** not the spec's sentences: "Tools run without approval", "Asks only when unsure", "Edits run, other tools ask", "Asks before changing things", "Plans only, changes nothing".
+- **New session, to the design direction:**
+  - Rows are plain lines with hairlines in the app's small type, not an inset-grouped form; values draw their own menu labels.
+  - The usage line reads "58% left · Fable 93%" rather than "58% remaining | Fable 93% remaining".
+  - Permission hints use the composer's one-liners ("Tools run without approval"), and Start from's are "Fetches the latest on Create" / "Uses this machine's commit".
+  - The folder picker's confirm button is "Use" (VoiceOver "Use this folder"); its toolbar is icons only.
+  - Cancelling with a typed name, prompt or image asks "Discard this session?" (Discard / Keep editing), and swipe-down is disabled while there is a draft.
+- **Last folder per machine:** kept in `UserDefaults` as `outpost.lastFolder` (the web's `localStorage` equivalent); the last model per agent goes to the account's `defaultModel`.
