@@ -57,10 +57,11 @@ export async function renameMachine(hostId: string, displayName: string): Promis
 export async function removeMachine(hostId: string): Promise<void> {
   // Before asking: the server drops the machine's socket while it answers, and nothing may try
   // to reconnect, or say it could not, from then on.
-  removed.add(hostId)
+  removed.set(hostId, Infinity)
   try {
     const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}`, { method: 'DELETE' })
     if (!res.ok && res.status !== 404) throw new Error(`the server answered ${res.status}`)
+    removed.set(hostId, Date.now())
   } catch (e) {
     removed.delete(hostId)
     throw e
@@ -78,8 +79,11 @@ export async function removeMachine(hostId: string): Promise<void> {
   await unpinHost(hostId)
 }
 
-/** Machines removed from this browser: never reconnected to. */
-const removed = new Set<string>()
+/**
+ * Machines removed from this browser, and when the server confirmed it (Infinity while it is
+ * being asked): never reconnected to, unless a listing asked for afterwards has them again.
+ */
+const removed = new Map<string, number>()
 
 let listing: Promise<RelayHost[]> | undefined
 
@@ -95,6 +99,7 @@ export function listRelayHosts(): Promise<RelayHost[]> {
 }
 
 async function readRelayHosts(): Promise<RelayHost[]> {
+  const asked = Date.now()
   const res = await api('/api/v1/hosts', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
   if (!res.ok) {
     if (res.status >= 500) relayDisconnected()
@@ -103,8 +108,9 @@ async function readRelayHosts(): Promise<RelayHost[]> {
     throw new Error(`the server answered ${res.status}`)
   }
   const { hosts } = (await res.json()) as { hosts: RelayHost[] }
-  // A removed machine enrolled again comes back with the same id: reach it again.
-  for (const h of hosts) removed.delete(h.hostId)
+  // A removed machine enrolled again comes back with the same id: reach it again. Only a
+  // listing asked for after the removal can say so.
+  for (const h of hosts) if ((removed.get(h.hostId) ?? Infinity) < asked) removed.delete(h.hostId)
   relayReconnected()
   return hosts
 }
