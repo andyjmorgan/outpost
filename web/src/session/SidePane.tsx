@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Bug, FileDiff, FolderTree, Gauge, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
+import { Bug, FileDiff, FolderTree, Gauge, ListTodo, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
 import { cn } from '../lib'
 
 // A desktop session's third column, right of the conversation: its details, its changes, its
@@ -7,13 +7,14 @@ import { cn } from '../lib'
 // rail of icons, its edge drags to any width, and it remembers all of that across sessions.
 // A phone keeps its sheets.
 
-export type PaneTab = 'details' | 'changes' | 'files' | 'agents' | 'terminal' | 'debug'
+export type PaneTab = 'details' | 'changes' | 'files' | 'agents' | 'jobs' | 'terminal' | 'debug'
 
 const TABS: { id: PaneTab; name: string; icon: typeof Gauge }[] = [
   { id: 'details', name: 'Details', icon: Gauge },
   { id: 'changes', name: 'Changes', icon: FileDiff },
   { id: 'files', name: 'Files', icon: FolderTree },
   { id: 'agents', name: 'Agents', icon: Workflow },
+  { id: 'jobs', name: 'Background jobs', icon: ListTodo },
   { id: 'terminal', name: 'Terminal', icon: SquareTerminal },
   { id: 'debug', name: 'Debug', icon: Bug },
 ]
@@ -102,22 +103,21 @@ export function SidePane({
     if (around !== null) told.current?.(fits)
   }, [fits, around])
   const open = active && pane.open && fits
-  // Agents is always mounted (it starts nothing): it keeps note of background tasks as they end,
-  // so its "just finished" list is right whenever it is first opened.
-  const [seen, setSeen] = useState<Set<PaneTab>>(() => new Set<PaneTab>(['agents', ...(open ? [tab] : [])]))
+  const [seen, setSeen] = useState<Set<PaneTab>>(() => new Set())
   if (open && !seen.has(tab)) setSeen(new Set([...seen, tab]))
   // While dragging, the width follows the pointer without being written down each pixel.
   const [dragged, setDragged] = useState<number | null>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
   const width = Math.max(MIN, Math.min(dragged ?? pane.width, widest()))
   const icon = 'grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground'
-  const badge = (t: PaneTab) => badges[t] != null && <span className="absolute -right-0.5 -top-0.5 min-w-3.5 rounded-full bg-elevated px-0.5 text-center font-mono text-[9px] leading-3.5 text-foreground ring-1 ring-border">{badges[t]}</span>
+  const badge = (t: PaneTab) => badges[t] != null && <span className="absolute right-0 top-0 min-w-3.5 rounded-full bg-elevated px-0.5 text-center font-mono text-[9px] leading-3.5 text-foreground ring-1 ring-inset ring-border">{badges[t]}</span>
 
   // Built once for both states: folded, they stay mounted out of sight, so a shell keeps running.
   const panels = tabs
     .filter((t) => seen.has(t.id))
     .map((t) => (
       <div key={t.id} role="tabpanel" aria-label={t.name} hidden={!open || t.id !== tab} className="min-h-0 flex-1 flex-col overflow-hidden [&:not([hidden])]:flex">
+        <h2 className="shrink-0 border-b border-border px-4 py-2.5 text-sm font-semibold">{t.name}</h2>
         {render(t.id, open && t.id === tab)}
       </div>
     ))
@@ -166,7 +166,6 @@ export function SidePane({
       ) : null}
       {open ? (
         <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-[11px]">
-          {/* Only the current tab adds a text label so the controls fit a narrow pane. */}
           <div role="tablist" aria-label="Session pane" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
             {tabs.map((t) => (
               <button
@@ -177,17 +176,10 @@ export function SidePane({
                 aria-label={t.name}
                 title={t.name}
                 onClick={() => pane.show(t.id)}
-                className={cn('relative flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors', tab === t.id ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:bg-elevated/60 hover:text-foreground')}
+                className={cn(icon, 'relative min-w-7 shrink', tab === t.id && 'bg-elevated text-foreground')}
               >
                 <t.icon className="size-4" />
-                {tab === t.id ? (
-                  <>
-                    {t.name}
-                    {badges[t.id] != null && <span className="font-mono text-[10.5px] text-faint-foreground">{badges[t.id]}</span>}
-                  </>
-                ) : (
-                  badge(t.id)
-                )}
+                {badge(t.id)}
               </button>
             ))}
           </div>

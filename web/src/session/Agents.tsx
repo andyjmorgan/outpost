@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Square, SquareTerminal, Users } from 'lucide-react'
 import type { BackgroundTask, Item } from '../outpost/sessions'
@@ -6,7 +6,7 @@ import { cn } from '../lib'
 import { type Ctx } from './controls'
 import { SubagentCard, taskCard } from './SubagentCard'
 import { revealItem } from './Conversation'
-import type { sessionWork } from './sessionWork'
+import type { useSessionWork } from './sessionWork'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the
 // tasks it left running in the background. A small pill floats over the conversation while
@@ -19,8 +19,7 @@ function clock(ms: number): string {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
-// How long a task that ended stays in the list.
-const ENDED_FOR = 60_000
+type WorkTab = 'agents' | 'jobs'
 
 /** The program and first word shown for a background command on the pill. */
 function short(t: BackgroundTask): string {
@@ -62,48 +61,36 @@ export function Agents({
   canSteer,
   onStop,
   ctx,
-  inline,
+  panel,
+  visible = true,
 }: {
-  work: ReturnType<typeof sessionWork>
+  work: ReturnType<typeof useSessionWork>
   canSteer: boolean
   onStop: (taskId: string) => void
   /** How the sub-agent's own steps are drawn (requests, images, answering). */
   ctx: Ctx
-  /** Drawn in place, in a desktop session's side pane: no pill and no sheet, just the lists. */
-  inline?: boolean
+  /** A desktop panel shows only its own list. On phones the pill opens either list in a sheet. */
+  panel?: WorkTab
+  visible?: boolean
 }) {
-  const [open, setOpen] = useState<null | 'agents' | 'tasks'>(null)
+  const [open, setOpen] = useState<WorkTab | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  const [tab, setTab] = useState<'agents' | 'tasks'>('agents')
-  const { items, agents, linked, background, tasks, working, agentCount, agentsWithoutCards } = work
-  const live = working + tasks.length
-  // Tasks that ended in the last minute, as they last were, so how each ended can be seen.
-  const [ended, setEnded] = useState<{ task: BackgroundTask; at: number }[]>([])
-  const before = useRef(background)
+  const { items, agents, linked, tasks, working, agentCount, agentsWithoutCards, recent } = work
+  const ticking = visible && (tasks.length > 0 || recent.length > 0)
   useEffect(() => {
-    const gone = before.current.filter((t) => !background.some((n) => n.id === t.id))
-    before.current = background
-    if (gone.length)
-      setEnded((e) => [...gone.map((task) => ({ task, at: Date.now() })), ...e.filter((x) => !gone.some((g) => g.id === x.task.id))])
-  }, [background])
-  const recent = ended.filter((e) => now - e.at < ENDED_FOR && !background.some((t) => t.id === e.task.id))
-  useEffect(() => {
-    if (((open === null && !inline) || live === 0) && background.length === 0 && ended.length === 0) return
-    const t = setInterval(() => {
-      const at = Date.now()
-      setNow(at)
-      setEnded((e) => (e.some((x) => at - x.at >= ENDED_FOR) ? e.filter((x) => at - x.at < ENDED_FOR) : e))
-    }, 1000)
+    if (!ticking) return
+    setNow(Date.now())
+    const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
-  }, [open, live, background.length, ended.length, inline])
+  }, [ticking])
   const outcome = (t: BackgroundTask) => {
     const card = t.itemId ? items.find((i) => i.id === t.itemId) : undefined
     return card?.status === 'running' || !card ? 'completed' : card.status
   }
   // A failure stays on the pill for a few seconds, so it is noticed with the panel shut.
   const failure = recent.find((e) => outcome(e.task) === 'failed' && now - e.at < 8000)
-  if (!inline && agentCount === 0 && tasks.length === 0 && recent.length === 0) return null
-  const shown = inline ? tab : open
+  if (!panel && agentCount === 0 && tasks.length === 0 && recent.length === 0) return null
+  const shown = panel ?? open
   const shownTasks = shown === 'agents' ? agentsWithoutCards : tasks
   const recentAgents = recent.filter(
     ({ task }) => task.kind === 'subagent' && !agents.some((a) => a.id === task.itemId || a.body?.agentId === task.id),
@@ -135,17 +122,17 @@ export function Agents({
   )
 
   const openAgent = () => {
-    if (inline) return
+    if (panel) return
     setOpen(null)
     return () => setOpen('agents')
   }
   const list = (
     <>
-      <div role="tablist" aria-label="What is running beside the conversation" className="flex shrink-0 gap-1 border-b border-border px-3">
+      {!panel && <div role="tablist" aria-label="What is running beside the conversation" className="flex shrink-0 gap-1 border-b border-border px-3">
         {(
           [
             ['agents', 'Sub-agents', totalAgents],
-            ['tasks', 'Background tasks', tasks.length],
+            ['jobs', 'Background tasks', tasks.length],
           ] as const
         ).map(([id, name, count]) => (
           <button
@@ -153,7 +140,7 @@ export function Agents({
             type="button"
             role="tab"
             aria-selected={shown === id}
-            onClick={() => (inline ? setTab(id) : setOpen(id))}
+            onClick={() => setOpen(id)}
             className={cn(
               '-mb-px flex cursor-pointer items-center gap-1.5 border-b-2 px-2 py-2 text-xs font-medium',
               shown === id ? 'border-accent text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -163,12 +150,12 @@ export function Agents({
             <span className="font-mono text-[11px] text-faint-foreground">{count}</span>
           </button>
         ))}
-      </div>
-      <ul role="tabpanel" className="min-h-24 flex-1 divide-y divide-border overflow-y-auto">
+      </div>}
+      <ul role={panel ? undefined : 'tabpanel'} className="min-h-24 flex-1 divide-y divide-border overflow-y-auto">
         {shown === 'agents' && totalAgents === 0 && (
           <li className="px-4 py-6 text-center text-xs text-muted-foreground">No sub-agents in this session.</li>
         )}
-        {shown === 'tasks' && tasks.length === 0 && shownRecent.length === 0 && (
+        {shown === 'jobs' && tasks.length === 0 && shownRecent.length === 0 && (
           <li className="px-4 py-6 text-center text-xs text-muted-foreground">Nothing is running in the background.</li>
         )}
         {shown === 'agents' &&
@@ -243,71 +230,65 @@ export function Agents({
       </ul>
     </>
   )
+  if (panel) return list
   return (
     <>
       {/* One control, a count for each kind: sub-agents (how many are working, or how many
           there were) and background tasks. Each half opens the panel on its own tab. */}
-      {inline && (
-        <div data-testid="agents-pane" className="flex min-h-0 flex-1 flex-col">
-          {list}
-        </div>
-      )}
-      {!inline && (
-        <div
-          data-testid="agents-pill"
-          className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-full border border-border bg-card text-[11px] font-medium shadow-lg"
-        >
-          {totalAgents > 0 && (
-            <button
-              type="button"
-              aria-label={`${working} of ${totalAgents} sub-agents working`}
-              onClick={() => setOpen('agents')}
-              className="flex cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground"
-            >
-              <Users className={cn('size-3.5', working > 0 && 'text-accent')} />
-              <span className="font-mono">{working || totalAgents}</span>
-            </button>
-          )}
-          {failure ? (
-            <button
-              type="button"
-              aria-label={`${taskTitle(failure.task)} failed`}
-              onClick={() => setOpen(failure.task.kind === 'subagent' ? 'agents' : 'tasks')}
-              className="flex max-w-56 cursor-pointer items-center gap-1.5 bg-danger/10 px-2.5 text-danger hover:bg-danger/15"
-            >
-              {failure.task.kind === 'subagent' ? (
-                <Users className="size-3.5 shrink-0" />
-              ) : (
-                <SquareTerminal className="size-3.5 shrink-0" />
-              )}
-              <span className="truncate">{taskTitle(failure.task)}</span>
-              <span className="shrink-0">failed</span>
-            </button>
-          ) : tasks.length === 1 ? (
-            <button
-              type="button"
-              aria-label="1 background task running"
-              onClick={() => setOpen('tasks')}
-              className="flex max-w-56 cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground"
-            >
-              <SquareTerminal className="size-3.5 shrink-0 text-info" />
-              <span className="truncate">{short(tasks[0])}</span>
-              {since(tasks[0]) && <span className="shrink-0 font-mono text-foreground">{since(tasks[0])}</span>}
-            </button>
-          ) : tasks.length > 0 || (totalAgents === 0 && recentTasks.length > 0) ? (
-            <button
-              type="button"
-              aria-label={`${tasks.length} background ${tasks.length === 1 ? 'task' : 'tasks'} running`}
-              onClick={() => setOpen('tasks')}
-              className="flex cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground"
-            >
-              <SquareTerminal className={cn('size-3.5', tasks.length > 0 && 'text-info')} />
-              <span className="font-mono">{tasks.length}</span>
-            </button>
-          ) : null}
-        </div>
-      )}
-      {open !== null && !inline && (
+      <div
+        data-testid="agents-pill"
+        className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-full border border-border bg-card text-[11px] font-medium shadow-lg"
+      >
+        {totalAgents > 0 && (
+          <button
+            type="button"
+            aria-label={`${working} of ${totalAgents} sub-agents working`}
+            onClick={() => setOpen('agents')}
+            className="flex cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground"
+          >
+            <Users className={cn('size-3.5', working > 0 && 'text-accent')} />
+            <span className="font-mono">{working || totalAgents}</span>
+          </button>
+        )}
+        {failure ? (
+          <button
+            type="button"
+            aria-label={`${taskTitle(failure.task)} failed`}
+            onClick={() => setOpen(failure.task.kind === 'subagent' ? 'agents' : 'jobs')}
+            className="flex max-w-56 cursor-pointer items-center gap-1.5 bg-danger/10 px-2.5 text-danger hover:bg-danger/15"
+          >
+            {failure.task.kind === 'subagent' ? (
+              <Users className="size-3.5 shrink-0" />
+            ) : (
+              <SquareTerminal className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">{taskTitle(failure.task)}</span>
+            <span className="shrink-0">failed</span>
+          </button>
+        ) : tasks.length === 1 ? (
+          <button
+            type="button"
+            aria-label="1 background task running"
+            onClick={() => setOpen('jobs')}
+            className="flex max-w-56 cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground"
+          >
+            <SquareTerminal className="size-3.5 shrink-0 text-info" />
+            <span className="truncate">{short(tasks[0])}</span>
+            {since(tasks[0]) && <span className="shrink-0 font-mono text-foreground">{since(tasks[0])}</span>}
+          </button>
+        ) : tasks.length > 0 || (totalAgents === 0 && recentTasks.length > 0) ? (
+          <button
+            type="button"
+            aria-label={`${tasks.length} background ${tasks.length === 1 ? 'task' : 'tasks'} running`}
+            onClick={() => setOpen('jobs')}
+            className="flex cursor-pointer items-center gap-1.5 px-2.5 text-muted-foreground hover:bg-elevated hover:text-foreground"
+          >
+            <SquareTerminal className={cn('size-3.5', tasks.length > 0 && 'text-info')} />
+            <span className="font-mono">{tasks.length}</span>
+          </button>
+        ) : null}
+      </div>
+      {open !== null && (
         <DialogPrimitive.Root open onOpenChange={(o) => !o && setOpen(null)}>
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 animate-overlay-in" />

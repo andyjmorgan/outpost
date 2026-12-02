@@ -7,7 +7,7 @@ import { cn } from '../lib'
 import type { HostConnection } from '../outpost/connection'
 import type { MCPSignIn, Session, SessionDetails } from '../outpost/sessions'
 
-// A session's details: what fills its context, which tool servers it has, and what it has used.
+// A session's workspace, what fills its context, which tool servers it has, and what it has used.
 // Like the folder browser, it fills a phone's screen and slides in from the right on desktop.
 // The details are asked of the machine when it opens; nothing here reaches the model.
 
@@ -58,7 +58,18 @@ const live = (st: SignInState): st is Extract<SignInState, { phase: 'waiting' }>
  * left out when this browser may not steer the session. onSignIn and onReconnect, likewise,
  * start a tool server's sign-in (its link also lands in the conversation) and connect it again.
  */
-export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onReconnect, inline, shown = true, passive = false }: { conn: HostConnection | undefined; session: Session; onClose: () => void; onCompact?: () => Promise<void>; onSignIn?: (server: string) => Promise<MCPSignIn>; onReconnect?: (server: string) => Promise<void>; inline?: boolean; shown?: boolean; passive?: boolean }) {
+export function SessionSheet({ conn, session, workspace, onClose, onCompact, onSignIn, onReconnect, inline, shown = true, passive = false }: {
+  conn: HostConnection | undefined
+  session: Session
+  workspace: { machine: string; branch?: string | null; repository?: string }
+  onClose: () => void
+  onCompact?: () => Promise<void>
+  onSignIn?: (server: string) => Promise<MCPSignIn>
+  onReconnect?: (server: string) => Promise<void>
+  inline?: boolean
+  shown?: boolean
+  passive?: boolean
+}) {
   const [compacting, setCompacting] = useState(false)
   const busy = session.status === 'running' || session.status === 'starting' || session.status === 'waiting'
   const compact = async () => {
@@ -172,6 +183,21 @@ export function SessionSheet({ conn, session, onClose, onCompact, onSignIn, onRe
   const body = (
     <>
           <div className={cn('min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain', !compactButton && 'pb-[env(safe-area-inset-bottom)]')}>
+            <Section title="Workspace">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-xs">
+                {([
+                  ['Machine', workspace.machine],
+                  ['Path', session.cwd],
+                  ['Branch', workspace.branch],
+                  ['Repository', workspace.repository !== session.cwd && workspace.repository],
+                ] as const).map(([label, value]) => value && (
+                  <div key={label} className="contents">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="font-mono [overflow-wrap:anywhere]">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
             {legacy && details && (
               // An older machine is asked only on a click; this is that click, again.
               <div className="flex justify-end px-4 pt-2">

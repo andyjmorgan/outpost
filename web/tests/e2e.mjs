@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { createServer as createHttp } from 'node:http'
@@ -691,6 +691,14 @@ for (const engine of engines) {
     // On a desktop the details, changes and files are tabs of a pane beside the conversation,
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
+    await side.getByRole('tab', { name: 'Details' }).click()
+    const workspace = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Workspace' }) })
+    await workspace.getByText('claude/e2e-' + engine, { exact: true }).waitFor()
+    ok('details start with the machine, working path, branch and main checkout',
+      await side.locator('section').first().getByRole('heading', { name: 'Workspace' }).isVisible()
+      && await workspace.getByText(hostname(), { exact: true }).isVisible()
+      && await workspace.getByText(join(repo, '.claude/worktrees', 'e2e-' + engine), { exact: true }).isVisible()
+      && await workspace.getByText(repo, { exact: true }).isVisible())
     await side.getByRole('tab', { name: /Changes/ }).click()
     await page.getByText('Nothing has changed since the last commit.').waitFor()
     ok('the side pane opens the changes on a clean repository', true)
@@ -879,11 +887,22 @@ for (const engine of engines) {
       .filter({ has: page.getByRole('button', { name: openChild }) })
       .first()
     await mainCard.getByLabel('3 tool calls').waitFor()
+    await side.getByRole('tab', { name: 'Details' }).click()
+    await workspace.getByText(join(home, 'work'), { exact: true }).waitFor()
+    ok('a workspace outside Git has only the machine and path', (await workspace.locator('dt').allTextContents()).join(',') === 'Machine,Path')
     await page.getByRole('tab', { name: /^Agents/ }).click()
-    const agentPane = page.getByTestId('agents-pane')
+    const agentPane = side.getByRole('tabpanel', { name: 'Agents', exact: true })
     await agentPane.getByLabel('1 turn', { exact: true }).first().waitFor()
-    await agentPane.getByRole('tab', { name: /Background tasks 1/ }).waitFor()
+    const jobsTab = side.getByRole('tab', { name: 'Background jobs', exact: true })
+    await jobsTab.getByText('1', { exact: true }).waitFor()
     await shot('subagents-web-list', { animations: 'disabled' })
+    await jobsTab.click()
+    const jobsPane = side.getByRole('tabpanel', { name: 'Background jobs', exact: true })
+    await jobsPane.getByText('go test ./...', { exact: true }).waitFor()
+    ok('the selected jobs tab stays icon-only and titles its own panel',
+      (await jobsTab.innerText()).trim() === '1' && await jobsPane.getByRole('heading', { name: 'Background jobs' }).isVisible()
+      && await jobsPane.getByRole('button', { name: openChild }).count() === 0)
+    if (shots) await side.screenshot({ path: join(shots, `${engine}-background-jobs.png`) })
     // The overlapping animated icons are part of the card's navigation target.
     const toolChip = await mainCard.locator('[data-tool]').first().boundingBox()
     await page.mouse.click(toolChip.x + toolChip.width / 2, toolChip.y + toolChip.height / 2)
@@ -942,7 +961,7 @@ for (const engine of engines) {
       .getByRole('button', { name: /background task running/ })
       .click()
     await page.getByRole('button', { name: 'Stop go test ./...' }).click()
-    await page.getByTestId('task-ended').getByText('go test ./...').waitFor()
+    await page.getByRole('dialog').getByTestId('task-ended').getByText('go test ./...').waitFor()
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await quiet(false)
     await page.setViewportSize({ width: 1280, height: 800 })
@@ -1099,6 +1118,8 @@ for (const engine of engines) {
     await page.getByTestId('side-pane').getByRole('tab', { name: /Details/ }).click()
     await page.getByTestId('context-parts').waitFor()
     const claudeSheet = await page.getByTestId('session-details').innerText()
+    const workspaceFields = await workspace.locator('dl').innerText()
+    if (shots) await side.screenshot({ path: join(shots, `${engine}-workspace-details.png`) })
     ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
     // A tool server that needs signing in is signed in from here: the page opens from the
     // details, and its link (with the paste-back for its localhost callback) lands in the
@@ -1129,7 +1150,11 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Session menu' }).click()
     await page.getByRole('menuitem', { name: 'Details' }).click()
     await page.getByTestId('session-sheet').waitFor()
-    ok('a phone keeps the details in the session menu, as a sheet', true)
+    const phoneDetails = page.getByTestId('session-sheet')
+    const phoneWorkspace = phoneDetails.locator('section').first()
+    ok('phone details open with the same workspace as desktop',
+      await phoneWorkspace.getByRole('heading', { name: 'Workspace' }).isVisible()
+      && await phoneWorkspace.locator('dl').innerText() === workspaceFields)
     await page.getByTestId('session-sheet').getByRole('button', { name: 'Close' }).click()
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(base + '/activity')

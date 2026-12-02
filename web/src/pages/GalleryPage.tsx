@@ -12,7 +12,7 @@ import type { Answer, BackgroundTask, Item, ItemStatus, Request, Turn } from '..
 import { Agents } from '../session/Agents'
 import { AgentNavigation, type AgentSelection } from '../session/SubagentCard'
 import { SubagentCanvas } from '../session/SubagentCanvas'
-import { sessionWork } from '../session/sessionWork'
+import { useSessionWork } from '../session/sessionWork'
 import { Conversation } from '../session/Conversation'
 import { toolIcon } from '../session/toolIcons'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
@@ -391,17 +391,18 @@ function Beside({ onStop }: { onStop: (id: string) => void }) {
     { id: 'bg1', kind: 'command', title: 'npm run dev', itemId: DEV_CARD, startedAt: started, output: 'VITE ready in 412 ms · http://localhost:5173/' },
     { id: 'bg2', kind: 'command', title: 'docker build -t outpost .', itemId: 'g-build', startedAt: started, output: 'ERROR: no space left on device' },
   ])
+  const work = useSessionWork([
+    SUBAGENTS[0].parent,
+    ...SUBAGENTS[0].kids,
+    SUBAGENTS[1].parent,
+    { ...SUBAGENTS[2].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:02:10Z' },
+    build,
+  ], tasks)
   return (
     <div className="space-y-2">
       <div className="relative h-11 rounded-lg border border-dashed border-border">
         <Agents
-          work={sessionWork([
-            SUBAGENTS[0].parent,
-            ...SUBAGENTS[0].kids,
-            SUBAGENTS[1].parent,
-            { ...SUBAGENTS[2].parent, startedAt: '2026-11-30T12:00:00Z', endedAt: '2026-11-30T12:02:10Z' },
-            build,
-          ], tasks)}
+          work={work}
           canSteer
           onStop={(id) => {
             onStop(id)
