@@ -221,11 +221,12 @@ private struct SessionContent: View {
         .toolbar {
             if !regular {
                 ToolbarItem(placement: .principal) { compactTitle }
-            }
-            if model.session != nil {
-                ToolbarItem(placement: .topBarTrailing) { sessionMenu }
+                if model.session != nil {
+                    ToolbarItem(placement: .topBarTrailing) { sessionMenu }
+                }
             }
         }
+        .toolbar(regular ? .hidden : .automatic, for: .navigationBar)
         .modifier(NamedAgentEditing(app: app, item: agent, session: model.session, trigger: $editingAgent) { navigation?.path = [] })
         .alert("Rename session", isPresented: $renaming) {
             TextField("Session name", text: $newTitle)
@@ -419,6 +420,25 @@ private struct SessionContent: View {
     // MARK: Header
 
     private var header: some View {
+        HStack(spacing: 8) {
+            if regular {
+                Button { navigation?.back() } label: { OPIcon.chevronLeft.view(size: 14) }
+                    .opStyle(.ghost, size: .iconSmall)
+                    .foregroundStyle(c.mutedForeground)
+                    .accessibilityLabel("Back")
+                    .help("Back")
+            }
+            headerText
+            if regular, model.session != nil { sessionMenu }
+        }
+        .padding(.leading, regular ? 12 : 16)
+        .padding(.trailing, regular ? 12 : 16)
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+    }
+
+    private var headerText: some View {
         VStack(alignment: .leading, spacing: 2) {
             if regular, agent == nil {
                 Text(title).opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(1)
@@ -446,10 +466,6 @@ private struct SessionContent: View {
                 connectionPill
             }
         }
-        .padding(.horizontal, regular ? 32 : 16)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
     }
 
     private var place: String {

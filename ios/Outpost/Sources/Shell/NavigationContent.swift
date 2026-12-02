@@ -218,10 +218,9 @@ private struct SidebarSessionRow: View {
                               agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                               size: .sm, tinted: false, dim: row.session.status == "idle", working: state.live,
                               count: row.session.backgroundTasks.count)
-                    .overlay {
+                    .overlay(alignment: .topTrailing) {
                         if rail, let mark {
-                            RoundedRectangle(cornerRadius: 4).strokeBorder(mark.tone == .danger ? c.danger : c.warning, lineWidth: 1)
-                                .padding(-1)
+                            Circle().fill(mark.tone == .danger ? c.danger : c.warning).frame(width: 6, height: 6).offset(x: 2, y: -2)
                         }
                     }
                 if !rail {
