@@ -19,7 +19,7 @@ export function Software({ conn, info, canSteer }: { conn: HostConnection; info:
   // that has a newer version out.
   const [newer, setNewer] = useState<Record<string, string>>({})
   const check = () =>
-    conn.call<{ tools: { tool: string; latest?: string; available: boolean }[] }>('tools.check', undefined, 30000).then(
+    conn.call('tools.check', undefined, 30000).then(
       (r) => setNewer(Object.fromEntries(r.tools.filter((t) => t.available && t.latest).map((t) => [t.tool, t.latest!]))),
       () => {},
     )
@@ -31,7 +31,7 @@ export function Software({ conn, info, canSteer }: { conn: HostConnection; info:
     setBusy(tool)
     try {
       // An update can take minutes on a slow link.
-      const res = await conn.call<{ before: string; after: string; changed: boolean }>('tools.update', { tool }, 330000)
+      const res = await conn.call('tools.update', { tool }, 330000)
       setVersions((v) => ({ ...v, [tool]: res.after }))
       if (res.changed) toast.success(`${NAME[tool]} updated to ${res.after}`, { description: 'Sessions started from now on use it.' })
       else toast.success(`${NAME[tool]} is up to date`, { description: res.after })

@@ -82,15 +82,13 @@ const RECENT_FOLDERS = 5;
  *  (sessions.folders); a machine from before it has only its legacy list to go by. */
 async function recentFolders(conn: HostConnection, info: HostInfo): Promise<string[]> {
   if (info.host.capabilities?.includes("sessions.folders")) {
-    const { folders } = await conn.call<{ folders: { path: string }[] }>(
+    const { folders } = await conn.call(
       "sessions.folders",
       { limit: RECENT_FOLDERS },
     );
     return folders.map((f) => f.path);
   }
-  const { sessions } = await conn.call<{
-    sessions: { cwd?: string; updatedAt?: string }[];
-  }>("claude.sessions.list");
+  const { sessions } = await conn.call("claude.sessions.list");
   const seen = new Set<string>();
   return [...sessions]
     .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))

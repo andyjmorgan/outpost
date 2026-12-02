@@ -29,7 +29,7 @@ export function useTmux(): TmuxSession[] {
       const all = await Promise.all(
         where.map(async ([hostId, machine]) => {
           try {
-            const r = await (await connect(hostId)).call<{ installed: boolean; sessions: Omit<TmuxSession, 'hostId' | 'machine'>[] | null }>('tmux.list')
+            const r = await (await connect(hostId)).call('tmux.list')
             return r.installed ? (r.sessions ?? []).map((s) => ({ ...s, hostId, machine })) : []
           } catch {
             return []

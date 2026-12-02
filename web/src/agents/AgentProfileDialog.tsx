@@ -1,3 +1,4 @@
+import type { AgentProfile as WireProfile } from '@wire/hostWire'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { HarnessLabel, type Harness } from '../components/HarnessIcon'
@@ -15,17 +16,12 @@ import { AgentIcon } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
 import { cn } from '../lib'
 
-export type AgentProfile = {
-  name: string
-  job: string
-  machine: string
+/** The profile as the editor holds it: the wire's fields all set, plus where it runs and its effort. */
+export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision' | 'harness' | 'mode'>> & {
   harness: Harness
-  effort?: string
-  model: string
   mode: Mode
-  plan: boolean
-  iconUrl: string
-  prompt: string
+  machine: string
+  effort?: string
 }
 
 export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose }: {

@@ -148,7 +148,7 @@ export function useHostMetrics(conn: HostConnection | null): HostMetricsState {
       if (typeof id === 'string') conn.call('host.metrics.unsubscribe', { subscriptionId: id }).catch(() => {})
     }
     // What the machine remembers from before this page opened, put ahead of the live samples.
-    conn.call<{ samples?: unknown[] }>('host.metrics.history').then(
+    conn.call('host.metrics.history').then(
       (res) => {
         if (!live) return
         const past = list(res?.samples).map(toReading)
@@ -162,7 +162,7 @@ export function useHostMetrics(conn: HostConnection | null): HostMetricsState {
       () => {}, // an agent from before it kept any: the chart fills as samples arrive
     )
     let subscription: string | undefined
-    conn.call<{ subscriptionId?: string }>('host.metrics.subscribe', { intervalSeconds: INTERVAL_SECONDS }).then(
+    conn.call('host.metrics.subscribe', { intervalSeconds: INTERVAL_SECONDS }).then(
       (res) => {
         // Unmounted while the answer was on its way: the machine must not keep sampling.
         if (live) subscription = res?.subscriptionId

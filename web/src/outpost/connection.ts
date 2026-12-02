@@ -11,12 +11,6 @@ export type Params<M extends Method> = HostMethods[M]['params']
 export type Result<M extends Method> = HostMethods[M]['result']
 // params may be left out only when the method takes none or does not require them.
 type CallArgs<M extends Method> = undefined extends Params<M> ? [params?: Params<M>, timeoutMs?: number] : [params: Params<M>, timeoutMs?: number]
-// The methods still called with hand-written types. Moving their callers onto the wire's types
-// takes them off this list; a call to any other method is checked against the wire.
-type Untyped =
-  | 'agents.getSchedule' | 'agents.readDefinition' | 'agents.saveProfile' | 'agents.setSchedule'
-  | 'claude.sessions.list' | 'host.metrics.history' | 'host.metrics.subscribe' | 'http.loopbackGet'
-  | 'process.reattach' | 'sessions.folders' | 'terminal.open' | 'tmux.list' | 'tools.check' | 'tools.update'
 
 const KIND_OPEN = 1
 const KIND_HANDSHAKE = 2
@@ -295,7 +289,7 @@ export class HostConnection {
     }
   }
 
-  notify(method: string, params?: unknown) {
+  notify<M extends Method>(method: M, params: Params<M>) {
     try {
       this.send({ jsonrpc: '2.0', method, params })
     } catch {
@@ -305,8 +299,6 @@ export class HostConnection {
 
   /** Calls a method; its params and result are the wire's. */
   call<M extends Method>(method: M, ...args: CallArgs<M>): Promise<Result<M>>
-  /** A method whose callers have not moved onto the wire's types yet. */
-  call<T = any>(method: Untyped, params?: unknown, timeoutMs?: number): Promise<T>
   call(method: string, params?: unknown, timeoutMs = 30000): Promise<unknown> {
     const id = `${method}:${crypto.randomUUID()}`
     return new Promise((resolve, reject) => {

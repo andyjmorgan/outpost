@@ -168,7 +168,7 @@
       "x-direction": "plane",
       "x-scope": "view",
       "paramStructure": "by-name",
-      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TmuxListParams" } }],
+      "params": [{ "name": "params", "required": false, "schema": { "$ref": "#/components/schemas/TmuxListParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TmuxListResult" } },
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
