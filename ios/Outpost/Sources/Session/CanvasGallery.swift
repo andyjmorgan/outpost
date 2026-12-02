@@ -9,6 +9,7 @@ struct CanvasGallery: View {
     @State private var open: Set<String> = []
     @State private var showsJump = false
     @State private var showsAgents = false
+    @State private var commit: CommitRef?
     @Environment(\.op) private var c
 
     var body: some View {
@@ -26,6 +27,13 @@ struct CanvasGallery: View {
                         Text(item.type + (item.status == "completed" ? "" : " · \(item.status)"))
                             .opFont(.overline).foregroundStyle(c.faintForeground)
                         CanvasItemView(item: item, model: model, open: $open)
+                    }
+                    Text("git cards").opFont(.overline).foregroundStyle(c.faintForeground)
+                    ForEach(Self.gitItems, id: \.id) { item in
+                        if let git = GitActivity.read(command: item.text("command") ?? "", output: item.text("output") ?? "",
+                                                      status: item.status.rawValue) {
+                            GitCards(item: item, activities: git, open: $open, onCommit: { commit = $0 })
+                        }
                     }
                     Text("message meta · reply, with fork").opFont(.overline).foregroundStyle(c.faintForeground)
                     MessageMeta(item: Self.items[2], model: model, fork: true, preview: true)
@@ -74,6 +82,9 @@ struct CanvasGallery: View {
                     Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
                 }
                 .padding(16)
+                .sheet(item: $commit) { ref in
+                    CommitSheet(commit: ref, load: { Self.commitChanges }, fileDiff: SessionPanesGallery.diff)
+                }
                 .sheet(isPresented: $showsAgents) {
                     AgentsSheet(subagents: Self.subagents, tasks: Self.tasks,
                                 childrenOf: Self.children(of:), model: model, preview: true)
@@ -110,6 +121,44 @@ struct CanvasGallery: View {
         SessionItem(id: "g\(n)", sessionId: "gallery", turnId: "t", ordinal: n, type: type, status: ItemStatus(rawValue: status),
                     startedAt: "2026-12-01T00:00:00Z", body: body)
     }
+
+    static func git(_ n: Int, _ status: String, _ command: String, _ output: String) -> SessionItem {
+        item(n, "command", ["command": .string(command), "output": .string(output)], status: status)
+    }
+
+    static let gitItems: [SessionItem] = [
+        git(200, "running", #"git commit -m "Show git activity cards""#, ""),
+        git(201, "completed", #"git add -A && git commit -m "Show git activity cards" && git push"#,
+            "[main 9f1e3b2] Show git activity cards\n 3 files changed, 42 insertions(+), 7 deletions(-)\nTo github.com:acme/outpost.git\n   2cab0a4..9f1e3b2  main -> main"),
+        git(202, "completed", "git commit --amend --no-edit",
+            "[fix/rows c0ffee1] Fix stale session rows on reconnect after the host restarts\n Date: Tue Dec 1 09:12:44 2026 +0000\n 1 file changed, 3 insertions(+), 1 deletion(-)"),
+        git(203, "completed", "git push -u origin HEAD",
+            "To github.com:acme/outpost.git\n * [new branch]      HEAD -> feature/git-cards\nbranch 'feature/git-cards' set up to track 'origin/feature/git-cards'."),
+        git(204, "completed", "git push --force-with-lease", "To github.com:acme/outpost.git\n + 2cab0a4...77ab912 main -> main (forced update)"),
+        git(205, "failed", "git push origin main",
+            "Exit code 1\nTo github.com:acme/outpost.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:acme/outpost.git'\nhint: Updates were rejected because the remote contains work that you do\nhint: not have locally."),
+        git(206, "completed", "git pull origin main",
+            "From github.com:acme/outpost\n * branch            main       -> FETCH_HEAD\nUpdating 2cab0a4..9f1e3b2\nFast-forward\n web/src/session/git.ts | 12 +++++++-----\n 6 files changed, 120 insertions(+), 33 deletions(-)"),
+        git(207, "completed", "git pull", "Already up to date."),
+        git(208, "completed", "git switch -c feature/git-cards", "Switched to a new branch 'feature/git-cards'"),
+        git(209, "completed", "git merge feature/git-cards", "Updating 2cab0a4..9f1e3b2\nFast-forward\n 5 files changed, 88 insertions(+), 12 deletions(-)"),
+        git(210, "failed", "git merge feature/git-cards",
+            "Exit code 1\nAuto-merging web/src/session/controls.tsx\nCONFLICT (content): Merge conflict in web/src/session/controls.tsx\nCONFLICT (content): Merge conflict in web/src/session/git.ts\nAutomatic merge failed; fix conflicts and then commit the result."),
+        git(211, "completed", "git rebase origin/main", "Successfully rebased and updated refs/heads/feature/git-cards."),
+        git(212, "completed", "git stash", "Saved working directory and index state WIP on main: 2cab0a4 Embed README diagrams"),
+        git(213, "completed", "git stash pop",
+            "On branch main\n\tmodified:   web/src/session/git.ts\nDropped refs/stash@{0} (4b100543652379806a5a2c58da7b0465227fb932)"),
+        git(214, "completed", "git tag v0.42.0 9f1e3b2", ""),
+        git(215, "failed", #"git commit -m "Nothing here""#, "Exit code 1\nOn branch main\nnothing to commit, working tree clean"),
+        git(216, "failed", "git checkout main",
+            "Exit code 1\nerror: Your local changes to the following files would be overwritten by checkout:\n\tweb/src/session/git.ts\nPlease commit your changes or stash them before you switch branches.\nAborting"),
+    ]
+
+    static let commitChanges = CommitChanges(files: [
+        ChangedFile(path: "web/src/session/GitCard.tsx", kind: .added, additions: 30, deletions: 0),
+        ChangedFile(path: "web/src/session/controls.tsx", kind: .modified, additions: 10, deletions: 6),
+        ChangedFile(path: "web/src/session/gitCards.ts", kind: .renamed, additions: 2, deletions: 1, oldPath: "web/src/session/git.ts"),
+    ], diffs: nil)
 
     static func request(_ id: String, _ kind: String, _ title: String, detail: JSONValue = [:],
                         options: [(String, String)] = [("accept", "Allow"), ("decline", "Deny"), ("cancel", "Deny and stop")],

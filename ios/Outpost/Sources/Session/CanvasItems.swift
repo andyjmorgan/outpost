@@ -24,11 +24,15 @@ struct CanvasItemView: View {
             }
         case "command":
             let output = item.text("output") ?? ""
-            StepRow(item: item, icon: commandIcon(item.text("command") ?? ""), label: "Ran",
-                    summary: item.text("command") ?? "", mono: true, open: $open) {
-                CodeBlock(text: item.text("command") ?? "")
-                if !output.isEmpty { CodeBlock(text: output) } else if item.status != "running" {
-                    Text("No output.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            if let git = GitActivity.read(command: item.text("command") ?? "", output: output, status: item.status.rawValue) {
+                GitCards(item: item, activities: git, open: $open, onCommit: model.opensCommits ? { model.commit = $0 } : nil)
+            } else {
+                StepRow(item: item, icon: commandIcon(item.text("command") ?? ""), label: "Ran",
+                        summary: item.text("command") ?? "", mono: true, open: $open) {
+                    CodeBlock(text: item.text("command") ?? "")
+                    if !output.isEmpty { CodeBlock(text: output) } else if item.status != "running" {
+                        Text("No output.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    }
                 }
             }
         case "file_change":
