@@ -68,3 +68,4 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 - **The soft keyboard's Return is a newline; Send sends** (the spec's prescribed deviation from the web). A hardware Return or ⌘Return sends, and Shift-Return is a newline.
 - **Composer Stop shows only while the session is starting or running (owner's call).** The spec also shows it while waiting; a waiting session's request card has Stop instead.
 - **The session ⋯ menu leaves out Details, Files and Changes until those screens exist.** "Show every step" is kept on this device for now; the spec makes it the account `quiet` preference, which lands with Preferences.
+- **The composer has one + fly-up instead of Attach and a settings cog (owner's call).** It holds Add image, then Model, Reasoning and Permissions as submenus that apply at once; the settings sheet is gone.

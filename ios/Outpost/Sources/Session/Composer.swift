@@ -11,7 +11,7 @@ struct ComposerBar: View {
     var focused: FocusState<Bool>.Binding
     let onSend: () -> Void
     @State private var picking: [PhotosPickerItem] = []
-    @State private var settings = false
+    @State private var choosingPhotos = false
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -30,7 +30,8 @@ struct ComposerBar: View {
         .padding(.bottom, focused.wrappedValue ? 8 : 0)
         .background(c.background.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
-        .sheet(isPresented: $settings) { SessionSettingsSheet(model: model) }
+        .photosPicker(isPresented: $choosingPhotos, selection: $picking, maxSelectionCount: 10, matching: .images)
+        .task(id: model.session?.harness) { await model.loadModels() }
         .onChange(of: picking) { _, items in
             guard !items.isEmpty else { return }
             picking = []
@@ -50,17 +51,13 @@ struct ComposerBar: View {
     private var box: some View {
         VStack(spacing: 2) {
             HStack(spacing: 2) {
-                if !open {
-                    attach
-                    gear
-                }
+                if !open { plusMenu }
                 field
                 if !open { trailing }
             }
             if open {
                 HStack(spacing: 2) {
-                    attach
-                    gear
+                    plusMenu
                     Spacer(minLength: 0)
                     trailing
                 }
@@ -124,28 +121,20 @@ struct ComposerBar: View {
         .accessibilityLabel("Send")
     }
 
-    private var attach: some View {
-        PhotosPicker(selection: $picking, maxSelectionCount: 10, matching: .images) {
-            Image(systemName: "plus").font(.system(size: 14, weight: .regular)).foregroundStyle(c.mutedForeground)
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+    /// One fly-up for the extras: an image, then this session's model, reasoning and permissions.
+    private var plusMenu: some View {
+        Menu {
+            Button("Add image", systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                .disabled(!model.canAttach)
+            if model.session?.agent == nil && model.canSteer, let s = model.session {
+                Section { SessionSettingsMenu(model: model, session: s) }
+            }
+        } label: {
+            ghost(.plus)
         }
-        .buttonStyle(.plain)
-        .disabled(!model.canAttach)
-        .opacity(model.canAttach ? 1 : 0.5)
-        .accessibilityLabel("Attach an image")
-    }
-
-    @ViewBuilder private var gear: some View {
-        if model.session?.agent == nil {
-            Button { settings = true } label: { ghost(.symbol("gearshape")) }
-                .buttonStyle(.plain)
-                .disabled(!model.canSteer || model.session == nil)
-                .opacity(model.canSteer && model.session != nil ? 1 : 0.5)
-                .accessibilityLabel("Session settings")
-                .accessibilityHint("Model, reasoning and permissions")
-                .keyboardShortcut(",", modifiers: .command)
-        }
+        .disabled(model.session == nil || !model.canSteer)
+        .opacity(model.session != nil && model.canSteer ? 1 : 0.5)
+        .accessibilityLabel("Add an image or change session settings")
     }
 
     private func ghost(_ icon: OPIcon) -> some View {
@@ -310,56 +299,48 @@ enum PermissionMode: CaseIterable {
     }
 }
 
-/// Model, reasoning and permissions for this session; each change goes at once and holds from the next turn.
-struct SessionSettingsSheet: View {
+/// Model, reasoning and permissions for this session, as submenus; each choice goes at once and holds from the next turn.
+struct SessionSettingsMenu: View {
     let model: SessionScreenModel
-    @Environment(\.op) private var c
+    let session: Session
 
     var body: some View {
-        let s = model.session
-        let current = s?.model.flatMap { id in model.models.first { $0.id == id || $0.resolved == id } }
-        NavigationStack {
-            Form {
-                Picker("Model", selection: Binding(get: { current?.id ?? s?.model ?? "" }, set: { id in
-                    guard !id.isEmpty, id != (current?.id ?? s?.model) else { return }
-                    Task { await model.configure(["model": .string(id)]) }
-                })) {
-                    if let raw = s?.model, current == nil { Text(raw).tag(raw) }
-                    if s?.model == nil { Text("Default").tag("") }
-                    ForEach(model.models, id: \.id) { Text($0.label).tag($0.id) }
+        let current = session.model.flatMap { id in model.models.first { $0.id == id || $0.resolved == id } }
+        Picker(selection: Binding(get: { current?.id ?? session.model ?? "" }, set: { id in
+            guard !id.isEmpty, id != (current?.id ?? session.model) else { return }
+            Task { await model.configure(["model": .string(id)]) }
+        })) {
+            if let raw = session.model, current == nil { Text(raw).tag(raw) }
+            if session.model == nil { Text("Default").tag("") }
+            ForEach(model.models, id: \.id) { Text($0.label).tag($0.id) }
+        } label: {
+            Label { Text("Model"); Text(current?.label ?? session.model ?? "Default") } icon: { Image(systemName: "cpu") }
+        }
+        .pickerStyle(.menu)
+        if let efforts = current?.efforts, !efforts.isEmpty {
+            Picker(selection: Binding(get: { session.effort ?? "" }, set: { effort in
+                guard !effort.isEmpty, effort != session.effort else { return }
+                Task { await model.configure(["effort": .string(effort)]) }
+            })) {
+                if session.effort == nil { Text("Default").tag("") } else if let e = session.effort, !efforts.contains(e) {
+                    Text(EffortLabel.of(e)).tag(e)
                 }
-                .disabled(model.models.isEmpty)
-                if let efforts = current?.efforts, !efforts.isEmpty {
-                    Picker("Reasoning", selection: Binding(get: { s?.effort ?? "" }, set: { effort in
-                        guard !effort.isEmpty, effort != s?.effort else { return }
-                        Task { await model.configure(["effort": .string(effort)]) }
-                    })) {
-                        if s?.effort == nil { Text("Default").tag("") } else if let e = s?.effort, !efforts.contains(e) {
-                            Text(EffortLabel.of(e)).tag(e)
-                        }
-                        ForEach(efforts, id: \.self) { Text(EffortLabel.of($0)).tag($0) }
-                    }
-                }
-                Section {
-                    Picker("Permissions", selection: Binding(get: { PermissionMode.of(s) }, set: { mode in
-                        guard mode != PermissionMode.of(s) else { return }
-                        Task { await model.configure(mode.args) }
-                    })) {
-                        ForEach(PermissionMode.allCases.filter { $0 != .plan || s?.harness != "codex" }, id: \.self) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-                    .tint(PermissionMode.of(s) == .fullAccess ? c.danger : c.foreground)
-                } footer: {
-                    Text(PermissionMode.of(s).hint)
-                }
+                ForEach(efforts, id: \.self) { Text(EffortLabel.of($0)).tag($0) }
+            } label: {
+                Label { Text("Reasoning"); Text(session.effort.map(EffortLabel.of) ?? "Default") } icon: { Image(systemName: "brain") }
             }
             .pickerStyle(.menu)
-            .navigationTitle("This session")
-            .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.height(300), .medium])
-        .presentationDragIndicator(.visible)
-        .task { await model.loadModels() }
+        Picker(selection: Binding(get: { PermissionMode.of(session) }, set: { mode in
+            guard mode != PermissionMode.of(session) else { return }
+            Task { await model.configure(mode.args) }
+        })) {
+            ForEach(PermissionMode.allCases.filter { $0 != .plan || session.harness != "codex" }, id: \.self) { mode in
+                Text(mode.label).tag(mode)
+            }
+        } label: {
+            Label { Text("Permissions"); Text(PermissionMode.of(session).label) } icon: { Image(systemName: "lock.shield") }
+        }
+        .pickerStyle(.menu)
     }
 }
