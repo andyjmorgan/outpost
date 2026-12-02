@@ -603,10 +603,10 @@ func cmdUpdate(args []string) error {
 		return nil
 	}
 	if !newer {
-		// This binary may be newer than the service still running: an update installed it and
-		// is holding the restart back until nothing needs you.
-		if st, err := update.LoadState(dir); err == nil && st.Current != "" && update.Newer(st.Current, version) && !*check {
-			fmt.Printf("Up to date, but the service still runs %s.\n", st.Current)
+		// This binary may not be running yet: an update installed it and is holding the restart
+		// back until nothing needs you. (Current in update.json is no guide: Check rewrites it.)
+		if st, err := update.LoadState(dir); err == nil && !*check && (st.WaitingFor == version || (st.Pending != nil && st.Pending.Version == version)) {
+			fmt.Printf("Up to date, but %s is installed and has not been confirmed running: restarting the service into it.\n", version)
 			if err := restartAllowed(dir, *noRestart, *force); err != nil {
 				return err
 			}
