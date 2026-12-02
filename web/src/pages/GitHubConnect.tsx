@@ -9,7 +9,7 @@ import { cn } from '../lib'
 import { Plug, Unplug } from 'lucide-react'
 import { connectGitHub, disconnectGitHub, githubStatus, type GitHubStatus } from '../outpost/github'
 
-// Integrations, on Preferences. GitHub: connect the account to this server's GitHub OAuth app so a session
+// Integrations, on Preferences, behind the github feature flag. GitHub: connect the account to this server's GitHub OAuth app so a session
 // can start from a repository and branch. The server keeps the sign-in; machines ask it for
 // the token when they clone.
 
@@ -39,7 +39,7 @@ export function GitHubConnect() {
     githubStatus().then(setStatus, () => setStatus({ available: false, connected: false }))
   }, [])
 
-  if (!status?.available) return null
+  if (!status) return null
 
   const connect = async () => {
     setBusy(true)

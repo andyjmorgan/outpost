@@ -10,6 +10,7 @@ import { savePreferences, usePreferences, type Preferences } from '../preference
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
 import { GitHubConnect } from './GitHubConnect'
+import { Feature } from '../features'
 
 const MODES: [Preferences['defaultMode'], string][] = [
   ['full-access', 'Full access'],
@@ -102,7 +103,9 @@ export function PreferencesPage() {
           </Row>
         </div>
       </FormSection>
-      <GitHubConnect />
+      <Feature flag="github">
+        <GitHubConnect />
+      </Feature>
       <McpAccess />
       <FormSection title="Help improve Outpost">
         <div className={CARD}>

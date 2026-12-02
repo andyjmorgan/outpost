@@ -41,7 +41,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	ctx := context.Background()
 
-	s := &server.Server{Logf: log.Printf}
+	s := &server.Server{Logf: log.Printf, Features: server.FeaturesFromEnv(os.Environ())}
 	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:
@@ -79,6 +79,9 @@ func main() {
 		}
 		s.GitHub = &server.GitHub{ClientID: *githubClient, ClientSecret: secret, CallbackURL: *githubCallback}
 		log.Printf("GitHub sign-in on (app %s)", *githubClient)
+	}
+	for name := range s.Features {
+		log.Printf("feature on: %s", name)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {

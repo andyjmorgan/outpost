@@ -495,7 +495,7 @@ func (s *Server) githubToken(h *hostConn, msg *wire.Message) {
 		return
 	}
 	store := s.githubStore()
-	if s.GitHub == nil || store == nil {
+	if !s.Features.On(FeatureGitHub) || s.GitHub == nil || store == nil {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not set up on this server")))
 		return
 	}

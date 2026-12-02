@@ -21,6 +21,7 @@ import { Callout } from "../components/Callout";
 import { FolderPanel } from "./FolderPanel";
 import { GitHubSource, type GitHubChoice } from "./GitHubSource";
 import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
+import { useFeature } from "../features";
 import { HarnessIcon } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
@@ -213,9 +214,10 @@ export function NewSessionDialog({
   const [origin, setOrigin] = useState<"folder" | "github">("folder");
   const [gh, setGh] = useState<GitHubStatus | null>(null);
   const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: "", base: "" });
+  const githubFeature = useFeature("github");
   useEffect(() => {
-    githubStatus().then(setGh, () => setGh(null));
-  }, []);
+    if (githubFeature) githubStatus().then(setGh, () => setGh(null));
+  }, [githubFeature]);
   const [short] = useState(() =>
     Math.floor(Math.random() * 0x1000000)
       .toString(16)
@@ -464,7 +466,8 @@ export function NewSessionDialog({
   const unsent = attachments.some((a) => a.error);
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
-  const githubOffered = !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
+  // Behind the github feature flag.
+  const githubOffered = githubFeature && !!gh && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? `claude/session-${short}`;

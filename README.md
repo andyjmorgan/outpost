@@ -24,7 +24,7 @@ Instead of a folder on the machine, a session can start from a GitHub repository
 
 Unlike session content, the GitHub sign-in is held by the Outpost server. The server lists your repositories and branches with it. A machine asks the server for the token over its control socket only when it clones or fetches. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and revokes the grant on GitHub.
 
-To offer this on your own server, create a GitHub OAuth app with the callback URL `https://<your server>/api/v1/github/callback`. Then set `OUTPOST_GITHUB_CLIENT_ID` and `OUTPOST_GITHUB_CLIENT_SECRET`. Set `OUTPOST_GITHUB_CALLBACK_URL` only if the server cannot work out its public address from the request. The app asks for the `repo` scope, so it can clone private repositories.
+It is behind a feature flag: set `OUTPOST_FEATURE_GITHUB=true` on the server to show it. To offer it on your own server, also create a GitHub OAuth app with the callback URL `https://<your server>/api/v1/github/callback`. Then set `OUTPOST_GITHUB_CLIENT_ID` and `OUTPOST_GITHUB_CLIENT_SECRET`. Set `OUTPOST_GITHUB_CALLBACK_URL` only if the server cannot work out its public address from the request. The app asks for the `repo` scope, so it can clone private repositories.
 
 ## What end-to-end encryption protects
 

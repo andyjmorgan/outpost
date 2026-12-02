@@ -78,7 +78,7 @@ func noRedirect(t *testing.T, req *http.Request) *http.Response {
 func TestGitHubConnection(t *testing.T) {
 	var revoked atomic.Int32
 	gh := fakeGitHub(t, &revoked)
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	h := &harness{t, srv}
@@ -205,7 +205,10 @@ func TestGitHubConnection(t *testing.T) {
 
 // Without an OAuth app the server says so and serves nothing.
 func TestGitHubUnavailable(t *testing.T) {
-	h := newHarness(t)
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
 	if _, body := h.do("GET", "/api/v1/github", "web:alice", ""); !strings.Contains(body, `"available":false`) {
 		t.Fatalf("status: %s", body)
 	}
@@ -214,5 +217,30 @@ func TestGitHubUnavailable(t *testing.T) {
 	}
 	if code, _ := h.do("POST", "/api/v1/github/authorize", "", ""); code != http.StatusUnauthorized {
 		t.Fatalf("authorize without sign-in: %d", code)
+	}
+}
+
+// With the github feature off, none of it is served, even with an OAuth app set up.
+func TestGitHubBehindItsFeature(t *testing.T) {
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, GitHub: &GitHub{ClientID: "cid", ClientSecret: "shh"}}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	if code, body := h.do("GET", "/api/v1/features", "", ""); code != 200 || strings.TrimSpace(body) != "{}" {
+		t.Fatalf("features: %d %s", code, body)
+	}
+	if code, _ := h.do("POST", "/api/v1/github/authorize", "web:alice", ""); code == 200 {
+		t.Fatal("authorize served with the feature off")
+	}
+	s.Features = Features{FeatureGitHub: true}
+	if _, body := h.do("GET", "/api/v1/features", "", ""); !strings.Contains(body, `"github":true`) {
+		t.Fatalf("features: %s", body)
+	}
+}
+
+func TestFeaturesFromEnv(t *testing.T) {
+	f := FeaturesFromEnv([]string{"OUTPOST_FEATURE_GITHUB=true", "OUTPOST_FEATURE_OFF=false", "OUTPOST_FEATURE_=1", "OUTPOST_FEATURE_X=On", "HOME=/x"})
+	if !f.On("github") || f.On("off") || !f.On("x") || len(f) != 2 {
+		t.Fatalf("%v", f)
 	}
 }
