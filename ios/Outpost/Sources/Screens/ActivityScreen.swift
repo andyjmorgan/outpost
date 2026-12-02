@@ -55,7 +55,7 @@ struct ActivityScreen: View {
             if regular {
                 OPPageHeader(title: "Activity") {
                     Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New session", systemImage: "plus") }
-                        .opStyle(.primary).disabled(online == 0)
+                        .opStyle(.accentOutline, size: .small).disabled(online == 0)
                 }
             }
             if let m = app.activity.machines, m.total > 0, m.online == 0 {
@@ -171,7 +171,7 @@ struct ActivityScreen: View {
             if open {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
+                        if index > 0 { Rectangle().fill(c.border).frame(height: regular ? 1 : 0.5).padding(.leading, regular ? 0 : 44) }
                         ActivityRowView(app: app, row: row, now: now,
                                         selected: highlighted == row.id && (regular || listFocused)) {
                             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
@@ -179,7 +179,10 @@ struct ActivityScreen: View {
                         .id(row.id)
                     }
                 }
-                .padding(.horizontal, -12)
+                .background(regular ? c.card : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: regular ? OPRadius.xl : 0))
+                .overlay { if regular { RoundedRectangle(cornerRadius: OPRadius.xl).strokeBorder(c.border, lineWidth: 1) } }
+                .padding(.horizontal, regular ? 0 : -12)
                 .transition(.opacity)
             }
         }
@@ -297,10 +300,29 @@ struct ActivityRowView: View {
                         .opFont(.mono).foregroundStyle(c.mutedForeground).lineLimit(1)
                         .frame(width: 140, alignment: .leading)
                 }
-                .padding(20)
+                .padding(.vertical, 20)
+                .padding(.leading, 20)
                 .contentShape(Rectangle())
             }
             .buttonStyle(OPRowButtonStyle())
+            completeButton.padding(.trailing, 12)
+        }
+    }
+
+    @ViewBuilder private var completeButton: some View {
+        if commands.canArchive && !commands.canStop {
+            Button(action: commands.archive) {
+                (archived ? OPIcon.symbol("arrow.counterclockwise") : OPIcon.circleCheck).view(size: 14)
+                    .foregroundStyle(c.faintForeground)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle().inset(by: -6))
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityLabel(archived ? "Reopen" : "Mark complete")
+            .help(archived ? "Reopen" : "Mark complete")
+        } else {
+            Color.clear.frame(width: 32, height: 32)
         }
     }
 

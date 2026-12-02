@@ -2,6 +2,49 @@ import OutpostWire
 import SwiftUI
 
 /// The navigation's usage block: a meter per limit for each account; tap for the full sheet.
+/// The rail's usage: one wheel per account, its limits as concentric rings with the first outermost, over the harness mark.
+struct UsageRailItem: View {
+    let accounts: [UsageStore.Account]
+    let open: () -> Void
+    @Environment(\.op) private var c
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 8) {
+                ForEach(accounts) { account in
+                    VStack(spacing: 4) {
+                        ZStack {
+                            ForEach(Array(account.usage.limits.prefix(3).enumerated()), id: \.offset) { index, limit in
+                                let inset = CGFloat(index) * 4
+                                let used = UsageText.percent(limit.usedPercent) / 100
+                                Circle().stroke(c.border, lineWidth: 2).padding(inset)
+                                Circle().trim(from: 0, to: max(0, min(1, used)))
+                                    .stroke(used >= 0.9 ? c.danger : c.foreground, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                    .padding(inset)
+                            }
+                        }
+                        .frame(width: 24, height: 24)
+                        UsageHarnessTile(harness: account.harness, size: .sm).scaleEffect(0.67).frame(width: 16, height: 16)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Usage")
+        .accessibilityValue(accounts.map { a in
+            a.harness.displayName + ", " + a.usage.limits.map { "\($0.label) \(Int(UsageText.percent($0.usedPercent).rounded()))%" }
+                .joined(separator: ", ")
+        }.joined(separator: "; "))
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 struct UsageNavItem: View {
     let accounts: [UsageStore.Account]
     let open: () -> Void

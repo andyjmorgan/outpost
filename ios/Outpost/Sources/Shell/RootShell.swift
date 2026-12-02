@@ -137,17 +137,15 @@ struct SplitShell: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if sidebarVisible {
-                NavigationContent(app: app, navigation: navigation, inDrawer: false)
-                    .frame(width: OPSize.sidebar)
-                    .background(c.sidebar.ignoresSafeArea())
-                    .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
-                    .transition(.move(edge: .leading))
+            NavigationContent(app: app, navigation: navigation, inDrawer: false, rail: !sidebarVisible) {
+                withAnimation(OPMotion.sidebar) { sidebarVisible.toggle() }
             }
+            .frame(width: sidebarVisible ? OPSize.sidebar : OPSize.sidebarCollapsed)
+            .background(c.sidebar.ignoresSafeArea())
+            .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
             NavigationStack(path: $navigation.path) {
                 RootScreen(destination: navigation.selection, app: app, navigation: navigation)
                     .needsYouStrip(app: app, navigation: navigation)
-                    .toolbar { sidebarToggle }
                     .navigationDestination(for: Route.self) {
                         RouteScreen(route: $0, app: app, navigation: navigation)
                             .needsYouStrip(app: app, navigation: navigation)
@@ -157,17 +155,6 @@ struct SplitShell: View {
         .sessionPeekLayer()
     }
 
-    private var sidebarToggle: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button { withAnimation(OPMotion.sidebar) { sidebarVisible.toggle() } } label: {
-                OPIcon.panelLeftClose.view(size: 14)
-            }
-            .opStyle(.ghost, size: .icon)
-            .accessibilityLabel(sidebarVisible ? "Collapse navigation" : "Expand navigation")
-            .help(sidebarVisible ? "Collapse navigation" : "Expand navigation")
-            .keyboardShortcut("s", modifiers: [.command, .control])
-        }
-    }
 }
 
 // MARK: - Needs you strip

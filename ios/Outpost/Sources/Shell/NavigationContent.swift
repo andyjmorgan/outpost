@@ -20,6 +20,9 @@ struct NavigationContent: View {
     let app: AppModel
     @Bindable var navigation: AppNavigation
     let inDrawer: Bool
+    /// The collapsed sidebar: icons only, 64 pt wide.
+    var rail = false
+    var toggle: (() -> Void)?
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var peeking: String?
@@ -36,8 +39,8 @@ struct NavigationContent: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                OPLogo()
-                Spacer()
+                OPLogo(compact: rail)
+                if !rail { Spacer() }
                 if inDrawer {
                     Button { close() } label: { OPIcon.x.view(size: 14) }
                         .opStyle(.ghost, size: .icon)
@@ -45,40 +48,72 @@ struct NavigationContent: View {
                         .help("Close navigation")
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, rail ? 0 : 16)
+            .frame(maxWidth: .infinity)
             .frame(height: OPSize.bar)
             .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: rail ? .center : .leading, spacing: 4) {
                     destinationRow(.activity, badge: app.badge(agents: false))
                     VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
+                    if rail, !sessions.isEmpty {
+                        Rectangle().fill(c.border).frame(width: 31, height: 1).padding(.vertical, 12)
+                    }
                     destinationRow(.agents, badge: app.badge(agents: true))
                     VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
                 }
-                .padding(16)
+                .padding(.vertical, 16)
+                .padding(.horizontal, rail ? 8 : 16)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
             .accessibilityLabel("Main")
 
             if let accounts = app.usage.accounts, !accounts.isEmpty {
-                UsageNavItem(accounts: accounts) {
-                    if inDrawer { close() }
-                    navigation.usageOpen = true
+                Group {
+                    if rail {
+                        UsageRailItem(accounts: accounts) { navigation.usageOpen = true }
+                            .padding(.horizontal, 4)
+                    } else {
+                        UsageNavItem(accounts: accounts) {
+                            if inDrawer { close() }
+                            navigation.usageOpen = true
+                        }
+                        .padding(.horizontal, 12)
+                    }
                 }
-                    .help("Usage")
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+                .help("Usage")
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
             }
 
             VStack(spacing: 1) {
                 destinationRow(.machines, badge: 0)
-                destinationRow(.preferences, badge: 0)
+                if rail {
+                    destinationRow(.preferences, badge: 0)
+                    toggleButton.padding(.top, 4)
+                } else {
+                    HStack(spacing: 4) {
+                        destinationRow(.preferences, badge: 0)
+                        if toggle != nil { toggleButton }
+                    }
+                }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, rail ? 8 : 16)
             .padding(.vertical, 8)
             .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+        }
+    }
+
+    @ViewBuilder private var toggleButton: some View {
+        if let toggle {
+            Button(action: toggle) { (rail ? OPIcon.panelLeftOpen : OPIcon.panelLeftClose).view(size: 14) }
+                .opStyle(.ghost, size: .iconSmall)
+                .foregroundStyle(c.mutedForeground)
+                .accessibilityLabel(rail ? "Expand navigation" : "Collapse navigation")
+                .help(rail ? "Expand" : "Collapse")
+                .keyboardShortcut("s", modifiers: [.command, .control])
         }
     }
 
@@ -105,9 +140,21 @@ struct NavigationContent: View {
         } label: {
             HStack(spacing: 12) {
                 destination.icon.view(size: OPSize.icon).foregroundStyle(iconColor)
-                Text(destination.title).opFont(.bodyMedium)
-                Spacer(minLength: 0)
-                if badge > 0 {
+                    .overlay(alignment: .topTrailing) {
+                        if rail, badge > 0 { Circle().fill(c.warning).frame(width: 6, height: 6).offset(x: 4, y: -3) }
+                    }
+                if !rail {
+                    Text(destination.title).opFont(.bodyMedium)
+                    Spacer(minLength: 0)
+                }
+                if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
+                    Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }
+                        .opStyle(.outline, size: .iconSmall)
+                        .foregroundStyle(c.mutedForeground)
+                        .accessibilityLabel("New session")
+                        .help("New session")
+                }
+                if !rail, badge > 0 {
                     Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
                         .padding(.horizontal, 6).padding(.vertical, 1)
                         .background(c.warning.opacity(0.15), in: Capsule())
@@ -115,19 +162,20 @@ struct NavigationContent: View {
                 }
             }
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: .leading)
+            .padding(.horizontal, rail ? 0 : 12)
+            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: rail ? .center : .leading)
             .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
+        .help(rail ? destination.title : "")
         .accessibilityLabel(destination.title)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func sessionRow(_ row: ActivityRow) -> some View {
-        SidebarSessionRow(app: app, row: row, active: litSession == row.id, peeking: $peeking) {
+        SidebarSessionRow(app: app, row: row, active: litSession == row.id, rail: rail, peeking: $peeking) {
             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
         }
     }
@@ -151,6 +199,7 @@ private struct SidebarSessionRow: View {
     let app: AppModel
     let row: ActivityRow
     let active: Bool
+    var rail = false
     @Binding var peeking: String?
     let open: () -> Void
     @State private var pending: Task<Void, Never>?
@@ -169,16 +218,24 @@ private struct SidebarSessionRow: View {
                               agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                               size: .sm, tinted: false, dim: row.session.status == "idle", working: state.live,
                               count: row.session.backgroundTasks.count)
-                Text(row.title).opFont(.footnote).lineLimit(1)
-                Spacer(minLength: 0)
-                if let mark {
+                    .overlay {
+                        if rail, let mark {
+                            RoundedRectangle(cornerRadius: 4).strokeBorder(mark.tone == .danger ? c.danger : c.warning, lineWidth: 1)
+                                .padding(-1)
+                        }
+                    }
+                if !rail {
+                    Text(row.title).opFont(.footnote).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                if !rail, let mark {
                     mark.icon.view(size: 14)
                         .foregroundStyle(mark.tone == .danger ? c.danger : c.warning)
                 }
             }
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: .leading)
+            .padding(.horizontal, rail ? 0 : 8)
+            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: rail ? .center : .leading)
             .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             .contentShape(Rectangle())
         }
