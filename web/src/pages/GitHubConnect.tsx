@@ -6,7 +6,7 @@ import { FormSection } from '../components/FormField'
 import { Row } from '../components/SettingsList'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { cn } from '../lib'
-import { Link, Unlink } from 'lucide-react'
+import { Plug, Unplug } from 'lucide-react'
 import { connectGitHub, disconnectGitHub, githubStatus, type GitHubStatus } from '../outpost/github'
 
 // Integrations, on Preferences. GitHub: connect the account to this server's GitHub OAuth app so a session
@@ -78,7 +78,7 @@ export function GitHubConnect() {
               status.connected ? 'text-muted-foreground hover:text-danger' : 'text-accent',
             )}
           >
-            {status.connected ? <Unlink className="size-4" /> : <Link className="size-4" />}
+            {status.connected ? <Unplug className="size-4" /> : <Plug className="size-4" />}
           </button>
         </Row>
       </div>
