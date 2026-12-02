@@ -41,6 +41,7 @@ final class AppNavigation {
     var usageOpen = false
     var newSession: NewSessionModel?
     var refreshes = 0
+    private(set) var lastSession: String?
     private var ahead: [Destination: [Route]] = [:]
 
     /// A one-step pop keeps what it left for Forward; any other change forgets it, as a browser does.
@@ -57,6 +58,10 @@ final class AppNavigation {
                 ahead[selection] = []
             }
             paths[selection] = newValue
+            switch newValue.last {
+            case .session(let h, let s), .agentChat(let h, let s): lastSession = "\(h)/\(s)"
+            default: break
+            }
         }
     }
 

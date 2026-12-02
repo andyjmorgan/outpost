@@ -22,6 +22,7 @@ struct NavigationContent: View {
     let inDrawer: Bool
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var peeking: String?
 
     private var sessions: [ActivityRow] {
         Array(app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }.prefix(10))
@@ -41,6 +42,7 @@ struct NavigationContent: View {
                     Button { close() } label: { OPIcon.x.view(size: 14) }
                         .opStyle(.ghost, size: .icon)
                         .accessibilityLabel("Close navigation")
+                        .help("Close navigation")
                 }
             }
             .padding(.horizontal, 16)
@@ -56,6 +58,7 @@ struct NavigationContent: View {
                 }
                 .padding(16)
             }
+            .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
             .accessibilityLabel("Main")
 
             if let accounts = app.usage.accounts, !accounts.isEmpty {
@@ -63,6 +66,7 @@ struct NavigationContent: View {
                     if inDrawer { close() }
                     navigation.usageOpen = true
                 }
+                    .help("Usage")
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
@@ -124,11 +128,42 @@ struct NavigationContent: View {
     }
 
     private func sessionRow(_ row: ActivityRow) -> some View {
-        let state = SessionDisplayState(row.session, stale: row.stale)
-        let active = litSession == row.id
-        let mark = Self.statusMark(row.session, tone: state.tone)
-        return Button {
+        SidebarSessionRow(app: app, row: row, active: litSession == row.id, peeking: $peeking) {
             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
+        }
+    }
+
+    static func statusMark(_ session: Session, tone: StatusTone) -> (icon: OPIcon, tone: StatusTone)? {
+        switch tone {
+        case .danger: return (.circleAlert, tone)
+        case .warning:
+            let icon: OPIcon = switch session.pendingRequest?.kind {
+            case "question", "elicitation": .messageCircleQuestion
+            case "plan": .listChecks
+            default: .shieldQuestion
+            }
+            return (icon, tone)
+        default: return nil
+        }
+    }
+}
+
+private struct SidebarSessionRow: View {
+    let app: AppModel
+    let row: ActivityRow
+    let active: Bool
+    @Binding var peeking: String?
+    let open: () -> Void
+    @State private var pending: Task<Void, Never>?
+    @State private var deleting = false
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let state = SessionDisplayState(row.session, stale: row.stale)
+        let mark = NavigationContent.statusMark(row.session, tone: state.tone)
+        Button {
+            endPeek()
+            open()
         } label: {
             HStack(spacing: 8) {
                 OPSessionIcon(harness: Harness(row.session.harness.rawValue),
@@ -150,22 +185,29 @@ struct NavigationContent: View {
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
+        .onHover { inside in inside ? beginPeek() : endPeek() }
+        .onDisappear { endPeek() }
+        .anchorPreference(key: SessionPeekKey.self, value: .bounds) { peeking == row.id ? .init(row: row, bounds: $0) : nil }
+        .sessionRowMenu(SessionRowCommands(app: app, row: row), deleting: $deleting) {
+            endPeek()
+            open()
+        }
         .accessibilityLabel(row.title)
         .accessibilityValue("\(state.label), \(row.machine)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    static func statusMark(_ session: Session, tone: StatusTone) -> (icon: OPIcon, tone: StatusTone)? {
-        switch tone {
-        case .danger: return (.circleAlert, tone)
-        case .warning:
-            let icon: OPIcon = switch session.pendingRequest?.kind {
-            case "question", "elicitation": .messageCircleQuestion
-            case "plan": .listChecks
-            default: .shieldQuestion
-            }
-            return (icon, tone)
-        default: return nil
+    private func beginPeek() {
+        pending?.cancel()
+        pending = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { peeking = row.id }
         }
+    }
+
+    private func endPeek() {
+        pending?.cancel()
+        pending = nil
+        if peeking == row.id { peeking = nil }
     }
 }

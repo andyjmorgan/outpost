@@ -119,6 +119,7 @@ struct PhoneShell: View {
                     .accessibilityAddTraits(.isModal)
             }
         }
+        .sessionPeekLayer()
     }
 
     private var drawerAnimation: Animation { reduceMotion ? .linear(duration: 0.01) : OPMotion.panelIn }
@@ -153,6 +154,7 @@ struct SplitShell: View {
                     }
             }
         }
+        .sessionPeekLayer()
     }
 
     private var sidebarToggle: some ToolbarContent {
@@ -162,6 +164,7 @@ struct SplitShell: View {
             }
             .opStyle(.ghost, size: .icon)
             .accessibilityLabel(sidebarVisible ? "Collapse navigation" : "Expand navigation")
+            .help(sidebarVisible ? "Collapse navigation" : "Expand navigation")
             .keyboardShortcut("s", modifiers: [.command, .control])
         }
     }

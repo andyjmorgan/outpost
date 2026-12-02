@@ -8,6 +8,8 @@ struct ActivityScreen: View {
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.op) private var c
     @State private var foldedRaw = "complete"
+    @State private var highlighted: String?
+    @FocusState private var listFocused: Bool
 
     enum Group: String, CaseIterable {
         case active, idle, complete
@@ -39,6 +41,16 @@ struct ActivityScreen: View {
     private var online: Int { app.activity.machines?.online ?? 0 }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page.onChange(of: highlighted) { _, id in
+                if listFocused, let id { withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id) } }
+            }
+        }
+        .onChange(of: navigation.lastSession, initial: true) { _, id in highlighted = id }
+        .onAppear { if HardwareKeyboard.shared.connected { listFocused = true } }
+    }
+
+    private var page: some View {
         PageScroll {
             if regular {
                 OPPageHeader(title: "Activity") {
@@ -81,6 +93,13 @@ struct ActivityScreen: View {
                         }
                     }
                 }
+                .focusable()
+                .focused($listFocused)
+                .focusEffectDisabled()
+                .onKeyPress(.upArrow) { move(-1) }
+                .onKeyPress(.downArrow) { move(1) }
+                .onKeyPress(.return) { openHighlighted() }
+                .onKeyPress(.space) { openHighlighted() }
             }
         }
         .refreshable { await app.activity.load() }
@@ -90,6 +109,7 @@ struct ActivityScreen: View {
                     Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 14) }
                         .disabled(online == 0)
                         .accessibilityLabel("New session")
+                        .help("New session")
                 }
             }
         }
@@ -103,6 +123,25 @@ struct ActivityScreen: View {
             return now.timeIntervalSince(at) < 60
         }
         return fresh ? 1 : 30
+    }
+
+    private var visibleRows: [ActivityRow] {
+        Group.allCases.filter { !folded.contains($0.rawValue) }
+            .flatMap { group in sessions.filter { Group.of($0.session) == group } }
+    }
+
+    private func move(_ step: Int) -> KeyPress.Result {
+        let rows = visibleRows
+        guard !rows.isEmpty else { return .ignored }
+        let index = rows.firstIndex { $0.id == highlighted }.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
+        highlighted = rows[min(max(index, 0), rows.count - 1)].id
+        return .handled
+    }
+
+    private func openHighlighted() -> KeyPress.Result {
+        guard let row = visibleRows.first(where: { $0.id == highlighted }) else { return .ignored }
+        navigation.open(hostId: row.hostId, session: row.session.id, agent: false)
+        return .handled
     }
 
     /// Named agents have their own page; Activity is for plain sessions only.
@@ -133,9 +172,11 @@ struct ActivityScreen: View {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
-                        ActivityRowView(app: app, row: row, now: now) {
+                        ActivityRowView(app: app, row: row, now: now,
+                                        selected: highlighted == row.id && (regular || listFocused)) {
                             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
                         }
+                        .id(row.id)
                     }
                 }
                 .padding(.horizontal, -12)
@@ -150,36 +191,31 @@ struct ActivityRowView: View {
     let app: AppModel
     let row: ActivityRow
     let now: Date
+    var selected = false
     let open: () -> Void
     @Environment(\.op) private var c
 
     private var state: SessionDisplayState { SessionDisplayState(row.session, stale: row.stale) }
     private var time: String { row.session.preparation?.reportedAt ?? row.session.updatedAt }
-    private var canArchive: Bool {
-        row.session.agent == nil && !row.stale && !(row.session.preparation != nil && row.session.status == "starting")
-    }
+    private var commands: SessionRowCommands { SessionRowCommands(app: app, row: row) }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             table.frame(minWidth: 700)
             compact
         }
+        .background(selected ? c.elevated : .clear)
         .swipeActions(swipeActions, swiping: $swiping)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { open() }
-        .accessibilityAction(named: "Stop") { if canStop { stop() } }
+        .accessibilityAction(named: "Stop") { if commands.canStop { commands.stop() } }
         .accessibilityAction(named: archived ? "Delete" : "Mark complete") {
-            guard canArchive && !canStop else { return }
-            if archived { confirmingDelete = true } else { archive() }
+            guard commands.canArchive && !commands.canStop else { return }
+            if archived { confirmingDelete = true } else { commands.archive() }
         }
-        .alert("Delete this session?", isPresented: $confirmingDelete) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { delete() }
-        } message: {
-            Text("Its conversation is removed from the machine for good. Files it changed stay as they are.")
-        }
+        .sessionRowMenu(commands, deleting: $confirmingDelete, open: open)
     }
 
     private var accessibilityText: String {
@@ -278,53 +314,17 @@ struct ActivityRowView: View {
     @State private var swiping = false
     @State private var confirmingDelete = false
 
-    private func delete() {
-        let manager = app.transport.manager, hostId = row.hostId
-        let commands = SessionCommands(sessionId: row.session.id) { try await manager.connect(hostId) }
-        Task {
-            do { _ = try await commands.delete() } catch {
-                let message = (error as? RpcError)?.message ?? "The machine is not reachable right now."
-                app.toasts.show(OPToast(id: "delete-\(row.id)", kind: .error, title: message))
-            }
-        }
-    }
-
     /// The row's button still sees the touch that ends a swipe; that touch must not open the session.
     private func tapOpen() {
         if !swiping { open() }
     }
 
-    private var canStop: Bool {
-        !row.stale && row.session.archivedAt == nil && ["running", "starting", "waiting"].contains(row.session.status)
-    }
-
     private var swipeActions: [SwipeAction] {
-        if canStop { return [SwipeAction(id: "stop", title: "Stop", icon: .symbol("stop.circle"), tint: { $0.danger }, perform: stop)] }
-        guard canArchive else { return [] }
+        let commands = commands
+        if commands.canStop { return [SwipeAction(id: "stop", title: "Stop", icon: .symbol("stop.circle"), tint: { $0.danger }, perform: commands.stop)] }
+        guard commands.canArchive else { return [] }
         if archived { return [SwipeAction(id: "delete", title: "Delete", icon: .trash2, tint: { $0.danger }, perform: { confirmingDelete = true })] }
-        return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.accent }, perform: archive)]
-    }
-
-    private func stop() {
-        let manager = app.transport.manager, hostId = row.hostId
-        let commands = SessionCommands(sessionId: row.session.id) { try await manager.connect(hostId) }
-        Task {
-            do { _ = try await commands.interrupt() } catch {
-                let message = (error as? RpcError)?.message ?? "The machine is not reachable right now."
-                app.toasts.show(OPToast(id: "stop-\(row.id)", kind: .error, title: message))
-            }
-        }
-    }
-
-    private func archive() {
-        let manager = app.transport.manager, hostId = row.hostId, archived = archived
-        let commands = SessionCommands(sessionId: row.session.id) { try await manager.connect(hostId) }
-        Task {
-            do { _ = try await commands.archive(!archived) } catch {
-                let message = (error as? RpcError)?.message ?? "The machine is not reachable right now."
-                app.toasts.show(OPToast(id: "archive-\(row.id)", kind: .error, title: message))
-            }
-        }
+        return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.accent }, perform: commands.archive)]
     }
 }
 
