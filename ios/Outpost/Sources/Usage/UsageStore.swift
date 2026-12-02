@@ -90,7 +90,7 @@ final class UsageStore {
     private func read(_ host: RelayHost, index: Int) async -> Answer? {
         guard let conn = try? await transport.manager.connect(host.hostId),
               let info = try? await conn.call(HostMethods.hostInfo, NoParams()) else { return nil }
-        let machine = names[host.hostId] ?? info.host?.hostname ?? host.name ?? "Unnamed machine"
+        let machine = names[host.hostId] ?? host.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? info.host?.hostname ?? host.name ?? "Unnamed machine"
         var found: [(Harness, UsageReadResult)] = []
         for harness in [Harness.claude, .codex] {
             guard let tool = harness == .claude ? info.host?.claude : info.host?.codex, !tool.version.isEmpty,

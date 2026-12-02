@@ -55,6 +55,7 @@ public final class ActivityStore {
     @ObservationIgnored private let backend: ActivityBackend
     @ObservationIgnored private var byHost: [String: [ActivityRow]] = [:]
     @ObservationIgnored private var hostInfo: [String: ActivityHost] = [:]
+    @ObservationIgnored private var displayNames: [String: String] = [:]
     @ObservationIgnored private var watches: [String: Watch] = [:]
     @ObservationIgnored private var failed: Set<String> = []
     @ObservationIgnored private var poll: Task<Void, Never>?
@@ -97,6 +98,7 @@ public final class ActivityStore {
             loaded = true
             return
         }
+        displayNames = Dictionary(hosts.compactMap { h in h.displayName.flatMap { $0.isEmpty ? nil : (h.hostId, $0) } }) { a, _ in a }
         let online = hosts.filter(\.online)
         let onlineIds = Set(online.map(\.hostId))
         for hostId in watches.keys where !onlineIds.contains(hostId) {
@@ -180,7 +182,7 @@ public final class ActivityStore {
     }
 
     private func publish() {
-        let renamed = renamed
+        let renamed = renamed.merging(displayNames) { local, _ in local }
         hostnames = hostInfo.mapValues(\.machine)
         rows = byHost.values.flatMap { $0 }.map { row in
             var row = row

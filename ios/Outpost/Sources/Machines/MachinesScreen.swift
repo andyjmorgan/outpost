@@ -51,7 +51,8 @@ struct MachinesScreen: View {
         .sheet(item: $renaming) { host in
             RenameMachineSheet(current: app.machineName(host.hostId, relay: host),
                                hostname: hostname(host)) {
-                app.renameMachine(host.hostId, to: $0)
+                let name = $0
+                Task { await app.rename(host.hostId, to: name) }
             }
         }
         .sheet(item: $removing) { host in

@@ -18,6 +18,8 @@ public struct RelayHost: Codable, Equatable, Sendable {
     public let online: Bool
     public let connectedAt: String?
     public let hostKey: String?
+    /// The owner's rename, kept by the server for the account.
+    public var displayName: String? = nil
 
     /// A machine listed online without a key is treated as offline.
     public var dialableKey: Data? {
@@ -104,6 +106,12 @@ public actor RelayAPI {
     }
 
     /// Removes a machine from the account and drops its socket. The machine must be enrolled again to come back.
+    /// Renames a machine for the account. An empty name goes back to the machine's own.
+    public func renameDevice(_ hostId: String, to displayName: String) async throws {
+        let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
+        _ = try await request("PATCH", "api/v1/devices/\(id)", body: try JSONEncoder().encode(["displayName": displayName]))
+    }
+
     public func removeDevice(_ hostId: String) async throws {
         let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
         _ = try await request("DELETE", "api/v1/devices/\(id)")

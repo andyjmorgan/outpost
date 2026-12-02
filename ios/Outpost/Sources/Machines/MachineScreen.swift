@@ -90,7 +90,7 @@ struct MachineDetail: View {
         }
         .onChange(of: reachedByActivity) { _, reached in if reached { model.reachedElsewhere() } }
         .sheet(isPresented: $renaming) {
-            RenameMachineSheet(current: title, hostname: hostname) { app.renameMachine(model.hostId, to: $0) }
+            RenameMachineSheet(current: title, hostname: hostname) { name in Task { await app.rename(model.hostId, to: name) } }
         }
         .sheet(isPresented: $removing) {
             let name = title

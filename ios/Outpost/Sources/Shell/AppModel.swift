@@ -13,7 +13,7 @@ final class AppModel {
     let preferences: AccountPreferences
     let usage: UsageStore
     private(set) var dev = true
-    /// Names given to machines on this device; the server has no rename.
+    /// Renames made here that the server doesn't have yet.
     private(set) var machineNames: [String: String]
     @ObservationIgnored private let namesStore = MachineNames()
     @ObservationIgnored private var seenStates: [String: String] = [:]

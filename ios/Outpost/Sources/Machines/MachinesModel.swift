@@ -5,13 +5,32 @@ import OutpostTransport
 import UIKit
 
 extension AppModel {
-    /// A name given on this device, then the machine's hostname, then the relay's name.
+    /// The owner's rename, then the machine's hostname, then the relay's name.
     func machineName(_ hostId: String, relay: RelayHost? = nil, hostname: String? = nil) -> String {
         if let name = machineNames[hostId] { return name }
+        if let name = relay?.displayName, !name.isEmpty { return name }
         if let hostname, !hostname.isEmpty { return hostname }
         if let name = activity.hosts.first(where: { $0.hostId == hostId })?.machine { return name }
         if let name = relay?.name, !name.isEmpty { return name }
         return "Unnamed machine"
+    }
+
+    /// The name goes to the server for the account, so the web and other devices show it too. It shows here at once
+    /// and goes back if the server refuses it.
+    func rename(_ hostId: String, to name: String?) async {
+        let before = machineNames[hostId]
+        renameMachine(hostId, to: name)
+        do {
+            try await transport.relay.renameDevice(hostId, to: name ?? "")
+            await activity.load()
+            renameMachine(hostId, to: nil)
+        } catch {
+            renameMachine(hostId, to: before)
+            let refused = (error as? RelayStatusError)?.status == 400
+            toasts.show(OPToast(id: "rename-\(hostId)", kind: .error, title: "The machine was not renamed",
+                                description: refused ? "A name is at most 64 characters." : "The server could not be reached."))
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
     }
 
     /// The server forgets the machine and drops its socket; this device forgets its key and name.

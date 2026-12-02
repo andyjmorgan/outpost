@@ -64,7 +64,7 @@ public enum MachineText {
     }
 }
 
-/// Names given to machines on this device. The server has no rename, so the name stays here.
+/// A rename on this device, shown until the server has it.
 public final class MachineNames: @unchecked Sendable {
     private let defaults: UserDefaults
     private let key: String
