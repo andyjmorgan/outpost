@@ -31,9 +31,9 @@ struct FolderPicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Use") { onChoose(selected) }
+                Button("Use") { onChoose(chosen) }
                     .fontWeight(.semibold).tint(c.accent)
-                    .disabled(!selected.hasPrefix("/"))
+                    .disabled(!chosen.hasPrefix("/"))
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel("Use this folder")
             }
@@ -169,10 +169,17 @@ struct FolderPicker: View {
         .frame(minHeight: 32)
     }
 
+    /// The path field wins when it holds a path that hasn't been submitted yet.
+    private var chosen: String {
+        let typed = field.trimmingCharacters(in: .whitespaces)
+        return typed.hasPrefix("/") ? typed : selected
+    }
+
     private func reroot(_ path: String) {
         guard !path.isEmpty else { return }
         root = path
         field = path
+        selected = path
         open = []
     }
 
