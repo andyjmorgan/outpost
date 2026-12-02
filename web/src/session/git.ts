@@ -32,12 +32,12 @@ const kindOf = (index: string, worktree: string) => {
 
 async function read(conn: HostConnection, cwd: string): Promise<GitState> {
   const args = { cwd, allowOutsideHome: true }
-  const status = await conn.call<{ isRepo: boolean; branch?: string; root?: string; files?: { path: string; index: string; worktree: string }[] }>('git.status', args)
+  const status = await conn.call('git.status', args)
   if (!status.isRepo) return { isRepo: false, files: [], additions: 0, deletions: 0 }
   const [diff, info] = await Promise.all([
     // Against HEAD, so staged and unstaged changes both count.
-    conn.call<{ files?: { path: string; additions: number; deletions: number }[] }>('git.diff', { ...args, base: 'HEAD', stat: true, maxBytes: 1 }).catch(() => ({ files: [] })),
-    conn.call<{ worktree?: string | null }>('git.info', { path: cwd, allowOutsideHome: true }).catch(() => ({ worktree: null })),
+    conn.call('git.diff', { ...args, base: 'HEAD', stat: true, maxBytes: 1 }).catch(() => ({ files: [] })),
+    conn.call('git.info', { path: cwd, allowOutsideHome: true }).catch(() => ({ worktree: null })),
   ])
   const lines = new Map((diff.files ?? []).map((f) => [f.path, f]))
   const files = (status.files ?? []).map((f) => ({ path: f.path, kind: kindOf(f.index, f.worktree), additions: lines.get(f.path)?.additions ?? 0, deletions: lines.get(f.path)?.deletions ?? 0 }))
@@ -75,7 +75,7 @@ export function useGit(conn: HostConnection | undefined, cwd: string | undefined
 
 /** One file's changes against the last commit, as a unified diff. */
 export async function fileDiff(conn: HostConnection, cwd: string, path: string): Promise<string> {
-  const res = await conn.call<{ diff?: string; truncated?: boolean }>('git.diff', { cwd, allowOutsideHome: true, base: 'HEAD', path, maxBytes: 400_000 })
+  const res = await conn.call('git.diff', { cwd, allowOutsideHome: true, base: 'HEAD', path, maxBytes: 400_000 })
   return (res.diff ?? '') + (res.truncated ? '\n… the rest is too long to show' : '')
 }
 
@@ -83,7 +83,7 @@ const MAX_FILE_BYTES = 262_144
 
 /** A changed file as it is now in the working tree: its text, or a note saying why there is none. */
 export async function readWorkingFile(conn: HostConnection, root: string, path: string): Promise<{ text: string; note?: string } | { text?: undefined; note: string }> {
-  const r = await conn.call<{ content: string; exists: boolean; size: number; truncated: boolean }>('files.read', { path: `${root.replace(/\/+$/, '')}/${path}`, allowOutsideHome: true, maxBytes: MAX_FILE_BYTES })
+  const r = await conn.call('files.read', { path: `${root.replace(/\/+$/, '')}/${path}`, allowOutsideHome: true, maxBytes: MAX_FILE_BYTES })
   if (!r.exists) return { note: 'This file is not there any more.' }
   if (r.content.includes('\u0000')) return { note: `Not text (${r.size.toLocaleString()} bytes).` }
   return { text: r.content, note: r.truncated ? `Showing the first 256 KiB of ${r.size.toLocaleString()} bytes.` : undefined }
@@ -157,7 +157,7 @@ export function splitDiff(diff: string): Map<string, { text: string; kind: strin
 }
 
 export async function commitChanges(conn: HostConnection, cwd: string, sha: string): Promise<CommitChanges> {
-  const res = await conn.call<{ isRepo: boolean; diff?: string; truncated?: boolean; files?: { path: string; oldPath?: string; additions: number; deletions: number }[] }>('git.diff', {
+  const res = await conn.call('git.diff', {
     cwd,
     allowOutsideHome: true,
     head: sha,
@@ -177,7 +177,7 @@ export async function commitChanges(conn: HostConnection, cwd: string, sha: stri
 
 /** One file's changes in one commit, against its parent. */
 export async function commitFileDiff(conn: HostConnection, cwd: string, sha: string, path: string): Promise<string> {
-  const res = await conn.call<{ diff?: string; truncated?: boolean }>('git.diff', { cwd, allowOutsideHome: true, head: sha, path, maxBytes: MAX_COMMIT_BYTES })
+  const res = await conn.call('git.diff', { cwd, allowOutsideHome: true, head: sha, path, maxBytes: MAX_COMMIT_BYTES })
   // One file, so all of it is that file's, whatever its path looks like.
   const text = body(res.diff ?? '')
   return text + (res.truncated ? '\n… the rest is too long to show' : '')

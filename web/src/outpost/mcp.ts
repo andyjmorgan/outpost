@@ -5,22 +5,11 @@
 // from its own MCP service. So this browser applies the setting: on every machine when it
 // changes, and on a machine as soon as this browser is trusted there.
 
+import type { McpSetting, McpState } from '@wire/hostWire'
 import type { HostConnection } from './connection'
 import type { Preferences } from '../preferences'
 
-export interface McpSetting {
-  enabled: boolean
-  steer: boolean
-  /** The server's revision of the setting: a machine refuses one older than it already took. */
-  revision?: number
-}
-
-export interface McpState extends McpSetting {
-  revision: number
-  clientId?: string
-  /** False on a machine with no Outpost MCP service to fetch the key from. */
-  configured: boolean
-}
+export type { McpSetting, McpState }
 
 export const settingOf = (p: Preferences): McpSetting => ({
   enabled: p.mcp === true,
@@ -30,7 +19,8 @@ export const settingOf = (p: Preferences): McpSetting => ({
 
 /** The machine's MCP state, or null when its Outpost predates the setting. */
 export async function readMcp(conn: HostConnection): Promise<McpState | null> {
-  const res = await conn.call<{ mcp?: McpState }>('grants.list')
+  // An Outpost from before the setting answers without mcp.
+  const res: { mcp?: McpState } = await conn.call('grants.list')
   return res.mcp ?? null
 }
 
@@ -50,7 +40,7 @@ export function applyMcp(hostId: string, conn: HostConnection, want: McpSetting)
     // Off is always sent, so it is ordered after any change another browser has under way.
     // A machine with no MCP service has nothing to turn on.
     if (want.enabled && !has.configured) return has
-    return await conn.call<McpState>('mcp.set', want)
+    return await conn.call('mcp.set', want)
   }
   const next = (queue.get(hostId) ?? Promise.resolve()).catch(() => {}).then(run)
   queue.set(hostId, next)

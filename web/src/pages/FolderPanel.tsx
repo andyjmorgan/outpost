@@ -33,7 +33,7 @@ function useHostFs(conn: HostConnection | undefined) {
         setDirs((all) => ({ ...all, [path]: update(all[path]) }));
       put((prev) => ({ ...prev, loading: true }));
       conn
-        .call<{ entries: { name: string; isDir: boolean }[] }>("files.list", {
+        .call("files.list", {
           path,
           allowOutsideHome: true,
           includeDotNames: true,
@@ -98,12 +98,7 @@ export function FolderPanel({
   const openFile = (path: string, again = false) => {
     setFile((f) => (again && f?.path === path ? f : { path }));
     conn
-      .call<{
-        content: string;
-        exists: boolean;
-        size: number;
-        truncated: boolean;
-      }>("files.read", { path, allowOutsideHome: true, maxBytes: 262144 })
+      .call("files.read", { path, allowOutsideHome: true, maxBytes: 262144 })
       .then(
         (r) =>
           setFile((f) =>

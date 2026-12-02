@@ -46,7 +46,7 @@ export function useAccounts(): Account[] | null {
         await Promise.all(
           hosts.map(async (h) => {
             try {
-              const info = await (await connect(h.hostId)).call<HostInfo>('host.info')
+              const info = (await (await connect(h.hostId)).call('host.info')) as HostInfo
               const machine = info.host.hostname || h.name || 'Unnamed machine'
               await Promise.all(
                 (['claude', 'codex'] as const)

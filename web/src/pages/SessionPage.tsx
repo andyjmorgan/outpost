@@ -151,7 +151,7 @@ function SessionPage() {
       let hit = images.current.get(path)
       if (!hit && conn) {
         hit = conn
-          .call<{ content: string; exists: boolean }>('files.read', { path, encoding: 'base64', maxBytes: 8 << 20, allowOutsideHome: true }, 60000)
+          .call('files.read', { path, encoding: 'base64', maxBytes: 8 << 20, allowOutsideHome: true }, 60000)
           .then(async (r) => {
             if (!r.exists) throw new Error('gone')
             const bytes = Uint8Array.from(atob(r.content), (c) => c.charCodeAt(0))

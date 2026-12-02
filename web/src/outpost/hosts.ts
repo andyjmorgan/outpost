@@ -4,6 +4,7 @@
 // browser pins that key the first time it connects and refuses a different one afterwards. The
 // machine trusts this browser when it is shown your identity token for this browser's key.
 
+import type { HostHelloParams, HostInfoResult } from '@wire/hostWire'
 import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
@@ -23,12 +24,11 @@ export interface RelayHost {
   agentVersion?: string
 }
 
-export interface HostInfo {
-  hostId: string
-  clientId: string
-  scopes: string[]
-  host: { capabilities?: string[]; hostname?: string; user?: string; home?: string; os?: string; arch?: string; agentVersion?: string; claude?: { version: string }; codex?: { version: string } }
-}
+/**
+ * host.info as this browser reads it. host is there for a key with view, which a browser's key
+ * has; a machine from before a field was added leaves it out.
+ */
+export type HostInfo = Omit<HostInfoResult, 'host'> & { host: Partial<HostHelloParams> }
 
 let listing: Promise<RelayHost[]> | undefined
 
