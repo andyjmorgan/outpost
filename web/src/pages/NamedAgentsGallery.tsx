@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Bot, Monitor, Plus, Square } from 'lucide-react'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
+import type { AgentWake } from '@wire/hostWire'
 import type { AgentSchedule } from '../agents/schedule'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill } from '../components/StatusPill'
@@ -14,6 +15,7 @@ type GalleryAgent = AgentProfile & {
   working: boolean
   messages: Item[]
   wake: AgentSchedule | null
+  wakes?: AgentWake[]
 }
 
 const galleryModels = async (_machine: string, harness: AgentProfile['harness']) => ({
@@ -32,7 +34,11 @@ function fixtures(): GalleryAgent[] {
     {
       id: 'navi', name: 'Navi', job: 'Release coordinator', machine: machines[0], harness: 'codex', iconUrl: '', mode: 'ask', plan: false, model: '', working: false,
       prompt: 'Follow each change through merge. Steer the workers when you can, bring me decisions that need my input, and notify me when the batch ships.',
-      wake: { kind: 'once', at: new Date(Date.now() + 10 * 60_000).toISOString() },
+      wake: { kind: 'interval', at: new Date(Date.now() + 10 * 60_000).toISOString(), hours: 6 },
+      wakes: [
+        { id: 'navi-wake-1', at: new Date(Date.now() + 25 * 60_000).toISOString(), message: 'Check whether the installer passed its macOS check, and merge it if it did.' },
+        { id: 'navi-wake-2', at: new Date(Date.now() + 3 * 3_600_000).toISOString() },
+      ],
       messages: [
         message('navi-1', 'user_message', 'Keep an eye on the six changes in flight and let me know when they ship.'),
         message('navi-2', 'assistant_message', 'Four changes have merged. The installer is waiting on its macOS check, and I’ve asked the other worker to resolve a merge conflict. I’ll check both again in ten minutes.'),
@@ -134,10 +140,10 @@ export function NamedAgentsGallery() {
         </section>
       </div>
       {dialog && <AgentProfileDialog loadModels={galleryModels} profile={editing}
-        schedule={editing ? { schedule: editing.wake, revision: '' } : undefined}
-        machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile, wake) => {
+        schedule={editing ? { schedule: editing.wake, revision: '', wakes: editing.wakes ?? [] } : undefined}
+        machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile, wake, removedWakes = []) => {
           if (editing) {
-            setAgents((current) => current.map((a) => a.id === editing.id ? { ...a, ...profile, wake: wake === undefined ? a.wake : wake } : a))
+            setAgents((current) => current.map((a) => a.id === editing.id ? { ...a, ...profile, wake: wake === undefined ? a.wake : wake, wakes: a.wakes?.filter((w) => !removedWakes.includes(w.id)) } : a))
           } else {
             const id = crypto.randomUUID()
             setAgents((current) => [...current, { ...profile, id, wake: null, working: false, messages: [] }])

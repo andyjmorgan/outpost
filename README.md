@@ -67,7 +67,7 @@ First turn it on: in a trusted Outpost browser, open **Preferences → Outpost M
 | Setting | What the client can do |
 | --- | --- |
 | Allow MCP | List sessions and recent folders. Read messages, step summaries and pending requests. |
-| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions and mark them complete. Create named agents, schedule assignments and set temporary wakes. |
+| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions and mark them complete. Create named agents, schedule recurring assignments and set wakes with messages. |
 | Allow full access | Also start sessions in full access, which run commands and edit files without asking. Anyone holding the key gets the equivalent of a shell on your machines. |
 
 Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with full access, a session it starts can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).

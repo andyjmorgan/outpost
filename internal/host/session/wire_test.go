@@ -126,14 +126,14 @@ func TestReadsWriteWhatTheyDid(t *testing.T) {
 func TestSchedulesWriteWhatTheyDid(t *testing.T) {
 	at := time.Date(2026, 12, 2, 9, 30, 0, 0, time.FixedZone("", 3600))
 	for _, st := range []ScheduleState{
-		{Schedule: &AgentSchedule{Kind: "daily", Time: "09:30", Zone: "Europe/Dublin", Task: "t"}, NextAt: &at, Revision: "r", WakeAt: &at},
-		{Schedule: &AgentSchedule{Kind: "once", At: "2026-12-02T09:30:00+01:00"}, Revision: "r"},
-		{},
+		{Schedule: &AgentSchedule{Kind: "daily", Time: "09:30", Zone: "Europe/Dublin", Task: "t"}, NextAt: &at, Revision: "r", Wakes: []Wake{{ID: "w1", At: at}, {ID: "w2", At: at, Message: "m"}}},
+		{Schedule: &AgentSchedule{Kind: "interval", At: "2026-12-02T09:30:00+01:00", Hours: 3}, Revision: "r", Wakes: []Wake{}},
+		{Wakes: []Wake{}},
 	} {
 		sametest.JSON(t, "schedule", st, scheduleWire(st))
 	}
-	sametest.JSON(t, "wake", map[string]any{"at": &at}, wire.AgentsSetWakeResult{At: wire.TimePtr(&at)})
-	sametest.JSON(t, "no wake", map[string]any{"at": (*time.Time)(nil)}, wire.AgentsSetWakeResult{})
+	sametest.JSON(t, "wake", map[string]any{"at": &at, "id": "w1"}, wire.AgentsSetWakeResult{At: wire.TimePtr(&at), ID: wire.Ptr("w1")})
+	sametest.JSON(t, "cancelled", map[string]any{"at": (*time.Time)(nil), "cancelled": 2}, wire.AgentsSetWakeResult{Cancelled: wire.Ptr(int64(2))})
 	for _, in := range []string{"2026-12-02T09:30:00.000+01:00", "2026-12-02T09:30:00Z", "nope", ""} {
 		var want struct {
 			At *time.Time `json:"at"`

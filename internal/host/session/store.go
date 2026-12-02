@@ -18,7 +18,8 @@ type Store struct{ db *sql.DB }
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS worktree_drafts (session_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS agent_wakes (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, due_at TEXT NOT NULL, caller TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_pending_wakes (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, token TEXT UNIQUE NOT NULL, due_at TEXT NOT NULL, caller TEXT NOT NULL, message TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS agent_pending_wakes_session ON agent_pending_wakes (session_id, due_at);
 CREATE TABLE IF NOT EXISTS agent_schedules (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, caller TEXT NOT NULL, definition TEXT NOT NULL, due_at TEXT NOT NULL, revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_documents (session_id TEXT PRIMARY KEY, document TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
@@ -48,6 +49,10 @@ func Open(path string) (*Store, error) {
 	// One connection: every write is one transaction at a time, and reads see what was committed.
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schemaSQL); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := migrateWakes(context.Background(), db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -172,7 +177,7 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		}
 	}
 	if w.ConsumeWake != "" {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_wakes WHERE token=?", w.ConsumeWake); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_pending_wakes WHERE token=?", w.ConsumeWake); err != nil {
 			return nil, err
 		}
 	}
@@ -269,8 +274,8 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 				return
 			}
 		}
-		// A named agent's profile document, pending wake and schedule go with its permanent chat.
-		for _, table := range []string{"agent_documents", "agent_wakes", "agent_schedules"} {
+		// A named agent's profile document, pending wakes and schedule go with its permanent chat.
+		for _, table := range []string{"agent_documents", "agent_pending_wakes", "agent_schedules"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}

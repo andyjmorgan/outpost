@@ -173,11 +173,11 @@ const (
 	MethodAgentsReadDefinition = "agents.readDefinition"
 	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile and pending timers.
 	MethodAgentsDelete = "agents.delete"
-	// MethodAgentsSetWake: Schedule (at) or cancel one future turn for a named agent's session. The machine registers an opaque timer with the control plane (host.wake.set). Reachable by the Outpost MCP key.
+	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
 	MethodAgentsSetWake = "agents.setWake"
-	// MethodAgentsGetSchedule: A named agent's scheduled assignment. Reachable by the Outpost MCP key.
+	// MethodAgentsGetSchedule: A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.
 	MethodAgentsGetSchedule = "agents.getSchedule"
-	// MethodAgentsSetSchedule: Set or cancel a named agent's scheduled assignment. revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
+	// MethodAgentsSetSchedule: Set or cancel a named agent's recurring assignment (daily or interval; a one-off run is a wake). revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
 	MethodAgentsSetSchedule = "agents.setSchedule"
 	// MethodModelsList: A harness's model picker (cached). Reachable by the Outpost MCP key.
 	MethodModelsList = "models.list"

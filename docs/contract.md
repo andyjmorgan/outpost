@@ -78,9 +78,9 @@ startup after an interrupted save. The default state directory on Linux and macO
 `~/.config/outpost-host`. A failed fetch leaves the previous definition intact.
 The prompt-only `agents.saveDefinition { id, prompt }` remains available for standalone definitions.
 `agents.delete { id }` removes a named agent. The host removes `agents/<id>/` first, then its
-permanent chat, profile document and pending wake commit away in one SQLite transaction; an
+permanent chat, profile document and pending wakes commit away in one SQLite transaction; an
 interrupted delete restores the file at startup. It then stops the process and cancels the cloud
-timer. `session.delete` still refuses a named agent.
+timers. `session.delete` still refuses a named agent.
 All four definition methods require the admin scope. The separate `agents.create` host RPC accepts
 a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` from a
 key with steer access. The host derives the permanent ID from the authenticated caller and the
@@ -91,11 +91,21 @@ The harness receives the usual Outpost client notes, agent name and job, and the
 document when opening or resuming the conversation. Edits take effect when the next turn can
 safely resume the harness. A running turn, pending approval or background task keeps its process.
 
-The encrypted host method `agents.setWake { sessionId, at }` requires steer access and a named session. Pass `cancel: true` in place of `at` to cancel. The device registers an opaque timer ID and deadline with the server, then stores its conversation and the caller's key (the Outpost MCP key when an MCP client set the wake) locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that a key that set the wake may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. A repeated or cancelled delivery cannot create a turn. Chat content stays on the encrypted channel.
+The encrypted host method `agents.setWake { sessionId, at, message? }` requires steer access and a named session. It adds a wake and returns `{ at, id }`; a named agent may have up to 32 pending. `message` is plain text of at most 4096 bytes. Pass `cancel: true` in place of `at` with an `id` to remove that wake, or without one to remove them all; the result's `cancelled` says how many. An unknown `id` is refused with 404. Repeating an add with the same time, message and key returns the wake already there. For each wake the device registers its own opaque timer ID and deadline with the server, then stores its conversation, message and the caller's key (the Outpost MCP key when an MCP client set the wake) locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that a key that set the wake may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. The turn's text is
 
-Each named chat also has one independent scheduled assignment. The encrypted `agents.getSchedule { sessionId }` and `agents.setSchedule { sessionId, schedule?, cancel?, revision? }` methods require steer access. The result contains `schedule` (null when absent), `revision`, and the deadlines `nextAt` and `wakeAt` when present. Supplying the revision on an edit detects changes from another client. The empty revision represents an empty schedule.
+```
+<outpost-notification>
+This is a wake up call issued by outpost
+</outpost-notification>
 
-Use `kind: "once"` with an RFC3339 `at` or `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "interval"`, supply an RFC3339 first run in `at` and a positive integer in `hours`. New first runs must be in the future. Intervals count elapsed hours from that instant across clock changes and downtime. All three kinds accept optional assignment text in `task`. The host stores the definition. For recurring delivery it registers a new opaque timer with the server, then commits the new local token and queued turn together. The server retries unacknowledged timers. A late recurring timer queues one catch-up turn.
+<message>
+```
+
+where a wake without a message carries a fixed reminder to check the latest assignment. A repeated or cancelled delivery cannot create a turn. Chat content, including the message, stays on the encrypted channel.
+
+Each named chat also has one independent recurring assignment. The encrypted `agents.getSchedule { sessionId }` and `agents.setSchedule { sessionId, schedule?, cancel?, revision? }` methods require steer access. The result contains `schedule` (null when absent), `revision`, the deadline `nextAt` when present, and `wakes`, the pending wakes soonest first as `{ id, at, message? }`. Hosts from before several wakes send `wakeAt` instead. Supplying the revision on an edit detects changes from another client. The empty revision represents an empty schedule.
+
+Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "interval"`, supply an RFC3339 first run in `at` and a positive integer in `hours`. A one-off run is a wake, not a schedule. New first runs must be in the future. Intervals count elapsed hours from that instant across clock changes and downtime. Both kinds accept optional assignment text in `task`, delivered as `Scheduled assignment from Outpost:`, a blank line and the task. The host stores the definition. On each delivery it registers a new opaque timer with the server, then commits the new local token and queued turn together. The server retries unacknowledged timers. A late recurring timer queues one catch-up turn.
 
 ### Session
 
@@ -748,13 +758,15 @@ receipts(command_id PK, session_id, op, result_seq, accepted_at)
 outbox(id PK, session_id, kind, process_bound, status, payload, created_at)
 worktree_drafts(session_id PK, payload)
 agent_documents(session_id PK, document)
-agent_wakes(session_id PK, token UNIQUE, due_at, caller)
+agent_pending_wakes(id PK, session_id, token UNIQUE, due_at, caller, message)
 agent_schedules(session_id PK, token UNIQUE, caller, definition, due_at, revision)
 ```
 
 The schema is in `internal/host/session/store.go`. Attachments are not in it: an image a client
 attaches is a plain file it writes to the machine with `files.write`, and a message refers to it by
-path.
+path. On opening, the host moves rows from the older `agent_wakes` table (one wake per agent) and
+one-time (`once`) schedules into `agent_pending_wakes`, keeping their timer tokens; a once
+schedule's task becomes the wake's message.
 
 A command is one transaction: insert the receipt, append events, upsert entities, enqueue effects.
 

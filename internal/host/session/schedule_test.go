@@ -35,7 +35,7 @@ func TestDailyScheduleFollowsLocalDates(t *testing.T) {
 	}
 	for _, invalid := range []AgentSchedule{
 		{Kind: "daily", Time: "25:30", Zone: "UTC"}, {Kind: "daily", Time: "09:00", Zone: "wrong"},
-		{Kind: "once", At: "2001-01-01T09:00:00Z"}, {Kind: "weekly"},
+		{Kind: "once", At: "2099-01-01T09:00:00Z"}, {Kind: "weekly"},
 	} {
 		if _, err := nextOccurrence(&invalid, time.Now(), nil); err == nil {
 			t.Errorf("accepted %+v", invalid)
@@ -95,7 +95,7 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 	}
 	r.svc.ChangeWake = changeWake
 	wakeAt := time.Now().UTC().Add(time.Hour)
-	if err := r.svc.SetWake(r.ctx, id, &wakeAt, ""); err != nil {
+	if _, err := r.svc.AddWake(r.ctx, id, wakeAt, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	daily := &AgentSchedule{Kind: "daily", Time: "09:00", Zone: "Europe/Dublin", Task: "  Review the last 24 hours.\nSummarize what shipped.\n"}
@@ -103,7 +103,7 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 		return r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: def, Cancel: def == nil, Revision: rev}, "delegate")
 	}
 	state, err := save(daily, nil)
-	if err != nil || state.WakeAt == nil || !state.WakeAt.Equal(wakeAt) || state.NextAt == nil || len(timers) != 2 {
+	if err != nil || len(state.Wakes) != 1 || !state.Wakes[0].At.Equal(wakeAt) || state.NextAt == nil || len(timers) != 2 {
 		t.Fatalf("independent wake and schedule = %+v, timers=%d, %v", state, len(timers), err)
 	}
 	stale := "old-revision"
@@ -172,7 +172,7 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleared, err := r.svc.schedule(r.ctx, id, nil, "")
-	if err != nil || cleared.Schedule != nil || cleared.WakeAt == nil || !cleared.WakeAt.Equal(wakeAt) {
+	if err != nil || cleared.Schedule != nil || len(cleared.Wakes) != 1 || !cleared.Wakes[0].At.Equal(wakeAt) {
 		t.Fatalf("revoked schedule: %+v, %v", cleared, err)
 	}
 	if turns, err = r.store.Turns(r.ctx, id); err != nil || len(turns) != 2 {

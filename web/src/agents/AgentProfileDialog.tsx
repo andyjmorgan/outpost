@@ -28,7 +28,8 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   schedule?: ScheduleState
   machines: { id: string; name: string }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
-  onSave: (profile: AgentProfile, schedule?: AgentSchedule | null) => void | Promise<void>
+  /** removedWakes are the ids of pending wakes to cancel. */
+  onSave: (profile: AgentProfile, schedule?: AgentSchedule | null, removedWakes?: string[]) => void | Promise<void>
   /** Offered on an existing agent whose machine allows it. */
   onDelete?: () => void
   onClose: () => void
@@ -37,6 +38,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   const editing = !!(profile || schedule)
   const [tab, setTab] = useState<'Profile' | 'Schedule'>(scheduleOnly ? 'Schedule' : 'Profile')
   const [timing, setTiming] = useState(() => scheduleDraft(schedule?.schedule))
+  const [removedWakes, setRemovedWakes] = useState<string[]>([])
   const tabsId = useId()
   const [draft, setDraft] = useState<AgentProfile>(profile ?? {
     name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: getPreferences().defaultMode, plan: false, model: '', iconUrl: '', prompt: '',
@@ -116,7 +118,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           setSaving(true)
           setError('')
           try {
-            await onSave({ ...draft, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() }, changedSchedule)
+            await onSave({ ...draft, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() }, changedSchedule, removedWakes)
           } catch (e) {
             setError(refusal(e))
           } finally {
@@ -177,7 +179,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
             </div>
             </div>}
             {schedule && <div hidden={tab !== 'Schedule'} data-schedule className="space-y-4">
-              <ScheduleFields draft={timing} onChange={setTiming} state={schedule} />
+              <ScheduleFields draft={timing} onChange={setTiming} state={schedule} removedWakes={removedWakes} onRemoveWake={id => setRemovedWakes(ids => [...ids, id])} />
             </div>}
           </DialogBody>
           {error && <p role="alert" className="px-5 pb-2 text-sm text-danger">{error}</p>}

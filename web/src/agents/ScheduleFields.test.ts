@@ -1,17 +1,31 @@
 import { expect, it } from 'vitest'
-import { clockTime, upcomingRuns, scheduleChange, scheduleDraft, type AgentSchedule } from './schedule'
+import { clockTime, pendingWakes, upcomingRuns, scheduleChange, scheduleDraft, type AgentSchedule } from './schedule'
 
 it('leaves untouched schedules under their original grant when the profile is saved', () => {
-  for (const saved of [null, { kind: 'daily', time: '02:00', zone: 'Europe/Dublin' }, { kind: 'once', at: '2020-03-11T00:00:11.123Z' }] as const) {
+  for (const saved of [null, { kind: 'daily', time: '02:00', zone: 'Europe/Dublin' }, { kind: 'interval', at: '2020-03-11T00:00:11.123Z', hours: 4 }] as const) {
     expect(scheduleChange(scheduleDraft(saved), saved)).toBeUndefined()
   }
 })
 
 it('preserves the exact stored instant on assignment-only edits and treats Off as cancellation', () => {
-  const saved: AgentSchedule = { kind: 'once', at: '2099-10-25T01:30:42.123456+01:00' }
+  const saved: AgentSchedule = { kind: 'interval', at: '2099-10-25T01:30:42.123456+01:00', hours: 3 }
   const draft = { ...scheduleDraft(saved), task: 'Write the report.' }
   expect(scheduleChange(draft, saved)).toEqual({ ...saved, task: draft.task })
   expect(scheduleChange({ ...draft, kind: 'off' }, saved)).toBeNull()
+})
+
+it('shows a one-time schedule from an older machine as Off and leaves it alone', () => {
+  const legacy = { kind: 'once', at: '2099-10-25T01:30:00Z' } as unknown as AgentSchedule
+  const draft = scheduleDraft(legacy)
+  expect(draft.kind).toBe('off')
+  expect(scheduleChange(draft, legacy)).toBeUndefined()
+})
+
+it('lists wakes, and the one wake of an older machine', () => {
+  const wakes = [{ id: 'w1', at: '2099-01-01T00:00:00Z', message: 'Check.' }]
+  expect(pendingWakes({ schedule: null, revision: '', wakes })).toEqual(wakes)
+  expect(pendingWakes({ schedule: null, revision: '', wakeAt: '2099-01-01T00:00:00Z' })).toEqual([{ id: '', at: '2099-01-01T00:00:00Z' }])
+  expect(pendingWakes({ schedule: null, revision: '' })).toEqual([])
 })
 
 it('accepts typed clock times and rejects invalid or ambiguous text', () => {

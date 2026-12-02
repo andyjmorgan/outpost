@@ -390,7 +390,15 @@ func TestWireGolden(t *testing.T) {
 	g.call(c, "cancel", wire.MethodAgentsSetSchedule, map[string]any{"sessionId": agent.ID, "cancel": true})
 	g.call(c, "neither", wire.MethodAgentsSetSchedule, map[string]any{"sessionId": agent.ID})
 	g.call(c, "set", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID, "at": "2099-01-02T03:04:05+01:00"})
-	g.call(c, "cancel", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID, "cancel": true})
+	var second struct{ ID string }
+	_ = json.Unmarshal(g.call(c, "with a message", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID, "at": "2099-01-03T03:04:05Z", "message": "Check the release."}), &second)
+	g.call(c, "message with cancel", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID, "cancel": true, "message": "no"})
+	g.call(c, "two wakes", wire.MethodAgentsGetSchedule, map[string]any{"sessionId": agent.ID})
+	g.call(c, "cancel one", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID, "cancel": true, "id": second.ID})
+	g.call(c, "cancel one again", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID, "cancel": true, "id": second.ID})
+	g.call(c, "once is a wake now", wire.MethodAgentsSetSchedule, map[string]any{"sessionId": agent.ID,
+		"schedule": map[string]any{"kind": "once", "at": "2099-01-02T03:04:05Z"}})
+	g.call(c, "cancel all", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID, "cancel": true})
 	g.call(c, "neither", wire.MethodAgentsSetWake, map[string]any{"sessionId": agent.ID})
 	g.call(c, "", wire.MethodAgentsDelete, map[string]any{"id": agent.ID})
 	g.call(c, "deleted", wire.MethodAgentsReadDefinition, map[string]any{"id": agent.ID})
