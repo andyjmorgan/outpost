@@ -1,0 +1,50 @@
+---
+import { getCollection, render } from 'astro:content';
+import BookOpen from '@lucide/astro/icons/book-open';
+import ArrowLeft from '@lucide/astro/icons/arrow-left';
+import ArrowRight from '@lucide/astro/icons/arrow-right';
+import ChevronDown from '@lucide/astro/icons/chevron-down';
+import { guideURL } from '../../guides';
+import GuidesNav from '../../components/GuidesNav.astro';
+import Site from '../../layouts/Site.astro';
+import '../../styles/docs.css';
+
+export async function getStaticPaths() {
+  const guides = (await getCollection('guides')).sort((a, b) => a.data.order - b.data.order);
+  return guides.map((guide, index) => ({
+    params: { slug: guide.id === 'quickstart' ? undefined : guide.id },
+    props: { guide, guides, prev: guides[index - 1], next: guides[index + 1] },
+  }));
+}
+const { guide, guides, prev, next } = Astro.props;
+const { Content, headings } = await render(guide);
+const sections = headings.filter((heading) => heading.depth === 2);
+---
+<Site title={guide.data.title + ' | Agent Outpost documentation'} description={guide.data.description}>
+  <main id="main" class="docs-layout wrap">
+    <aside class="guide-sidebar">
+      <div class="desktop-guides">
+        <p class="docs-label"><BookOpen size={19} aria-hidden="true" /> Documentation</p>
+        <GuidesNav {guides} current={guide.id} />
+      </div>
+      <details class="mobile-guides">
+        <summary><BookOpen size={17} aria-hidden="true" /> Documentation <ChevronDown size={16} aria-hidden="true" /></summary>
+        <GuidesNav {guides} current={guide.id} />
+      </details>
+    </aside>
+    <article class="guide">
+      <p class="guide-group">{guide.data.group}</p>
+      <h1>{guide.data.title}</h1>
+      <p class="guide-intro">{guide.data.description}</p>
+      <div class="prose"><Content /></div>
+      <nav class="adjacent" aria-label="Adjacent guides">
+        {prev && <a href={guideURL(prev.id)}><small><ArrowLeft size={13} aria-hidden="true" /> Previous</small>{prev.data.nav}</a>}
+        {next && <a class="next" href={guideURL(next.id)}><small>Next <ArrowRight size={13} aria-hidden="true" /></small>{next.data.nav}</a>}
+      </nav>
+    </article>
+    <nav class="toc" aria-label="On this page">
+      <h2>On this page</h2>
+      {sections.map(({slug, text}) => <a href={'#' + slug}>{text}</a>)}
+    </nav>
+  </main>
+</Site>
