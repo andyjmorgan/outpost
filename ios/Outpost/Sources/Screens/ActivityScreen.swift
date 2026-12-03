@@ -9,6 +9,7 @@ struct ActivityScreen: View {
     @Environment(\.op) private var c
     @State private var foldedRaw = "complete"
     @State private var highlighted: String?
+    @State private var listWidth: CGFloat = 0
     @FocusState private var listFocused: Bool
 
     enum Group: String, CaseIterable {
@@ -171,18 +172,16 @@ struct ActivityScreen: View {
             if open {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 { Rectangle().fill(c.border).frame(height: regular ? 1 : 0.5).padding(.leading, regular ? 0 : 44) }
+                        if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
                         ActivityRowView(app: app, row: row, now: now,
-                                        selected: highlighted == row.id && (regular || listFocused)) {
+                                        selected: highlighted == row.id && (regular || listFocused), wide: listWidth >= 700) {
                             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
                         }
                         .id(row.id)
                     }
                 }
-                .background(regular ? c.card : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: regular ? OPRadius.xl : 0))
-                .overlay { if regular { RoundedRectangle(cornerRadius: OPRadius.xl).strokeBorder(c.border, lineWidth: 1) } }
-                .padding(.horizontal, regular ? 0 : -12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+                .padding(.horizontal, -12)
                 .transition(.opacity)
             }
         }
@@ -195,6 +194,8 @@ struct ActivityRowView: View {
     let row: ActivityRow
     let now: Date
     var selected = false
+    /// Chosen once for the whole list from its width, so rows never mix layouts.
+    var wide = false
     let open: () -> Void
     @Environment(\.op) private var c
 
@@ -203,9 +204,8 @@ struct ActivityRowView: View {
     private var commands: SessionRowCommands { SessionRowCommands(app: app, row: row) }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            table.frame(minWidth: 700)
-            compact
+        Group {
+            if wide { table } else { compact }
         }
         .background(selected ? c.elevated : .clear)
         .swipeActions(swipeActions, swiping: $swiping)
@@ -288,41 +288,21 @@ struct ActivityRowView: View {
                                 .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1.5)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     Text(row.folder.isEmpty ? "—" : row.folder).opFont(.mono).foregroundStyle(c.mutedForeground)
                         .lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .layoutPriority(1.2)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     OPStatusPill(tone: OutpostTone(state.tone), label: state.label, live: state.live, medium: state.tone == .muted)
                         .frame(minWidth: 120, alignment: .leading)
                     Text((row.stale ? "Last report " : "") + RelativeTime.long(time, now: now))
                         .opFont(.mono).foregroundStyle(c.mutedForeground).lineLimit(1)
                         .frame(width: 140, alignment: .leading)
                 }
-                .padding(.vertical, 20)
-                .padding(.leading, 20)
+                .padding(.vertical, 14)
+                .padding(.horizontal, 12)
                 .contentShape(Rectangle())
             }
             .buttonStyle(OPRowButtonStyle())
-            completeButton.padding(.trailing, 12)
-        }
-    }
-
-    @ViewBuilder private var completeButton: some View {
-        if commands.canArchive && !commands.canStop {
-            Button(action: commands.archive) {
-                (archived ? OPIcon.symbol("arrow.counterclockwise") : OPIcon.circleCheck).view(size: 14)
-                    .foregroundStyle(c.faintForeground)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle().inset(by: -6))
-            }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
-            .accessibilityLabel(archived ? "Reopen" : "Mark complete")
-            .help(archived ? "Reopen" : "Mark complete")
-        } else {
-            Color.clear.frame(width: 32, height: 32)
         }
     }
 
