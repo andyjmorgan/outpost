@@ -81,7 +81,7 @@ The prompt-only `agents.saveDefinition { id, prompt }` remains available for sta
 permanent chat, profile document and pending wakes commit away in one SQLite transaction; an
 interrupted delete restores the file at startup. It then stops the process and cancels the cloud
 timers. `session.delete` still refuses a named agent.
-All four definition methods require the admin scope. The separate `agents.create` host RPC accepts
+`agents.saveDefinition` and `agents.delete` require the admin scope. `agents.readDefinition` and `agents.saveProfile` need steer, and a caller without admin (the Outpost MCP key) is held to an existing named agent's standing prompt: it reads named agents only, an edit must carry the revision it read, and any name, job, icon, harness, mode, plan or model it sends must match the stored profile (403); those it leaves out keep their stored values. The separate `agents.create` host RPC accepts
 a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` from a
 key with steer access. The host derives the permanent ID from the authenticated caller and the
 creation key. A repeat with identical profile fields returns that session. The method refuses

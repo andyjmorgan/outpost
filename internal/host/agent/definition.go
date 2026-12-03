@@ -122,6 +122,42 @@ func restoreDocument(root, id, doc string) error {
 	return os.Rename(tmp, path)
 }
 
+// scopeAdmin is peer.ScopeAdmin: a caller holding it edits every part of a profile.
+const scopeAdmin = "admin"
+
+// promptOnly holds an agents.saveProfile from a caller without the admin scope (the Outpost MCP
+// key) to the standing prompt of an existing named agent, at the revision it read. The profile's
+// name, job, icon, harness and run settings stay as stored: run settings decide what the agent
+// may do on the machine, which is the owner's call. Fields it leaves out are taken from the
+// stored profile; any it sends must match it.
+func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) error {
+	if p.Revision == "" {
+		return wire.Errorf(wire.CodeBadParams, "send the revision you read; only an existing named agent's standing prompt can change")
+	}
+	sess, _, err := svc.ReadAgent(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if sess == nil {
+		return wire.Errorf(wire.CodeNotFound, "this agent no longer exists")
+	}
+	model := ""
+	if sess.Model != nil {
+		model = *sess.Model
+	}
+	keep := func(field *string, stored string) bool {
+		if *field == "" {
+			*field = stored
+		}
+		return *field == stored
+	}
+	if !keep(&p.Name, *sess.Title) || !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
+		!keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
+		return wire.Errorf(403, "only the standing prompt can change without the admin scope; edit the rest of the profile in the Outpost web app")
+	}
+	return nil
+}
+
 func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *session.Service) {
 	// Serialize file publication with the corresponding database commit. Fetches
 	// run independently and edits carry the revision the user actually opened.
@@ -223,8 +259,14 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			p.ID = fmt.Sprintf("agent_%x", sha256.Sum256([]byte(c.Caller.ClientID+"\x00"+p.RequestKey)))
 			return save(c, p, true)
 		}), false)
-		router.Handle(wire.MethodAgentsSaveProfile, rpc.Typed(func(c *rpc.Call, p *wire.AgentProfile) (any, error) {
-			return save(c, profileFromWire(p), true)
+		router.Handle(wire.MethodAgentsSaveProfile, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
+			p := profileFromWire(in)
+			if !c.Caller.Has(scopeAdmin) {
+				if err := promptOnly(c.Ctx, svc, p); err != nil {
+					return nil, err
+				}
+			}
+			return save(c, p, true)
 		}), false)
 		router.Handle(wire.MethodAgentsDelete, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
 			path, err := definitionPath(root, p.ID)
@@ -258,6 +300,10 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL,
 					Harness: wire.Ptr(wire.Harness(sess.Harness)), Revision: &sess.Agent.Revision, Mode: wire.Opt(wire.SessionMode(sess.Mode)), Plan: &sess.Plan, Model: sess.Model}, nil
 			}
+		}
+		if !c.Caller.Has(scopeAdmin) {
+			// Without admin, a caller (the Outpost MCP key) reads named agents only.
+			return nil, wire.Errorf(wire.CodeNotFound, "this agent no longer exists")
 		}
 		data, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
