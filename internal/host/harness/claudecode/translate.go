@@ -501,9 +501,11 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				delete(t.taskInfo, l.TaskID)
 			}
 		case l.Subtype == "status" && l.Status == "compacting":
-			// Compaction has begun (/compact, or the window filled): its row shows it working.
-			t.compacting = "compact:" + l.UUID
-			emit(compaction(t.compacting, session.ItemRunning, 0, 0))
+			// Claude repeats this status with fresh UUIDs while the same compaction runs.
+			if t.compacting == "" {
+				t.compacting = "compact:" + l.UUID
+				emit(compaction(t.compacting, session.ItemRunning, 0, 0))
+			}
 		case l.Subtype == "status" && l.CompactResult != "" && l.CompactResult != "success":
 			// It failed; no boundary follows.
 			if t.compacting != "" {
@@ -757,7 +759,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			}
 		}
 		stopped := t.interrupting
-		t.inTurn, t.interrupting, t.rejected = false, false, nil
+		t.inTurn, t.interrupting, t.rejected, t.compacting = false, false, nil, ""
 		t.messages = map[string]*message{}
 		for id := range t.requests {
 			delete(t.requests, id)
