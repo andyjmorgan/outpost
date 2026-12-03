@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -476,7 +477,18 @@ func (a *accessLog) add(source, class, method, outcome string) {
 	if len(a.counts) >= 1000 {
 		return // the control plane takes far fewer a minute anyway
 	}
-	a.counts[accessKey{time.Now().UTC().Truncate(time.Minute), source, class, method, outcome}]++
+	// The method is the caller's to choose: a long one is cut, so a report stays far below the
+	// relay's frame limit.
+	a.counts[accessKey{time.Now().UTC().Truncate(time.Minute), label(source), class, label(method), label(outcome)}]++
+}
+
+// label bounds one audit field (real method names are far shorter): even escaped six times
+// over in JSON, a full report stays under the relay's 1 MiB frame limit.
+func label(s string) string {
+	if len(s) <= 64 {
+		return s
+	}
+	return strings.ToValidUTF8(s[:60], "") + "…"
 }
 
 func (a *accessLog) take() []wire.AccessEvent {

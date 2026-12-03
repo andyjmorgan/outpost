@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -148,5 +149,28 @@ func TestWhoNamesTheKey(t *testing.T) {
 	b.rec.Store(nil)
 	if c := b.who(); c.Delegated || len(c.Scopes) != 0 {
 		t.Fatalf("untrusted: %+v", c)
+	}
+}
+
+// A sibling picks its method names: a huge one is cut before it is kept and reported, so a
+// report stays far below the relay's frame limit.
+func TestAccessLabelsAreBounded(t *testing.T) {
+	var a accessLog
+	huge := string(make([]byte, 2<<20))
+	for i := range 1100 {
+		a.add("box2", "view", fmt.Sprint(i)+huge, "refused:level")
+	}
+	events := a.take()
+	if len(events) != 1000 {
+		t.Fatalf("%d entries", len(events))
+	}
+	b, _ := json.Marshal(wire.HostAccessParams{Events: events})
+	if len(b) > 768<<10 {
+		t.Fatalf("a report of %d bytes", len(b))
+	}
+	for _, e := range events {
+		if len(e.Method) > 64 {
+			t.Fatalf("a method of %d bytes", len(e.Method))
+		}
 	}
 }
