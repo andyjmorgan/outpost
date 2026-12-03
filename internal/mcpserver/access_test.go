@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
 
 // One key per account: the same for every OAuth client and sign-in session of the account,
@@ -52,7 +54,7 @@ func TestOneKeyPerAccount(t *testing.T) {
 
 // The gates follow the account's setting: off refuses everything, read-only refuses steering.
 func TestGatesFollowTheSetting(t *testing.T) {
-	var setting Access
+	var setting mcptools.Access
 	fail := false
 	outpost := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/mcp-access" || r.Header.Get("Authorization") != "Bearer tok" {
@@ -74,25 +76,25 @@ func TestGatesFollowTheSetting(t *testing.T) {
 	u := user{Token: "tok", Subject: "alice"}
 	ctx := context.Background()
 	for _, c := range []struct {
-		setting     Access
+		setting     mcptools.Access
 		read, steer error
 	}{
-		{Access{}, ErrMCPOff, ErrMCPOff},
-		{Access{Steer: true}, ErrMCPOff, ErrMCPOff},
-		{Access{Enabled: true}, nil, ErrReadOnly},
-		{Access{Enabled: true, Steer: true}, nil, nil},
+		{mcptools.Access{}, mcptools.ErrMCPOff, mcptools.ErrMCPOff},
+		{mcptools.Access{Steer: true}, mcptools.ErrMCPOff, mcptools.ErrMCPOff},
+		{mcptools.Access{Enabled: true}, nil, mcptools.ErrReadOnly},
+		{mcptools.Access{Enabled: true, Steer: true}, nil, nil},
 	} {
 		setting = c.setting
-		if _, err := s.gate(ctx, u, false); !errors.Is(err, c.read) && !(err == nil && c.read == nil) {
+		if _, err := s.tools().Gate(ctx, u, false); !errors.Is(err, c.read) && !(err == nil && c.read == nil) {
 			t.Fatalf("%+v read: %v", c.setting, err)
 		}
-		if _, err := s.gate(ctx, u, true); !errors.Is(err, c.steer) && !(err == nil && c.steer == nil) {
+		if _, err := s.tools().Gate(ctx, u, true); !errors.Is(err, c.steer) && !(err == nil && c.steer == nil) {
 			t.Fatalf("%+v steer: %v", c.setting, err)
 		}
 	}
 	// Not knowing the setting is not taken as on.
 	fail = true
-	if _, err := s.gate(ctx, u, false); err == nil {
+	if _, err := s.tools().Gate(ctx, u, false); err == nil {
 		t.Fatal("an unreadable setting let a tool through")
 	}
 }

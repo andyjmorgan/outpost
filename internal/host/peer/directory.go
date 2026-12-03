@@ -14,6 +14,7 @@ import (
 
 	"github.com/flynn/noise"
 
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
@@ -245,4 +246,41 @@ func Prove(static noise.DHKey, deviceID, owner string, p wire.HostProveParams) (
 		return nil, err
 	}
 	return &wire.HostProveResult{PublicKey: hex.EncodeToString(static.Public), MAC: hex.EncodeToString(mac)}, nil
+}
+
+// SiblingByID returns the sibling with device id, or nil.
+func (d *Directory) SiblingByID(id string) *Sibling {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st == nil {
+		return nil
+	}
+	for _, s := range d.st.Siblings {
+		if s.DeviceID == id {
+			cp := s
+			return &cp
+		}
+	}
+	return nil
+}
+
+// CanWake says whether whoever set a wake or schedule (as rpc.Caller.Stored recorded it) may
+// still have it fire: a named agent on this machine always may; a sibling while its level
+// still lets it steer; the Outpost MCP key while it is trusted to steer. dir may be nil.
+func CanWake(store *Store, dir *Directory) func(stored string) bool {
+	return func(stored string) bool {
+		c := rpc.ParseStored(stored)
+		switch c.Kind {
+		case rpc.CallerLocal:
+			return true
+		case rpc.CallerSibling:
+			if dir == nil {
+				return false
+			}
+			s := dir.SiblingByID(c.ID)
+			return s != nil && (s.Level == string(wire.MachineLevelSteer) || s.Level == string(wire.MachineLevelTerminal))
+		}
+		rec := store.Lookup(c.ID)
+		return rec != nil && rec.Has(ScopeSteer) && rec.Active(time.Now())
+	}
 }

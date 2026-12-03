@@ -19,6 +19,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
+	"github.com/andyjmorgan/outpost/internal/mcptools"
 	"github.com/andyjmorgan/outpost/internal/server"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -118,15 +119,15 @@ func TestMCPSessionStartGitHubAndFolders(t *testing.T) {
 		{"reuse clone", "", "acme/widget", "main", "feature/second", base},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			in := mcpserver.SessionStartInput{Machine: r.hostID, Agent: " CLAUDE ", Folder: tc.folder, GitHub: tc.github, From: tc.from, Branch: tc.branch, Prompt: "hello", Name: "Fixture"}
-			got := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", in)
+			in := mcptools.SessionStartInput{Machine: r.hostID, Agent: " CLAUDE ", Folder: tc.folder, GitHub: tc.github, From: tc.from, Branch: tc.branch, Prompt: "hello", Name: "Fixture"}
+			got := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_start", in)
 			deadline := time.Now().Add(10 * time.Second)
 			for got.Session.SetupPhase != "" && time.Now().Before(deadline) {
 				if got.Session.SetupPhase == "failed" {
 					t.Fatalf("preparation failed: %+v", got)
 				}
 				time.Sleep(20 * time.Millisecond)
-				got = callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": got.Session.ID})
+				got = callTool[mcptools.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": got.Session.ID})
 			}
 			if got.Session.SetupPhase != "" || got.Error != "" || got.Session.Title != "Fixture" {
 				t.Fatalf("start: %+v", got)
@@ -174,10 +175,10 @@ func TestMCPSessionStartGitHubAndFolders(t *testing.T) {
 		{"main", "invalid..branch"},
 		{"main", "feature/mcp"}, // already created above
 	} {
-		failed := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", mcpserver.SessionStartInput{Machine: r.hostID, Agent: "claude", GitHub: "acme/widget", From: tc.from, Branch: tc.branch, Prompt: "must not run"})
+		failed := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_start", mcptools.SessionStartInput{Machine: r.hostID, Agent: "claude", GitHub: "acme/widget", From: tc.from, Branch: tc.branch, Prompt: "must not run"})
 		for deadline := time.Now().Add(5 * time.Second); failed.Session.SetupPhase != "failed" && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
-			failed = callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": failed.Session.ID})
+			failed = callTool[mcptools.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": failed.Session.ID})
 		}
 		if failed.Session.SetupPhase != "failed" || len(failed.Entries) != 0 {
 			t.Fatalf("invalid source/new branch started work: %+v", failed)
@@ -186,7 +187,7 @@ func TestMCPSessionStartGitHubAndFolders(t *testing.T) {
 	// An absent sign-in remains a preparation failure, never an unauthenticated fallback.
 	_, err = r.srv.Devices.(server.GitHubStore).RemoveGitHubAccount(r.ctx, "dev")
 	must(t, err)
-	failed := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", mcpserver.SessionStartInput{Machine: r.hostID, Agent: "claude", GitHub: "acme/widget", From: "main", Branch: "no-sign-in", Prompt: "hello"})
+	failed := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_start", mcptools.SessionStartInput{Machine: r.hostID, Agent: "claude", GitHub: "acme/widget", From: "main", Branch: "no-sign-in", Prompt: "hello"})
 	if failed.Session.SetupPhase != "failed" || !strings.Contains(failed.Session.LastError, "GitHub") {
 		t.Fatalf("missing sign-in: %+v", failed)
 	}
@@ -195,24 +196,24 @@ func TestMCPSessionStartGitHubAndFolders(t *testing.T) {
 func TestMCPSessionStartInvalidOptions(t *testing.T) {
 	r := start(t)
 	cs := startMCP(t, r)
-	base := mcpserver.SessionStartInput{Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "hello"}
+	base := mcptools.SessionStartInput{Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "hello"}
 	for _, tc := range []struct {
 		name string
-		edit func(*mcpserver.SessionStartInput)
+		edit func(*mcptools.SessionStartInput)
 		want string
 	}{
-		{"no source", func(i *mcpserver.SessionStartInput) { i.Folder = "" }, "folder is a full path"},
-		{"relative folder", func(i *mcpserver.SessionStartInput) { i.Folder = "work" }, "folder is a full path"},
-		{"both sources", func(i *mcpserver.SessionStartInput) { i.GitHub = "acme/widget" }, "either folder or github"},
-		{"bad repo", func(i *mcpserver.SessionStartInput) { i.Folder, i.GitHub = "", "https://github.com/acme/widget" }, "owner/name"},
-		{"path traversal", func(i *mcpserver.SessionStartInput) { i.Folder, i.GitHub = "", "acme/.." }, "owner/name"},
-		{"missing from", func(i *mcpserver.SessionStartInput) { i.Folder, i.GitHub, i.Branch = "", "acme/widget", "topic" }, "github needs from"},
-		{"missing branch", func(i *mcpserver.SessionStartInput) { i.Folder, i.GitHub, i.From = "", "acme/widget", "main" }, "github needs from"},
-		{"from alone", func(i *mcpserver.SessionStartInput) { i.From = "main" }, "from needs branch"},
-		{"empty prompt", func(i *mcpserver.SessionStartInput) { i.Prompt = "  " }, "first prompt"},
-		{"bad permissions", func(i *mcpserver.SessionStartInput) { i.Permissions = "admin" }, "permissions is one of"},
-		{"full access", func(i *mcpserver.SessionStartInput) { i.Permissions = "full-access" }, "cannot start full-access"},
-		{"unsupported host", func(i *mcpserver.SessionStartInput) {
+		{"no source", func(i *mcptools.SessionStartInput) { i.Folder = "" }, "folder is a full path"},
+		{"relative folder", func(i *mcptools.SessionStartInput) { i.Folder = "work" }, "folder is a full path"},
+		{"both sources", func(i *mcptools.SessionStartInput) { i.GitHub = "acme/widget" }, "either folder or github"},
+		{"bad repo", func(i *mcptools.SessionStartInput) { i.Folder, i.GitHub = "", "https://github.com/acme/widget" }, "owner/name"},
+		{"path traversal", func(i *mcptools.SessionStartInput) { i.Folder, i.GitHub = "", "acme/.." }, "owner/name"},
+		{"missing from", func(i *mcptools.SessionStartInput) { i.Folder, i.GitHub, i.Branch = "", "acme/widget", "topic" }, "github needs from"},
+		{"missing branch", func(i *mcptools.SessionStartInput) { i.Folder, i.GitHub, i.From = "", "acme/widget", "main" }, "github needs from"},
+		{"from alone", func(i *mcptools.SessionStartInput) { i.From = "main" }, "from needs branch"},
+		{"empty prompt", func(i *mcptools.SessionStartInput) { i.Prompt = "  " }, "first prompt"},
+		{"bad permissions", func(i *mcptools.SessionStartInput) { i.Permissions = "admin" }, "permissions is one of"},
+		{"full access", func(i *mcptools.SessionStartInput) { i.Permissions = "full-access" }, "cannot start full-access"},
+		{"unsupported host", func(i *mcptools.SessionStartInput) {
 			i.Folder, i.GitHub, i.From, i.Branch = "", "acme/widget", "main", "topic"
 		}, "update Outpost"},
 	} {
@@ -224,7 +225,7 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 			}
 		})
 	}
-	if sessions := callTool[mcpserver.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{}); len(sessions.Sessions) != 0 {
+	if sessions := callTool[mcptools.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{}); len(sessions.Sessions) != 0 {
 		t.Fatal("invalid options started a session")
 	}
 }

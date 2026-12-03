@@ -40,10 +40,13 @@ type Service struct {
 	wakeMu      sync.Mutex
 	ChangeWake  func(context.Context, string, *time.Time) error
 	CanWake     func(string) bool
-	store       *Store
-	hub         *Hub
-	adapters    map[string]Adapter
-	Logf        func(format string, args ...any)
+	// LocalMCP is the command line that serves the on-device Outpost MCP server to a named
+	// agent, or nil while it is off (the server's switch, or no socket).
+	LocalMCP func() []string
+	store    *Store
+	hub      *Hub
+	adapters map[string]Adapter
+	Logf     func(format string, args ...any)
 	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
 	// its localhost callback be replayed from another device. Nil: the item alone.
 	OpenLink func(sessionID string, link map[string]any) error
@@ -94,6 +97,7 @@ type live struct {
 	keys          map[string]string // harness item key -> item id
 	agentRevision string
 	effort        string // the reasoning effort the open runtime was started with
+	localMCP      string // the outpost-local command line the open runtime was started with
 	effects       *queue // carried out one at a time, in order
 	ended         int    // turn ends seen from rt (TurnInput.TurnsEnded)
 }
@@ -1055,8 +1059,14 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	if sess.Agent != nil {
 		revision = sess.Agent.Revision
 	}
+	// A named agent started while outpost-local was off gets it on a later turn, once on.
+	var local []string
+	if sess.Agent != nil && s.LocalMCP != nil {
+		local = s.LocalMCP()
+	}
+	localKey := strings.Join(local, "\x00")
 	if l.rt != nil {
-		if revision == l.agentRevision && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
+		if revision == l.agentRevision && localKey == l.localMCP && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
 			return l.rt, nil
 		}
 		// Replacing the process ends whatever it is doing: a turn, a question or approval it is
@@ -1079,6 +1089,7 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 			return nil, err
 		}
 		sess.MCPURL = s.MCPURL
+		sess.LocalMCP = local
 		sess.Instructions = fmt.Sprintf("%s\n\nOutpost home machine ID: %q\nPermanent session ID: %q\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, s.HomeMachine, sess.ID, *sess.Title, sess.Agent.Job, doc)
 	}
 	rt, err := adapter.Open(ctx, *sess)
@@ -1086,7 +1097,7 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		return nil, err
 	}
 	l.rt, l.effort, l.ended = rt, effort, 0
-	l.agentRevision = revision
+	l.agentRevision, l.localMCP = revision, localKey
 	if err := s.noteDrift(ctx, l, sess); err != nil {
 		s.Logf("session %s: %v", sessionID, err)
 	}

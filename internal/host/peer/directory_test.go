@@ -202,3 +202,43 @@ func TestASnapshotAppliesEvenWhenItCannotBeSaved(t *testing.T) {
 		t.Fatalf("a removal that could not be saved: %v", heard)
 	}
 }
+
+// Wakes and schedules carry who set them: a named agent here always may fire them (re-keying
+// and the outside-app MCP setting change nothing), a sibling while its level lets it steer, and
+// a grant id stored before typed callers still reads as the grant.
+func TestWhoMayStillWake(t *testing.T) {
+	store := &peer.Store{Dir: t.TempDir()}
+	k, _ := sc.GenerateKeypair()
+	if _, err := store.Add("grant-1", k.Public, "MCP", []string{peer.ScopeView, peer.ScopeSteer}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Add("viewer", k.Public, "MCP", []string{peer.ScopeView}); err != nil {
+		t.Fatal(err)
+	}
+	d := &peer.Directory{Dir: t.TempDir(), Owner: "alice", DeviceID: "box1"}
+	steer, _ := sibling(t, "box2", "steer")
+	view, _ := sibling(t, "box3", "view")
+	term, _ := sibling(t, "box4", "terminal")
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, Siblings: []wire.DirectorySibling{steer, view, term}}); err != nil {
+		t.Fatal(err)
+	}
+	can := peer.CanWake(store, d)
+	for stored, want := range map[string]bool{
+		"local:box1":   true,
+		"sibling:box2": true,
+		"sibling:box3": false,
+		"sibling:box4": true,
+		"sibling:gone": false,
+		"grant-1":      true, // a raw client id, as stored before
+		"viewer":       false,
+		"unknown":      false,
+	} {
+		if got := can(stored); got != want {
+			t.Errorf("%s: %t, want %t", stored, got, want)
+		}
+	}
+	// With no directory (the outside-app MCP off, or none yet) local wakes still fire.
+	if !peer.CanWake(store, nil)("local:box1") || peer.CanWake(store, nil)("sibling:box2") {
+		t.Fatal("without a directory")
+	}
+}

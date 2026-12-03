@@ -1,4 +1,4 @@
-package mcpserver
+package mcptools
 
 import (
 	"context"
@@ -9,7 +9,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/andyjmorgan/outpost/internal/client"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,9 +35,9 @@ type AgentWakeResult struct {
 	Error     string     `json:"error,omitempty"`
 }
 
-func (s *Server) agentWake(ctx context.Context, req *mcp.CallToolRequest, in AgentWakeInput) (*mcp.CallToolResult, AgentWakeResult, error) {
+func (s *Tools) agentWake(ctx context.Context, req *mcp.CallToolRequest, in AgentWakeInput) (*mcp.CallToolResult, AgentWakeResult, error) {
 	var result AgentWakeResult
-	u, err := userOf(req)
+	u, err := s.b.Caller(req)
 	if err != nil {
 		return nil, result, err
 	}
@@ -98,7 +97,7 @@ var errSingleWake = errors.New("this machine keeps one wake per agent")
 
 // multipleWakes asks the machine whether it keeps several wakes per agent: one that does lists
 // them with the agent's schedule. An error about the session itself is left to agents.setWake.
-func multipleWakes(ctx context.Context, c *client.Conn, session string) error {
+func multipleWakes(ctx context.Context, c Conn, session string) error {
 	var state map[string]json.RawMessage
 	if err := c.Call(ctx, wire.MethodAgentsGetSchedule, wire.SessionIDParams{SessionID: session}, &state); err != nil {
 		var rpcErr *wire.Error

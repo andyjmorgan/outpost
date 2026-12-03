@@ -1,0 +1,361 @@
+// Package localmcp is the machine's on-device Outpost MCP server, outpost-local: the same tool
+// registry as the public MCP service (internal/mcptools), served on this machine to its named
+// agents, with no sign-in.
+//
+// A named agent's harness starts `outpost-host mcp --socket <path>`, a stdio bridge to a
+// per-user unix socket (mode 0600 in a 0700 directory) the running agent serves. Nothing secret
+// is passed in its arguments or environment: who is calling comes from the operating system.
+// The caller guard is best effort: the socket's peer must descend from a session process this
+// agent spawned (its ancestry, from the kernel), so a terminal or anything else the user runs is
+// refused and the refusal logged. Processes running as the same user are the user's
+// responsibility; when this agent tracks no spawns the guard is only the socket's permissions,
+// and it says so once.
+//
+// Calls it makes run on this machine as the local caller (rpc.LocalCaller): everything an
+// owner's browser may do bar the account's own settings, always allowed, whatever the
+// outside-app MCP setting says.
+package localmcp
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/andyjmorgan/outpost/internal/host/openurl"
+	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/mcptools"
+)
+
+// Scopes are what the local caller holds: all but admin (the account's settings: trust,
+// grants, MCP).
+var Scopes = []string{peer.ScopeView, peer.ScopeSteer, peer.ScopeFiles, peer.ScopeTerminal}
+
+// SessionHint prefixes the spawn hint of a session process (the agent's harness CLIs); only
+// processes under one may connect.
+const SessionHint = "session:"
+
+// Server is the on-device MCP server.
+type Server struct {
+	Router   *rpc.Router
+	DeviceID string
+	// Hello describes this machine (its name, system and version) for machines_list.
+	Hello func() wire.HostHelloParams
+	// Spawns knows the processes this agent started (nil: the guard is the socket alone).
+	Spawns *openurl.Service
+	// Enabled reports the server's switch (directory.snapshot's localMcp). Off: refused.
+	Enabled func() bool
+	// WebURL is the web app's origin, for links to chats.
+	WebURL  string
+	Version string
+	Logf    func(format string, args ...any)
+
+	refused  atomic.Int64
+	degraded sync.Once
+	ln       net.Listener
+	path     string
+}
+
+// Refusals is how many callers the guard has refused since the agent started.
+func (s *Server) Refusals() int64 { return s.refused.Load() }
+
+// SocketPath is where an agent with state in stateDir serves the on-device MCP server: under the
+// user's runtime directory on Linux ($XDG_RUNTIME_DIR/outpost), their caches on macOS, and the
+// state directory otherwise. The name carries a hash of stateDir, so two agents of one user
+// (an install and one under test) never share a socket.
+func SocketPath(stateDir string) string {
+	sum := sha256.Sum256([]byte(stateDir))
+	name := "mcp-" + hex.EncodeToString(sum[:4]) + ".sock"
+	switch runtime.GOOS {
+	case "linux":
+		if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
+			return filepath.Join(d, "outpost", name)
+		}
+	case "darwin":
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, "Library", "Caches", "outpost", name)
+		}
+	}
+	return filepath.Join(stateDir, "mcp.sock")
+}
+
+// Command is the command line a harness runs to reach the server at path.
+func Command(binary, path string) []string { return []string{binary, "mcp", "--socket", path} }
+
+// Listen opens the socket at path. A socket another live agent serves is left alone (an
+// error); a stale one is replaced.
+func (s *Server) Listen(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+		c.Close()
+		return fmt.Errorf("another agent is serving %s", path)
+	}
+	_ = os.Remove(path)
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		ln.Close()
+		return err
+	}
+	s.ln, s.path = ln, path
+	return nil
+}
+
+// Launch is the command line a named agent's harness adds to reach this server (binary is this
+// agent's executable), or nil while the server's switch is off: the harness then keeps today's
+// configuration.
+func (s *Server) Launch(binary string) []string {
+	if s.path == "" || s.Enabled != nil && !s.Enabled() {
+		return nil
+	}
+	return Command(binary, s.path)
+}
+
+// Path is the socket Listen opened.
+func (s *Server) Path() string { return s.path }
+
+// Serve accepts callers until ctx ends, then removes the socket.
+func (s *Server) Serve(ctx context.Context) {
+	go func() {
+		<-ctx.Done()
+		s.ln.Close()
+		_ = os.Remove(s.path)
+	}()
+	for {
+		c, err := s.ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			s.logf("outpost-local: accept: %v", err)
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		go s.handle(ctx, c)
+	}
+}
+
+func (s *Server) logf(format string, args ...any) {
+	if s.Logf != nil {
+		s.Logf(format, args...)
+	}
+}
+
+// ErrOff: the server's switch is off.
+var ErrOff = errors.New("Outpost on this machine (outpost-local) is turned off by the Outpost server")
+
+// Check is the caller guard: it says who the connecting process runs under, or why it is
+// refused. Every refusal is logged and counted.
+func (s *Server) Check(c net.Conn) (string, error) {
+	if s.Enabled != nil && !s.Enabled() {
+		return "", ErrOff
+	}
+	if s.Spawns == nil {
+		s.degraded.Do(func() {
+			s.logf("outpost-local: this agent tracks no session processes, so the caller guard is only the socket's permissions (same user)")
+		})
+		return "same user", nil
+	}
+	pid, err := s.Spawns.PeerOf(c)
+	if err != nil {
+		s.refuse(0, nil, err)
+		return "", err
+	}
+	hint, chain, err := s.Spawns.Attribute(pid)
+	if err == nil && !strings.HasPrefix(hint, SessionHint) {
+		err = fmt.Errorf("%w: the caller runs under %s, not a session", openurl.ErrRefused, hint)
+	}
+	if err != nil {
+		s.refuse(pid, chain, err)
+		return "", err
+	}
+	return hint, nil
+}
+
+func (s *Server) refuse(pid int, chain []int, err error) {
+	n := s.refused.Add(1)
+	s.logf("outpost-local: refused a caller (pid %d, ancestry %v): %v (%d refused since start)", pid, chain, err, n)
+}
+
+func (s *Server) handle(ctx context.Context, c net.Conn) {
+	defer c.Close()
+	who, err := s.Check(c)
+	if err != nil {
+		// Tell the harness why, as an MCP client would read it, then hang up.
+		msg, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32001, "message": "outpost-local refused this caller: " + err.Error()}})
+		_, _ = c.Write(append(msg, '\n'))
+		return
+	}
+	srv := s.Tools().Server(mcptools.Device, nil)
+	// The switch is checked on every call too: turning it off stops connections already open.
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/call" && s.Enabled != nil && !s.Enabled() {
+				return nil, ErrOff
+			}
+			return next(ctx, method, req)
+		}
+	})
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err := srv.Run(cctx, &mcp.IOTransport{Reader: c, Writer: nopClose{c}}); err != nil && !errors.Is(err, io.EOF) && cctx.Err() == nil {
+		s.logf("outpost-local: a session for %s ended: %v", who, err)
+	}
+}
+
+type nopClose struct{ io.Writer }
+
+func (nopClose) Close() error { return nil }
+
+// Tools is the registry as this machine serves it.
+func (s *Server) Tools() *mcptools.Tools {
+	return mcptools.New(backend{s}, s.WebURL, s.Version, mcptools.LocalName)
+}
+
+// backend serves the tools on this machine.
+type backend struct{ s *Server }
+
+// local is the one caller: a named agent on this machine.
+type local struct{}
+
+func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return local{}, nil }
+
+// Access: local traffic is always allowed, full-access sessions included, whatever the
+// outside-app MCP setting says.
+func (backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
+	return mcptools.Access{Enabled: true, Steer: true, FullAccess: true}, nil
+}
+
+func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {
+	h := mcptools.Host{ID: b.s.DeviceID, Name: b.s.DeviceID, Online: true}
+	if b.s.Hello != nil {
+		hello := b.s.Hello()
+		h.OS, h.Arch, h.AgentVersion = hello.OS, hello.Arch, hello.AgentVersion
+		if hello.Hostname != "" {
+			h.Name = hello.Hostname
+		}
+	}
+	return []mcptools.Host{h}, nil
+}
+
+func (b backend) Dial(context.Context, mcptools.Caller, mcptools.Host) (mcptools.Conn, string, error) {
+	return b.s.Dial(), mcptools.AccessGranted, nil
+}
+
+func (backend) KeyID(mcptools.Caller) (string, error) { return "", errNotHere }
+
+func (backend) Identity(mcptools.Caller) mcptools.WhoAmI { return mcptools.WhoAmI{} }
+
+func (backend) GitHubGet(context.Context, mcptools.Caller, string, any) error { return errNotHere }
+
+var errNotHere = errors.New("only the public Outpost MCP server has this")
+
+// Dial opens a line to this machine's own methods as the local caller: a pair of endpoints
+// joined in memory, as a browser's channel would join them over the relay.
+func (s *Server) Dial() mcptools.Conn {
+	ctx, cancel := context.WithCancel(context.Background())
+	caller := rpc.LocalCaller(s.DeviceID, Scopes)
+	// host.info is the channel's own answer, not a routed method: answer it here as a
+	// browser's channel would.
+	info := wire.HostInfoResult{HostID: s.DeviceID, ClientID: caller.ClientID, Scopes: caller.Scopes}
+	if s.Hello != nil {
+		info.Host = wire.Ptr(s.Hello())
+	}
+	lc := &localConn{cancel: cancel, info: info}
+	lc.srv = rpc.NewEndpoint(ctx, s.Router, func(m *wire.Message) error {
+		lc.cli.Dispatch(m)
+		return nil
+	})
+	lc.cli = rpc.NewEndpoint(ctx, nil, func(m *wire.Message) error {
+		lc.srv.Dispatch(m)
+		return nil
+	})
+	lc.srv.Who = func() rpc.Caller { return caller }
+	lc.srv.Allow = func(method string) error {
+		if scope := peer.ScopeFor(method); !caller.Has(scope) {
+			return wire.Errorf(peer.CodeForbidden, "outpost-local may not use %s (it needs the %q scope)", method, scope)
+		}
+		return nil
+	}
+	lc.srv.Logf = s.Logf
+	go lc.srv.Run()
+	go lc.cli.Run()
+	return lc
+}
+
+type localConn struct {
+	srv, cli *rpc.Endpoint
+	cancel   context.CancelFunc
+	once     sync.Once
+	info     wire.HostInfoResult
+}
+
+func (c *localConn) Call(ctx context.Context, method string, params, out any) error {
+	if method == wire.MethodHostInfo {
+		if out == nil {
+			return nil
+		}
+		raw, err := json.Marshal(c.info)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, out)
+	}
+	resp, err := c.cli.Call(ctx, method, params)
+	if err != nil {
+		return err
+	}
+	if out != nil && resp != nil {
+		return json.Unmarshal(resp.Result, out)
+	}
+	return nil
+}
+
+func (c *localConn) Close() {
+	c.once.Do(func() {
+		c.cancel()
+		c.srv.Mux.Close()
+		c.cli.Mux.Close()
+	})
+}
+
+// Bridge is `outpost-host mcp`: it joins stdio to the socket at path until either side ends.
+func Bridge(path string, stdin io.Reader, stdout io.Writer) error {
+	c, err := net.Dial("unix", path)
+	if err != nil {
+		return fmt.Errorf("outpost-local is not running here (%s): %w", path, err)
+	}
+	defer c.Close()
+	go func() {
+		_, _ = io.Copy(c, stdin)
+		// No more requests: the server answers what is in flight, then hangs up.
+		if uc, ok := c.(*net.UnixConn); ok {
+			_ = uc.CloseWrite()
+		}
+	}()
+	// The bridge ends when the server hangs up.
+	_, err = io.Copy(stdout, c)
+	return err
+}

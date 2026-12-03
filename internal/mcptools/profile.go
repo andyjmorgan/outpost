@@ -1,4 +1,4 @@
-package mcpserver
+package mcptools
 
 import (
 	"context"
@@ -41,9 +41,9 @@ type AgentProfileResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-func (s *Server) agentProfile(ctx context.Context, req *mcp.CallToolRequest, in AgentProfileInput) (*mcp.CallToolResult, AgentProfileResult, error) {
+func (s *Tools) agentProfile(ctx context.Context, req *mcp.CallToolRequest, in AgentProfileInput) (*mcp.CallToolResult, AgentProfileResult, error) {
 	var result AgentProfileResult
-	u, err := userOf(req)
+	u, err := s.b.Caller(req)
 	if err != nil {
 		return nil, result, err
 	}
