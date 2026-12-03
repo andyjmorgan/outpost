@@ -110,3 +110,12 @@
 .canvas-copy dd { margin: 3px 0 0; max-width: 53ch; color: var(--muted); font-size: 15px; }
 .canvas-copy dd + dt { margin-top: 14px; }
 @media (max-width: 760px) { .canvas-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.founder-note { background: #14201e; }
+.founder-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(24px, 6vw, 90px); padding-block: clamp(38px, 4.8vw, 70px); }
+.founder-note h2 { max-width: 13ch; font-size: clamp(32px, 3.2vw, 48px); font-weight: 500; line-height: 1.12; letter-spacing: -.05em; }
+.founder-name { margin-top: 12px; color: var(--sage); font-size: 15px; }
+.founder-copy { max-width: 64ch; font-size: 17px; line-height: 1.58; }
+.founder-copy p + p { margin-top: 12px; }
+.founder-copy .text-link { margin-top: 16px; font-size: 15px; }
+@media (max-width: 760px) { .founder-grid { grid-template-columns: 1fr; gap: 16px; } .founder-note h2 { max-width: none; } }
