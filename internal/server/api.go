@@ -238,7 +238,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	// The removal reaches the owner's other machines in the same step: their next snapshot
 	// leaves this one out.
-	s.pushDirectory(r.Context(), owner)
+	s.pushDirectoryDetached(r.Context(), owner)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -276,7 +276,7 @@ func (s *Server) renameDevice(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.pushDirectory(r.Context(), owner)
+	s.pushDirectoryDetached(r.Context(), owner)
 	w.WriteHeader(http.StatusNoContent)
 }
 

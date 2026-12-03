@@ -273,6 +273,18 @@ func (s *Server) pushDirectory(ctx context.Context, owner string) {
 	s.pushDirectoryLocked(ctx, owner)
 }
 
+// pushDirectoryDetached pushes a change that is already committed, outliving the request that
+// made it: a browser that goes away mid-answer must not leave the other machines with a stale
+// directory, since asking again finds nothing left to change.
+func (s *Server) pushDirectoryDetached(ctx context.Context, owner string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushTimeout)
+	defer cancel()
+	s.pushDirectory(ctx, owner)
+}
+
+// pushTimeout bounds one push to every machine of an account.
+const pushTimeout = 30 * time.Second
+
 func (s *Server) pushDirectoryLocked(ctx context.Context, owner string) {
 	rev, devices, err := s.Devices.Directory(ctx, owner)
 	if err != nil {
