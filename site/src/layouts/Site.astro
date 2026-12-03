@@ -1,5 +1,4 @@
 ---
-import SunMoon from '@lucide/astro/icons/sun-moon';
 import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
 import socialImage from '../assets/agent-outpost-fleet.png';
 import Brand from '../components/Brand.astro';
@@ -26,44 +25,6 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
-    <script is:inline>
-      (() => {
-        const key = 'agent-outpost-site-theme';
-        const system = matchMedia('(prefers-color-scheme: dark)');
-        const valid = value => value === 'light' || value === 'dark' ? value : 'system';
-        let choice = 'system';
-        try { choice = valid(localStorage.getItem(key)); } catch {}
-        function apply() {
-          const theme = choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
-          document.documentElement.dataset.theme = theme;
-          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-            meta.content = theme === 'dark' ? '#111214' : '#ffffff';
-          }
-          const picker = document.getElementById('site-theme');
-          if (picker) picker.value = choice;
-        }
-        apply();
-        system.addEventListener('change', apply);
-        window.addEventListener('storage', event => {
-          if (event.key !== key && event.key !== null) return;
-          choice = valid(event.newValue);
-          apply();
-        });
-        document.addEventListener('DOMContentLoaded', () => {
-          const picker = document.getElementById('site-theme');
-          picker.value = choice;
-          picker.parentElement.hidden = false;
-          picker.addEventListener('change', () => {
-            choice = valid(picker.value);
-            try {
-              if (choice === 'system') localStorage.removeItem(key);
-              else localStorage.setItem(key, choice);
-            } catch {}
-            apply();
-          });
-        });
-      })();
-    </script>
     <link rel="icon" href={mark} type="image/svg+xml" />
     <link rel="canonical" href={canonical} />
     <meta property="og:type" content="website" />
@@ -83,14 +44,6 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         <nav class="site-nav" aria-label="Main">
           <a href="/docs/" aria-current={docs ? 'location' : undefined}>Docs</a>
         </nav>
-        <label class="theme-control" title="Color theme" hidden>
-          <SunMoon size={18} aria-hidden="true" />
-          <select id="site-theme" aria-label="Color theme">
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
         <a class="console-link" href={consoleURL} aria-label="Open console"><span><span class="open-label">Open </span>console</span> <ArrowUpRight size={16} aria-hidden="true" /></a>
       </div>
     </header>
