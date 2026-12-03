@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { cn } from '../lib'
 import { usePreferences } from '../preferences'
-import type { Item, Request, Turn } from '../outpost/sessions'
+import type { Item, Request, Session, Turn } from '../outpost/sessions'
 import { ItemControl, MachineImages, sameRow, TurnNote, type Ctx } from './controls'
 import { ToolStack, WorkPhrase } from './ToolStack'
 import { serverIconsOf } from './toolIcons'
@@ -10,6 +10,22 @@ import { serverIconsOf } from './toolIcons'
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
 // run down a rule, and in quiet mode each run is a single line until it is opened.
 const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_search', 'plan'])
+
+const VISIBLE_TYPES = new Set([...MECHANICS, 'user_message', 'assistant_message', 'request', 'subagent', 'notice', 'link', 'compaction', 'conversation_reset'])
+
+export function visibleConversationItem(item: Item, session: Pick<Session, 'harness' | 'forkedFrom'> | null): boolean {
+  if (!VISIBLE_TYPES.has(item.type)) return false
+  if (session?.harness !== 'codex' || item.type !== 'tool') return true
+  // Older Codex hosts wrapped an unmapped native item as a tool with the entire item as its
+  // input. Its ID is the row's native ID, except in forked history where native IDs were cleared.
+  const body = item.body
+  const input = body?.input
+  const legacyFallback = typeof input?.id === 'string' && input.id !== '' &&
+    (input.id === item.nativeId || (!item.nativeId && !!session.forkedFrom)) &&
+    ((input.type ?? '') === body.name || (!input.type && body.name === 'item')) &&
+    body.server === null && body.output === '' && body.isError === false
+  return !legacyFallback
+}
 
 /** A run of work is folded unless something in it needs an answer; failures fold too, shown red in its tool icons. */
 const isWork = (i: Item, requests: Map<string, Request>) =>
