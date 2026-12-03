@@ -26,33 +26,41 @@ export type Usage = UsageReadResult
 export type Limit = CatalogLimit
 
 /** The models an agent's CLI offers on a machine. */
-export async function listModels(hostId: string, harness: Harness): Promise<Models> {
-  const res = await (await connect(hostId)).call('models.list', { harness }, 60000)
+export async function listModels(hostId: string, harness: Harness, profile?: string): Promise<Models> {
+  const res = await (await connect(hostId)).call('models.list', { harness, profile }, 60000)
   return { ...res, models: res.models ?? [] }
 }
 
 /** The account's usage limits for an agent on a machine. */
-export async function readUsage(hostId: string, harness: Harness): Promise<Usage> {
-  const res = await (await connect(hostId)).call('usage.read', { harness }, 60000)
+export async function readUsage(hostId: string, harness: Harness, profile?: string): Promise<Usage> {
+  const res = await (await connect(hostId)).call('usage.read', { harness, profile }, 60000)
   return { ...res, limits: res.limits ?? [] }
 }
 
-export interface HarnessUsage {
+export interface HarnessChoice {
   id: Harness
+  profile?: string
+}
+
+export function profileChoices(id: Harness, profiles?: string[]): HarnessChoice[] {
+  return [{ id }, ...(profiles ?? []).map(profile => ({ id, profile }))]
+}
+
+export interface HarnessUsage extends HarnessChoice {
   usedPercent?: number
   fableUsedPercent?: number
 }
 
 /** Compare the fullest account-wide window for each installed agent. The caller's order breaks ties. */
-export async function lowestUsageHarness(hostId: string, installed: Harness[]): Promise<HarnessUsage | undefined> {
+export async function lowestUsageHarness(hostId: string, installed: HarnessChoice[]): Promise<HarnessUsage | undefined> {
   if (!installed.length) return undefined
-  const choices = await Promise.all(installed.map(async (id) => {
-    const usage = await readUsage(hostId, id).catch(() => undefined)
+  const choices = await Promise.all(installed.map(async ({ id, profile }) => {
+    const usage = await readUsage(hostId, id, profile).catch(() => undefined)
     // Claude also reports model-specific limits and an optional extra-spend budget.
     const limits = (usage?.limits ?? []).filter((limit) => Number.isFinite(limit.usedPercent))
     const windows = limits.filter((limit) => id === 'codex' || limit.id === 'five_hour' || limit.id === 'seven_day')
     return {
-      id,
+      id, profile,
       usedPercent: windows.length ? Math.max(...windows.map((w) => w.usedPercent)) : undefined,
       fableUsedPercent: id === 'claude' ? limits.find((limit) => limit.id === 'seven_day_fable')?.usedPercent : undefined,
     }

@@ -930,7 +930,9 @@ type HostHelloParams struct {
 }
 
 type ToolVersion struct {
-	Version string `json:"version"`
+	// Additional named subscription profiles on this host.
+	Profiles []string `json:"profiles,omitempty"`
+	Version  string   `json:"version"`
 }
 
 type MCPSetting struct {
@@ -1002,8 +1004,10 @@ type Session struct {
 	ID          string              `json:"id"`
 	Agent       *SessionAgent       `json:"agent,omitempty"`
 	Harness     Harness             `json:"harness"`
-	NativeID    *string             `json:"nativeId"`
-	Title       *string             `json:"title"`
+	// Named local subscription profile, absent for the default sign-in.
+	Profile  *string `json:"profile,omitempty"`
+	NativeID *string `json:"nativeId"`
+	Title    *string `json:"title"`
 	// prompt, harness or user.
 	TitleBy        *string         `json:"titleBy,omitempty"`
 	Cwd            string          `json:"cwd"`
@@ -1545,6 +1549,7 @@ type AgentWake struct {
 
 type HarnessParams struct {
 	Harness Harness `json:"harness"`
+	Profile *string `json:"profile,omitempty"`
 }
 
 type ModelsListResult struct {

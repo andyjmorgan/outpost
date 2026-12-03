@@ -3,7 +3,7 @@
 // account seen from two machines is shown once.
 
 import { useEffect, useState } from 'react'
-import { readUsage, type Usage } from '../outpost/catalog'
+import { profileChoices, readUsage, type Usage } from '../outpost/catalog'
 import { connect, listRelayHosts, machineLabel, type HostInfo } from '../outpost/hosts'
 import type { Harness } from '../outpost/sessions'
 
@@ -17,6 +17,7 @@ export interface Account {
 }
 
 interface Reading {
+  profile?: string
   harness: Harness
   hostId: string
   machine: string
@@ -25,14 +26,15 @@ interface Reading {
 
 export function groupUsage(readings: Reading[]): Account[] {
   const accounts = new Map<string, Account>()
-  for (const { harness, hostId, machine, usage } of [...readings].sort((a, b) => a.hostId.localeCompare(b.hostId))) {
-    const key = JSON.stringify([harness, usage.accountKey ? ['seat', usage.accountKey] : ['host', hostId]])
+  for (const { harness, hostId, machine, profile, usage } of [...readings].sort((a, b) => a.hostId.localeCompare(b.hostId) || (a.profile ?? "").localeCompare(b.profile ?? ""))) {
+    const key = JSON.stringify([harness, usage.accountKey ? ['seat', usage.accountKey] : ['host', hostId, profile ?? '']])
+    const source = profile ? `${machine} · ${profile}` : machine
     const account = accounts.get(key)
     if (account) {
-      account.machines.push(machine)
+      account.machines.push(source)
       if (Date.parse(usage.fetchedAt) > Date.parse(account.usage.fetchedAt)) account.usage = usage
     } else {
-      accounts.set(key, { key, harness, usage, machines: [machine] })
+      accounts.set(key, { key, harness, usage, machines: [source] })
     }
   }
   return [...accounts.values()].sort((a, b) => a.key.localeCompare(b.key))
@@ -55,10 +57,11 @@ export function useAccounts(): Account[] | null {
               await Promise.all(
                 (['claude', 'codex'] as const)
                   .filter((harness) => info.host[harness]?.version)
-                  .map(async (harness) => {
-                    const usage = await readUsage(h.hostId, harness).catch(() => null)
+                  .flatMap(harness => profileChoices(harness, info.host[harness]?.profiles))
+                  .map(async ({ id: harness, profile }) => {
+                    const usage = await readUsage(h.hostId, harness, profile).catch(() => null)
                     if (!usage || usage.limits.length === 0) return
-                    readings.push({ hostId: h.hostId, harness, usage, machine })
+                    readings.push({ hostId: h.hostId, harness, profile, usage, machine })
                   }),
               )
             } catch {

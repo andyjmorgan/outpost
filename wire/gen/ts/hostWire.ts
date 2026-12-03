@@ -1206,7 +1206,11 @@ export interface HostHelloParams {
 }
 
 export interface ToolVersion {
-    version: string;
+    /**
+     * Additional named subscription profiles on this host.
+     */
+    profiles?: string[];
+    version:   string;
 }
 
 export interface McpSetting {
@@ -1326,8 +1330,12 @@ export interface Session {
     pendingRequest: null | PendingRequest;
     plan:           boolean;
     preparation?:   SessionPreparation;
-    status:         SessionStatus;
-    title:          null | string;
+    /**
+     * Named local subscription profile, absent for the default sign-in.
+     */
+    profile?: string;
+    status:   SessionStatus;
+    title:    null | string;
     /**
      * prompt, harness or user.
      */
@@ -2073,7 +2081,8 @@ export interface AgentWake {
 }
 
 export interface HarnessParams {
-    harness: Harness;
+    harness:  Harness;
+    profile?: string;
 }
 
 export interface ModelsListResult {

@@ -1271,3 +1271,36 @@ func TestChildCommandRejectsCardsOutsideTheSession(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedProfileSurvivesRestart(t *testing.T) {
+	r := newRig(t, false)
+	personal := r.fake
+	work := &fake{fork: ForkLatest}
+	r.svc.AddProfile("Work", &fake{})
+	args := map[string]any{"sessionId": "profile-session", "cwd": "/work", "harness": "fake", "profile": "../missing"}
+	if _, err := r.cmd("", "session.start", args); code(err) != "unavailable" {
+		t.Fatalf("unknown profile: %v", err)
+	}
+	args["profile"] = "Work"
+	r.must(r.cmd("", "session.start", args))
+	// A fresh service resumes the persisted session when its first message arrives.
+	fresh := New(r.store, r.fake)
+	fresh.AddProfile("Work", work)
+	if err := fresh.Recover(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.svc = fresh
+	r.must(r.cmd("profile-session", "turn.send", map[string]string{"messageId": "m", "text": "hello"}))
+	r.fake = work
+	if got := r.untilCalls(1).session.Profile; got != "Work" || personal.last() != nil {
+		t.Fatalf("resumed with profile %q", got)
+	}
+	rt := work.last()
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-work")}
+	r.reply("profile-session", rt, "native-turn", "done")
+	r.must(r.cmd("profile-session", "session.fork", map[string]string{"sessionId": "profile-fork"}))
+	fork, err := r.store.Session(r.ctx, "profile-fork")
+	if err != nil || fork == nil || fork.Profile != "Work" {
+		t.Fatalf("fork = %+v, %v", fork, err)
+	}
+}

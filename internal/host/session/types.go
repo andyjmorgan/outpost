@@ -148,6 +148,7 @@ type Session struct {
 	LocalMCP     []string `json:"-"`
 	Instructions string   `json:"-"` // filled only when opening a named agent
 	Harness      string   `json:"harness"`
+	Profile      string   `json:"profile,omitempty"`
 	NativeID     *string  `json:"nativeId"`
 	Title        *string  `json:"title"`
 	// TitleBy says where the title came from: "prompt" (the first thing asked), "harness" (the

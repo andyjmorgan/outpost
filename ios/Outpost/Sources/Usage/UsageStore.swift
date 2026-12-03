@@ -66,9 +66,9 @@ final class UsageStore {
         }
         var merged: [Account] = []
         for answer in answers {
-            let machine = answer.machine
-            for (harness, usage) in answer.found {
-                let key = Self.key(harness, usage, hostId: answer.hostId)
+            for (harness, profile, usage) in answer.found {
+                let machine = profile.map { "\(answer.machine) · \($0)" } ?? answer.machine
+                let key = Self.key(harness, usage, hostId: answer.hostId, profile: profile)
                 if let i = merged.firstIndex(where: { $0.id == key }) {
                     if (Timestamp.parse(usage.fetchedAt) ?? .distantPast) > (Timestamp.parse(merged[i].usage.fetchedAt) ?? .distantPast) {
                         merged[i].usage = usage
@@ -89,28 +89,30 @@ final class UsageStore {
         let index: Int
         let hostId: String
         let machine: String
-        let found: [(Harness, UsageReadResult)]
+        let found: [(Harness, String?, UsageReadResult)]
     }
 
     private func read(_ host: RelayHost, index: Int) async -> Answer? {
         guard let conn = try? await transport.manager.connect(host.hostId),
               let info = try? await conn.call(HostMethods.hostInfo, NoParams()) else { return nil }
         let machine = names[host.hostId] ?? host.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? info.host?.hostname ?? host.name ?? "Unnamed machine"
-        var found: [(Harness, UsageReadResult)] = []
+        var found: [(Harness, String?, UsageReadResult)] = []
         for harness in [Harness.claude, .codex] {
-            guard let tool = harness == .claude ? info.host?.claude : info.host?.codex, !tool.version.isEmpty,
-                  let usage = try? await conn.call(HostMethods.usageRead,
-                                                   HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue)),
-                                                   timeout: .seconds(60)),
-                  !usage.limits.isEmpty else { continue }
-            found.append((harness, usage))
+            guard let tool = harness == .claude ? info.host?.claude : info.host?.codex, !tool.version.isEmpty else { continue }
+            let profiles: [String?] = [nil] + (tool.profiles ?? []).map { Optional($0) }
+            for profile in profiles {
+                guard let usage = try? await conn.call(HostMethods.usageRead,
+                    HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue), profile: profile),
+                    timeout: .seconds(60)), !usage.limits.isEmpty else { continue }
+                found.append((harness, profile, usage))
+            }
         }
         return Answer(index: index, hostId: host.hostId, machine: machine, found: found)
     }
 
-    nonisolated static func key(_ harness: Harness, _ usage: UsageReadResult, hostId: String) -> String {
+    nonisolated static func key(_ harness: Harness, _ usage: UsageReadResult, hostId: String, profile: String? = nil) -> String {
         if let key = usage.accountKey, !key.isEmpty { return "\(harness.rawValue)/seat/\(key)" }
-        return "\(harness.rawValue)/host/\(hostId)"
+        return "\(harness.rawValue)/host/\(hostId)/\(profile ?? "")"
     }
 
 }
