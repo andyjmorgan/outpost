@@ -1,4 +1,4 @@
-package mcpserver
+package mcptools
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 func TestServerAndEveryToolCarryIcons(t *testing.T) {
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
-	ss, err := (&Server{}).mcp().Connect(ctx, st, nil)
+	ss, err := (&Tools{}).Server(Both, nil).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

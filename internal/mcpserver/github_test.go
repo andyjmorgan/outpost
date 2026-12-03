@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"github.com/andyjmorgan/outpost/internal/mcptools"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,7 +24,7 @@ func TestGitHubDiscoveryThroughMCP(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/api/v1/mcp-access" {
-			json.NewEncoder(w).Encode(Access{Enabled: enabled}) // read-only is sufficient
+			json.NewEncoder(w).Encode(mcptools.Access{Enabled: enabled}) // read-only is sufficient
 			return
 		}
 		calls++
@@ -66,8 +67,8 @@ func TestGitHubDiscoveryThroughMCP(t *testing.T) {
 		args any
 		want string
 	}{
-		{"github_repos_list", GitHubReposInput{Query: " acme/wid & more "}, `"fullName":"acme/widget"`},
-		{"github_branches_list", GitHubBranchesInput{Repo: " acme/widget "}, `"branches":["main","release/next"]`},
+		{"github_repos_list", mcptools.GitHubReposInput{Query: " acme/wid & more "}, `"fullName":"acme/widget"`},
+		{"github_branches_list", mcptools.GitHubBranchesInput{Repo: " acme/widget "}, `"branches":["main","release/next"]`},
 	} {
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
 		if err != nil || res.IsError {
@@ -82,9 +83,9 @@ func TestGitHubDiscoveryThroughMCP(t *testing.T) {
 		name string
 		args any
 	}{
-		{"github_repos_list", GitHubReposInput{Query: strings.Repeat("q", 101)}},
-		{"github_branches_list", GitHubBranchesInput{Repo: "../etc"}},
-		{"github_branches_list", GitHubBranchesInput{}},
+		{"github_repos_list", mcptools.GitHubReposInput{Query: strings.Repeat("q", 101)}},
+		{"github_branches_list", mcptools.GitHubBranchesInput{Repo: "../etc"}},
+		{"github_branches_list", mcptools.GitHubBranchesInput{}},
 	} {
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
 		if err == nil && !res.IsError {
@@ -95,14 +96,14 @@ func TestGitHubDiscoveryThroughMCP(t *testing.T) {
 		t.Fatalf("invalid input reached the server: %d calls", calls)
 	}
 	enabled = false
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "github_repos_list", Arguments: GitHubReposInput{}})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "github_repos_list", Arguments: mcptools.GitHubReposInput{}})
 	if err != nil || !res.IsError || calls != 2 {
 		t.Fatalf("MCP-off gate: %v %+v (%d calls)", err, res, calls)
 	}
 	enabled = true
 	for _, code := range []int{409, 401, 403, 404, 502} {
 		status = code
-		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "github_branches_list", Arguments: GitHubBranchesInput{Repo: "acme/widget"}})
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "github_branches_list", Arguments: mcptools.GitHubBranchesInput{Repo: "acme/widget"}})
 		if err != nil || !res.IsError {
 			t.Fatalf("upstream %d: %v %+v", code, err, res)
 		}

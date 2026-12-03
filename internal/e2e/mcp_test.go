@@ -19,6 +19,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
+	"github.com/andyjmorgan/outpost/internal/mcptools"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
@@ -121,12 +122,12 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 
 	key, err := keys.For("alice")
 	must(t, err)
-	who := callTool[mcpserver.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{})
+	who := callTool[mcptools.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{})
 	if who.Subject != "alice" || who.KeyID != mcpserver.ClientID(key) || who.MCP || who.Steer {
 		t.Fatalf("whoami: %+v", who)
 	}
 	// Off by default: a plain error, not a link to approve.
-	if msg := toolError(t, r.ctx, cs, "machines_list", map[string]any{}); msg != mcpserver.ErrMCPOff.Error() {
+	if msg := toolError(t, r.ctx, cs, "machines_list", map[string]any{}); msg != mcptools.ErrMCPOff.Error() {
 		t.Fatalf("machines_list with MCP off: %q", msg)
 	}
 
@@ -155,32 +156,32 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	// The setting is on, but the machine has not taken it: it says so, still with no link.
 	prefs(`{"mcp":true,"mcpSteer":false}`)
-	ms := callTool[mcpserver.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
-	if len(ms.Machines) != 1 || ms.Machines[0].Access != mcpserver.AccessNotEnabled || !strings.Contains(ms.Machines[0].Error, "Preferences") {
+	ms := callTool[mcptools.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
+	if len(ms.Machines) != 1 || ms.Machines[0].Access != mcptools.AccessNotEnabled || !strings.Contains(ms.Machines[0].Error, "Preferences") {
 		t.Fatalf("machines before the browser applied it: %+v", ms)
 	}
 	// The browser applies it, read-only. Tools answer at once.
 	apply(true, false)
-	ms = callTool[mcpserver.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
-	if m := ms.Machines[0]; m.Access != mcpserver.AccessGranted || !slices.Equal(m.Scopes, []string{peer.ScopeView}) {
+	ms = callTool[mcptools.Machines](t, r.ctx, cs, "machines_list", map[string]any{})
+	if m := ms.Machines[0]; m.Access != mcptools.AccessGranted || !slices.Equal(m.Scopes, []string{peer.ScopeView}) {
 		t.Fatalf("machines read-only: %+v", ms)
 	}
-	ss := callTool[mcpserver.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{})
+	ss := callTool[mcptools.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{})
 	if len(ss.Skipped) != 0 || ss.Sessions == nil {
 		t.Fatalf("sessions: %+v", ss)
 	}
 	if res, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "sessions_list", Arguments: map[string]any{"machine": "nope"}}); err == nil && !res.IsError {
 		t.Fatal("an unknown machine was not an error")
 	}
-	input := mcpserver.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Release coordinator", Harness: "codex", Prompt: "  " + canary + "\n"}
-	wakeInput := mcpserver.AgentWakeInput{Machine: r.hostID, Session: "not-created-yet", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
+	input := mcptools.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Release coordinator", Harness: "codex", Prompt: "  " + canary + "\n"}
+	wakeInput := mcptools.AgentWakeInput{Machine: r.hostID, Session: "not-created-yet", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
 	send := map[string]string{"machine": r.hostID, "session": "navi", "text": "check the release"}
 	// Read-only: every steering tool says so plainly.
 	for name, args := range map[string]any{"session_send": send, "agent_create": input, "agent_wake": wakeInput,
 		"session_complete": map[string]string{"machine": r.hostID, "session": "navi"},
-		"agent_schedule":   mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"},
-		"agent_profile":    mcpserver.AgentProfileInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
-		if msg := toolError(t, r.ctx, cs, name, args); msg != mcpserver.ErrReadOnly.Error() {
+		"agent_schedule":   mcptools.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"},
+		"agent_profile":    mcptools.AgentProfileInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
+		if msg := toolError(t, r.ctx, cs, name, args); msg != mcptools.ErrReadOnly.Error() {
 			t.Fatalf("%s read-only: %q", name, msg)
 		}
 	}
@@ -190,21 +191,21 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("steer before the machine took it: %q", msg)
 	}
 	apply(true, true)
-	if w := callTool[mcpserver.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{}); !w.MCP || !w.Steer {
+	if w := callTool[mcptools.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{}); !w.MCP || !w.Steer {
 		t.Fatalf("whoami with steer: %+v", w)
 	}
-	created := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input)
+	created := callTool[mcptools.AgentCreated](t, r.ctx, cs, "agent_create", input)
 	if created.SessionID == "" || created.MachineID != r.hostID || created.Name != input.Name || created.ChatURL != "https://outpost.test/agents/"+r.hostID+"/"+created.SessionID {
 		t.Fatalf("created agent: %+v", created)
 	}
-	if again := callTool[mcpserver.AgentCreated](t, r.ctx, cs, "agent_create", input); again != created {
+	if again := callTool[mcptools.AgentCreated](t, r.ctx, cs, "agent_create", input); again != created {
 		t.Fatalf("retry created another agent: %+v", again)
 	}
 	input.Prompt = "Replace the owner's instructions"
 	if res, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "agent_create", Arguments: input}); err == nil && !res.IsError {
 		t.Fatal("create overwrote a profile")
 	}
-	state := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
+	state := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
 	if state.Detail != "full" {
 		t.Fatalf("steering account read a summary: %+v", state)
 	}
@@ -216,19 +217,19 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("completed a named agent: %q", msg)
 	}
 	// An ordinary session is marked complete and reopened, as the web app's Complete does.
-	started := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", mcpserver.SessionStartInput{
+	started := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_start", mcptools.SessionStartInput{
 		Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "tidy up", Name: "Tidy"})
 	plain := map[string]any{"machine": r.hostID, "session": started.Session.ID}
-	listed := func(archived bool) *mcpserver.Session {
+	listed := func(archived bool) *mcptools.Session {
 		t.Helper()
-		for _, row := range callTool[mcpserver.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{"archived": archived}).Sessions {
+		for _, row := range callTool[mcptools.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{"archived": archived}).Sessions {
 			if row.ID == started.Session.ID {
 				return &row
 			}
 		}
 		return nil
 	}
-	done := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_complete", plain)
+	done := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_complete", plain)
 	if done.Session.ID != started.Session.ID || done.Session.ArchivedAt == nil || done.Session.Status == "" {
 		t.Fatalf("complete: %+v", done.Session)
 	}
@@ -239,15 +240,15 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("a complete session with archived: %+v", row)
 	}
 	plain["reopen"] = true
-	if again := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_complete", plain); again.Session.ArchivedAt != nil {
+	if again := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_complete", plain); again.Session.ArchivedAt != nil {
 		t.Fatalf("reopen: %+v", again.Session)
 	}
 	if row := listed(false); row == nil || row.ArchivedAt != nil {
 		t.Fatalf("a reopened session: %+v", row)
 	}
 	// Full access is a third, opt-in grant. Off, session_start says where to turn it on.
-	fullStart := mcpserver.SessionStartInput{Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "ship it", Permissions: "full-access"}
-	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcpserver.ErrNoFullAccess.Error() || !strings.Contains(msg, "Danger zone") {
+	fullStart := mcptools.SessionStartInput{Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "ship it", Permissions: "full-access"}
+	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcptools.ErrNoFullAccess.Error() || !strings.Contains(msg, "Danger zone") {
 		t.Fatalf("full access while not allowed: %q", msg)
 	}
 	// Allowed in Preferences, but the machine has not taken it: the machine refuses, and the tool says so.
@@ -260,10 +261,10 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if !fa.FullAccess || !fa.Steer {
 		t.Fatalf("mcp.set with full access: %+v", fa)
 	}
-	if w := callTool[mcpserver.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{}); !w.FullAccess {
+	if w := callTool[mcptools.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{}); !w.FullAccess {
 		t.Fatalf("whoami with full access: %+v", w)
 	}
-	if full := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", fullStart); full.Session.ID == "" {
+	if full := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_start", fullStart); full.Session.ID == "" {
 		t.Fatalf("full-access start: %+v", full.Session)
 	}
 	// The terminal scope reaches only full-access sessions: a delegated key still cannot open a
@@ -279,17 +280,17 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	// Turning it off takes the scope away again.
 	prefs(`{"mcpFullAccess":false}`)
 	apply(true, true)
-	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcpserver.ErrNoFullAccess.Error() {
+	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcptools.ErrNoFullAccess.Error() {
 		t.Fatalf("full access after turning it off: %q", msg)
 	}
-	manage := func(action string, definition *mcpserver.Schedule, revision *string) mcpserver.AgentScheduleResult {
+	manage := func(action string, definition *mcptools.Schedule, revision *string) mcptools.AgentScheduleResult {
 		t.Helper()
-		return callTool[mcpserver.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{
+		return callTool[mcptools.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcptools.AgentScheduleInput{
 			Machine: r.hostID, Session: created.SessionID, Action: action, Schedule: definition, Revision: revision,
 		})
 	}
 	empty := manage("get", nil, nil)
-	daily := &mcpserver.Schedule{Kind: "daily", Time: time.Now().UTC().Add(12 * time.Hour).Format("15:04"), Zone: "UTC", Task: canary}
+	daily := &mcptools.Schedule{Kind: "daily", Time: time.Now().UTC().Add(12 * time.Hour).Format("15:04"), Zone: "UTC", Task: canary}
 	saved := manage("set", daily, &empty.Revision)
 	if saved.Schedule == nil || *saved.Schedule != *daily || saved.NextAt == nil || saved.Revision == "" {
 		t.Fatalf("daily assignment not confirmed: %+v", saved)
@@ -297,11 +298,11 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	// A real MCP registration goes over the encrypted channel. The server delivers
 	// only the timer ID; the attributed turn and its text originate on the device.
 	wakeInput.Session = created.SessionID
-	later := func(d time.Duration, message string) mcpserver.AgentWakeResult {
+	later := func(d time.Duration, message string) mcptools.AgentWakeResult {
 		t.Helper()
 		in := wakeInput
 		in.At, in.Message = time.Now().UTC().Add(d).Format(time.RFC3339Nano), message
-		w := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", in)
+		w := callTool[mcptools.AgentWakeResult](t, r.ctx, cs, "agent_wake", in)
 		if w.ID == "" || w.At == nil {
 			t.Fatalf("unconfirmed wake: %+v", w)
 		}
@@ -309,7 +310,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	cancelWake := func(id string) int64 {
 		t.Helper()
-		w := callTool[mcpserver.AgentWakeResult](t, r.ctx, cs, "agent_wake", mcpserver.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, Cancel: true, ID: id})
+		w := callTool[mcptools.AgentWakeResult](t, r.ctx, cs, "agent_wake", mcptools.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, Cancel: true, ID: id})
 		if w.Cancelled == nil {
 			t.Fatalf("cancel did not say how many: %+v", w)
 		}
@@ -318,7 +319,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	soon := later(3*time.Second, "Check the release notes.\n\n<b>plain</b>")
 	later(3*time.Second, "")
 	keep, drop := later(time.Hour, "Look again in an hour."), later(2*time.Hour, "Look again in two hours.")
-	if msg := toolError(t, r.ctx, cs, "agent_wake", mcpserver.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, At: time.Now().Add(time.Hour).Format(time.RFC3339), Message: strings.Repeat("x", 4097)}); !strings.Contains(msg, "4 KiB") {
+	if msg := toolError(t, r.ctx, cs, "agent_wake", mcptools.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, At: time.Now().Add(time.Hour).Format(time.RFC3339), Message: strings.Repeat("x", 4097)}); !strings.Contains(msg, "4 KiB") {
 		t.Fatalf("an oversized message: %q", msg)
 	}
 	pending := manage("get", nil, nil)
@@ -328,14 +329,14 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if n := cancelWake(drop.ID); n != 1 {
 		t.Fatalf("cancel by id removed %d", n)
 	}
-	if msg := toolError(t, r.ctx, cs, "agent_wake", mcpserver.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, Cancel: true, ID: drop.ID}); !strings.Contains(msg, "no pending wake") {
+	if msg := toolError(t, r.ctx, cs, "agent_wake", mcptools.AgentWakeInput{Machine: r.hostID, Session: created.SessionID, Cancel: true, ID: drop.ID}); !strings.Contains(msg, "no pending wake") {
 		t.Fatalf("cancelling a removed wake: %q", msg)
 	}
 	notice := "<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\n"
 	want := map[string]bool{notice + "Check the release notes.\n\n<b>plain</b>": false, notice + "Scheduled wake from Outpost. Check the latest assignment and any newer instructions in this chat. Continue only if there is work remaining.": false}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		got := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_read", map[string]any{"machine": r.hostID, "session": created.SessionID, "messages": 20})
+		got := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_read", map[string]any{"machine": r.hostID, "session": created.SessionID, "messages": 20})
 		for _, e := range got.Entries {
 			if _, ok := want[e.Text]; ok {
 				want[e.Text] = true
@@ -367,7 +368,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("cancel kept the schedule: %+v", cleared)
 	}
 	first := time.Now().UTC().Add(time.Second)
-	interval := &mcpserver.Schedule{Kind: "interval", At: first.Format(time.RFC3339Nano), Hours: 5, Task: "Check progress."}
+	interval := &mcptools.Schedule{Kind: "interval", At: first.Format(time.RFC3339Nano), Hours: 5, Task: "Check progress."}
 	confirmed := manage("set", interval, nil)
 	if confirmed.Schedule == nil || *confirmed.Schedule != *interval || confirmed.NextAt == nil || !confirmed.NextAt.Equal(first) {
 		t.Fatalf("interval not confirmed: %+v", confirmed)
@@ -387,8 +388,8 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if edited := manage("set", interval, &confirmed.Revision); edited.NextAt == nil || !edited.NextAt.Equal(first.Add(5*time.Hour)) {
 		t.Fatalf("editing the assignment moved its next run: %+v", edited)
 	}
-	once := &mcpserver.Schedule{Kind: "once", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano), Task: "Write today's ship report."}
-	if msg := toolError(t, r.ctx, cs, "agent_schedule", mcpserver.AgentScheduleInput{Machine: r.hostID, Session: created.SessionID, Action: "set", Schedule: once}); !strings.Contains(msg, "agent_wake") {
+	once := &mcptools.Schedule{Kind: "once", At: time.Now().Add(time.Hour).Format(time.RFC3339Nano), Task: "Write today's ship report."}
+	if msg := toolError(t, r.ctx, cs, "agent_schedule", mcptools.AgentScheduleInput{Machine: r.hostID, Session: created.SessionID, Action: "set", Schedule: once}); !strings.Contains(msg, "agent_wake") {
 		t.Fatalf("a one-time schedule: %q", msg)
 	}
 	doc, err := os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", created.SessionID, "AGENT.md"))
@@ -398,21 +399,21 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	// agent_profile reads the stored profile and replaces only its standing prompt, at the
 	// revision it read.
-	profile := func(action string, prompt *string, revision string) mcpserver.AgentProfileInput {
-		return mcpserver.AgentProfileInput{Machine: r.hostID, Session: created.SessionID, Action: action, Prompt: prompt, Revision: revision}
+	profile := func(action string, prompt *string, revision string) mcptools.AgentProfileInput {
+		return mcptools.AgentProfileInput{Machine: r.hostID, Session: created.SessionID, Action: action, Prompt: prompt, Revision: revision}
 	}
-	read := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, ""))
+	read := callTool[mcptools.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, ""))
 	if read.Prompt != "  "+canary+"\n" || read.Name != "Navi" || read.Job != "Release coordinator" || read.Harness != "codex" || read.Mode != "ask" || read.Revision == "" {
 		t.Fatalf("agent_profile get: %+v", read)
 	}
 	// The prompt round-trips verbatim, even holding the divider's own heading.
 	newPrompt := "  Keep the release notes current.\n\n## Standing prompt\n\nStill mine.\n"
-	edited := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("set", &newPrompt, read.Revision))
+	edited := callTool[mcptools.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("set", &newPrompt, read.Revision))
 	if edited.Prompt != newPrompt || edited.Revision == "" || edited.Revision == read.Revision || edited.Name != read.Name || edited.Job != read.Job ||
 		edited.Harness != read.Harness || edited.Mode != read.Mode || edited.Model != read.Model || edited.Plan != read.Plan {
 		t.Fatalf("agent_profile set: %+v after %+v", edited, read)
 	}
-	if again := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, "")); again.AgentProfile != edited.AgentProfile {
+	if again := callTool[mcptools.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, "")); again.AgentProfile != edited.AgentProfile {
 		t.Fatalf("agent_profile get after set: %+v", again)
 	}
 	doc, err = os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", created.SessionID, "AGENT.md"))
@@ -424,12 +425,12 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if msg := toolError(t, r.ctx, cs, "agent_profile", profile("set", &stalePrompt, read.Revision)); !strings.Contains(msg, "changed since you read it") {
 		t.Fatalf("a stale revision: %q", msg)
 	}
-	for _, in := range []mcpserver.AgentProfileInput{profile("set", &stalePrompt, ""), profile("set", nil, edited.Revision), profile("get", &stalePrompt, ""), profile("delete", nil, "")} {
+	for _, in := range []mcptools.AgentProfileInput{profile("set", &stalePrompt, ""), profile("set", nil, edited.Revision), profile("get", &stalePrompt, ""), profile("delete", nil, "")} {
 		if msg := toolError(t, r.ctx, cs, "agent_profile", in); !strings.Contains(msg, "choose get, or set") {
 			t.Fatalf("agent_profile %+v: %q", in, msg)
 		}
 	}
-	if msg := toolError(t, r.ctx, cs, "agent_profile", mcpserver.AgentProfileInput{Machine: r.hostID, Session: started.Session.ID, Action: "get"}); !strings.Contains(msg, "no longer exists") {
+	if msg := toolError(t, r.ctx, cs, "agent_profile", mcptools.AgentProfileInput{Machine: r.hostID, Session: started.Session.ID, Action: "get"}); !strings.Contains(msg, "no longer exists") {
 		t.Fatalf("agent_profile on an ordinary session: %q", msg)
 	}
 	// The MCP key reaches a named agent's profile, but changes nothing beyond its prompt, makes
@@ -458,7 +459,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 			t.Fatalf("delegated key reached %s: %v", method, err)
 		}
 	}
-	if again := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, "")); again.AgentProfile != edited.AgentProfile {
+	if again := callTool[mcptools.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, "")); again.AgentProfile != edited.AgentProfile {
 		t.Fatalf("a refused change touched the profile: %+v", again)
 	}
 	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
@@ -475,10 +476,10 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		&mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{Transport: bearer{"other-client-token"}}}, nil)
 	must(t, err)
 	defer other.Close()
-	if w := callTool[mcpserver.WhoAmI](t, r.ctx, other, "whoami", map[string]any{}); w.KeyID != who.KeyID {
+	if w := callTool[mcptools.WhoAmI](t, r.ctx, other, "whoami", map[string]any{}); w.KeyID != who.KeyID {
 		t.Fatalf("another client has another key: %+v", w)
 	}
-	if ms := callTool[mcpserver.Machines](t, r.ctx, other, "machines_list", map[string]any{}); ms.Machines[0].Access != mcpserver.AccessGranted {
+	if ms := callTool[mcptools.Machines](t, r.ctx, other, "machines_list", map[string]any{}); ms.Machines[0].Access != mcptools.AccessGranted {
 		t.Fatalf("another client: %+v", ms)
 	}
 
@@ -486,17 +487,17 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	prefs(`{"mcpSteer":false}`)
 	// Read-only on the account is read-only at once, even on a machine that still holds steer:
 	// no tool output or thinking.
-	if got := callTool[mcpserver.SessionRead](t, r.ctx, other, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID}); got.Detail != "summary" {
+	if got := callTool[mcptools.SessionRead](t, r.ctx, other, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID}); got.Detail != "summary" {
 		t.Fatalf("read-only account read in full: %+v", got)
 	}
 	apply(true, false)
-	if msg := toolError(t, r.ctx, other, "session_stop", map[string]string{"machine": r.hostID, "session": created.SessionID}); msg != mcpserver.ErrReadOnly.Error() {
+	if msg := toolError(t, r.ctx, other, "session_stop", map[string]string{"machine": r.hostID, "session": created.SessionID}); msg != mcptools.ErrReadOnly.Error() {
 		t.Fatalf("stop after steering was turned off: %q", msg)
 	}
-	callTool[mcpserver.SessionRead](t, r.ctx, other, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
+	callTool[mcptools.SessionRead](t, r.ctx, other, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
 	prefs(`{"mcp":false}`)
 	apply(false, false)
-	if msg := toolError(t, r.ctx, cs, "sessions_list", map[string]any{}); msg != mcpserver.ErrMCPOff.Error() {
+	if msg := toolError(t, r.ctx, cs, "sessions_list", map[string]any{}); msg != mcptools.ErrMCPOff.Error() {
 		t.Fatalf("sessions_list with MCP off: %q", msg)
 	}
 	if _, err := r.dial(key, "KK"); reason(err) != sc.ReasonUnknownClient {
