@@ -27,7 +27,7 @@ func (b backend) GitHubGet(ctx context.Context, c mcptools.Caller, path string, 
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusConflict {
-			return errors.New("connect GitHub in Outpost Preferences → Integrations, then try again")
+			return mcptools.Linked(mcptools.AnchorIntegrations, errors.New("Connect GitHub in Outpost Preferences → Integrations, then try again."))
 		}
 		return fmt.Errorf("outpost answered %d listing GitHub repositories or branches", resp.StatusCode)
 	}

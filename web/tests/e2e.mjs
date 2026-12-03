@@ -1382,8 +1382,12 @@ for (const engine of engines) {
     await page.locator('main').getByText(/online/).first().waitFor()
     // Machine access is set in one place: Preferences, with outside apps. Machines has no levels.
     ok('Machines has no access column', await page.locator('main').getByText('Access', { exact: true }).count() === 0)
-    await page.goto(base + '/preferences')
+    // A refusal links straight to the setting: the page opens at that section.
+    await page.goto(base + '/preferences#device-security')
     const levels = page.getByTestId('mcp-machines')
+    await levels.locator('[data-machine]').first().waitFor()
+    await page.waitForFunction(() => { const r = document.getElementById('device-security')?.getBoundingClientRect(); return !!r && r.top >= -2 && r.top < window.innerHeight / 2 }, null, { timeout: 6000 })
+    ok('a link to Preferences#device-security opens at Device security', true)
     // The machine proved its key on connecting, so its level (View) is in effect.
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
     ok('Preferences shows the level the machine proved its key for', await levels.getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)

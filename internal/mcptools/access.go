@@ -61,12 +61,12 @@ func needsTerminal(err error) bool {
 // noFullAccessOn is a machine that holds the key without full access: it was allowed only after
 // the machine last took the setting, or the machine's Outpost predates it.
 func noFullAccessOn(h relayHost) error {
-	return fmt.Errorf("Outpost MCP cannot start full-access sessions on %s yet: it has not taken the Allow full access setting. "+
-		"Open Preferences in the Outpost web app while it is online, and update Outpost there if it says so", h.Name)
+	return Linked(AnchorFullAccess, fmt.Errorf("Outpost MCP cannot start full-access sessions on %s yet: it has not taken the Allow full access setting. "+
+		"Open Preferences in the Outpost web app while it is online, and update Outpost there if it says so.", h.Name))
 }
 
 // readOnlyOn is a machine that still holds the key read-only: steering was allowed only after
 // it last took the setting.
 func readOnlyOn(h relayHost) error {
-	return fmt.Errorf("Outpost MCP is read-only on %s: it has not taken the steering setting yet. Open Preferences in the Outpost web app while it is online", h.Name)
+	return Linked(AnchorMCP, fmt.Errorf("Outpost MCP is read-only on %s: it has not taken the steering setting yet. Open Preferences in the Outpost web app while it is online.", h.Name))
 }
