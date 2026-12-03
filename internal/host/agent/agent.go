@@ -196,7 +196,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		log.Printf("sessions are off: %v", err)
 		return
 	}
-	shapes := &shapeLog{path: filepath.Join(dir, "shapes.jsonl"), seen: map[string]bool{}}
+	shapes := &shapeLog{path: filepath.Join(dir, "shapes.jsonl"), version: opts.Version}
 	shapes.register(a.Router)
 	debug := &wireDebug{captures: make(map[debugKey]*capture)}
 	debug.register(a.Router)

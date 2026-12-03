@@ -24,7 +24,7 @@ export function useHost(hostId: string): HostState {
         const info = (await conn.call('host.info')) as HostInfo
         if (!live) return
         setState({ status: 'ready', conn, info })
-        void reportShapes(hostId, conn, info.host.agentVersion)
+        void reportShapes(hostId, conn)
         off?.()
         off = conn.onClose((reason) => live && failed(reason, true))
       } catch (e) {

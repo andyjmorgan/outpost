@@ -796,9 +796,14 @@ those cover. That is expected, and handled as a flywheel, not by trying to captu
   `{command: string, cwd: string}`.
 - The server stores them in a table that
   is reviewed and turned into fixtures and adapter fixes.
-- The host records each outline once in `<state>/shapes.jsonl` and serves them as `shapes.list`. With
-  the preference on, the web client reads that list and posts it to the server
-  (`POST /api/v1/shapes`), which refuses it for an account that has not turned sharing on.
+- The host records each outline once per agent version in `<state>/shapes.jsonl`, stamped with that
+  version and the time, and serves them as `shapes.list`. With the preference on, the web client
+  reads that list and posts it to the server (`POST /api/v1/shapes`), which refuses it for an
+  account that has not turned sharing on.
+- The server keeps one row per place and canonical outline (compact JSON, keys sorted). It counts
+  each host line once, by its `recordedAt`, so posting the same file again changes nothing: a row's
+  count is the number of recordings, its first and last seen are when they were recorded, and its
+  version is the latest recording's. A line from before the stamp counts once and has no version.
 
 Known open points, to settle as they come up:
 

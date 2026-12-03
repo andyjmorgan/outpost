@@ -2836,7 +2836,9 @@
         "x-go-ordered": true,
         "properties": {
           "where": { "type": "string" },
-          "shape": { "description": "The outline: the message with every value replaced by its type name." }
+          "shape": { "description": "The outline: the message with every value replaced by its type name." },
+          "agentVersion": { "type": "string", "description": "The agent version that recorded the outline. Absent on lines recorded before it was kept." },
+          "recordedAt": { "type": "string", "format": "date-time", "description": "When the outline was recorded. Absent on lines recorded before it was kept." }
         },
         "required": ["where", "shape"]
       },

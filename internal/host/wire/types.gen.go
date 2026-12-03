@@ -1548,6 +1548,10 @@ type RecordedShape struct {
 	Where string `json:"where"`
 	// The outline: the message with every value replaced by its type name.
 	Shape interface{} `json:"shape"`
+	// The agent version that recorded the outline. Absent on lines recorded before it was kept.
+	AgentVersion *string `json:"agentVersion,omitempty"`
+	// When the outline was recorded. Absent on lines recorded before it was kept.
+	RecordedAt *string `json:"recordedAt,omitempty"`
 }
 
 type HostMetricsHistoryResult struct {
