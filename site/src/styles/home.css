@@ -55,6 +55,7 @@
 .features { padding-block: clamp(55px, 6.4vw, 100px) }
 .feature-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 36px }
 .feature-list article { padding: 22px; background: #161e24; border: 1px solid #2a3739; border-radius: 15px }
+.feature-proof { margin-top: 20px; }
 .feature-icon { color: var(--sage) }
 .feature-list h3 { margin: 9px 0 7px; letter-spacing: -.035em; font-size: clamp(20px, 1.55vw, 25px); font-weight: 500; line-height: 1.25 }
 .feature-list h3 a svg { margin-left: 6px; color: var(--sage); vertical-align: middle }
@@ -97,3 +98,15 @@
   .lede { max-width: 36ch; margin-top: 14px }
   .feature-list { gap: 12px }
 }
+.canvas-section { border-top: 1px solid var(--line); }
+.canvas-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: center; gap: clamp(32px, 7vw, 100px); padding-block: clamp(48px, 6vw, 88px); }
+.canvas-copy h2 { font-size: clamp(36px, 3.5vw, 56px); letter-spacing: -.055em; font-weight: 500; line-height: 1.08; }
+.canvas-copy > p { margin: 16px 0; max-width: 49ch; font-size: 17px; color: var(--muted); }
+.canvas-copy dl { margin: 24px 0 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.canvas-copy dt { font-weight: 500; }
+.canvas-copy dt a { display: inline-flex; gap: 5px; align-items: center; }
+.canvas-copy dt a:hover { text-decoration: underline; }
+.canvas-copy dt svg { color: var(--sage); }
+.canvas-copy dd { margin: 3px 0 0; max-width: 53ch; color: var(--muted); font-size: 15px; }
+.canvas-copy dd + dt { margin-top: 14px; }
+@media (max-width: 760px) { .canvas-grid { grid-template-columns: minmax(0, 1fr); } }

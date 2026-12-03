@@ -1,0 +1,19 @@
+---
+title: Handle sign-in links and tool requests
+nav: Sign-ins and tool requests
+group: Work with agents
+order: 4.2
+description: Finish a remote CLI sign-in from your own browser and answer an MCP tool in the same conversation.
+---
+
+## Open a sign-in link
+
+When a CLI on your machine opens a sign-in URL through Outpost’s browser helper, a sign-in card appears in the session. Choose **Open** and sign in on the provider’s page. For a device-code flow, confirm the code the provider shows. The CLI on the machine can then continue.
+
+Some tools finish at a `localhost` or `127.0.0.1` address. On your phone, that address points to the phone while the CLI is waiting on the remote machine. Copy the full final address from the browser, return to the sign-in card, paste it in the callback field and select **Finish**. Outpost delivers it to the waiting CLI. This lets you complete the sign-in without opening a terminal on that machine.
+
+## Answer a tool request
+
+An MCP tool can pause to ask you for information. MCP calls this an *elicitation*. For example, a deployment tool might ask for an environment, a replica count and a region. Fill in the request beside the conversation and select **Submit**. The tool receives your choices and can resume its work.
+
+A tool can also ask you to visit a URL. Review the destination, open it and finish the step on the provider’s site. Back in the session, choose **I’m done, continue** to tell the tool you finished. Opening the link alone leaves the request pending. Use **Decline** or **Cancel** when offered if you want to stop there.
