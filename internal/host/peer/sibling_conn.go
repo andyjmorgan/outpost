@@ -18,6 +18,9 @@ import (
 // machine has not been sent its directory on this connection yet.
 var ErrSiblingOff = errors.New("reaching your other machines from this one is off")
 
+// ErrSiblingOffline: the other machine is not connected.
+var ErrSiblingOffline = errors.New("offline")
+
 // runSibling serves a channel another of the owner's machines (source, as the relay names it)
 // opened to this one: the Noise IK handshake under the sibling prologue, then every call
 // checked against the source's level as this machine's directory has it (CHECK 2).
@@ -103,7 +106,9 @@ func (p *Peer) runSibling(source string) string {
 		if json.Unmarshal(raw, &msg) != nil || msg.JSONRPC != wire.Version {
 			return sc.ReasonProtocolError
 		}
-		if msg.IsRequest() || msg.Method != "" {
+		// Every call, request or notification, is checked here and counted; only the stream
+		// flow control of calls already allowed passes as is.
+		if msg.Method != "" && !streamMethod(msg.Method) {
 			if err := p.siblingCheck(&msg); err != nil {
 				if msg.IsRequest() {
 					p.ep.Answer(&msg, nil, err)
@@ -113,6 +118,15 @@ func (p *Peer) runSibling(source string) string {
 		}
 		p.ep.Dispatch(&msg)
 	}
+}
+
+// streamMethod: the channel's own flow control, carried for the calls already allowed.
+func streamMethod(m string) bool {
+	switch m {
+	case wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck:
+		return true
+	}
+	return false
 }
 
 // currentLevel is the source's level now (a lowered level also closes the channel, but a call
@@ -316,7 +330,7 @@ func closeError(name, reason string) error {
 	case sc.ReasonSiblingOff:
 		return ErrSiblingOff
 	case sc.ReasonTargetOffline, sc.ReasonHostGone:
-		return fmt.Errorf("%s is offline", name)
+		return fmt.Errorf("%s is %w", name, ErrSiblingOffline)
 	case sc.ReasonUnknownSibling, sc.ReasonNotAllowed:
 		return fmt.Errorf("%s does not know this machine yet: both must be online with Outpost up to date", name)
 	}

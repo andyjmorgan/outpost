@@ -69,10 +69,7 @@ func (s *Server) recordAccess(owner, target string, events []AccessEvent) {
 	if a.counts == nil {
 		a.counts, a.perHost = map[accessKey]int{}, map[string]int{}
 	}
-	if !a.started {
-		a.started = true
-		go s.flushAccess()
-	}
+	s.startAccess()
 	for _, e := range events {
 		if e.Count <= 0 {
 			continue
@@ -80,13 +77,24 @@ func (s *Server) recordAccess(owner, target string, events []AccessEvent) {
 		k := accessKey{owner: owner, source: e.Source, target: target, class: e.Class, method: e.Method, outcome: e.Outcome, at: e.At.UTC().Truncate(time.Minute)}
 		if _, seen := a.counts[k]; !seen {
 			if a.perHost[target] >= accessPerHost {
-				k.method, k.outcome, k.class = "*", "dropped", ""
+				// One bucket per machine and minute, whatever the report said.
+				k = accessKey{owner: owner, source: "*", target: target, method: "*", outcome: "dropped", at: time.Now().UTC().Truncate(time.Minute)}
 			} else {
 				a.perHost[target]++
 			}
 		}
 		a.counts[k] += e.Count
 	}
+}
+
+// startAccess starts the flush and retention loop once (from Handler, so retention runs even
+// when nothing new arrives). a.mu is held by recordAccess; Handler calls it unlocked.
+func (s *Server) startAccess() {
+	if _, ok := s.Devices.(AccessLog); !ok || s.access.started {
+		return
+	}
+	s.access.started = true
+	go s.flushAccess()
 }
 
 func (s *Server) flushAccess() {
@@ -255,7 +263,7 @@ func (m *MemoryStore) AccessEvents(_ context.Context, owner string, before time.
 	defer m.mu.Unlock()
 	var out []AccessEvent
 	for _, e := range m.access[owner] {
-		if e.At.Before(before) {
+		if e.At.Before(before) && time.Since(e.At) < accessRetention {
 			out = append(out, e)
 		}
 	}
@@ -295,7 +303,7 @@ func (p *PostgresStore) RecordAccess(ctx context.Context, owner string, events [
 
 func (p *PostgresStore) AccessEvents(ctx context.Context, owner string, before time.Time, limit int) ([]AccessEvent, error) {
 	rows, err := p.pool.Query(ctx, `SELECT at, source_device, target_device, class, method, outcome, count FROM access_events
-		WHERE owner = $1 AND at < $2 ORDER BY at DESC, id DESC LIMIT $3`, owner, before, limit)
+		WHERE owner = $1 AND at < $2 AND at >= now() - interval '30 days' ORDER BY at DESC, id DESC LIMIT $3`, owner, before, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -1358,10 +1358,10 @@ for (const engine of engines) {
     await page.locator('main').getByText(/online/).first().waitFor()
     // The machine proved its key on connecting, so its level (view, read-only for now) is in effect.
     await page.locator('main').getByText('Access', { exact: true }).first().waitFor()
-    ok('Machines shows the level the machine proved its key for', await page.locator('main').getByText('View', { exact: true }).first().isVisible()
+    ok('Machines shows the level the machine proved its key for', await page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).count() > 0
       && await page.locator('main').getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)
     // Raising a level is in a danger zone, and asks first with what it lets the machine do.
-    const level = page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).first()
+    const level = page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).first()
     await level.click()
     await page.getByText('Danger zone').waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-menu.png`), animations: 'disabled' })
@@ -1370,11 +1370,11 @@ for (const engine of engines) {
     await ask.getByText(/including unsupervised full-access ones/).waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-confirm.png`), animations: 'disabled' })
     await ask.getByRole('button', { name: 'Set to Steer' }).click()
-    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).first().waitFor()
+    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).filter({ visible: true }).first().waitFor()
     ok('a machine is raised to Steer after confirming the danger', true)
-    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).first().click()
+    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).filter({ visible: true }).first().click()
     await page.getByRole('menuitem', { name: /^View/ }).click()
-    await page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
+    await page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).first().waitFor()
     ok('lowering to View needs no confirmation', await page.getByRole('dialog').count() === 0)
     await page.getByRole('tab', { name: 'Activity' }).click()
     await page.locator('main').getByText(/No activity yet|recent/).first().waitFor()

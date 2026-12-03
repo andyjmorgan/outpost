@@ -288,6 +288,9 @@ func (b backend) Dial(ctx context.Context, _ mcptools.Caller, h mcptools.Host) (
 		return nil, mcptools.AccessError, peer.ErrSiblingOff
 	}
 	c, err := b.s.Dialer(ctx, h.ID)
+	if errors.Is(err, peer.ErrSiblingOffline) {
+		return nil, mcptools.AccessOffline, err
+	}
 	if err != nil {
 		return nil, mcptools.AccessError, err
 	}

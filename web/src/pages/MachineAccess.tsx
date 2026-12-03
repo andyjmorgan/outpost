@@ -53,7 +53,7 @@ export function LevelControl({ row, label, onChanged }: { row: RelayHost; label:
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
-          <DropdownMenuItem onSelect={() => level !== 'view' && void apply('view')}>
+          <DropdownMenuItem onSelect={() => (level !== 'view' || row.access === 'changed') && void apply('view')}>
             <span className="flex flex-col">
               <span>View</span>
               <span className="text-xs text-muted-foreground">Read sessions, folders and status</span>

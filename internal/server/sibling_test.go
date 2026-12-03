@@ -301,7 +301,6 @@ func TestAccessEventsAreKeptPerAccount(t *testing.T) {
 	store := &MemoryStore{}
 	r := newDirRig(t, store)
 	r.s.SiblingAccess = true
-	r.s.AccessFlush = 20 * time.Millisecond
 	r.enrol("alice", "box1", "box2")
 	a := startRelayHost(t, r, "alice", "box1")
 	startRelayHost(t, r, "alice", "box2")
@@ -317,6 +316,7 @@ func TestAccessEventsAreKeptPerAccount(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for len(events) < 2 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
+		r.s.flushAccessOnce(context.Background())
 		_, body := r.h.do("GET", "/api/v1/access-events", "web:alice", "")
 		var out struct{ Events []AccessEvent }
 		json.Unmarshal([]byte(body), &out)

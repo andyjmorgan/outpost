@@ -216,6 +216,9 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 		m := Machine{ID: h.ID, Name: h.Name, OS: h.OS, AgentVersion: h.AgentVersion, Online: h.Online}
 		c, access, err := s.dial(ctx, u, h)
 		m.Access = access
+		if access == AccessOffline {
+			m.Online = false
+		}
 		if err != nil {
 			m.Error = err.Error()
 		}
