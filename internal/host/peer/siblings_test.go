@@ -88,7 +88,7 @@ func siblingTable(t *testing.T, box2 noise.DHKey, level string, siblingAccess bo
 	t.Helper()
 	static, _ := sc.GenerateKeypair()
 	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
-	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, SiblingAccess: siblingAccess, LocalMCP: true,
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, Relay: wire.Ptr(true), SiblingAccess: siblingAccess, LocalMCP: true,
 		Siblings: []wire.DirectorySibling{{DeviceID: "box2", Name: "box2", NoisePub: hex.EncodeToString(box2.Public), Level: wire.MachineLevel(level)}}}); err != nil {
 		t.Fatal(err)
 	}

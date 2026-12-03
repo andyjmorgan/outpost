@@ -111,7 +111,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		return nil, ErrDirectoryOwner
 	}
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
-		SiblingAccess: p.SiblingAccess, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
+		SiblingAccess: p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
 	seen := map[string]bool{}
 	for _, s := range p.Siblings {
 		pub, err := hex.DecodeString(s.NoisePub)
@@ -171,6 +171,22 @@ func (d *Directory) Disconnected() {
 	d.mu.Lock()
 	d.ready = false
 	d.mu.Unlock()
+}
+
+// wakeReadyWait is how long a due wake set by another machine waits for this connection's
+// snapshot (it follows the key proof, moments after connecting).
+var wakeReadyWait = 30 * time.Second
+
+// WaitReady waits up to d for this connection's snapshot.
+func (d *Directory) WaitReady(wait time.Duration) bool {
+	deadline := time.Now().Add(wait)
+	for !d.Ready() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return true
 }
 
 // Ready reports whether this connection's snapshot has arrived.
@@ -277,7 +293,9 @@ func CanWake(store *Store, dir *Directory) func(stored string) bool {
 		case rpc.CallerLocal:
 			return true
 		case rpc.CallerSibling:
-			if dir == nil {
+			// Judged by this connection's snapshot, never the cache: the machine may have been
+			// lowered or removed while this one was offline.
+			if dir == nil || !dir.WaitReady(wakeReadyWait) {
 				return false
 			}
 			s := dir.SiblingByID(c.ID)

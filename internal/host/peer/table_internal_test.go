@@ -174,3 +174,42 @@ func TestAccessLabelsAreBounded(t *testing.T) {
 		}
 	}
 }
+
+// An older server leaves relay out of its snapshot: machine-to-machine access is then off here,
+// so named agents keep the public Outpost entry and nothing dials a relay that cannot bridge.
+// A wake another machine set waits for this connection's snapshot before it is judged.
+func TestAnOlderServerAndAWakeBeforeTheSnapshot(t *testing.T) {
+	d := &Directory{Owner: "alice", DeviceID: "box1"}
+	sib := wire.DirectorySibling{DeviceID: "box2", Name: "box2", NoisePub: fmt.Sprintf("%064x", 1), Level: wire.MachineLevelSteer}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, LocalMCP: true, SiblingAccess: true, Siblings: []wire.DirectorySibling{sib}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, on := d.Switches(); on {
+		t.Fatal("siblingAccess on from a server that cannot relay")
+	}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 2, LocalMCP: true, SiblingAccess: true, Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{sib}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, on := d.Switches(); !on {
+		t.Fatal("siblingAccess off from a server that relays")
+	}
+	can := CanWake(&Store{Dir: t.TempDir()}, d)
+	if !can("sibling:box2") {
+		t.Fatal("a steer sibling's wake with a fresh snapshot")
+	}
+	old := wakeReadyWait
+	wakeReadyWait = 100 * time.Millisecond
+	defer func() { wakeReadyWait = old }()
+	d.Disconnected()
+	if can("sibling:box2") {
+		t.Fatal("judged by the cache after a reconnect")
+	}
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		sib.Level = wire.MachineLevelView
+		_ = d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 3, LocalMCP: true, SiblingAccess: true, Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{sib}})
+	}()
+	if can("sibling:box2") {
+		t.Fatal("a sibling lowered while this machine was offline still wakes")
+	}
+}

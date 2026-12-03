@@ -1069,6 +1069,12 @@ export interface DirectorySnapshotParams {
      */
     owner: string;
     /**
+     * This server bridges machine-to-machine channels (relay.dial) and answers github.list.
+     * Older servers leave it out; a machine then treats siblingAccess as off and keeps its
+     * agents' public Outpost entry.
+     */
+    relay?: boolean;
+    /**
      * Bumped on every key, level or membership change. Not a floor: a lower one is applied.
      */
     revision: number;

@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -148,6 +150,12 @@ func (s *Server) flushAccessOnce(ctx context.Context) {
 	}
 }
 
+// storable: a short, valid UTF-8 string without NUL, which Postgres text refuses (and one bad
+// row would roll back the owner's whole batch).
+func storable(v string) bool {
+	return len(v) <= 128 && utf8.ValidString(v) && !strings.ContainsRune(v, 0)
+}
+
 // hostAccess takes a machine's host.access report. The target is the reporting machine and the
 // account its connection's: neither comes from the report.
 func (s *Server) hostAccess(h *hostConn, msg *wire.Message) {
@@ -158,7 +166,7 @@ func (s *Server) hostAccess(h *hostConn, msg *wire.Message) {
 	events := make([]AccessEvent, 0, len(p.Events))
 	for _, e := range p.Events {
 		at, err := time.Parse(time.RFC3339, e.At)
-		if err != nil || time.Since(at) > accessRetention || time.Until(at) > time.Hour || len(e.Method) > 128 || len(e.Outcome) > 128 || len(e.Source) > 128 {
+		if err != nil || time.Since(at) > accessRetention || time.Until(at) > time.Hour || !storable(e.Method) || !storable(e.Outcome) || !storable(e.Source) || !storable(string(e.Class)) {
 			continue
 		}
 		events = append(events, AccessEvent{At: at, Source: e.Source, Class: string(e.Class), Method: e.Method, Outcome: e.Outcome, Count: int(e.Count)})

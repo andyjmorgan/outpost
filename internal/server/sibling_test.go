@@ -312,6 +312,11 @@ func TestAccessEventsAreKeptPerAccount(t *testing.T) {
 		{At: now.Add(-40 * 24 * time.Hour).Format(time.RFC3339), Source: "box2", Class: wire.MachineLevelView, Method: "old", Outcome: "allowed", Count: 1},
 	}})
 	a.send(report)
+	// A NUL (Postgres text refuses it) is dropped, not left to sink the owner's batch.
+	bad, _ := wire.NewNotification(wire.MethodHostAccess, wire.HostAccessParams{Events: []wire.AccessEvent{
+		{At: now.Format(time.RFC3339), Source: "box2", Class: wire.MachineLevelView, Method: "bad\x00name", Outcome: "refused:level", Count: 1},
+	}})
+	a.send(bad)
 	a.dial(dialCh, "box1") // itself: refused at the relay
 	a.frame(t)
 	var events []AccessEvent
@@ -333,6 +338,9 @@ func TestAccessEventsAreKeptPerAccount(t *testing.T) {
 	}
 	if e := got["relay.dial"]; e.Source != "box1" || e.Target != "box1" || !strings.HasPrefix(e.Outcome, "refused:") {
 		t.Fatalf("relay refusal: %+v", events)
+	}
+	if _, ok := got["bad\x00name"]; ok {
+		t.Fatal("a NUL method was kept")
 	}
 	if _, ok := got["old"]; ok {
 		t.Fatal("an event past retention was kept")

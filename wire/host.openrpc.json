@@ -2152,6 +2152,7 @@
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
           "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
           "siblingAccess": { "type": "boolean", "description": "Machines may reach each other directly (the server's kill switch)." },
+          "relay": { "type": "boolean", "description": "This server bridges machine-to-machine channels (relay.dial) and answers github.list. Older servers leave it out; a machine then treats siblingAccess as off and keeps its agents' public Outpost entry." },
           "siblings": { "type": "array", "items": { "$ref": "#/components/schemas/DirectorySibling" }, "description": "Every other machine on the account with a proven key." }
         },
         "required": ["owner", "revision", "localMcp", "siblingAccess", "siblings"]

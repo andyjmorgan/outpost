@@ -344,7 +344,7 @@ func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
 // and the account's GitHub repositories, all with no sign-in.
 func TestTheDeviceServerReachesSiblingsWhoamiAndGitHub(t *testing.T) {
 	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
-	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, LocalMCP: true, SiblingAccess: true,
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, LocalMCP: true, Relay: wire.Ptr(true), SiblingAccess: true,
 		Siblings: []wire.DirectorySibling{{DeviceID: "box2", Name: "studio", NoisePub: strings.Repeat("ab", 32), Level: "view"}}}); err != nil {
 		t.Fatal(err)
 	}

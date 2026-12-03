@@ -485,10 +485,15 @@ func (a *accessLog) add(source, class, method, outcome string) {
 // label bounds one audit field (real method names are far shorter): even escaped six times
 // over in JSON, a full report stays under the relay's 1 MiB frame limit.
 func label(s string) string {
-	if len(s) <= 64 {
-		return s
+	cut := len(s) > 64
+	if cut {
+		s = s[:60]
 	}
-	return strings.ToValidUTF8(s[:60], "") + "…"
+	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
+	if cut {
+		s += "…"
+	}
+	return s
 }
 
 func (a *accessLog) take() []wire.AccessEvent {

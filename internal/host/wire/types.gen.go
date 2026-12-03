@@ -844,6 +844,10 @@ type DirectorySnapshotParams struct {
 	LocalMCP bool `json:"localMcp"`
 	// Machines may reach each other directly (the server's kill switch).
 	SiblingAccess bool `json:"siblingAccess"`
+	// This server bridges machine-to-machine channels (relay.dial) and answers github.list.
+	// Older servers leave it out; a machine then treats siblingAccess as off and keeps its
+	// agents' public Outpost entry.
+	Relay *bool `json:"relay,omitempty"`
 	// Every other machine on the account with a proven key.
 	Siblings []DirectorySibling `json:"siblings"`
 }
