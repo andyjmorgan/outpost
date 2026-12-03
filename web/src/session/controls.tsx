@@ -1,4 +1,6 @@
 // A control for every shape the session contract can send (docs/contract.md, docs/ux.md).
+// Each item type and request kind has one here; anything else falls to <Unknown>, which the
+// gallery's test treats as a failure, so a shape cannot be added without a control.
 
 import { Diagram } from './Diagram'
 import { CodeBlock } from './CodeBlock'
@@ -676,6 +678,9 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     }
     case 'link':
       return <LoginLink body={b} ctx={ctx} />
+    case 'unknown':
+      // Something the agent said that Outpost has no control for yet: shown as it arrived.
+      return <Unknown what={`${str(b.where)}${b.count > 1 ? `, ${b.count} times` : ''}`} value={pretty(b.sample)} />
     case 'compaction': {
       const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
       // Running while the agent summarises; completed once the earlier conversation was replaced;
@@ -713,7 +718,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       )
     }
     default:
-      return null
+      return <Unknown what={`item type "${item.type}"`} value={item} />
   }
 }, sameRow)
 
@@ -1314,4 +1319,27 @@ export function TurnNote({ turn }: { turn: Turn }) {
       </p>
     )
   return null
+}
+
+/** The item types an agent's own conversation is made of: not requests, and not shapes with no control. */
+export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'link', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
+
+/** A raw sample as readable JSON where it is JSON. */
+function pretty(sample: unknown): unknown {
+  if (typeof sample !== 'string') return sample
+  try {
+    return JSON.parse(sample)
+  } catch {
+    return sample
+  }
+}
+
+/** The fallback for a shape with no control yet: it shows what arrived instead of hiding it. */
+export function Unknown({ what, value, demo = false }: { what: string; value: unknown; demo?: boolean }) {
+  return (
+    <details data-shape={demo ? 'unknown-demo' : 'unknown'} className="rounded-xl border border-dashed border-border-strong text-xs">
+      <summary className="cursor-pointer px-3 py-2.5 text-muted-foreground">Outpost does not know how to show this yet ({what}).</summary>
+      <Code className="m-3 mt-0">{str(value)}</Code>
+    </details>
+  )
 }

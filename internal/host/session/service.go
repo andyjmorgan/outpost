@@ -1484,13 +1484,29 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			return nil // a replayed message delta cannot turn its question back into text
 		}
 		if item == nil && (u.Type == "unknown" || u.Type == "notice") && sess.ActiveTurnID == nil {
-			// A notice or unrecognised message between turns belongs to the last turn.
-			turns, err := s.store.Turns(ctx, sessionID)
-			if err != nil || len(turns) == 0 {
-				return err
+			// A notice or unrecognised message between turns belongs to the last turn, or, from a
+			// sub-agent working in the background, to that sub-agent.
+			var parent *Item
+			if u.ParentKey != "" {
+				if parent, err = s.itemByKey(ctx, l, sessionID, u.ParentKey); err != nil {
+					return err
+				}
+			}
+			turnID := ""
+			if parent != nil {
+				turnID = parent.TurnID
+			} else {
+				turns, err := s.store.Turns(ctx, sessionID)
+				if err != nil || len(turns) == 0 {
+					return err
+				}
+				turnID = turns[len(turns)-1].ID
 			}
 			l.itemOrd++
-			item = &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turns[len(turns)-1].ID, Ordinal: l.itemOrd, StartedAt: now, NativeID: &u.Key}
+			item = &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turnID, Ordinal: l.itemOrd, StartedAt: now, NativeID: &u.Key}
+			if parent != nil {
+				item.ParentItemID = &parent.ID
+			}
 			l.keys[u.Key] = item.ID
 		}
 		if item == nil {

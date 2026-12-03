@@ -936,8 +936,10 @@ for (const engine of engines) {
     ok('the first turn runs in the selected subscription', codexCalls.some(call =>
       call.method === 'turn/start' && call.params.input[0]?.text === 'the codex files' && call.workProfile))
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
-    const codexConversation = page.getByRole('region', { name: 'Conversation' })
-    ok('unmapped messages stay out of the conversation', await codexConversation.locator('[data-shape="unknown"]').count() === 0 && !(await codexConversation.textContent()).includes('something/new'))
+    const unknownRow = page.getByRole('region', { name: 'Conversation' }).locator('[data-shape="unknown"]')
+    ok('something the agent said that has no control is shown, not dropped', (await unknownRow.innerText()).includes('notification something/new'))
+    await unknownRow.locator('summary').click()
+    ok('the unknown row expands to show what arrived', await unknownRow.evaluate((e) => e.open) && (await unknownRow.innerText()).includes('depth'))
 
     await page.getByRole('tab', { name: 'Debug', exact: true }).click()
     const wire = page.getByRole('tabpanel', { name: 'Debug' })
@@ -1506,7 +1508,7 @@ for (const engine of engines) {
     await shot('5f-rail')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
 
-    // The gallery exercises each supported control with examples and recorded sessions.
+    // The gallery: a control for every shape, and none of them the fallback.
     await page.goto(base + '/gallery')
     {
       const gallery = page.getByTestId('named-agents-gallery')
@@ -1569,14 +1571,14 @@ for (const engine of engines) {
     const drawn = await page.evaluate(() => ({
       shapes: [...new Set([...document.querySelectorAll('[data-shape]')].map((e) => e.getAttribute('data-shape')))],
       kinds: [...new Set([...document.querySelectorAll('[data-shape="request"]')].map((e) => e.getAttribute('data-kind')))],
-      emptyRows: [...document.querySelectorAll('[data-recording] [data-item-id]')].filter((row) => !row.querySelector('[data-shape]')).length,
+      unknown: document.querySelectorAll('[data-shape="unknown"]').length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
     const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
-    ok('recorded rows have controls', drawn.emptyRows === 0 && drawn.recordings >= 24, `${drawn.emptyRows} empty rows, ${drawn.recordings} recordings`)
+    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 24, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
     {
       // At phone width a divider's words wrap, and its rules still show either side of them.
       const was = page.viewportSize()

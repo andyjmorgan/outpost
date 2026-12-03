@@ -1090,6 +1090,8 @@ func TestABackgroundSubAgentOutlivesItsTurn(t *testing.T) {
 	if len(open) != 1 || open[0].Type != "subagent" {
 		t.Fatalf("still open after the turn: %+v", open)
 	}
+	// Something it says that has no mapping goes under its card, not the main conversation.
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "unknown:bg:y", ParentKey: "bg", Type: "unknown", Status: ItemCompleted, Body: body(map[string]any{"where": "y"})}}
 	// Its task ends later, between turns: the card finishes and the session stays idle.
 	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "bg", Type: "subagent", Status: ItemCompleted, Body: body(map[string]any{"title": "Survey", "background": false})}}
 	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "unknown:x", Type: "unknown", Status: ItemCompleted, Body: body(map[string]any{"where": "x"})}}
@@ -1109,6 +1111,19 @@ func TestABackgroundSubAgentOutlivesItsTurn(t *testing.T) {
 	}
 	if s, _ := r.store.Session(r.ctx, id); s.Status != StatusIdle || s.ActiveTurnID != nil {
 		t.Fatalf("something said between turns started a turn: %+v", s)
+	}
+	items, _ := r.store.Items(r.ctx, id, 0, 50)
+	var card, child *Item
+	for i := range items {
+		switch {
+		case items[i].Type == "subagent":
+			card = items[i]
+		case items[i].Type == "unknown" && items[i].NativeID != nil && *items[i].NativeID == "unknown:bg:y":
+			child = items[i]
+		}
+	}
+	if card == nil || child == nil || child.ParentItemID == nil || *child.ParentItemID != card.ID || child.TurnID != card.TurnID {
+		t.Fatalf("the sub-agent's unknown message between turns: %+v under %+v", child, card)
 	}
 }
 

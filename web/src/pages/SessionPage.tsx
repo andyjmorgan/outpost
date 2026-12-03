@@ -18,7 +18,7 @@ import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanu
 import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
-import { Conversation, endsInLiveRun, visibleConversationItem } from '../session/Conversation'
+import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
 import { AgentNavigation, taskCard, type AgentSelection } from '../session/SubagentCard'
 import { SubagentCanvas } from '../session/SubagentCanvas'
@@ -114,8 +114,7 @@ function SessionPage() {
   const snap = useSyncExternalStore(view.subscribe, view.getSnapshot)
   const canSteer = host.status === 'ready' && host.info.scopes.includes('steer')
   const online = host.status === 'ready'
-  const { session } = snap
-  const items = useMemo(() => snap.items.filter((item) => visibleConversationItem(item, session)), [snap.items, session])
+  const { session, items } = snap
   const [draft, setDraftState] = useState(composer.draft)
   const setDraft = (text: string) => {
     composer.draft = text
@@ -292,7 +291,7 @@ function SessionPage() {
   // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
   const agentCtx = useMemo<Ctx>(
     () => ({
-      children: (id) => items.filter((i) => i.parentItemId === id),
+      children: (id) => snap.items.filter((i) => i.parentItemId === id),
       request: (id) => snap.requests.get(id),
       canSteer,
       onAnswer,
@@ -301,7 +300,7 @@ function SessionPage() {
       pinned: pinnedRequest?.id,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, snap.requests, canSteer, pinnedRequest?.id],
+    [snap.items, snap.requests, canSteer, pinnedRequest?.id],
   )
 
   // The conversation is the only thing that scrolls. It stays at the newest message while that
@@ -357,7 +356,7 @@ function SessionPage() {
     const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void view.older(), { root: pane.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [view, snap.hasMore, snap.items.length])
+  }, [view, snap.hasMore, items.length])
 
   // A session still setting up its worktree reports 'starting', but has no turn to stop or steer yet.
   const working = !session?.preparation && (session?.status === 'running' || session?.status === 'starting')
