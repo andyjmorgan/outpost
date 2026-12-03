@@ -56,9 +56,9 @@ const DeviceInstructions = "Outpost tools for this machine, served on it: no sig
 // places is where each tool is served. Every tool must be listed: registering one that is not
 // panics, so a new tool is placed on purpose.
 var places = map[string]Place{
-	"whoami":               Public,
-	"github_repos_list":    Public,
-	"github_branches_list": Public,
+	"whoami":               Both,
+	"github_repos_list":    Both,
+	"github_branches_list": Both,
 	"machines_list":        Both,
 	"sessions_list":        Both,
 	"session_read":         Both,
@@ -216,6 +216,9 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 		m := Machine{ID: h.ID, Name: h.Name, OS: h.OS, AgentVersion: h.AgentVersion, Online: h.Online}
 		c, access, err := s.dial(ctx, u, h)
 		m.Access = access
+		if access == AccessOffline {
+			m.Online = false
+		}
 		if err != nil {
 			m.Error = err.Error()
 		}

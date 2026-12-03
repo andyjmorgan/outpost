@@ -4,6 +4,8 @@ package wire
 
 import "encoding/json"
 
+type GithubListResult map[string]interface{}
+
 type EmptyResult map[string]interface{}
 
 type HostPingParams struct {
@@ -842,6 +844,10 @@ type DirectorySnapshotParams struct {
 	LocalMCP bool `json:"localMcp"`
 	// Machines may reach each other directly (the server's kill switch).
 	SiblingAccess bool `json:"siblingAccess"`
+	// This server bridges machine-to-machine channels (relay.dial) and answers github.list.
+	// Older servers leave it out; a machine then treats siblingAccess as off and keeps its
+	// agents' public Outpost entry.
+	Relay *bool `json:"relay,omitempty"`
 	// Every other machine on the account with a proven key.
 	Siblings []DirectorySibling `json:"siblings"`
 }
@@ -853,6 +859,31 @@ type DirectorySibling struct {
 	// Hex, the machine's proven Noise static public key.
 	NoisePub string       `json:"noisePub"`
 	Level    MachineLevel `json:"level"`
+}
+
+type HostAccessParams struct {
+	Events []AccessEvent `json:"events"`
+}
+
+type AccessEvent struct {
+	// The start of the minute.
+	At string `json:"at"`
+	// The calling machine's device id.
+	Source string       `json:"source"`
+	Class  MachineLevel `json:"class"`
+	// The method, or command:<op> for a session command.
+	Method string `json:"method"`
+	// allowed, or refused:<reason>.
+	Outcome string `json:"outcome"`
+	Count   int64  `json:"count"`
+}
+
+type GithubListParams struct {
+	Kind Kind `json:"kind"`
+	// With repos: a substring of owner/name, at most 100 bytes.
+	Query *string `json:"query,omitempty"`
+	// With branches: owner/name.
+	Repo *string `json:"repo,omitempty"`
 }
 
 type AuthTokenParams struct {
@@ -1674,6 +1705,13 @@ const (
 	MachineLevelSteer    MachineLevel = "steer"
 	MachineLevelTerminal MachineLevel = "terminal"
 	MachineLevelView     MachineLevel = "view"
+)
+
+type Kind string
+
+const (
+	KindBranches Kind = "branches"
+	KindRepos    Kind = "repos"
 )
 
 // The coding agent a session runs.

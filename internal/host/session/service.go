@@ -43,10 +43,14 @@ type Service struct {
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a named
 	// agent, or nil while it is off (the server's switch, or no socket).
 	LocalMCP func() []string
-	store    *Store
-	hub      *Hub
-	adapters map[string]Adapter
-	Logf     func(format string, args ...any)
+	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
+	// Once outpost-local reaches the account's other machines it serves everything, and the
+	// public entry goes.
+	PublicMCP func() bool
+	store     *Store
+	hub       *Hub
+	adapters  map[string]Adapter
+	Logf      func(format string, args ...any)
 	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
 	// its localhost callback be replayed from another device. Nil: the item alone.
 	OpenLink func(sessionID string, link map[string]any) error
@@ -257,9 +261,20 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 // ExecuteAs carries out a command for a caller allowed only what may says. The same command id
 // again returns the first result and does nothing, so a client can safely retry after a
 // dropped connection; a retry is not judged again, since what it asked for is already done.
+// CommandOps are every kind of command ExecuteAs carries out; any other is refused. Callers
+// that allow some kinds and not others (another machine's level) place each of these.
+var CommandOps = []string{
+	"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
+	"subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
+	"session.archive", "session.delete", "worktree.cancel", "worktree.retry",
+}
+
 func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int64, error) {
 	if cmd.ID == "" || cmd.Op == "" {
 		return 0, errf("invalid", "a command needs an id and an op")
+	}
+	if !slices.Contains(CommandOps, cmd.Op) {
+		return 0, errf("invalid", "unknown command %q", cmd.Op)
 	}
 	// Two attempts of one command never run side by side: the second would miss the first's
 	// receipt and be refused over what the first had just done ("already in use").
@@ -1061,10 +1076,14 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	}
 	// A named agent started while outpost-local was off gets it on a later turn, once on.
 	var local []string
+	mcpURL := s.MCPURL
 	if sess.Agent != nil && s.LocalMCP != nil {
 		local = s.LocalMCP()
 	}
-	localKey := strings.Join(local, "\x00")
+	if s.PublicMCP != nil && !s.PublicMCP() {
+		mcpURL = ""
+	}
+	localKey := strings.Join(append([]string{mcpURL}, local...), "\x00")
 	if l.rt != nil {
 		if revision == l.agentRevision && localKey == l.localMCP && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
 			return l.rt, nil
@@ -1088,7 +1107,7 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		if err != nil {
 			return nil, err
 		}
-		sess.MCPURL = s.MCPURL
+		sess.MCPURL = mcpURL
 		sess.LocalMCP = local
 		sess.Instructions = fmt.Sprintf("%s\n\nOutpost home machine ID: %q\nPermanent session ID: %q\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, s.HomeMachine, sess.ID, *sess.Title, sess.Agent.Job, doc)
 	}

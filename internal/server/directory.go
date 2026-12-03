@@ -357,7 +357,7 @@ func (s *Server) pushOnce(owner string) error {
 // with a proven key.
 func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device) wire.DirectorySnapshotParams {
 	out := wire.DirectorySnapshotParams{Owner: owner, Revision: rev, LocalMCP: s.LocalMCP, SiblingAccess: s.SiblingAccess,
-		Siblings: []wire.DirectorySibling{}}
+		Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
 	for _, d := range devices {
 		if d.ID == self || len(d.NoisePub) != 32 {
 			continue

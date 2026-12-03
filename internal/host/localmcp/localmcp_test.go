@@ -20,6 +20,7 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/localmcp"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
+	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
@@ -253,11 +254,6 @@ func TestANamedAgentUsesTheToolsWithNoSignIn(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	for _, public := range []string{"whoami", "github_repos_list"} {
-		if slices.Contains(names, public) {
-			t.Errorf("the device server lists %s", public)
-		}
-	}
 	if !slices.Contains(names, "machines_list") || !slices.Contains(names, "agent_wake") {
 		t.Fatalf("device tools: %v", names)
 	}
@@ -341,5 +337,58 @@ func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
 	if err == nil && !res.IsError {
 		t.Fatal("a tool call ran with localMcp off")
+	}
+}
+
+// Named agents see the account's other machines (reached machine to machine), who they are,
+// and the account's GitHub repositories, all with no sign-in.
+func TestTheDeviceServerReachesSiblingsWhoamiAndGitHub(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, LocalMCP: true, Relay: wire.Ptr(true), SiblingAccess: true,
+		Siblings: []wire.DirectorySibling{{DeviceID: "box2", Name: "studio", NoisePub: strings.Repeat("ab", 32), Level: "view"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var dialled string
+	var asked wire.GithubListParams
+	srv := &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Owner: "alice", Directory: d,
+		Dialer: func(_ context.Context, id string) (mcptools.Conn, error) {
+			dialled = id
+			return nil, errors.New("studio is offline")
+		},
+		GitHub: func(_ context.Context, p wire.GithubListParams) (json.RawMessage, error) {
+			asked = p
+			return json.RawMessage(`{"repos":[{"fullName":"acme/widget"}]}`), nil
+		}}
+	_, path := listen(t, srv)
+	cs := connect(t, path)
+	ctx := context.Background()
+	call := func(name string, args any) map[string]any {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError {
+			raw, _ := json.Marshal(res)
+			t.Fatalf("%s: %v %s", name, err, raw)
+		}
+		var out map[string]any
+		raw, _ := json.Marshal(res.StructuredContent)
+		json.Unmarshal(raw, &out)
+		return out
+	}
+	machines, _ := json.Marshal(call("machines_list", map[string]any{})["machines"])
+	if !strings.Contains(string(machines), `"studio"`) || !strings.Contains(string(machines), "studio is offline") || dialled != "box2" {
+		t.Fatalf("machines: %s (dialled %q)", machines, dialled)
+	}
+	if who := call("whoami", map[string]any{}); who["subject"] != "alice" || who["keyId"] != "local:box1" {
+		t.Fatalf("whoami: %v", who)
+	}
+	call("github_repos_list", map[string]any{"query": "wid"})
+	if asked.Kind != wire.KindRepos || wire.Val(asked.Query, "") != "wid" {
+		t.Fatalf("github asked %+v", asked)
+	}
+	// With machine-to-machine access off, only this machine is listed.
+	d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 2, LocalMCP: true})
+	machines, _ = json.Marshal(call("machines_list", map[string]any{})["machines"])
+	if strings.Contains(string(machines), "studio") {
+		t.Fatalf("listed a sibling with the switch off: %s", machines)
 	}
 }

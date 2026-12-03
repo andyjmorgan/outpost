@@ -34,8 +34,8 @@ func listed(t *testing.T, place Place) []string {
 	return names
 }
 
-// The public server lists every tool, as before the registry; the device server leaves out the
-// ones that need the account (whoami, GitHub), and every tool has a place.
+// The public server lists every tool, as before the registry; so does the device server, and
+// every tool has a place.
 func TestEachServerListsItsTools(t *testing.T) {
 	all, public, device := listed(t, Both), listed(t, Public), listed(t, Device)
 	if !slices.Equal(all, public) {
@@ -50,9 +50,9 @@ func TestEachServerListsItsTools(t *testing.T) {
 			t.Errorf("%s: on the device server %t, place %v", name, on, p)
 		}
 	}
-	for _, name := range []string{"whoami", "github_repos_list", "github_branches_list"} {
-		if slices.Contains(device, name) {
-			t.Errorf("the device server lists %s", name)
-		}
+	// The device server serves everything: named agents have it alone once it reaches the
+	// account's other machines.
+	if !slices.Equal(device, all) {
+		t.Fatalf("the device list:\n%v\n%v", device, all)
 	}
 }
