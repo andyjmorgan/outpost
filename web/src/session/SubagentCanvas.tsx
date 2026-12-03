@@ -106,7 +106,7 @@ export function SubagentCanvas({
   const [before, setBefore] = useState('')
   const [historyError, setHistoryError] = useState('')
   const agentId = task?.id ?? item.body?.agentId
-  const readTranscript = !!(conn && nativeId && agentId && !item.body?.childSessionId && !steps.some((s) => s.type !== 'request'))
+  const readTranscript = !!(conn && nativeId && agentId && !item.body?.childSessionId && !steps.some((s) => s.type !== 'request' && s.type !== 'unknown'))
   const active = agentState(item) === 'Working'
   const list = useRef<HTMLDivElement>(null)
   const bottom = useRef(true)
