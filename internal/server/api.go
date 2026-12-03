@@ -83,7 +83,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 // relayClient authenticates a request that only lists machines, opens a socket or reads the
-// Outpost MCP setting: the web client, or the MCP service forwarding another client's token
+// Outpost MCP setting or GitHub discovery: the web client, or the MCP service forwarding another client's token
 // when the server allows it.
 func (s *Server) relayClient(w http.ResponseWriter, r *http.Request) (string, bool) {
 	owner, err := s.Auth.RelayToken(r.Context(), bearer(r))

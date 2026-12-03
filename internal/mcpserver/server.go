@@ -25,6 +25,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/andyjmorgan/outpost/internal/client"
+	"github.com/andyjmorgan/outpost/internal/host/gitops"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
@@ -262,6 +263,10 @@ func (s *Server) mcp() *mcp.Server {
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
 		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
 			"A folder not listed can still be used with session_start by its full path."}), s.foldersList)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "github_repos_list", Title: "List GitHub repositories", Annotations: readOnly(),
+		Description: "List repositories accessible through the user's GitHub connection in Outpost Preferences → Integrations. Returns up to 100 recently pushed repositories, or up to 50 name matches with query. Use fullName as session_start's github and defaultBranch as its from. Needs Allow MCP, but not steering or an online machine."}), s.githubReposList)
+	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "github_branches_list", Title: "List GitHub branches", Annotations: readOnly(),
+		Description: "List a GitHub repository's source branches through the user's GitHub connection in Outpost Preferences → Integrations, default branch first (up to 1000 branches). Use one as session_start's from; branch names the new branch to create. Needs Allow MCP, but not steering or an online machine."}), s.githubBranchesList)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_schedule", Title: "Manage a named agent schedule", Annotations: acts(false),
 		Description: "Read, set or cancel a named agent's recurring assignment: every X hours from a first run, or daily at a local time in an IANA zone. Outpost runs it in the permanent chat and maintains recurrence even when the previous turn has finished. For a one-off run use agent_wake with a message. get also lists the pending wakes. Needs steer access."}), s.agentSchedule)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "agent_wake", Title: "Schedule a named agent wake", Annotations: acts(false),
@@ -274,6 +279,8 @@ func (s *Server) mcp() *mcp.Server {
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
 			"full-access is refused unless the user has turned on Allow full access in Outpost Preferences (whoami's fullAccess says whether they have): pick another mode then, or tell them. " +
 			"Pass branch to give the session a git worktree of its own on a new branch, leaving the folder's checkout untouched. " +
+			"To start from GitHub instead of a folder, pass github (owner/name), from (an existing source branch) and branch (a new branch name). " +
+			"Find repositories and source branches with github_repos_list and github_branches_list. The host clones and fetches using the account's GitHub connection, then prepares a worktree in the background. " +
 			"Answers with the new session; follow it with session_read."}), s.sessionStart)
 	mcp.AddTool(srv, withIcons(&mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
 		Description: "Answer what a session is waiting on the user for: a request for permission, a question, or a plan to approve. Needs steer access. " +
@@ -1060,13 +1067,14 @@ func (s *Server) foldersList(ctx context.Context, req *mcp.CallToolRequest, in F
 type SessionStartInput struct {
 	Machine     string `json:"machine" jsonschema:"the machine id or name, from machines_list"`
 	Agent       string `json:"agent" jsonschema:"claude (Claude Code) or codex"`
-	Folder      string `json:"folder" jsonschema:"the full path of the folder to work in, such as one from folders_list"`
+	Folder      string `json:"folder,omitempty" jsonschema:"the full path of the folder to work in, such as one from folders_list; required unless github is given; do not combine with github"`
+	GitHub      string `json:"github,omitempty" jsonschema:"GitHub repository as owner/name, from github_repos_list; instead of folder; requires from and branch and a GitHub connection in Outpost Preferences → Integrations"`
 	Prompt      string `json:"prompt" jsonschema:"the first message, in the user's words: what the session is to do"`
 	Name        string `json:"name,omitempty" jsonschema:"a title for the session; left out, it is named from the prompt"`
 	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access; full-access only when the user has allowed it in Outpost Preferences"`
 	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code only)"`
-	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; the folder must be in a git repository"`
-	From        string `json:"from,omitempty" jsonschema:"with branch: a local revision such as main, or 'published main' to fetch main's upstream before branching; defaults to the current commit"`
+	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; required with github; with folder, the folder must be in a git repository"`
+	From        string `json:"from,omitempty" jsonschema:"with github: required existing source branch name from github_branches_list (not a tag, commit or 'published main'); with folder and branch: a local revision or 'published main' to fetch main's upstream, defaulting to the current commit"`
 	Model       string `json:"model,omitempty" jsonschema:"a model id the agent offers; its default when left out"`
 	Effort      string `json:"effort,omitempty" jsonschema:"reasoning effort, where the model takes one: low, medium, high…"`
 }
@@ -1079,13 +1087,22 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 		return nil, SessionRead{}, err
 	}
 	in.Agent, in.Folder = strings.ToLower(strings.TrimSpace(in.Agent)), strings.TrimSpace(in.Folder)
+	in.GitHub, in.Branch, in.From = strings.TrimSpace(in.GitHub), strings.TrimSpace(in.Branch), strings.TrimSpace(in.From)
 	switch {
 	case in.Machine == "":
 		return nil, SessionRead{}, errors.New("pass the machine, from machines_list")
 	case in.Agent != "claude" && in.Agent != "codex":
 		return nil, SessionRead{}, errors.New("agent is claude or codex")
-	case !strings.HasPrefix(in.Folder, "/"):
+	case in.GitHub != "" && in.Folder != "":
+		return nil, SessionRead{}, errors.New("pass either folder or github, not both")
+	case in.GitHub != "" && !gitops.ValidGitHubRepo(in.GitHub):
+		return nil, SessionRead{}, errors.New("github must be a repository as owner/name, from github_repos_list")
+	case in.GitHub != "" && (in.From == "" || in.Branch == ""):
+		return nil, SessionRead{}, errors.New("github needs from (an existing source branch) and branch (a new branch name)")
+	case in.GitHub == "" && !strings.HasPrefix(in.Folder, "/"):
 		return nil, SessionRead{}, errors.New("folder is a full path, starting with /; folders_list shows the ones in use")
+	case in.From != "" && in.Branch == "":
+		return nil, SessionRead{}, errors.New("from needs branch: the new branch to create")
 	case strings.TrimSpace(in.Prompt) == "":
 		return nil, SessionRead{}, errors.New("a session needs a first prompt")
 	}
@@ -1110,6 +1127,15 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 		return nil, early, err
 	}
 	defer c.Close()
+	if in.GitHub != "" {
+		var info wire.HostInfoResult
+		if err := c.Call(ctx, wire.MethodHostInfo, nil, &info); err != nil {
+			return nil, SessionRead{}, err
+		}
+		if info.Host == nil || !slices.Contains(info.Host.Capabilities, "session.github") {
+			return nil, SessionRead{}, fmt.Errorf("update Outpost on %s to start sessions from GitHub", h.Name)
+		}
+	}
 	id := "ses_mcp-" + hex.EncodeToString(randomBytes(12))
 	args := map[string]any{"sessionId": id, "harness": in.Agent, "cwd": in.Folder, "mode": in.Permissions, "plan": in.Plan,
 		"prompt": in.Prompt, "messageId": "msg-mcp-" + hex.EncodeToString(randomBytes(12))}
@@ -1122,8 +1148,12 @@ func (s *Server) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.Effort != "" {
 		args["effort"] = in.Effort
 	}
-	if in.Branch = strings.TrimSpace(in.Branch); in.Branch != "" {
-		args["worktree"] = map[string]any{"branch": in.Branch, "from": strings.TrimSpace(in.From), "background": true}
+	if in.Branch != "" {
+		worktree := map[string]any{"branch": in.Branch, "from": in.From, "background": true}
+		if in.GitHub != "" {
+			worktree["github"] = in.GitHub
+		}
+		args["worktree"] = worktree
 	}
 	if err := c.Call(ctx, wire.MethodCommand, command("", "session.start", args), nil); err != nil {
 		if needsSteer(err) {
