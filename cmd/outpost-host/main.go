@@ -530,7 +530,7 @@ func cmdRun(args []string) error {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
 	peers.Report = client.Notify
-	local.serve(ctx, a, peers, owner, client.GitHubList)
+	local.serve(ctx, a, peers, owner, client)
 	a.SetGitHubToken(client.GitHubToken)
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
@@ -624,12 +624,13 @@ func (l *localMCP) publicMCP(directory *peer.Directory) func() bool {
 	}
 }
 
-func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table, owner string, github func(context.Context, wire.GithubListParams) (json.RawMessage, error)) {
+func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table, owner string, relay *conn.Client) {
 	if l == nil {
 		return
 	}
 	l.srv.Router, l.srv.Hello, l.srv.Spawns = a.Router, a.Hello, a.OpenURL
-	l.srv.Directory, l.srv.Owner, l.srv.GitHub = peers.Directory, owner, github
+	l.srv.Directory, l.srv.Owner = peers.Directory, owner
+	l.srv.GitHub, l.srv.NotifyOperator = relay.GitHubList, relay.NotifyOperator
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
 		c, err := peers.DialSibling(ctx, id)
 		if err != nil {

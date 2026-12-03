@@ -2405,6 +2405,7 @@ export interface HostMethods {
     "host.metrics": { params: HostMetrics; result: void };
     "host.key": { params: HostKeyParams; result: void };
     "host.lifecycle": { params: HostLifecycleParams; result: void };
+    "host.notifyOperator": { params: undefined; result: EmptyResult };
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };

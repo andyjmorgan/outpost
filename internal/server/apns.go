@@ -85,9 +85,16 @@ var alertText = map[wire.Attention]string{
 	wire.AttentionCompleted: "A session finished",
 }
 
+// An explicit operator alert has no lifecycle attention kind or session payload.
+type pushAlert struct {
+	text      string
+	attention wire.Attention
+	sessionID *string
+}
+
 // send reports whether Apple permanently rejected this registration. Never return
 // a transport error containing the request URL, which includes the device token.
-func (a *APNS) send(ctx context.Context, r pushRegistration, signal wire.HostLifecycleParams) (invalid bool, err error) {
+func (a *APNS) send(ctx context.Context, r pushRegistration, alert pushAlert) (invalid bool, err error) {
 	host := "api.push.apple.com"
 	if r.Environment == "sandbox" {
 		host = "api.sandbox.push.apple.com"
@@ -95,8 +102,8 @@ func (a *APNS) send(ctx context.Context, r pushRegistration, signal wire.HostLif
 	payload := struct {
 		APS       map[string]string `json:"aps"`
 		SessionID *string           `json:"sessionId,omitempty"`
-		Attention wire.Attention    `json:"attention"`
-	}{map[string]string{"alert": alertText[signal.Attention], "sound": "default"}, signal.SessionID, signal.Attention}
+		Attention wire.Attention    `json:"attention,omitempty"`
+	}{map[string]string{"alert": alert.text, "sound": "default"}, alert.sessionID, alert.attention}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return false, err

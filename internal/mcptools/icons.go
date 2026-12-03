@@ -15,6 +15,7 @@ var brand embed.FS
 
 // Each tool's picture is a Lucide glyph (ISC licence), the set the web app draws its steps with.
 var toolGlyphs = map[string]string{
+	"notify_operator":      `<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>`,
 	"github_repos_list":    `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M11 7h6M11 11h6"/>`,
 	"github_branches_list": `<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6M18 9a9 9 0 0 1-9 9"/>`,
 	"whoami":               `<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>`,

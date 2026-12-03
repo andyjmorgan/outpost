@@ -110,7 +110,7 @@ const ticketTTL = 30 * time.Second
 
 type hostConn struct {
 	traffic      *relayTraffic
-	push         chan wire.HostLifecycleParams
+	push         chan pushAlert
 	pushEnabled  bool
 	lastPushSeq  int64
 	wakesEnabled bool // only read and written in the socket control loop
@@ -333,7 +333,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	if s.applePushOn() {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		h.push = make(chan wire.HostLifecycleParams, 32)
+		h.push = make(chan pushAlert, 32)
 		go s.deliverPush(ctx, h)
 	}
 	s.logf("host %s connected", id)
@@ -433,6 +433,8 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		s.hostAccess(h, &msg)
 	case wire.MethodHostLifecycle:
 		s.queuePush(h, &msg)
+	case wire.MethodHostNotifyOperator:
+		s.notifyOperator(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			pong := wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)}

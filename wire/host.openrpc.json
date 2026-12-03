@@ -532,6 +532,16 @@
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostLifecycleParams" } }]
     },
     {
+      "name": "host.notifyOperator",
+      "summary": "Queue a generic Apple push for the enrolled host's operator, including while a client is connected. Success means queued.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "host.wake.ready",
       "summary": "Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.",
       "x-direction": "agent",

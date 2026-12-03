@@ -217,6 +217,29 @@ func connect(t *testing.T, path string) *mcp.ClientSession {
 	return cs
 }
 
+func TestNotifyOperatorOverStdio(t *testing.T) {
+	var calls atomic.Int32
+	_, path := listen(t, &localmcp.Server{NotifyOperator: func(context.Context) error {
+		if calls.Add(1) == 1 {
+			return nil
+		}
+		return errors.New("no Outpost device registered")
+	}})
+	cs := connect(t, path)
+	for _, tc := range []struct {
+		want    string
+		isError bool
+	}{{"Notification queued.", false}, {"no Outpost device registered", true}} {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "notify_operator", Arguments: struct{}{}})
+		if err != nil || res.IsError != tc.isError || len(res.Content) != 1 {
+			t.Fatalf("notify_operator: %+v %v", res, err)
+		}
+		if got := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(got, tc.want) {
+			t.Fatalf("notify_operator: %q, want %q", got, tc.want)
+		}
+	}
+}
+
 // A named agent reaches this machine's tools with no sign-in, acting as the local caller.
 func TestANamedAgentUsesTheToolsWithNoSignIn(t *testing.T) {
 	router := rpc.NewRouter()

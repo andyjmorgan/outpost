@@ -217,6 +217,18 @@ func (c *Client) GitHubList(ctx context.Context, p wire.GithubListParams) (json.
 	return resp.Result, nil
 }
 
+// NotifyOperator asks the relay to queue a one-way alert for this machine's owner.
+func (c *Client) NotifyOperator(ctx context.Context) error {
+	s := c.current.Load()
+	if s == nil {
+		return ErrNotConnected
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err := s.call(ctx, wire.MethodHostNotifyOperator, nil)
+	return err
+}
+
 // Connects is how many connections succeeded so far.
 func (c *Client) Connects() int { return int(c.connects.Load()) }
 

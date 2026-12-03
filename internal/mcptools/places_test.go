@@ -35,17 +35,16 @@ func listed(t *testing.T, place Place) []string {
 	return names
 }
 
-// The public server lists every tool, as before the registry; so does the device server, and
-// every tool has a place.
+// Each server lists exactly the tools assigned to it.
 func TestEachServerListsItsTools(t *testing.T) {
 	all, public, device := listed(t, Both), listed(t, Public), listed(t, Device)
-	if !slices.Equal(all, public) {
-		t.Fatalf("the public list changed:\n%v\n%v", public, all)
-	}
 	for _, name := range all {
 		p, ok := places[name]
 		if !ok {
 			t.Errorf("%s has no place", name)
+		}
+		if on := slices.Contains(public, name); on != (p&Public != 0) {
+			t.Errorf("%s: on the public server %t, place %v", name, on, p)
 		}
 		if on := slices.Contains(device, name); on != (p&Device != 0) {
 			t.Errorf("%s: on the device server %t, place %v", name, on, p)
@@ -55,6 +54,9 @@ func TestEachServerListsItsTools(t *testing.T) {
 	// account's other machines.
 	if !slices.Equal(device, all) {
 		t.Fatalf("the device list:\n%v\n%v", device, all)
+	}
+	if !slices.Contains(device, "notify_operator") || slices.Contains(public, "notify_operator") {
+		t.Fatal("notify_operator belongs on the host stdio server only")
 	}
 }
 
