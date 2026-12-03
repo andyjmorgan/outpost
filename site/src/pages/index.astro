@@ -55,8 +55,8 @@ const features = [
           <p class="founder-name">Andrew Morgan</p>
         </div>
         <div class="founder-copy">
-          <p>Some of the tools I tried were too complicated for the way I work. Others wanted me to group every task their way. I already had folders and repositories that made sense to me. I wanted to open one with Claude Code or Codex and have the same clear conversation, readable diffs and diagrams I could follow on my phone.</p>
-          <p>I also wanted to feel comfortable opening my code from outside my network. That shaped how I built Outpost. My agents run on my machines, and my browser encrypts each session for the host I choose. Outpost Cloud can carry my prompts and diffs without reading them.</p>
+          <p>My work already had a home in the folders and repositories I used every day. The tools I tried often asked me to organize it a second time, around their own ideas of projects and tasks. I built Agent Outpost so I could keep that structure and choose Claude Code or Codex for each task. I wanted one well-designed place to read a reply, review a diff or ask a follow-up, whichever agent I used.</p>
+          <p>I also wanted to know who could read a session when I connected remotely. In Agent Outpost, the coding agent runs on the machine I choose. The connection from my browser to that machine is end-to-end encrypted, so Outpost Cloud can carry my prompts and diffs without reading them.</p>
           <a class="text-link" href="/docs/security/">How the encrypted connection works <ArrowRight size={17} aria-hidden="true" /></a>
         </div>
       </div>
@@ -80,9 +80,10 @@ const features = [
     <section class="workflow" aria-labelledby="workflow-title">
       <div class="wrap workflow-grid">
         <div>
-          <h2 id="workflow-title">Delegate coding tasks through MCP.</h2>
-          <p>Ask another agent to fix a bug on devbox while your Mac runs UI tests. Through the MCP server it can choose a host, start a coding session there and bring back the diff and test results.</p>
-          <a class="text-link" href="/docs/mcp/">Connect an MCP client <ArrowRight size={17} aria-hidden="true" /></a>
+          <h2 id="workflow-title">Give another agent the whole assignment.</h2>
+          <p>Through Outpost’s MCP server, an agent can start a session on another machine, send the brief and read back the result. Give one agent the deployment and another the documentation. A coordinating agent can pass the release details between them while you follow both sessions.</p>
+          <p>The work runs on your machines using the Claude Code or Codex subscriptions signed in there. Your coordinating agent sends the briefs and follow-ups through MCP, so you can leave the terminal closed.</p>
+          <a class="text-link" href="/docs/mcp/#coordinate-a-team-across-machines">Coordinate agents across machines <ArrowRight size={17} aria-hidden="true" /></a>
         </div>
         <SessionPreview />
       </div>

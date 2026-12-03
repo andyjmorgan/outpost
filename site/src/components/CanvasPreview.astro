@@ -21,14 +21,14 @@ const examples: { id: string; label: string; prompt: string; image: ImageMetadat
   </figure>)}
 </fieldset>
 <style>
-  .canvas-preview { min-width: 0; margin: 0; padding: 18px 20px 0; background: #192228; border: 1px solid #3c4b46; border-radius: 12px; }
-  .canvas-heading { color: #c4cfc7; font: 12px var(--mono); margin-bottom: 12px; }
-  label { display: inline-block; cursor: pointer; color: #c0ccc4; border-bottom: 2px solid transparent; padding: 5px 0 8px; margin-right: 20px; font-size: 15px; }
-  input:checked + label { border-color: var(--sage); color: var(--ink); }
-  input:focus-visible + label { outline: 2px solid var(--sage); outline-offset: 3px; }
-  figure { display: none; margin: 0 -20px; padding: 17px 20px 22px; background: #111820; border-radius: 0 0 12px 12px; border-top: 1px solid #35413d; }
+  .canvas-preview { min-width: 0; margin: 0; padding: 18px 20px 0; background: var(--band); border: 1px solid var(--line); border-radius: 12px; }
+  .canvas-heading { color: var(--muted); font: 12px var(--mono); margin-bottom: 12px; }
+  label { display: inline-block; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; padding: 5px 0 8px; margin-right: 20px; font-size: 15px; }
+  input:checked + label { border-color: var(--ink); color: var(--ink); }
+  input:focus-visible + label { outline: 2px solid var(--ink); outline-offset: 3px; }
+  figure { display: none; margin: 0 -20px; padding: 17px 20px 22px; background: var(--surface); border-radius: 0 0 12px 12px; border-top: 1px solid var(--line); }
   #show-diagram:checked ~ [data-output=diagram], #show-image:checked ~ [data-output=image] { display: block; }
-  figcaption { margin: 0 0 20px auto; width: fit-content; max-width: 44ch; color: #e3ebe5; font-size: 14px; padding: 9px 13px; background: #24352f; border-radius: 8px 8px 2px 8px; }
+  figcaption { margin: 0 0 20px auto; width: fit-content; max-width: 44ch; color: var(--ink); font-size: 14px; padding: 9px 13px; background: var(--soft); border-radius: 8px 8px 2px 8px; }
   figure div { display: grid; place-items: center; height: clamp(178px, 23vw, 260px); }
   img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; min-height: 0; }
   [data-output=image] img { width: min(100%, 300px); }
