@@ -13,7 +13,7 @@ struct SessionRepositoryChip: View {
         let label = full ? identity : identity.split(separator: "/").last.map(String.init) ?? identity
         HStack(spacing: 4) {
             (repository.github == nil ? OPIcon.folderGit2 : OPIcon.github).view(size: 12)
-            Text(verbatim: label).opFont(.footnote).lineLimit(1).truncationMode(.middle)
+            Text(verbatim: label).opFont(.footnote).lineLimit(1).truncationMode(full ? .middle : .head)
         }
         .foregroundStyle(c.mutedForeground)
         .padding(.horizontal, compact ? 0 : 5).padding(.vertical, compact ? 0 : 1)
@@ -24,7 +24,6 @@ struct SessionRepositoryChip: View {
 
 struct SessionPullRequestChip: View {
     let pull: SessionPullRequest
-    var repoLabel: String?
     var compact = false
     @Environment(\.op) private var c
 
@@ -43,9 +42,6 @@ struct SessionPullRequestChip: View {
         let label = "Pull request \(pull.number), \(pull.state.rawValue), \(pull.repo)"
         HStack(spacing: 4) {
             style.icon.view(size: 12)
-            if let repoLabel {
-                Text(verbatim: repoLabel).lineLimit(1).truncationMode(.middle)
-            }
             Text(verbatim: "#\(pull.number)").fixedSize()
         }
         .opFont(.footnote).foregroundStyle(style.color)
@@ -74,10 +70,7 @@ struct ActivityRepositoryChips: View {
         let repo = row.session.repositories?.first
         if let repo { SessionRepositoryChip(repository: repo, compact: compact) }
         if let pull = row.session.pullRequests?.last {
-            let otherRepo = pull.repo.lowercased() == repo?.github?.lowercased() ? nil : pull.repo
-            let name = otherRepo?.split(separator: "/").last.map(String.init)
-            let firstName = repo?.github?.split(separator: "/").last.map(String.init)
-            SessionPullRequestChip(pull: pull, repoLabel: compact && name?.lowercased() != firstName?.lowercased() ? name : otherRepo, compact: compact)
+            SessionPullRequestChip(pull: pull, compact: compact).fixedSize()
         }
     }
 

@@ -81,15 +81,10 @@ export function SessionRow({
   const machineName = stale ? 'Reconnecting…' : machine
   const repo = s.repositories?.[0]
   const latestPR = s.pullRequests?.at(-1)
-  const firstSlug = repo?.github?.toLowerCase()
-  const otherRepo = latestPR?.repo.toLowerCase() !== firstSlug ? latestPR?.repo : undefined
-  const otherName = otherRepo?.split('/').at(-1)
-  // Two owners can have repositories with the same name.
-  const compactRepoLabel = otherName?.toLowerCase() === firstSlug?.split('/').at(-1) ? otherRepo : otherName
   const chips = (compact = false) => (
     <>
-      {repo && <RepositoryChip repo={repo} compact={compact} className={compact && otherRepo ? 'max-w-1/4 shrink-0' : undefined} />}
-      {latestPR && <PullRequestChip pr={latestPR} compact={compact} repoLabel={compact ? compactRepoLabel : otherRepo} />}
+      {repo && <RepositoryChip repo={repo} compact={compact} />}
+      {latestPR && <PullRequestChip pr={latestPR} compact={compact} />}
     </>
   )
   const location = s.preparation?.branch || (folder === '~' ? '' : folder.split('/.claude/worktrees/')[0].split('/').filter(Boolean).at(-1))
@@ -128,8 +123,8 @@ export function SessionRow({
               )}
             </span>
             <span className="flex items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
-                {machineName && <span className={cn('truncate', (repo || latestPR) && 'max-w-[42%] shrink-0', otherRepo && 'max-w-1/3')}>{machineName}</span>}
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+                {machineName && <span className={cn('truncate', (repo || latestPR) && 'max-w-[42%] shrink-0')}>{machineName}</span>}
                 {machineName && (repo || latestPR || location) && <span aria-hidden="true">·</span>}
                 {repo || latestPR ? chips(true) : <span className="truncate">{location}</span>}
               </span>
