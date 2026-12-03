@@ -2,7 +2,7 @@
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
 `whoami`, `machines_list`, `sessions_list`, `folders_list`, `github_repos_list`, `github_branches_list` and `session_read` read; `session_start`,
-`agent_create`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
+`agent_create`, `agent_profile`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
 
 Access is one setting on the account, under **Preferences → Outpost MCP**: **Allow MCP** (off by default)
 and **Allow steering** (off means read-only), and under **Danger zone** a third, **Allow full access**
@@ -83,6 +83,7 @@ Steering answer one or send a message.
 | `agent_wake { machine, session, at?, message?, cancel?, id? }` | Adds a wake for a named agent at an RFC3339 timestamp, with an optional plain-text `message` of up to 4 KiB, and returns its `id` and time. `cancel: true` with an `id` removes that wake; without one it removes them all. The result's `cancelled` says how many. |
 | `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the recurring assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and the pending `wakes` (`id`, `at`, `message`). |
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
+| `agent_profile { machine, session, action, prompt?, revision? }` | Read (`get`) a named agent’s profile (name, job, harness, icon, mode, plan, model), its exact standing prompt and its `revision`, or replace the prompt (`set` with the complete new `prompt` and the `revision` that `get` returned). A stale revision is refused; get again and reapply the edit. Only the prompt changes; the rest of the profile stays as the owner set it. |
 | `session_start { machine, agent, prompt, folder?, github?, name?, permissions?, plan?, branch?, from?, model?, effort? }` | Starts a session (`session.start`). `permissions` defaults to `ask`. `full-access` needs **Allow full access**. Choose a folder or a GitHub repository as described below. |
 
 `session_start` requires `machine`, `agent` (`claude` or `codex`) and a nonempty `prompt`.
@@ -142,6 +143,8 @@ A daily schedule follows the chosen local time. If that time disappears when clo
 
 For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in Ask mode. Use `session_send` to give the agent its first assignment.
 
+A named agent keeps its own standing prompt current with `agent_profile`: `get` it, edit the text, and `set` it with the revision it read. The stored profile is the source of truth; `<state>/agents/<id>/AGENT.md` is only its copy, and the next save overwrites a direct edit. The machine rebuilds AGENT.md from the shared Outpost prompt and the new standing prompt, as the web editor does. The change takes effect when a later turn can safely resume the harness: an agent that edits its own prompt keeps the old one for the rest of the current turn. Over MCP the tool cannot create an agent, rename it, or change its job, icon, harness, permission mode, plan or model: the machine refuses those from a key without `admin` (403), and they stay in the web app's Agents editor.
+
 Each creation key belongs to one connection on one home machine and defaults to the agent's name. Repeating the same request returns the same chat. A different profile under that key returns a conflict. Supply a distinct `requestKey` to create a second agent with the same display name. Owners can edit profiles in the Agents menu.
 
 An answer given this way is recorded as given through the service (`resolution.by` is `delegate`,
@@ -178,7 +181,8 @@ the same way on every machine:
   account's own MCP key on or off; the setting and each machine's state show on Preferences.
 - **Narrow.** The key may carry `view`, `steer` with steering on, and `terminal` with full access
   on (see Full access), never `files` or `admin`, and on top of its scopes the host checks each method against `GrantMethods`, including
-  `agents.create` for steer access: no files, git, processes or metrics, and not a session's full
+  `agents.create`, and `agents.readDefinition` and `agents.saveProfile` for an existing named agent's
+  standing prompt, for steer access: no files, git, processes or metrics, and not a session's full
   history, which holds the login links a CLI opened and what its commands printed. The key cannot
   call `grants.list` or `mcp.set`, so it cannot widen itself.
 - **One key per machine.** A machine holds at most one delegated key, the account's MCP key.

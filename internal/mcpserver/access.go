@@ -51,7 +51,7 @@ var (
 	ErrMCPOff       = errors.New("Outpost MCP is turned off for this account. Turn on Allow MCP in the Outpost web app, under Preferences → Outpost MCP.")
 	ErrNoFullAccess = errors.New("Outpost MCP cannot start full-access sessions for this account. Start it with ask, accept-edits or auto instead, " +
 		"or ask the user to turn on Allow full access under Danger zone in Outpost Preferences.")
-	ErrReadOnly = errors.New("Outpost MCP is read-only for this account, so it cannot start, message, answer or stop sessions, or create or wake agents. Turn on Allow steering in the Outpost web app, under Preferences → Outpost MCP.")
+	ErrReadOnly = errors.New("Outpost MCP is read-only for this account, so it cannot start, message, answer or stop sessions, or create, wake or edit agents. Turn on Allow steering in the Outpost web app, under Preferences → Outpost MCP.")
 )
 
 // access reads the account's setting from the server. It decides only what the tools say: the

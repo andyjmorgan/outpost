@@ -772,13 +772,13 @@
     },
     {
       "name": "agents.saveProfile",
-      "summary": "Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md.",
+      "summary": "Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.",
       "x-direction": "plane",
-      "x-scope": "admin",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentProfile" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/Session" } },
-      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
       "name": "agents.saveDefinition",
@@ -792,9 +792,9 @@
     },
     {
       "name": "agents.readDefinition",
-      "summary": "A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt.",
+      "summary": "A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt. A caller without the admin scope (the Outpost MCP key) reads named agents only.",
       "x-direction": "plane",
-      "x-scope": "admin",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentIdParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentProfile" } },

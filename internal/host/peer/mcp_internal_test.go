@@ -160,3 +160,26 @@ func TestFullAccessGrantReachesNoShell(t *testing.T) {
 		t.Fatalf("command: %v", err)
 	}
 }
+
+// The MCP key reaches a named agent's profile and standing prompt when it may steer, and never a
+// standalone definition or deletion. The handlers hold it to the prompt alone.
+func TestGrantReachesAgentProfileWithSteer(t *testing.T) {
+	steer, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}), nil)
+	for _, method := range []string{wire.MethodAgentsReadDefinition, wire.MethodAgentsSaveProfile} {
+		if err := steer.allow(method); err != nil {
+			t.Errorf("a steering MCP key was refused %s: %v", method, err)
+		}
+	}
+	full, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer, ScopeTerminal}), nil)
+	for _, method := range []string{wire.MethodAgentsSaveDefinition, wire.MethodAgentsDelete} {
+		if err := full.allow(method); err == nil {
+			t.Errorf("a full-access MCP key may call %s", method)
+		}
+	}
+	view, _ := testPeer(t, grantRecord([]string{ScopeView}), nil)
+	for _, method := range []string{wire.MethodAgentsReadDefinition, wire.MethodAgentsSaveProfile} {
+		if err := view.allow(method); err == nil {
+			t.Errorf("a read-only MCP key may call %s", method)
+		}
+	}
+}
