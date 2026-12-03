@@ -5339,12 +5339,52 @@ public struct Command: Codable, Hashable, Sendable {
     }
 }
 
+/// Last observed state of a GitHub pull request.
+public enum PullRequestState: Codable, Hashable, Sendable {
+    case draft
+    case `open`
+    case closed
+    case merged
+    case unknown
+    case unrecognized(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "draft": self = .draft
+        case "open": self = .`open`
+        case "closed": self = .closed
+        case "merged": self = .merged
+        case "unknown": self = .unknown
+        default: self = .unrecognized(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .draft: "draft"
+        case .`open`: "open"
+        case .closed: "closed"
+        case .merged: "merged"
+        case .unknown: "unknown"
+        case .unrecognized(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 public struct SessionPullRequest: Codable, Hashable, Sendable {
     /// GitHub owner/name of the base repository.
     public var repo: String
     public var number: Int
-    /// Last observed state: draft, open, closed, merged, or unknown.
-    public var state: String
+    public var state: PullRequestState
     /// Empty until the title is known.
     public var title: String
 
@@ -5355,7 +5395,7 @@ public struct SessionPullRequest: Codable, Hashable, Sendable {
         case title
     }
 
-    public init(repo: String, number: Int, state: String, title: String) {
+    public init(repo: String, number: Int, state: PullRequestState, title: String) {
         self.repo = repo
         self.number = number
         self.state = state
@@ -5366,7 +5406,7 @@ public struct SessionPullRequest: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.repo = try c.decode(String.self, forKey: .repo)
         self.number = try c.decode(Int.self, forKey: .number)
-        self.state = try c.decode(String.self, forKey: .state)
+        self.state = try c.decode(PullRequestState.self, forKey: .state)
         self.title = try c.decode(String.self, forKey: .title)
     }
 

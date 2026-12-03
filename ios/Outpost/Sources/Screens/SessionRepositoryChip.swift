@@ -26,27 +26,32 @@ struct SessionPullRequestChip: View {
     var showRepo = false
     @Environment(\.op) private var c
 
-    private var color: Color {
+    private var style: (icon: OPIcon, color: Color) {
         switch pull.state {
-        case "merged": c.plum
-        case "open": c.success
-        case "closed": c.danger
-        default: c.mutedForeground
+        case .merged: (.gitMerge, c.plum)
+        case .open: (.gitPullRequestArrow, c.successStrong)
+        case .closed: (.symbol("xmark.circle"), c.dangerStrong)
+        case .draft: (.circleDashed, c.mutedForeground)
+        case .unknown, .unrecognized: (.symbol("questionmark.circle"), c.mutedForeground)
         }
     }
 
     var body: some View {
+        let style = self.style
+        let label = "Pull request \(pull.number), \(pull.state.rawValue), \(pull.repo)"
         HStack(spacing: 4) {
-            (pull.state == "merged" ? OPIcon.gitMerge : OPIcon.gitPullRequestArrow).view(size: 12)
+            style.icon.view(size: 12)
             if showRepo {
                 Text(verbatim: pull.repo).lineLimit(1).truncationMode(.middle)
             }
-            Text(verbatim: "#\(pull.number) \(pull.state.capitalized)").fixedSize()
+            Text(verbatim: "#\(pull.number)").fixedSize()
         }
-        .opFont(.footnote).foregroundStyle(color)
+        .opFont(.footnote).foregroundStyle(style.color)
         .padding(.horizontal, 5).padding(.vertical, 1)
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(c.border))
-        .accessibilityLabel("Pull request \(pull.number), \(pull.state), \(pull.repo)")
+        .background(style.color.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(style.color.opacity(0.30)))
+        .accessibilityLabel(label)
+        .help(label)
     }
 }
 

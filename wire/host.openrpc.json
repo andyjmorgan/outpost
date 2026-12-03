@@ -2313,13 +2313,14 @@
         },
         "required": ["id", "op"]
       },
+      "PullRequestState": { "type": "string", "enum": ["draft", "open", "closed", "merged", "unknown"], "description": "Last observed state of a GitHub pull request." },
       "SessionPullRequest": {
         "type": "object",
         "x-go-ordered": true,
         "properties": {
           "repo": { "type": "string", "description": "GitHub owner/name of the base repository." },
           "number": { "type": "integer" },
-          "state": { "type": "string", "description": "Last observed state: draft, open, closed, merged, or unknown." },
+          "state": { "$ref": "#/components/schemas/PullRequestState" },
           "title": { "type": "string", "description": "Empty until the title is known." }
         },
         "required": ["repo", "number", "state", "title"]

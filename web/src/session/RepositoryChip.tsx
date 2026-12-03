@@ -1,5 +1,5 @@
-import { FolderGit2, GitMerge, GitPullRequest } from 'lucide-react'
-import type { SessionPullRequest, SessionRepository } from '@wire/hostWire'
+import { CircleQuestionMark, FolderGit2, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, type LucideIcon } from 'lucide-react'
+import type { PullRequestState, SessionPullRequest, SessionRepository } from '@wire/hostWire'
 import { cn } from '../lib'
 import { GitHubIcon } from '../components/GitHubIcon'
 
@@ -15,21 +15,23 @@ export function RepositoryChip({ repo, full = false }: { repo: SessionRepository
   )
 }
 
-const pullStates: Record<string, [string, string]> = {
-  draft: ['Draft', 'text-muted-foreground'],
-  open: ['Open', 'text-success'],
-  closed: ['Closed', 'text-danger'],
-  merged: ['Merged', 'text-plum'],
+const pullStates: Record<PullRequestState, { label: string; Icon: LucideIcon; color: string }> = {
+  draft: { label: 'Draft', Icon: GitPullRequestDraft, color: 'bg-elevated text-muted-foreground' },
+  open: { label: 'Open', Icon: GitPullRequest, color: 'bg-success/10 text-success-strong' },
+  closed: { label: 'Closed', Icon: GitPullRequestClosed, color: 'bg-danger/10 text-danger-strong' },
+  merged: { label: 'Merged', Icon: GitMerge, color: 'bg-plum/10 text-plum' },
+  unknown: { label: 'Status unknown', Icon: CircleQuestionMark, color: 'text-muted-foreground' },
 }
 
 export function PullRequestChip({ pr, showRepo = false }: { pr: SessionPullRequest; showRepo?: boolean }) {
-  const [state, color] = pullStates[pr.state] ?? ['Unknown', 'text-muted-foreground']
-  const Icon = pr.state === 'merged' ? GitMerge : GitPullRequest
+  const { label, Icon, color } = pullStates[pr.state] ?? pullStates.unknown
+  const description = `${pr.repo}#${pr.number} · ${label}`
   return (
-    <span title={`${pr.repo}#${pr.number} · ${pr.title || state}`} className={cn('inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-border px-1.5 py-px text-xs leading-4', color)}>
-      <Icon className="size-3 shrink-0" />
+    <span role="img" aria-label={description} title={pr.title ? `${description} · ${pr.title}` : description}
+      className={cn('inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-current/30 px-1.5 py-px text-xs leading-4', color)}>
+      <Icon aria-hidden="true" className="size-3 shrink-0" />
       {showRepo && <span className="truncate">{pr.repo}</span>}
-      <span className="shrink-0">#{pr.number} {state}</span>
+      <span className="shrink-0">#{pr.number}</span>
     </span>
   )
 }

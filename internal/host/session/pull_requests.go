@@ -13,15 +13,19 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-func publicationState(action string) string {
+func publicationState(action string) wire.PullRequestState {
 	switch action {
-	case "merged", "closed", "draft":
-		return action
+	case "merged":
+		return wire.PullRequestStateMerged
+	case "closed":
+		return wire.PullRequestStateClosed
+	case "draft":
+		return wire.PullRequestStateDraft
 	case "ready", "reopened":
-		return "open"
+		return wire.PullRequestStateOpen
 	default:
 		// In particular, "created" does not distinguish an open PR from a draft.
-		return "unknown"
+		return wire.PullRequestStateUnknown
 	}
 }
 
@@ -45,7 +49,7 @@ func (s *Session) notePullRequest(pr wire.SessionPullRequest) bool {
 	if pr.Title == "" {
 		pr.Title = old.Title
 	}
-	if pr.State == "unknown" || old.State == "merged" {
+	if pr.State == wire.PullRequestStateUnknown || old.State == wire.PullRequestStateMerged {
 		pr.State = old.State
 	}
 	if pr == old {
@@ -63,7 +67,7 @@ func referenceFromURL(raw string) (wire.SessionPullRequest, bool) {
 		return wire.SessionPullRequest{}, false
 	}
 	n, err := strconv.ParseInt(match[2], 10, 64)
-	return wire.SessionPullRequest{Repo: match[1], Number: n, State: "unknown"}, err == nil
+	return wire.SessionPullRequest{Repo: match[1], Number: n, State: wire.PullRequestStateUnknown}, err == nil
 }
 
 // A single literal argument, optionally quoted. Expansions return the empty string.
@@ -141,13 +145,13 @@ func (s *Session) recordPullCommand(item *Item) bool {
 		if !ok {
 			return false
 		}
-		pr.State = "open"
+		pr.State = wire.PullRequestStateOpen
 		for i := 0; i < len(args); i++ {
 			switch shellLiteral(args[i]) {
 			case "--dry-run":
 				return false
 			case "--draft", "-d":
-				pr.State = "draft"
+				pr.State = wire.PullRequestStateDraft
 			case "--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--head", "-H", "--repo", "-R", "--assignee", "-a", "--label", "-l", "--project", "-p", "--reviewer", "-r", "--milestone", "-m", "--template":
 				i++
 			}
@@ -186,13 +190,13 @@ func (s *Session) recordPullCommand(item *Item) bool {
 		pr.Title = view.Title
 		switch {
 		case view.State == "MERGED" || (view.MergedAt != nil && *view.MergedAt != ""):
-			pr.State = "merged"
+			pr.State = wire.PullRequestStateMerged
 		case view.State == "CLOSED":
-			pr.State = "closed"
+			pr.State = wire.PullRequestStateClosed
 		case view.Draft != nil && *view.Draft:
-			pr.State = "draft"
+			pr.State = wire.PullRequestStateDraft
 		case view.State == "OPEN" && view.Draft != nil:
-			pr.State = "open"
+			pr.State = wire.PullRequestStateOpen
 		}
 		return s.notePullRequest(pr)
 	}

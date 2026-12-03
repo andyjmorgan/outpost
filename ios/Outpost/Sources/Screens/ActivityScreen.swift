@@ -226,7 +226,7 @@ struct ActivityRowView: View {
         let count = row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0
         return [harness, row.title, state.label, row.stale ? "Reconnecting…" : row.machine,
                 row.session.repositories?.first.flatMap { $0.github ?? $0.root } ?? row.shortFolder,
-                row.session.pullRequests?.last.map { "Pull request \($0.number), \($0.state), \($0.repo)" }, RelativeTime.long(time, now: now),
+                row.session.pullRequests?.last.map { "Pull request \($0.number), \($0.state.rawValue), \($0.repo)" }, RelativeTime.long(time, now: now),
                 count > 0 ? "\(count) in background" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 

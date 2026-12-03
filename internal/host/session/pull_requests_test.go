@@ -20,7 +20,10 @@ func pullCommand(command, output string) Item {
 func TestPullRequestDiscovery(t *testing.T) {
 	const url = "https://github.com/acme/widget/pull/5"
 	const view = `{"isDraft":false,"mergedAt":null,"number":5,"state":"OPEN","url":"` + url + `","title":"Readme"}`
-	for _, tc := range []struct{ command, output, state string }{
+	for _, tc := range []struct {
+		command, output string
+		state           wire.PullRequestState
+	}{
 		{"gh pr create --draft --title 'README update'", url + "\n", "draft"},
 		{"/bin/bash -lc 'cd /work && gh pr create --title updated'", url, "open"},
 		{"gh -R acme/widget pr view --json url,title,number,state,isDraft", view, "open"},

@@ -117,7 +117,7 @@ Session {
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
   git: { repo: string, branch: string | null, worktree: string | null } | null
   repositories?: { root?: string, github?: string }[]
-  pullRequests?: { repo: string, number: number, title: string, state: string }[]
+  pullRequests?: { repo: string, number: number, title: string, state: PullRequestState }[]
   model: string | null, effort: string | null
   mode: 'ask' | 'accept-edits' | 'auto' | 'full-access'      // section 7
   plan: boolean                                              // plan-only interaction

@@ -1407,16 +1407,18 @@ export interface SessionPullRequest {
     /**
      * GitHub owner/name of the base repository.
      */
-    repo: string;
-    /**
-     * Last observed state: draft, open, closed, merged, or unknown.
-     */
-    state: string;
+    repo:  string;
+    state: PullRequestState;
     /**
      * Empty until the title is known.
      */
     title: string;
 }
+
+/**
+ * Last observed state of a GitHub pull request.
+ */
+export type PullRequestState = "draft" | "open" | "closed" | "merged" | "unknown";
 
 export interface SessionRepository {
     /**

@@ -69,11 +69,14 @@ func readGitHubPull(ctx context.Context, client *http.Client, token string, key 
 	if response.Number != key.number || (response.State != "open" && response.State != "closed") {
 		return pr, time.Time{}, fmt.Errorf("unexpected GitHub pull request")
 	}
-	state := response.State
-	if response.Merged {
-		state = "merged"
-	} else if response.Draft && state == "open" {
-		state = "draft"
+	state := wire.PullRequestStateOpen
+	switch {
+	case response.Merged:
+		state = wire.PullRequestStateMerged
+	case response.State == "closed":
+		state = wire.PullRequestStateClosed
+	case response.Draft:
+		state = wire.PullRequestStateDraft
 	}
 	return wire.SessionPullRequest{Repo: key.repo, Number: key.number, Title: response.Title, State: state}, time.Time{}, nil
 }
@@ -154,9 +157,9 @@ func (s *Service) refreshPulls(ctx context.Context, client *http.Client, token f
 		}
 		delay := 2 * time.Minute
 		switch pr.State {
-		case "closed":
+		case wire.PullRequestStateClosed:
 			delay = 15 * time.Minute
-		case "merged":
+		case wire.PullRequestStateMerged:
 			delay = 24 * time.Hour
 		}
 		checks[key] = pullCheck{next: now.Add(delay), verified: &pr}

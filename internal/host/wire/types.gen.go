@@ -1076,10 +1076,9 @@ type SessionPreparation struct {
 
 type SessionPullRequest struct {
 	// GitHub owner/name of the base repository.
-	Repo   string `json:"repo"`
-	Number int64  `json:"number"`
-	// Last observed state: draft, open, closed, merged, or unknown.
-	State string `json:"state"`
+	Repo   string           `json:"repo"`
+	Number int64            `json:"number"`
+	State  PullRequestState `json:"state"`
 	// Empty until the title is known.
 	Title string `json:"title"`
 }
@@ -1743,6 +1742,17 @@ const (
 	PreparationPhasePreparing  PreparationPhase = "preparing"
 )
 
+// Last observed state of a GitHub pull request.
+type PullRequestState string
+
+const (
+	PullRequestStateClosed  PullRequestState = "closed"
+	PullRequestStateDraft   PullRequestState = "draft"
+	PullRequestStateMerged  PullRequestState = "merged"
+	PullRequestStateOpen    PullRequestState = "open"
+	PullRequestStateUnknown PullRequestState = "unknown"
+)
+
 // The status of the latest turn. A session can also be waiting between turns for a question
 // answered by message.
 type SessionStatus string
@@ -1818,8 +1828,8 @@ const (
 type Action string
 
 const (
-	ActionClose Action = "close"
 	ActionOpen  Action = "open"
+	ActionClose Action = "close"
 	ActionPrime Action = "prime"
 	ActionRead  Action = "read"
 )
