@@ -225,11 +225,10 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waitingOn *hostConn
 		s.revoke(h)
 		return
 	case err != nil:
+		// Not the machine's fault: it reconnects and proves again.
 		h.proof.Store(proofFailed)
 		s.logf("host %s: storing its proven key: %v", h.id, err)
-		if waitingOn != nil {
-			h.ws.Close(websocket.StatusTryAgainLater, "storage error")
-		}
+		h.ws.Close(websocket.StatusTryAgainLater, "storage error")
 		return
 	}
 	s.logf("host %s proved its key (%s)", h.id, [...]string{"same", "first", "changed: level reset to view"}[outcome])

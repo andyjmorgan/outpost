@@ -57,7 +57,8 @@ var ErrOtherOwner = errors.New("this device is enrolled to another account")
 // DeviceStore keeps enrolments.
 type DeviceStore interface {
 	wakeStore
-	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner).
+	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner). A new
+	// name for a machine already enrolled bumps the owner's directory revision.
 	Enrol(ctx context.Context, d Device) error
 	// Get returns the device, or nil when it is not enrolled.
 	Get(ctx context.Context, id string) (*Device, error)
@@ -106,6 +107,9 @@ func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
 		}
 		d.EnrolledAt, d.DisplayName = old.EnrolledAt, old.DisplayName
 		d.NoisePub, d.KeyProvenAt, d.KeyChangedAt, d.Level = old.NoisePub, old.KeyProvenAt, old.KeyChangedAt, old.Level
+		if old.Name != d.Name {
+			m.bump(d.Owner)
+		}
 	} else {
 		d.EnrolledAt = time.Now().UTC()
 	}

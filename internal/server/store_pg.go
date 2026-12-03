@@ -131,18 +131,28 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 func (p *PostgresStore) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }
 
 func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
-	// The owner never changes on conflict: the WHERE makes a foreign owner update zero rows.
-	tag, err := p.pool.Exec(ctx, `
+	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var oldName *string
+		if err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id = $1 AND owner = $2 FOR UPDATE`, d.ID, d.Owner).Scan(&oldName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		// The owner never changes on conflict: the WHERE makes a foreign owner update zero rows.
+		tag, err := tx.Exec(ctx, `
 		INSERT INTO devices (id, owner, os, arch, agent_version, name) VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (id) DO UPDATE SET os = EXCLUDED.os, arch = EXCLUDED.arch, agent_version = EXCLUDED.agent_version, name = EXCLUDED.name
 		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion, d.Name)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrOtherOwner
-	}
-	return nil
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrOtherOwner
+		}
+		// A machine the siblings already know, under a new name.
+		if oldName != nil && *oldName != d.Name {
+			return bumpRevision(ctx, tx, d.Owner)
+		}
+		return nil
+	})
 }
 
 func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {

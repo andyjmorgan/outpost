@@ -2,6 +2,7 @@ package peer
 
 import (
 	"bytes"
+	"fmt"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -94,7 +95,7 @@ func (d *Directory) Load() error {
 // Apply replaces the cache with a snapshot (conn.DirectorySink) and tells Changed.
 func (d *Directory) Apply(p wire.DirectorySnapshotParams) error {
 	changed, err := d.Update(p)
-	if err == nil && len(changed) > 0 && d.Changed != nil {
+	if len(changed) > 0 && d.Changed != nil {
 		d.Changed(changed)
 	}
 	return err
@@ -128,10 +129,12 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 			}
 		}
 	}
-	if err := d.save(st); err != nil {
-		return nil, err
-	}
+	// The snapshot is the truth whether or not it reaches the disk: a cache that failed to save
+	// is only stale after a restart, and a restart waits for a fresh snapshot anyway.
 	d.st, d.ready = st, true
+	if err := d.save(st); err != nil {
+		return changed, fmt.Errorf("kept in memory only: %w", err)
+	}
 	return changed, nil
 }
 

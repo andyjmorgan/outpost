@@ -206,6 +206,7 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		s.logf("enrolling a device: %v", err)
 		http.Error(w, "storage error", http.StatusInternalServerError)
 	default:
+		s.directoryChanged(owner)
 		name := clip(strings.TrimSpace(body.Name))
 		if name == "" {
 			name = body.DeviceID

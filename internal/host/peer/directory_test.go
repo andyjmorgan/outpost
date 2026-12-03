@@ -180,3 +180,25 @@ func TestProveAnswersWhatTheServerChecks(t *testing.T) {
 		t.Fatal("bad params accepted")
 	}
 }
+
+// A snapshot that cannot be written to disk still applies: it is the truth, and only a restart
+// (which waits for a fresh one) would see the older file.
+func TestASnapshotAppliesEvenWhenItCannotBeSaved(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.WriteFile(dir, nil, 0o600); err != nil { // a file where the directory should be
+		t.Fatal(err)
+	}
+	var heard []string
+	d := &peer.Directory{Dir: dir, Owner: "alice", DeviceID: "box1", Changed: func(ids []string) { heard = ids }}
+	b, bPub := sibling(t, "box2", "view")
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, Siblings: []wire.DirectorySibling{b}}); err == nil {
+		t.Fatal("no error for a snapshot that was not saved")
+	}
+	if !d.Ready() || d.Sibling(bPub) == nil {
+		t.Fatal("an unsaved snapshot was not applied")
+	}
+	d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 2, Siblings: []wire.DirectorySibling{}})
+	if d.Sibling(bPub) != nil || len(heard) != 1 {
+		t.Fatalf("a removal that could not be saved: %v", heard)
+	}
+}

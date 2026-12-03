@@ -81,23 +81,27 @@ func TestPostgresKeepsProvenKeysLevelsAndTheRevision(t *testing.T) {
 	if err := p.Enrol(ctx, Device{ID: "box1", Owner: "alice", Name: "box1"}); err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := p.Get(ctx, "box1"); !bytes.Equal(d.NoisePub, k2) {
-		t.Fatal("enrolling again dropped the key")
+	if d, _ := p.Get(ctx, "box1"); !bytes.Equal(d.NoisePub, k2) || rev() != 2 {
+		t.Fatalf("enrolling again dropped the key or moved the revision: rev %d", rev())
 	}
-	if found, err := p.Rename(ctx, "alice", "box2", "studio"); !found || err != nil || rev() != 3 {
+	// Enrolling again under a new name is a change the siblings see.
+	if err := p.Enrol(ctx, Device{ID: "box1", Owner: "alice", Name: "renamed"}); err != nil || rev() != 3 {
+		t.Fatalf("a new name: %v rev %d", err, rev())
+	}
+	if found, err := p.Rename(ctx, "alice", "box2", "studio"); !found || err != nil || rev() != 4 {
 		t.Fatalf("rename: %v %v rev %d", found, err, rev())
 	}
-	if found, _ := p.Rename(ctx, "bob", "box2", "x"); found || rev() != 3 {
+	if found, _ := p.Rename(ctx, "bob", "box2", "x"); found || rev() != 4 {
 		t.Fatal("another account's rename moved the revision")
 	}
-	if found, err := p.Remove(ctx, "alice", "box2"); !found || err != nil || rev() != 4 {
+	if found, err := p.Remove(ctx, "alice", "box2"); !found || err != nil || rev() != 5 {
 		t.Fatalf("remove: %v %v rev %d", found, err, rev())
 	}
 	if d, _ := p.Get(ctx, "box2"); d != nil {
 		t.Fatal("a removed device is still there")
 	}
 	r, devices, err := p.Directory(ctx, "alice")
-	if err != nil || r != 4 || len(devices) != 1 || devices[0].ID != "box1" || !bytes.Equal(devices[0].NoisePub, k2) {
+	if err != nil || r != 5 || len(devices) != 1 || devices[0].ID != "box1" || !bytes.Equal(devices[0].NoisePub, k2) {
 		t.Fatalf("directory: %d %+v %v", r, devices, err)
 	}
 }
