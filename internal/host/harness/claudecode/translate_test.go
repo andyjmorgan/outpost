@@ -632,6 +632,9 @@ func TestACompactionShowsWhileItRuns(t *testing.T) {
 	if started == nil || started.Status != session.ItemRunning {
 		t.Fatalf("when it starts: %+v", started)
 	}
+	if got := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"heartbeat"}`))); got != nil {
+		t.Fatalf("repeat progress opened another row: %+v", got)
+	}
 	if got := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":null,"compact_result":"success","uuid":"s2"}`))); got != nil {
 		t.Fatalf("success before the boundary: %+v", got)
 	}
@@ -649,6 +652,13 @@ func TestACompactionShowsWhileItRuns(t *testing.T) {
 	// A boundary with no status before it is still a finished compaction.
 	if lone := item(tr.Line([]byte(`{"type":"system","subtype":"compact_boundary","uuid":"b2"}`))); lone == nil || lone.Key != "compact:b2" || lone.Status != session.ItemCompleted || string(lone.Body) != `{}` {
 		t.Fatalf("a boundary alone: %+v", lone)
+	}
+
+	// A turn can end without a boundary. The next turn gets its own progress row.
+	item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"old"}`)))
+	tr.Line([]byte(`{"type":"result","subtype":"success"}`))
+	if next := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"next"}`))); next == nil || next.Key != "compact:next" {
+		t.Fatalf("first progress in a new turn: %+v", next)
 	}
 }
 
