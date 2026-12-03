@@ -65,7 +65,7 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
         data-state={r.session.status}
         className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
-        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'} framed={!!r.session.agent} working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('size-6 rounded-md', !r.session.agent && 'bg-transparent', RING[st.tone])} />
+        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'} working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', RING[st.tone])} />
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}

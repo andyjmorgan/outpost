@@ -1874,7 +1874,7 @@ for (const engine of engines) {
     const activeNavLink = page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]')
     ok('the directory selects only Agents in navigation', await activeNavLink.count() === 1 && await activeNavLink.getAttribute('href') === '/agents')
     await shot('named-agents')
-    ok('the live directory shows the agent initial and the job', await naviRow.getByText('N', { exact: true }).isVisible() && await naviRow.getByText('Release coordinator').isVisible())
+    ok('the live directory shows the accent initial and the job', await naviRow.getByText('N', { exact: true }).isVisible() && await naviRow.getByText('Release coordinator').isVisible())
     await naviRow.click()
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
     ok('reopening after a reload returns to the same conversation', page.url() === permanentUrl)

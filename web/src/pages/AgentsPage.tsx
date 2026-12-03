@@ -69,7 +69,7 @@ export function AgentsPage() {
               <div key={hostId + session.id} className="group relative hover:bg-elevated focus-within:bg-elevated">
                 <Link to={chatPath(hostId, session)} aria-label={`Open ${title}`}
                   className="flex min-w-0 items-center gap-3 py-3 pr-12 pl-4 focus-visible:-outline-offset-2 @min-[700px]/agents:min-h-[67px]">
-                  <SessionIcon session={session} size="lg" framed working={status.live} count={session.backgroundTasks?.length} />
+                  <SessionIcon session={session} size="lg" working={status.live} count={session.backgroundTasks?.length} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{title}</span>
                     <span className="block truncate text-xs text-muted-foreground">{profile.job}</span>
