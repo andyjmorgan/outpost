@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -389,5 +390,40 @@ func TestALocalWakeFiresWithNoGrant(t *testing.T) {
 	got := r.texts(id)
 	if len(got) != 1 || got[0] != notice+"from outpost-local" {
 		t.Fatalf("delivered %q", got)
+	}
+}
+
+// A named agent started while outpost-local was off gets it on its next turn once it is on.
+func TestANamedAgentPicksUpOutpostLocalWhenItTurnsOn(t *testing.T) {
+	r := newRig(t, false)
+	const id = "navi"
+	newAgent(t, r, id)
+	var on atomic.Bool
+	r.svc.LocalMCP = func() []string {
+		if on.Load() {
+			return []string{"/bin/outpost-host", "mcp", "--socket", "/run/x.sock"}
+		}
+		return nil
+	}
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "first"}))
+	rt := r.untilCalls(1)
+	if rt.session.LocalMCP != nil {
+		t.Fatal("outpost-local was given while off")
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	on.Store(true)
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "second"}))
+	deadline := time.After(10 * time.Second)
+	for r.fake.last() == rt || len(r.fake.last().Calls()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the next turn was not started with outpost-local")
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+	if next := r.fake.last(); len(next.session.LocalMCP) != 4 {
+		t.Fatalf("the next process: %+v", next.session.LocalMCP)
 	}
 }
