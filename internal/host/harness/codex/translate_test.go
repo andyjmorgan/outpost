@@ -282,6 +282,30 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+func TestAgentMessageQuestions(t *testing.T) {
+	tr := NewTranslator()
+	tr.SetThread("parent")
+	tr.Frame([]byte(`{"method":"thread/started","params":{"thread":{"id":"child","parentThreadId":"parent"}}}`))
+	frame := func(questions string) Result {
+		return tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"child","item":{"type":"agentMessage","id":"q","delivery":"async","text":"I found two releases.\n\nWhich release?\n- Stable\n- Beta\n\nAnything else?","questions":` + questions + `}}}`))
+	}
+	res := frame(`[{"title":"Which release?","options":["Stable","Beta"]},{"title":"Anything else?"}]`)
+	if len(res.Events) != 1 || res.Events[0].Request == nil || len(res.Replies) != 0 {
+		t.Fatal(res)
+	}
+	r := res.Events[0].Request
+	if r.ParentKey != "agent:child" || string(r.Detail) != `{"message":"I found two releases."}` || len(r.Questions) != 2 ||
+		r.Questions[0].ID == r.Questions[1].ID || !r.Questions[1].FreeText || len(r.Questions[1].Options) != 0 {
+		t.Fatalf("child question: %+v", r)
+	}
+	for _, questions := range []string{"null", "[]", `[{"options":["Stable"]}]`, `[{"title":"Which?","options":[{}]}]`} {
+		res := frame(questions)
+		if len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "assistant_message" {
+			t.Fatalf("lost message with questions %s: %+v", questions, res)
+		}
+	}
+}
+
 func TestAFailedTurnSaysWhy(t *testing.T) {
 	tr := NewTranslator()
 	tr.Frame([]byte(`{"method":"turn/started","params":{"threadId":"t","turn":{"id":"u","status":"inProgress"}}}`))

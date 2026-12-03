@@ -1331,9 +1331,8 @@ export interface SessionPreparation {
 export type PreparationPhase = "preparing" | "clone" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
 
 /**
- * A session's status: that of its latest turn. waiting is on the user, for an approval or
- * an answer; also, with no active turn, while a question a restart left open (answer:
- * message) is pending.
+ * The status of the latest turn. A session can also be waiting between turns for a question
+ * answered by message.
  */
 export type SessionStatus = "idle" | "starting" | "running" | "waiting" | "failed";
 

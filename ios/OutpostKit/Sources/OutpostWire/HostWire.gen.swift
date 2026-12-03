@@ -72,7 +72,7 @@ public enum SessionMode: Codable, Hashable, Sendable {
     }
 }
 
-/// A session's status: that of its latest turn. waiting is on the user, for an approval or an answer; also, with no active turn, while a question a restart left open (answer: message) is pending.
+/// The status of the latest turn. A session can also be waiting between turns for a question answered by message.
 public enum SessionStatus: Codable, Hashable, Sendable {
     case idle
     case starting
@@ -5785,7 +5785,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
     public var turnId: String
     public var parentItemId: String?
     public var ordinal: Int
-    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can.
+    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported item types.
     public var type: String
     public var status: ItemStatus
     public var startedAt: String

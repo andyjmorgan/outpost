@@ -916,7 +916,7 @@
     "schemas": {
       "Harness": { "type": "string", "enum": ["claude", "codex"], "description": "The coding agent a session runs." },
       "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, the same four for both harnesses." },
-      "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "A session's status: that of its latest turn. waiting is on the user, for an approval or an answer; also, with no active turn, while a question a restart left open (answer: message) is pending." },
+      "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
       "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
       "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined"], "description": "An item's status." },
       "RequestKind": { "type": "string", "enum": ["command", "file_change", "tool", "question", "elicitation", "plan"], "description": "What a request asks the user for." },
@@ -2365,7 +2365,7 @@
           "effort": { "type": ["string", "null"] },
           "mode": { "$ref": "#/components/schemas/SessionMode" },
           "plan": { "type": "boolean" },
-          "status": { "$ref": "#/components/schemas/SessionStatus", "description": "Of the latest turn. Also waiting, with no active turn, while a question a restart left open (answer: message) is pending." },
+          "status": { "$ref": "#/components/schemas/SessionStatus", "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
           "activeTurnId": { "type": ["string", "null"] },
           "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "$ref": "#/components/schemas/RequestKind" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
           "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "null or empty when there are none." },

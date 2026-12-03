@@ -1178,6 +1178,22 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message Codex…').fill('')
     await page.goForward()
     await page.getByText('Looking at and this picture').waitFor()
+    // Codex can finish its turn with a question and receive the answer on a later turn.
+    await page.getByPlaceholder('Message Codex…').fill('ask asynchronously')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.locator('[data-session-status="waiting"]').waitFor()
+    await page.reload()
+    const choice = 'Review an agent’s work from my phone'
+    const question = page.locator('[data-shape="request"][data-kind="question"]').filter({ has: page.getByRole('radio', { name: choice }) })
+    await question.getByRole('radio', { name: choice }).waitFor()
+    ok('the completed Codex question offers all choices and a custom answer after reload',
+      await question.getByRole('radio').count() === 3 && await question.getByRole('textbox').isEnabled() && await question.getByRole('button', { name: 'Skip' }).isEnabled())
+    await question.getByRole('radio', { name: choice }).click()
+    const reply = 'What would you most like to try first with Agent Outpost? ' + choice
+    await page.getByText('Looking at ' + reply, { exact: true }).waitFor()
+    ok('Codex receives the chosen answer as a message', await page.locator('[data-shape="user_message"]').getByText(reply, { exact: true }).isVisible())
+    await page.getByRole('button', { name: 'Allow', exact: true }).click()
+    await page.locator('[data-session-status="idle"]').waitFor()
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 

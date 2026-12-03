@@ -922,6 +922,7 @@ export function RequestControl({
   }, [keys])
   const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
   const isQuestion = r.kind === 'question'
+  const canAnswerHere = r.answer === 'live' || (r.answer === 'message' && isQuestion && r.questions.length > 0)
   // A tool server's form (Codex MCP): its fields arrive as questions, filled in as a whole.
   const isForm = r.kind === 'elicitation' && !isURLRequest && r.questions.length > 0
   const asks = isQuestion || isForm
@@ -1040,7 +1041,7 @@ export function RequestControl({
   const yes = !asks && !isURLRequest ? r.options.find((o) => o.decision === 'accept') : undefined
   const no = !asks ? (r.options.find((o) => o.decision === 'decline') ?? r.options.find((o) => o.decision === 'cancel')) : undefined
   const numbered = keys && shown.length === 1 && !shown[0].multi ? shown[0] : undefined
-  if (keys && canSteer && !sent && r.answer === 'live')
+  if (keys && canSteer && !sent && canAnswerHere)
     onKey.current = (e) => {
       const k = e.key.toLowerCase()
       const o = k === 'y' ? yes : k === 'n' ? no : undefined
@@ -1073,6 +1074,7 @@ export function RequestControl({
           <Prose text={str(d.plan)} />
         </div>
       )}
+      {isQuestion && d.message && <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{str(d.message)}</p>}
       {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
         <>
           {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
@@ -1245,8 +1247,9 @@ export function RequestControl({
         </ul>
       )}
 
-      {r.answer === 'live' ? (
+      {canAnswerHere ? (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+          {keys && canSteer && r.answer === 'message' && <span className="mr-auto text-xs text-muted-foreground">Reply with a message below to answer.</span>}
           {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
           {[...r.options].reverse().map((o) => {
             const positive = o.decision === 'accept'
