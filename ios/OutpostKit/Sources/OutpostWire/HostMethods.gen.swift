@@ -174,6 +174,8 @@ public enum HostNotifications {
     public static let hostMetrics = HostNotification<HostMetrics>("host.metrics")
     /// The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
     public static let hostKey = HostNotification<HostKeyParams>("host.key")
+    /// A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
+    public static let hostLifecycle = HostNotification<HostLifecycleParams>("host.lifecycle")
     /// Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
     public static let hostWakeReady = HostNotification<NoParams>("host.wake.ready")
     /// What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.
@@ -294,6 +296,7 @@ extension HostNotifications {
         "host.openUrl": NotificationCodec(HostNotifications.hostOpenUrl),
         "host.metrics": NotificationCodec(HostNotifications.hostMetrics),
         "host.key": NotificationCodec(HostNotifications.hostKey),
+        "host.lifecycle": NotificationCodec(HostNotifications.hostLifecycle),
         "host.wake.ready": NotificationCodec(HostNotifications.hostWakeReady),
         "host.access": NotificationCodec(HostNotifications.hostAccess),
         "sessions.events": NotificationCodec(HostNotifications.sessionsEvents),

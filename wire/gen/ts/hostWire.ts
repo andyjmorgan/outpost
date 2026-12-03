@@ -4,8 +4,22 @@ export interface HostPingParams {
     at: string;
 }
 
+export interface HostLifecycleParams {
+    at:         string;
+    attention:  Attention;
+    seq:        number;
+    sessionId?: string;
+    v:          number;
+}
+
+export type Attention = "approval" | "question" | "failed" | "completed";
+
 export interface HostPingResult {
     at: string;
+    /**
+     * True when this account has an Apple push registration on the relay.
+     */
+    pushEnabled?: boolean;
 }
 
 export interface HostAuthParams {
@@ -2385,6 +2399,7 @@ export interface HostMethods {
     "host.metrics.snapshot": { params: undefined; result: HostMetrics };
     "host.metrics": { params: HostMetrics; result: void };
     "host.key": { params: HostKeyParams; result: void };
+    "host.lifecycle": { params: HostLifecycleParams; result: void };
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };

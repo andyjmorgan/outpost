@@ -12,8 +12,18 @@ type HostPingParams struct {
 	At string `json:"at"`
 }
 
+type HostLifecycleParams struct {
+	At        string    `json:"at"`
+	Attention Attention `json:"attention"`
+	Seq       int64     `json:"seq"`
+	SessionID *string   `json:"sessionId,omitempty"`
+	V         int64     `json:"v"`
+}
+
 type HostPingResult struct {
 	At string `json:"at"`
+	// True when this account has an Apple push registration on the relay.
+	PushEnabled *bool `json:"pushEnabled,omitempty"`
 }
 
 type HostAuthParams struct {
@@ -1725,6 +1735,15 @@ type RPCError struct {
 	Message string      `json:"message"`
 }
 
+type Attention string
+
+const (
+	AttentionApproval  Attention = "approval"
+	AttentionCompleted Attention = "completed"
+	AttentionFailed    Attention = "failed"
+	AttentionQuestion  Attention = "question"
+)
+
 // What a machine's agents may do to the owner's other machines: view (list and read), steer
 // (start and drive sessions) or terminal (terminals and files too).
 type MachineLevel string
@@ -1767,8 +1786,8 @@ const (
 	RequestKindElicitation RequestKind = "elicitation"
 	RequestKindFileChange  RequestKind = "file_change"
 	RequestKindPlan        RequestKind = "plan"
-	RequestKindQuestion    RequestKind = "question"
 	RequestKindCommand     RequestKind = "command"
+	RequestKindQuestion    RequestKind = "question"
 	RequestKindTool        RequestKind = "tool"
 )
 

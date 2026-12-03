@@ -32,6 +32,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)
 	mux.HandleFunc("PUT /api/v1/devices/{id}/level", s.setLevel)
 	mux.HandleFunc("GET /api/v1/access-events", s.listAccess)
+	mux.HandleFunc("PUT /api/v1/push/installations/{id}", s.pushInstallation)
+	// A signed-in installation must still be able to withdraw a saved token
+	// when the operator has paused registration and delivery.
+	mux.HandleFunc("DELETE /api/v1/push/installations/{id}", s.pushInstallation)
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
 	mux.HandleFunc("GET /api/v1/preferences", s.getPreferences)
 	mux.HandleFunc("PUT /api/v1/preferences", s.putPreferences)

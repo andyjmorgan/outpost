@@ -523,6 +523,15 @@
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostKeyParams" } }]
     },
     {
+      "name": "host.lifecycle",
+      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostLifecycleParams" } }]
+    },
+    {
       "name": "host.wake.ready",
       "summary": "Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.",
       "x-direction": "agent",
@@ -996,9 +1005,24 @@
         "required": ["at"],
         "additionalProperties": false
       },
+      "HostLifecycleParams": {
+        "type": "object",
+        "properties": {
+          "v": { "type": "integer", "minimum": 1, "maximum": 1 },
+          "sessionId": { "type": "string" },
+          "seq": { "type": "integer", "minimum": 1 },
+          "at": { "type": "string", "format": "date-time" },
+          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed"] }
+        },
+        "required": ["v", "seq", "at", "attention"],
+        "additionalProperties": false
+      },
       "HostPingResult": {
         "type": "object",
-        "properties": { "at": { "type": "string", "format": "date-time" } },
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "pushEnabled": { "type": "boolean", "description": "True when this account has an Apple push registration on the relay." }
+        },
         "required": ["at"],
         "additionalProperties": false
       },

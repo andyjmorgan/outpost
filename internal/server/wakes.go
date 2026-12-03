@@ -24,14 +24,14 @@ type wakeStore interface {
 	dueWakes(context.Context, string, string, time.Time) ([]string, error)
 }
 
-var wakeID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func (s *Server) changeWake(h *hostConn, msg *wire.Message) {
 	var w wake
 	if !msg.IsRequest() {
 		return
 	}
-	if json.Unmarshal(msg.Params, &w) != nil || !wakeID.MatchString(w.ID) || (msg.Method == wire.MethodHostWakeSet && w.At.IsZero()) {
+	if json.Unmarshal(msg.Params, &w) != nil || !uuidPattern.MatchString(w.ID) || (msg.Method == wire.MethodHostWakeSet && w.At.IsZero()) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid wake")))
 		return
 	}
