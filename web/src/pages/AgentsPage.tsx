@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bot, Plus } from 'lucide-react'
+import { Bot, LoaderCircle, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import { chatPath, refusal } from '../outpost/sessions'
@@ -55,8 +55,8 @@ export function AgentsPage() {
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>
-      <PageHeader title="Agents" actions={<Button variant="primary" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())}><Plus /><span>Create agent</span></Button>} />
-      <ListCard>
+      <PageHeader title="Agents" actions={<Button variant="outline" className="border-foreground/50" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())}><Plus /><span>Create agent</span></Button>} />
+      <ListCard className="@container/agents bg-transparent">
         {!agents.length && <ListEmpty icon={Bot} title={!loaded ? 'Loading agents…' : choices.length ? 'No agents yet' : 'No available home machine'}
           hint={!loaded ? undefined : choices.length ? 'Create an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />}
         <div className="divide-y divide-border">
@@ -66,22 +66,24 @@ export function AgentsPage() {
             const profile = session.agent!
             const status = sessionState(session)
             return (
-              <div key={hostId + session.id} className="flex items-center pr-3">
+              <div key={hostId + session.id} className="group relative hover:bg-elevated focus-within:bg-elevated">
                 <Link to={chatPath(hostId, session)} aria-label={`Open ${title}`}
-                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 hover:bg-elevated focus-visible:bg-elevated">
+                  className="flex min-w-0 items-center gap-3 py-3 pr-12 pl-4 focus-visible:-outline-offset-2 @min-[700px]/agents:min-h-[67px]">
                   <SessionIcon session={session} size="lg" working={status.live} count={session.backgroundTasks?.length} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{title}</span>
                     <span className="block truncate text-xs text-muted-foreground">{profile.job}</span>
-                    <span className="block truncate text-xs text-faint-foreground md:hidden">{machine}</span>
+                    <span className="block truncate text-xs text-faint-foreground @min-[700px]/agents:hidden">{machine}</span>
                   </span>
-                  <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground md:block">{machine}</span>
-                  <span className="hidden w-28 text-xs text-muted-foreground md:block"><HarnessLabel harness={session.harness} /></span>
-                  <StatusPill tone={status.tone}>{status.label}</StatusPill>
+                  <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground @min-[700px]/agents:block">{machine}</span>
+                  <span className="hidden w-28 shrink-0 text-xs text-muted-foreground @min-[700px]/agents:block"><HarnessLabel harness={session.harness} /></span>
+                  <span className="text-right @min-[700px]/agents:w-[72px] @min-[700px]/agents:text-left">
+                    <StatusPill tone={status.tone} className={status.tone === 'muted' ? 'font-medium' : undefined}>{status.label}</StatusPill>
+                  </span>
                 </Link>
                 {host && (host.manageAgents || host.manageSchedules) && (
-                  <Button variant="outline" size="sm" className="ml-1 min-h-8 shrink-0" aria-label={`Edit ${title}`} disabled={!!opening} onClick={() => void openEditor(row, host)}>
-                    {opening === hostId + session.id ? 'Opening…' : 'Edit'}
+                  <Button variant="ghost" size="icon" className="list-row-action absolute top-1/2 right-1 size-11 -translate-y-1/2 text-faint-foreground" aria-label={`Edit ${title}`} title={`Edit ${title}`} disabled={!!opening} onClick={() => void openEditor(row, host)}>
+                    {opening === hostId + session.id ? <LoaderCircle className="animate-spin" /> : <Pencil />}
                   </Button>
                 )}
               </div>

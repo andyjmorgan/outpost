@@ -199,6 +199,31 @@
   }
 }
 
+/* Activity responds to the list width so opening the sidebar can switch it to the compact row. */
+.session-summary {
+  display: grid;
+  grid-template: "mark title title" auto "mark meta time" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 10px 4px 10px 12px;
+}
+.session-summary[data-show-status="true"] {
+  grid-template-areas: "mark title status" "mark meta time";
+}
+.session-summary-status { grid-area: status; }
+@container activity (min-width: 700px) {
+  .session-summary,
+  .session-summary[data-show-status="true"] {
+    grid-template: "mark title status time" auto "mark meta status time" auto / auto minmax(0, 1fr) 120px 108px;
+    gap: 4px 12px;
+    min-height: 70px;
+    padding: 12px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:not(:hover):not(:focus-within) > .list-row-action { opacity: 0; }
+}
+
 @keyframes overlay-in {
   from {
     opacity: 0;

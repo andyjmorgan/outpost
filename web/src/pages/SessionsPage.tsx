@@ -17,8 +17,6 @@ import { useActivity, type ActivityRow } from "../session/activity";
 // Sessions are what you come here for; machines are where they happen to run. This page asks
 // every online machine for its sessions and shows them as one list, live ones first.
 
-const COLS = "minmax(0,1.5fr) minmax(0,1.2fr) 120px 140px";
-
 type Row = ActivityRow;
 
 export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
@@ -110,7 +108,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
                 type="button"
                 aria-expanded={open}
                 onClick={() => setFolded((f) => ({ ...f, [g.id]: open }))}
-                className="flex w-full cursor-pointer items-center gap-1.5 px-1 py-1.5 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+                className="flex w-full cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 <ChevronRight
                   className={cn(
@@ -124,31 +122,28 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
                 </span>
               </button>
               {open && (
-                <ListCard>
-                  <ListRows>
-                    {g.rows.map((r) => (
-                      <SessionRow
-                        key={r.hostId + r.session.id}
-                        cols={COLS}
-                        session={r.session}
-                        title={r.title}
-                        machine={r.machine}
-                        stale={r.stale}
-                        folder={r.folder}
-                        onArchive={() =>
-                          void command(r.hostId, "session.archive", r.session.id, {
-                            archived: !r.session.archivedAt,
-                          }).catch((e) => toast.error(refusal(e)))
-                        }
-                        onOpen={() =>
-                          navigate(
-                            chatPath(r.hostId, r.session),
-                          )
-                        }
-                      />
-                    ))}
-                  </ListRows>
-                </ListCard>
+                <ListRows className="@container/activity -mx-2 divide-border/60 md:-mx-3">
+                  {g.rows.map((r) => (
+                    <SessionRow
+                      key={r.hostId + r.session.id}
+                      session={r.session}
+                      title={r.title}
+                      machine={r.machine}
+                      stale={r.stale}
+                      folder={r.folder}
+                      onArchive={() =>
+                        void command(r.hostId, "session.archive", r.session.id, {
+                          archived: !r.session.archivedAt,
+                        }).catch((e) => toast.error(refusal(e)))
+                      }
+                      onOpen={() =>
+                        navigate(
+                          chatPath(r.hostId, r.session),
+                        )
+                      }
+                    />
+                  ))}
+                </ListRows>
               )}
             </section>
           );

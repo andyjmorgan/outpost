@@ -1326,7 +1326,7 @@ for (const engine of engines) {
     const idleBefore = await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()
     await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').first().click()
     await page.getByRole('button', { name: /^Complete/ }).waitFor()
-    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Mark complete"]').length < n * 2, idleBefore)
+    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Mark complete"]').length < n, idleBefore)
     ok('a session is marked complete from the list', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore - 1)
     await page.getByRole('button', { name: /^Complete/ }).click()
     await page.locator('[data-group="complete"] [aria-label="Reopen"]:visible').first().click()
@@ -1512,6 +1512,7 @@ for (const engine of engines) {
     await page.goto(base + '/gallery')
     {
       const gallery = page.getByTestId('named-agents-gallery')
+      await gallery.waitFor()
       const dialog = page.getByRole('dialog')
       ok('an agent without an icon shows the first letter of its name', await gallery.getByRole('button', { name: 'Open Ship Report' }).getByText('S', { exact: true }).isVisible())
       const cleanupIcon = gallery.getByRole('button', { name: 'Open Cleanup' })
