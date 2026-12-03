@@ -1,15 +1,15 @@
 ---
-title: Use the Agent Outpost iOS app
-nav: iOS app
+title: Connect from iPhone
+nav: iPhone access
 group: Get started
 order: 3
-description: Use the native iOS app to follow work running on your own machine from your iPhone.
+description: Open an existing session from your iPhone or check the protocol support for a native iOS client.
 ---
 
-## Pick up a session on iPhone
+## Open a session on iPhone
 
-Sign in to the iOS app with the same Agent Outpost account you use for your machine. Open the session you want to follow. The coding agent and its project files stay on the host, so you can put your phone away while it works.
+Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari and sign in with the account you used to connect your machine. Under **Activity**, select the session you want to follow. The agent runs on its Mac or Linux host while you read a reply or answer a request.
 
-## Continue on another device
+## Native iOS clients
 
-Open the [web console on Android or desktop](/docs/web-console/) with the same account to return to the session. For a shell in the project directory, use the [desktop terminal](/docs/terminal/).
+Outpost Cloud also recognizes native iOS clients on its connection endpoint. A native client identifies itself when requesting a WebSocket ticket or opening the connection. The [iOS protocol notes](https://github.com/andyjmorgan/outpost/blob/9e3c9cb/docs/relay-telemetry.md#native-ios-clients) document the header and show the Swift request.

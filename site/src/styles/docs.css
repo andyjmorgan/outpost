@@ -49,3 +49,6 @@
   .mobile-guides .guides-nav { margin: 15px 0 5px }
   .guide-intro { font-size: 18px }
 }
+
+.prose [data-copy-command] { color: #355240; background: var(--light); border: 1px solid var(--line); padding: 5px 12px; border-radius: 5px; font-size: 14px; }
+.prose [data-copy-command]:hover { background: #d7e4da; }

@@ -6,7 +6,7 @@ const guides = defineCollection({
   schema: z.object({
     title: z.string(),
     nav: z.string(),
-    group: z.enum(['Get started', 'Work with agents', 'Manage machines']),
+    group: z.enum(['Get started', 'Work with agents', 'Manage machines', 'Reference']),
     order: z.number(),
     description: z.string(),
   }),

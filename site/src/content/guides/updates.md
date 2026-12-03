@@ -1,12 +1,18 @@
 ---
-title: Check host updates
-nav: Host updates
+title: Update the coding tools and the Outpost host
+nav: Software updates
 group: Manage machines
 order: 10
-description: Understand when Agent Outpost installs a signed host release and check update status from the machine.
+description: Update Claude Code or Codex on a connected machine from the web console and check how the Outpost host updates itself.
 ---
 
-## How automatic updates work
+## Update Claude Code or Codex
+
+Open **Machines** in the web console and select an online host. Find Claude Code or Codex in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Your browser needs steering access to that host.
+
+The selected machine runs the CLI’s own updater (`claude update` or `codex update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
+
+## How automatic host updates work
 
 A release build of the host checks for updates after startup and roughly every four hours. It verifies the release signature against a built-in key and checks the downloaded binary against the signed checksum before installing it.
 

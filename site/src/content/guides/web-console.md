@@ -16,4 +16,10 @@ Under **Machines**, you can see every host connected to your account. Choose a h
 
 Start a task in your desktop browser, then open the web console on Android with the same account. Select the same session under **Activity** to read the response, review **Changes** or answer a pending approval. Closing the browser leaves the agent running on the host.
 
-On desktop, you can also [open a shell or attach to tmux](/docs/terminal/). On iPhone, use the [native iOS app](/docs/ios/).
+On desktop, you can also [open a shell or attach to tmux](/docs/terminal/). For iPhone access, see [connect from iPhone](/docs/ios/).
+
+## Work in the session canvas
+
+Ask the agent for a diagram, a screenshot or a chart and inspect it in the conversation. You can also fork a reply to try a different approach. See [diagrams, images and session forks](/docs/session-canvas/).
+
+If a CLI opens a sign-in URL or an MCP tool asks for input, the session gives you a place to act on it. See [sign-in links and tool requests](/docs/sign-ins-and-requests/).
