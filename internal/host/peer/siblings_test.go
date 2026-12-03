@@ -120,15 +120,15 @@ func next(t *testing.T, out chan []byte) (byte, []byte) {
 
 // open plays the relay and the calling machine: an open naming box2, then the first handshake
 // message under key.
-func open(t *testing.T, tbl *peer.Table, key noise.DHKey) {
+func open(t *testing.T, tbl *peer.Table, ch uint32, key noise.DHKey) {
 	o, _ := json.Marshal(map[string]any{"v": 1, "sibling": "box2", "pattern": "IK"})
-	tbl.HandleFrame(frameOf(7, sc.KindOpen, o))
+	tbl.HandleFrame(frameOf(ch, sc.KindOpen, o))
 	hs, err := sc.NewHandshake(sc.HandshakeConfig{Pattern: "IK", Initiator: true, Static: key, PeerStatic: tbl.Static.Public, Prologue: sc.SiblingPrologue("box2", "box1")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	msg1, _, _, _ := hs.WriteMessage(nil, nil)
-	tbl.HandleFrame(frameOf(7, sc.KindHandshake, msg1))
+	tbl.HandleFrame(frameOf(ch, sc.KindHandshake, msg1))
 }
 
 // The key a sibling channel proves must be the one the directory lists for the machine the
@@ -137,12 +137,13 @@ func TestAnUnknownKeyIsRefusedOnASiblingChannel(t *testing.T) {
 	box2, _ := sc.GenerateKeypair()
 	tbl, out := siblingTable(t, box2, "view", true)
 	impostor, _ := sc.GenerateKeypair()
-	open(t, tbl, impostor)
+	open(t, tbl, 7, impostor)
 	if k, p := next(t, out); k != sc.KindClose || string(p) != sc.ReasonUnknownSibling {
 		t.Fatalf("an unknown key: %d %q", k, p)
 	}
-	// The listed key gets the handshake answer.
-	open(t, tbl, box2)
+	// The listed key gets the handshake answer (on a fresh channel: the refused one may still be
+	// closing).
+	open(t, tbl, 8, box2)
 	if k, _ := next(t, out); k != sc.KindHandshake {
 		t.Fatalf("the listed key: %d", k)
 	}
@@ -151,7 +152,7 @@ func TestAnUnknownKeyIsRefusedOnASiblingChannel(t *testing.T) {
 func TestSiblingChannelsNeedTheSwitch(t *testing.T) {
 	box2, _ := sc.GenerateKeypair()
 	tbl, out := siblingTable(t, box2, "terminal", false)
-	open(t, tbl, box2)
+	open(t, tbl, 7, box2)
 	if k, p := next(t, out); k != sc.KindClose || string(p) != sc.ReasonSiblingOff {
 		t.Fatalf("with siblingAccess off: %d %q", k, p)
 	}
