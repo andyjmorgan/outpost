@@ -34,6 +34,17 @@ CREATE INDEX IF NOT EXISTS agent_wakes_due ON agent_wakes(device_id,owner,due_at
 CREATE INDEX IF NOT EXISTS devices_owner ON devices (owner);
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS push_installations (
+	owner text NOT NULL,
+	installation text NOT NULL,
+	topic text NOT NULL,
+	environment text NOT NULL,
+	token text NOT NULL,
+	kinds text[] NOT NULL,
+	registered_at timestamptz NOT NULL,
+	PRIMARY KEY (owner, installation),
+	UNIQUE (topic, environment, token)
+);
 CREATE TABLE IF NOT EXISTS preferences (
 	owner      text PRIMARY KEY,
 	doc        jsonb NOT NULL,

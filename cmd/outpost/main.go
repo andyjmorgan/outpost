@@ -85,6 +85,14 @@ func main() {
 		auth.OtherClients = *otherClients
 		s.Auth, s.Devices, ready = auth, store, store.Ping
 	}
+	if s.Features.On(server.FeatureAPNS) {
+		apns, err := server.NewAPNS(os.Getenv("OUTPOST_APNS_TEAM_ID"), os.Getenv("OUTPOST_APNS_KEY_ID"),
+			env("OUTPOST_APNS_TOPIC", "com.andyjmorgan.outpost"), os.Getenv("OUTPOST_APNS_KEY_FILE"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		s.APNS = apns
+	}
 	if *web != "" {
 		s.Web = server.WebApp(*web)
 	}

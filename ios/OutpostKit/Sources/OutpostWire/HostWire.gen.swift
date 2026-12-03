@@ -523,25 +523,110 @@ public struct HostPingParams: Codable, Hashable, Sendable {
     }
 }
 
+public enum HostLifecycleParamsAttention: Codable, Hashable, Sendable {
+    case approval
+    case question
+    case failed
+    case completed
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "approval": self = .approval
+        case "question": self = .question
+        case "failed": self = .failed
+        case "completed": self = .completed
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .approval: "approval"
+        case .question: "question"
+        case .failed: "failed"
+        case .completed: "completed"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct HostLifecycleParams: Codable, Hashable, Sendable {
+    public var v: Int
+    public var sessionId: String?
+    public var seq: Int
+    public var at: String
+    public var attention: HostLifecycleParamsAttention
+
+    enum CodingKeys: String, CodingKey {
+        case v
+        case sessionId
+        case seq
+        case at
+        case attention
+    }
+
+    public init(v: Int, sessionId: String? = nil, seq: Int, at: String, attention: HostLifecycleParamsAttention) {
+        self.v = v
+        self.sessionId = sessionId
+        self.seq = seq
+        self.at = at
+        self.attention = attention
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.v = try c.decode(Int.self, forKey: .v)
+        self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.seq = try c.decode(Int.self, forKey: .seq)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.attention = try c.decode(HostLifecycleParamsAttention.self, forKey: .attention)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(v, forKey: .v)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encode(seq, forKey: .seq)
+        try c.encode(at, forKey: .at)
+        try c.encode(attention, forKey: .attention)
+    }
+}
+
 public struct HostPingResult: Codable, Hashable, Sendable {
     public var at: String
+    /// True when this account has an Apple push registration on the relay.
+    public var pushEnabled: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
+        case pushEnabled
     }
 
-    public init(at: String) {
+    public init(at: String, pushEnabled: Bool? = nil) {
         self.at = at
+        self.pushEnabled = pushEnabled
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.at = try c.decode(String.self, forKey: .at)
+        self.pushEnabled = try c.decodeIfPresent(Bool.self, forKey: .pushEnabled)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(at, forKey: .at)
+        try c.encodeIfPresent(pushEnabled, forKey: .pushEnabled)
     }
 }
 

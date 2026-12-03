@@ -15,6 +15,9 @@ const featurePrefix = "OUTPOST_FEATURE_"
 // FeatureGitHub starts sessions from GitHub repositories (Preferences → Integrations).
 const FeatureGitHub = "github"
 
+// FeatureAPNS enables Apple push for registered app installations.
+const FeatureAPNS = "apns"
+
 // FeaturesFromEnv reads the switches from environ (os.Environ()).
 func FeaturesFromEnv(environ []string) Features {
 	f := Features{}

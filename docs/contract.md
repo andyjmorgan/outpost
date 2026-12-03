@@ -28,8 +28,8 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
 - The host agent owns sessions. It speaks each harness's native protocol, keeps the record in SQLite,
   and serves one harness-neutral contract to every client.
 - A client never sees a harness's native protocol. It gets sessions, turns, items and requests.
-- The server relays ciphertext. It holds no session content. (A cleartext lifecycle signal for
-  notifications is designed in section 9 but not built yet.)
+- The server relays ciphertext. It holds no session content. A host can send a separate, content-free
+  attention signal for Apple push (section 9).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -679,22 +679,26 @@ channel), the cleartext `host.hello` (the machine's id, OS, architecture and age
 name or user), named agents' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
-Not built yet: a small **cleartext lifecycle signal** the host would send on its control socket, so
-the server could notify you when nobody is connected:
+With Apple push enabled and an app installation registered, the relay includes
+`pushEnabled: true` in the account's host heartbeat replies. The host watches for new
+attention events from that point. An absent or false value stops the watch. Each signal
+is a `host.lifecycle` notification on the authenticated host control socket.
 
 ```ts
-Lifecycle { v: 1, sessionId, seq, at,
-            status: 'running' | 'waiting' | 'idle' | 'failed',
-            attention: 'approval' | 'question' | 'failed' | 'completed' | null,
-            requestId: string | null }
+{ v: 1, sessionId?: string, seq: number, at: string,
+  attention: 'approval' | 'question' | 'failed' | 'completed' }
 ```
 
-- Allowed: opaque ids, status, attention kind, timestamps. Not allowed: titles, folders, commands,
-  prompts, file names, error text.
-- A notification therefore says "A session needs your approval", not what for. Opening it fetches the
-  detail over the encrypted channel. Richer text would be a per-machine opt-in.
-- The signal is authenticated by the host's socket but is not end-to-end protected, so a client must
-  never act on it without checking the session itself.
+The relay derives the owner and machine from the socket. It discards repeated or
+out-of-order sequence numbers on that socket. A custom session ID can contain private text,
+so the host includes only IDs in the opaque formats minted by Outpost. The signal carries
+no request body, title, folder, command, error text or answer.
+
+If the account has no connected browser or iOS channel, the relay sends matching registered
+installations a generic alert such as “A session has a question for you”. The app must
+open its encrypted channel and check the current pending request before displaying the
+question or submitting an answer. The host starts with a fresh baseline on reconnect.
+Alerts are best effort and missed transitions are not replayed.
 
 ## 10. Models and limits
 

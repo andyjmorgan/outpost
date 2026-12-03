@@ -57,6 +57,7 @@ var ErrOtherOwner = errors.New("this device is enrolled to another account")
 // DeviceStore keeps enrolments.
 type DeviceStore interface {
 	wakeStore
+	pushStore
 	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner). A new
 	// name for a machine already enrolled bumps the owner's directory revision.
 	Enrol(ctx context.Context, d Device) error
@@ -97,6 +98,7 @@ type MemoryStore struct {
 	sighted   map[string]map[string]map[string]bool // owner, shape id, host line (see ReportedShape.Sighting)
 	github    memoryGitHub
 	access    map[string][]AccessEvent
+	push      []pushRegistration
 }
 
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {

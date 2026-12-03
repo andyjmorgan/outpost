@@ -113,6 +113,8 @@ const (
 	MethodHostMetrics = "host.metrics"
 	// MethodHostKey: The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
 	MethodHostKey = "host.key"
+	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
+	MethodHostLifecycle = "host.lifecycle"
 	// MethodHostWakeReady: Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
 	MethodHostWakeReady = "host.wake.ready"
 	// MethodHostWakeSet: Store or move one opaque timer on the control plane. The id and deadline are all it learns; what the timer is for stays on the machine.
@@ -268,6 +270,7 @@ var Methods = []MethodInfo{
 	{Name: MethodHostMetricsSnapshot, Direction: "plane", Notification: false},
 	{Name: MethodHostMetrics, Direction: "agent", Notification: true},
 	{Name: MethodHostKey, Direction: "agent", Notification: true},
+	{Name: MethodHostLifecycle, Direction: "agent", Notification: true},
 	{Name: MethodHostWakeReady, Direction: "agent", Notification: true},
 	{Name: MethodHostWakeSet, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},

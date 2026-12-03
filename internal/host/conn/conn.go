@@ -77,6 +77,8 @@ type Config struct {
 	// Wake runs a due wake. The control plane sends only its opaque id; the device looks up
 	// what it was for in its own records. Nil: the device takes no wakes.
 	Wake func(context.Context, string) error
+	// WatchLifecycle emits live, content-free attention signals while the relay has a subscriber.
+	WatchLifecycle func(context.Context, func(wire.HostLifecycleParams))
 	// Announce, when set, sends further notifications right after host.hello.
 	Announce func(notify func(method string, params any) error)
 	// Prove answers the control plane's host.prove: it shows the machine holds its key. Nil:
@@ -507,6 +509,41 @@ func (s *session) local(msg *wire.Message) bool {
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 func (s *session) pingLoop() {
+	// Keep at most one ping in flight, so an older pong cannot re-enable push
+	// after the account unregisters. The read deadline still runs independently.
+	var inFlight atomic.Bool
+	var stopWatching context.CancelFunc // accessed only by the active ping
+	ping := func() {
+		if !inFlight.CompareAndSwap(false, true) {
+			return
+		}
+		go func() {
+			defer inFlight.Store(false)
+			ctx, cancel := context.WithTimeout(s.ctx, s.c.cfg.PingEvery)
+			defer cancel()
+			resp, err := s.call(ctx, wire.MethodHostPing, wire.HostPingParams{At: now()})
+			if s.c.cfg.WatchLifecycle == nil || err != nil {
+				return
+			}
+			var pong wire.HostPingResult
+			enabled := json.Unmarshal(resp.Result, &pong) == nil && wire.Val(pong.PushEnabled, false)
+			if enabled && stopWatching == nil {
+				var watchCtx context.Context
+				watchCtx, stopWatching = context.WithCancel(s.ctx)
+				go s.c.cfg.WatchLifecycle(watchCtx, func(p wire.HostLifecycleParams) {
+					if watchCtx.Err() == nil {
+						_ = s.Notify(wire.MethodHostLifecycle, p)
+					}
+				})
+			} else if !enabled && stopWatching != nil {
+				stopWatching()
+				stopWatching = nil
+			}
+		}()
+	}
+	if s.c.cfg.WatchLifecycle != nil {
+		ping()
+	}
 	t := time.NewTicker(s.c.cfg.PingEvery)
 	defer t.Stop()
 	for {
@@ -521,11 +558,7 @@ func (s *session) pingLoop() {
 			s.cancel()
 			return
 		}
-		go func() {
-			ctx, cancel := context.WithTimeout(s.ctx, s.c.cfg.PingEvery)
-			defer cancel()
-			_, _ = s.call(ctx, wire.MethodHostPing, wire.HostPingParams{At: now()})
-		}()
+		ping()
 	}
 }
 

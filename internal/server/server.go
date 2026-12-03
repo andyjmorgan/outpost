@@ -60,6 +60,8 @@ type Server struct {
 	// GitHub is the OAuth app accounts connect to start sessions from GitHub (nil: none).
 	// It is used only while the github feature is on.
 	GitHub *GitHub
+	// APNS sends Apple push notifications when configured.
+	APNS *APNS
 	// Features are the switches from the environment (features.go).
 	Features Features
 	// Canary, when set, is searched for in every relayed frame (tests prove it never appears).
@@ -108,6 +110,9 @@ const ticketTTL = 30 * time.Second
 
 type hostConn struct {
 	traffic      *relayTraffic
+	push         chan wire.HostLifecycleParams
+	pushEnabled  bool
+	lastPushSeq  int64
 	wakesEnabled bool // only read and written in the socket control loop
 	id, owner    string
 	ws           *websocket.Conn
@@ -325,6 +330,12 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.applePushOn() {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		h.push = make(chan wire.HostLifecycleParams, 32)
+		go s.deliverPush(ctx, h)
+	}
 	s.logf("host %s connected", id)
 	go s.proveHost(r.Context(), h, waitingOn)
 	for {
@@ -420,9 +431,16 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		s.githubList(h, &msg)
 	case wire.MethodHostAccess:
 		s.hostAccess(h, &msg)
+	case wire.MethodHostLifecycle:
+		s.queuePush(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
-			res, _ := wire.NewResult(msg.ID, wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)})
+			pong := wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)}
+			h.pushEnabled = s.pushEnabled(h)
+			if h.pushEnabled {
+				pong.PushEnabled = &h.pushEnabled
+			}
+			res, _ := wire.NewResult(msg.ID, pong)
 			h.reply(res)
 			s.deliverWakes(h)
 		}
