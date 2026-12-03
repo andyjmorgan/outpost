@@ -63,7 +63,7 @@ struct NavigationContent: View {
                     destinationRow(.agents, badge: app.badge(agents: true))
                     VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
                 }
-                .padding(.vertical, 16)
+                .padding(.vertical, 8)
                 .padding(.horizontal, rail ? 8 : 16)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
@@ -165,7 +165,7 @@ struct NavigationContent: View {
             }
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
             .padding(.horizontal, rail ? 0 : 12)
-            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: rail ? .center : .leading)
+            .frame(maxWidth: .infinity, minHeight: rail ? OPSize.hitTarget : 36, alignment: rail ? .center : .leading)
             .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             .contentShape(Rectangle())
         }
