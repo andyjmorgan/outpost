@@ -21,6 +21,7 @@ require (
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.63.0
+	mvdan.cc/sh/v3 v3.12.0
 )
 
 require (

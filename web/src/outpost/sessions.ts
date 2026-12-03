@@ -65,6 +65,7 @@ export type MCPSignIn = wire.SessionMcpSignInResult
 /** What each event type carries: the entity as it now stands, or for a removal its ids. */
 interface EventEntity {
   'session.updated': Session
+  'session.tags.changed': { githubRepositories: string[]; pullRequests?: wire.SessionPullRequest[] }
   'session.removed': { id: string }
   'turn.updated': Turn
   'turn.removed': { id: string; sessionId: string }

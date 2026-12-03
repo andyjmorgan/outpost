@@ -4403,25 +4403,25 @@ public struct HostWakeClearParams: Codable, Hashable, Sendable {
 }
 
 public struct GithubTokenParams: Codable, Hashable, Sendable {
-    /// owner/name of the repository the token is for.
-    public var repo: String
+    /// Owner/name when cloning. Omitted for reading linked pull requests.
+    public var repo: String?
 
     enum CodingKeys: String, CodingKey {
         case repo
     }
 
-    public init(repo: String) {
+    public init(repo: String? = nil) {
         self.repo = repo
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.repo = try c.decode(String.self, forKey: .repo)
+        self.repo = try c.decodeIfPresent(String.self, forKey: .repo)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(repo, forKey: .repo)
+        try c.encodeIfPresent(repo, forKey: .repo)
     }
 }
 
@@ -5502,6 +5502,115 @@ public struct Command: Codable, Hashable, Sendable {
     }
 }
 
+/// Last observed state of a GitHub pull request.
+public enum PullRequestState: Codable, Hashable, Sendable {
+    case draft
+    case `open`
+    case closed
+    case merged
+    case unknown
+    case unrecognized(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "draft": self = .draft
+        case "open": self = .`open`
+        case "closed": self = .closed
+        case "merged": self = .merged
+        case "unknown": self = .unknown
+        default: self = .unrecognized(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .draft: "draft"
+        case .`open`: "open"
+        case .closed: "closed"
+        case .merged: "merged"
+        case .unknown: "unknown"
+        case .unrecognized(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct SessionPullRequest: Codable, Hashable, Sendable {
+    /// GitHub owner/name of the base repository.
+    public var repo: String
+    public var number: Int
+    public var state: PullRequestState
+    /// Empty until the title is known.
+    public var title: String
+
+    enum CodingKeys: String, CodingKey {
+        case repo
+        case number
+        case state
+        case title
+    }
+
+    public init(repo: String, number: Int, state: PullRequestState, title: String) {
+        self.repo = repo
+        self.number = number
+        self.state = state
+        self.title = title
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.repo = try c.decode(String.self, forKey: .repo)
+        self.number = try c.decode(Int.self, forKey: .number)
+        self.state = try c.decode(PullRequestState.self, forKey: .state)
+        self.title = try c.decode(String.self, forKey: .title)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(repo, forKey: .repo)
+        try c.encode(number, forKey: .number)
+        try c.encode(state, forKey: .state)
+        try c.encode(title, forKey: .title)
+    }
+}
+
+public struct SessionRepository: Codable, Hashable, Sendable {
+    /// Path of the main checkout when the host has identified one.
+    public var root: String?
+    /// Owner/name from the GitHub picker, a github.com origin or a native GitHub publication.
+    public var github: String?
+
+    enum CodingKeys: String, CodingKey {
+        case root
+        case github
+    }
+
+    public init(root: String? = nil, github: String? = nil) {
+        self.root = root
+        self.github = github
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.root = try c.decodeIfPresent(String.self, forKey: .root)
+        self.github = try c.decodeIfPresent(String.self, forKey: .github)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(root, forKey: .root)
+        try c.encodeIfPresent(github, forKey: .github)
+    }
+}
+
 public struct SessionGit: Codable, Hashable, Sendable {
     public var repo: String
     public var branch: String?
@@ -5920,6 +6029,10 @@ public struct Session: Codable, Hashable, Sendable {
     public var titleBy: String?
     public var cwd: String
     public var git: SessionGit?
+    /// Confirmed repositories in first-touch order. The first is primary.
+    public var repositories: [SessionRepository]?
+    /// Linked PRs in attachment order, newest last. Status updates preserve this order.
+    public var pullRequests: [SessionPullRequest]?
     public var model: String?
     public var effort: String?
     public var mode: SessionMode
@@ -5949,6 +6062,8 @@ public struct Session: Codable, Hashable, Sendable {
         case titleBy
         case cwd
         case git
+        case repositories
+        case pullRequests
         case model
         case effort
         case mode
@@ -5966,7 +6081,7 @@ public struct Session: Codable, Hashable, Sendable {
         case forkedFrom
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
@@ -5977,6 +6092,8 @@ public struct Session: Codable, Hashable, Sendable {
         self.titleBy = titleBy
         self.cwd = cwd
         self.git = git
+        self.repositories = repositories
+        self.pullRequests = pullRequests
         self.model = model
         self.effort = effort
         self.mode = mode
@@ -6006,6 +6123,8 @@ public struct Session: Codable, Hashable, Sendable {
         self.titleBy = try c.decodeIfPresent(String.self, forKey: .titleBy)
         self.cwd = try c.decode(String.self, forKey: .cwd)
         self.git = try c.decodeIfPresent(SessionGit.self, forKey: .git)
+        self.repositories = try c.decodeLossyArray(SessionRepository.self, forKey: .repositories)
+        self.pullRequests = try c.decodeLossyArray(SessionPullRequest.self, forKey: .pullRequests)
         self.model = try c.decodeIfPresent(String.self, forKey: .model)
         self.effort = try c.decodeIfPresent(String.self, forKey: .effort)
         self.mode = try c.decode(SessionMode.self, forKey: .mode)
@@ -6035,6 +6154,8 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encodeIfPresent(titleBy, forKey: .titleBy)
         try c.encode(cwd, forKey: .cwd)
         try c.encodeIfPresent(git, forKey: .git)
+        try c.encodeIfPresent(repositories, forKey: .repositories)
+        try c.encodeIfPresent(pullRequests, forKey: .pullRequests)
         try c.encodeIfPresent(model, forKey: .model)
         try c.encodeIfPresent(effort, forKey: .effort)
         try c.encode(mode, forKey: .mode)
@@ -6496,7 +6617,7 @@ public struct SessionEvent: Codable, Hashable, Sendable {
     public var seq: Int
     public var at: String
     public var commandId: String?
-    /// session.updated | session.removed | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor.
+    /// session.updated | session.removed | session.tags.changed (entity contains the complete githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor.
     public var type: String
     public var sessionId: String
     /// The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest. session.removed carries { id }, turn.removed { id, sessionId }.

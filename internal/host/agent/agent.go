@@ -275,6 +275,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	}
 	registerDefinitions(a.Router, dir, opts.StablePromptURL, opts.Home, svc)
 	if a.git != nil {
+		svc.Repository = a.git.Repository
 		svc.Worktree = a.git.NewWorktree
 		svc.Prepare = a.git.PrepareWorktree
 		svc.DiscardPreparation = a.git.DiscardPreparation

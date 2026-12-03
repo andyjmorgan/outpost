@@ -1,3 +1,4 @@
+import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
@@ -198,6 +199,24 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                 ))}
               </dl>
             </Section>
+            {!!session.repositories?.length && (
+              <Section title="Repositories">
+                <ul className="space-y-3">
+                  {session.repositories.map(repo => (
+                    <li key={repo.github ?? repo.root}>
+                      <RepositoryChip repo={repo} full />
+                      {session.pullRequests?.filter(pr => pr.repo.toLowerCase() === repo.github?.toLowerCase()).map(pr => (
+                        <a key={pr.number} href={`https://github.com/${pr.repo}/pull/${pr.number}`} target="_blank" rel="noreferrer"
+                          className="mt-1 flex items-baseline gap-2 rounded py-0.5 pl-3 text-xs hover:bg-elevated focus-visible:outline-accent">
+                          <span className="shrink-0"><PullRequestChip pr={pr} /></span>
+                          <span className="min-w-0 break-words">{pr.title}</span>
+                        </a>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )}
             {legacy && details && (
               // An older machine is asked only on a click; this is that click, again.
               <div className="flex justify-end px-4 pt-2">

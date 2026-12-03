@@ -6,7 +6,7 @@ has no CodingKeys, so renamed fields such as `class` and `protocol` never decode
 output brings JSONAny classes that are neither Sendable nor Equatable. So this emits Swift straight
 from the schema, the way wiregen bundles it, with the tolerance the spec asks for:
 
-- unknown enum values decode as `.unknown(String)` and encode back unchanged;
+- unrecognized enum values preserve their raw strings when decoded and re-encoded;
 - arrays that are null or missing decode as empty, and an element that fails to decode is dropped;
 - open objects and untyped values are `JSONValue`;
 - unknown fields are ignored.
@@ -111,16 +111,17 @@ class Emitter:
 
     def enum(self, name, values, description):
         cases = [(case_name(v), v) for v in values]
+        fallback = "unrecognized" if "unknown" in values else "unknown"
         lines = self.doc(description, "")
         lines.append(f"public enum {name}: Codable, Hashable, Sendable {{")
         lines += [f"    case {c}" for c, _ in cases]
-        lines += ["    case unknown(String)", "",
+        lines += [f"    case {fallback}(String)", "",
                   "    public init(rawValue: String) {", "        switch rawValue {"]
         lines += [f"        case {json.dumps(v)}: self = .{c}" for c, v in cases]
-        lines += ["        default: self = .unknown(rawValue)", "        }", "    }", "",
+        lines += [f"        default: self = .{fallback}(rawValue)", "        }", "    }", "",
                   "    public var rawValue: String {", "        switch self {"]
         lines += [f"        case .{c}: {json.dumps(v)}" for c, v in cases]
-        lines += ["        case .unknown(let value): value", "        }", "    }", "",
+        lines += [f"        case .{fallback}(let value): value", "        }", "    }", "",
                   "    public init(from decoder: Decoder) throws {",
                   "        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))",
                   "    }", "",

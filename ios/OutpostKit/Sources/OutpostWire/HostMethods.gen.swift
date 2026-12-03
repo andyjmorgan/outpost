@@ -95,7 +95,7 @@ public enum HostMethods {
     public static let grantsList = HostMethod<NoParams, GrantsListResult>("grants.list", scope: "admin")
     /// Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
     public static let mcpSet = HostMethod<McpSetting, McpState>("mcp.set", scope: "admin")
-    /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
+    /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
     public static let sessionsWatch = HostMethod<NoParams, SessionsWatchResult>("sessions.watch", scope: "view")
     /// The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
     public static let sessionsFolders = HostMethod<SessionsFoldersParams?, SessionsFoldersResult>("sessions.folders", scope: "view")

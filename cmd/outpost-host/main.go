@@ -550,7 +550,19 @@ func cmdRun(args []string) error {
 			}
 		}()
 	}
+	var refreshDone chan struct{}
+	if a.Sessions2 != nil {
+		refreshDone = make(chan struct{})
+		go func() {
+			defer close(refreshDone)
+			a.Sessions2.RefreshPullRequests(ctx, func(ctx context.Context) (string, error) { return client.GitHubToken(ctx, "") })
+		}()
+	}
 	err = client.Run(ctx)
+	cancel()
+	if refreshDone != nil {
+		<-refreshDone
+	}
 	log.Printf("stopping: ending child processes")
 	a.Shutdown(5 * time.Second)
 	if updated.Load() {

@@ -848,3 +848,16 @@ func TestMCPServerIconRidesOnItsSteps(t *testing.T) {
 		t.Fatalf("a later step of the same server: %v", b)
 	}
 }
+
+func TestRepositorySignalsFromClaude(t *testing.T) {
+	tr := NewTranslator()
+	push := tr.Line([]byte(`{"type":"system","subtype":"vcs_state_changed","kind":"push","cwd":"/work/checkout"}`))
+	if len(push.Events) != 1 || push.Events[0].Kind != session.EventRepository || push.Events[0].RepositoryDir != "/work/checkout" {
+		t.Fatalf("push: %+v", push.Events)
+	}
+	// A native child's PR publication has the same shape as its parent's publication.
+	pr := tr.Line([]byte(`{"type":"system","subtype":"code_change_published","provider":"github","repo":"acme/widget","identifier":"3","action":"created","url":"https://github.com/acme/widget/pull/3","branch":"readme"}`))
+	if len(pr.Events) != 1 || pr.Events[0].Kind != session.EventRepository || pr.Events[0].GitHubRepository != "acme/widget" || pr.Events[0].PullNumber != 3 || pr.Events[0].PullAction != "created" {
+		t.Fatalf("publication: %+v", pr.Events)
+	}
+}
