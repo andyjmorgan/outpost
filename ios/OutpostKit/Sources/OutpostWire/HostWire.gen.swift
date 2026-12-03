@@ -6345,7 +6345,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
     public var turnId: String
     public var parentItemId: String?
     public var ordinal: Int
-    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported item types.
+    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can.
     public var type: String
     public var status: ItemStatus
     public var startedAt: String

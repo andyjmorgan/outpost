@@ -50,6 +50,8 @@ type Translator struct {
 	usage       *session.Usage
 	failure     *session.Failure
 	limits      json.RawMessage // the account's last reported limits, for when a quota runs out
+	strays      []session.AdapterEvent
+	unknowns    map[string]int
 }
 
 // agent is a sub-agent: a thread of its own on the same app-server, drawn as one card in the
@@ -134,11 +136,26 @@ type Result struct {
 	Response *Response // an answer to a call the runtime made
 }
 
-// unknown passes unmapped input to the shape recorder.
+// unknown reports a shape this code has no mapping for. It is recorded for the flywheel and
+// also put in the conversation, so nothing the app-server said disappears: one card per kind
+// of shape, counting how often it has come.
 func (t *Translator) unknown(where string, raw []byte) {
 	if t.OnUnknown != nil {
 		t.OnUnknown(where, append(json.RawMessage(nil), raw...))
 	}
+	if strings.HasPrefix(where, "item ") {
+		return // an unknown item is already drawn, as a tool call by its own name
+	}
+	if t.unknowns == nil {
+		t.unknowns = map[string]int{}
+	}
+	t.unknowns[where]++
+	sample := string(raw)
+	if len(sample) > 4096 {
+		sample = sample[:4096] + "…"
+	}
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": sample, "count": t.unknowns[where]})
+	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 // ThreadID is the native id of the conversation.
@@ -207,6 +224,12 @@ var quiet = map[string]bool{
 
 // Frame handles one line from the app-server.
 func (t *Translator) Frame(raw []byte) (res Result) {
+	// Whatever was not understood goes out with this frame's events, so it is never held back
+	// waiting for a frame that may not come (the last line before the process ends).
+	defer func() {
+		res.Events = append(res.Events, t.strays...)
+		t.strays = nil
+	}()
 	var f frame
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.unknown("not json", raw)
@@ -811,7 +834,8 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		Model         string `json:"model"`
 	}
 	if err := json.Unmarshal(raw, &it); err != nil {
-		// Keep the native type in the report when only its fields have changed.
+		// A field of a shape this code does not expect. The item is still shown, as a tool
+		// call by its own name, and reported.
 		var head struct {
 			Type string `json:"type"`
 			ID   string `json:"id"`
@@ -821,7 +845,14 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 			return session.AdapterEvent{}, false
 		}
 		t.unknown("item "+head.Type, raw)
-		return session.AdapterEvent{}, false
+		var whole any
+		_ = json.Unmarshal(raw, &whole)
+		b, _ := json.Marshal(map[string]any{"name": cmp.Or(head.Type, "item"), "server": nil, "input": whole, "output": "", "isError": false})
+		status := session.ItemRunning
+		if completed {
+			status = session.ItemCompleted
+		}
+		return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: head.ID, Type: "tool", Status: status, Body: b}}, true
 	}
 	if it.ID == "" && it.Type == "" {
 		return session.AdapterEvent{}, false
@@ -1006,8 +1037,12 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		name := "Generate an image"
 		return emit("tool", done, map[string]any{"name": name, "server": nil, "input": map[string]any{}, "output": "", "isError": false})
 	}
+	// A kind of item this code has not met. It is shown as a tool call by its own name, and
+	// reported, rather than dropped.
 	t.unknown("item "+it.Type, raw)
-	return session.AdapterEvent{}, false
+	var whole map[string]any
+	_ = json.Unmarshal(raw, &whole)
+	return emit("tool", done, map[string]any{"name": it.Type, "server": nil, "input": whole, "output": "", "isError": false})
 }
 
 // texts reads a list that holds strings, or parts with a text field.

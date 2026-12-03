@@ -61,6 +61,8 @@ type Translator struct {
 	ended    int        // turn ends reported (EventTurnEnded), for TurnInput.TurnsEnded
 	turnSeq  int        // names the turns the CLI starts by itself, which have no prompt
 	rejected *time.Time // when a limit the CLI said it hit this turn resets
+	strays   []session.AdapterEvent
+	unknowns map[string]int
 	// The compaction under way: its item's key, from the status that started it until the
 	// boundary that ends it.
 	compacting string
@@ -291,6 +293,12 @@ var quietTypes = map[string]bool{"rate_limit_event": true, "keep_alive": true, "
 
 // Line translates one line of the CLI's stdout.
 func (t *Translator) Line(raw []byte) (res Result) {
+	// Whatever was not understood goes out with this line's events, so it is never held back
+	// waiting for a line that may not come.
+	defer func() {
+		res.Events = append(res.Events, t.strays...)
+		t.strays = nil
+	}()
 	var l line
 	if err := json.Unmarshal(raw, &l); err != nil {
 		t.unknown("claude not json", raw)
@@ -710,7 +718,8 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			}
 		}
 		if req.Subtype != "can_use_tool" {
-			// Refuse unsupported requests so the CLI can continue.
+			// Hooks and anything else this client did not register for: refused, so the CLI is
+			// not left waiting, and shown, since it is a shape this code does not know.
 			res.Replies = append(res.Replies, controlReply(l.RequestID, "", "unsupported control request: "+req.Subtype))
 			t.unknown("claude control_request/"+req.Subtype, raw)
 			break
@@ -807,11 +816,23 @@ func (t *Translator) Line(raw []byte) (res Result) {
 	return res
 }
 
-// unknown passes unmapped input to the shape recorder.
+// unknown reports a shape this code has no mapping for. It is recorded for the flywheel and
+// also put in the conversation, so nothing the CLI said disappears: one card per kind of
+// shape, counting how often it has come.
 func (t *Translator) unknown(where string, raw json.RawMessage) {
 	if t.OnUnknown != nil {
 		t.OnUnknown(where, raw)
 	}
+	if t.unknowns == nil {
+		t.unknowns = map[string]int{}
+	}
+	t.unknowns[where]++
+	sample := raw
+	if len(sample) > 4096 {
+		sample = append(append(json.RawMessage{}, raw[:4096]...), []byte("…")...)
+	}
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": string(sample), "count": t.unknowns[where]})
+	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 // failureClass sorts a failed turn by what it says. An HTTP 429 alone is not a quota: the

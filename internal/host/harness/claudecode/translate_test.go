@@ -515,6 +515,20 @@ func TestABackgroundSubAgentFollowsItsTask(t *testing.T) {
 	}
 }
 
+// A line the translator has no mapping for is put in the conversation, not dropped.
+func TestAnUnknownLineIsShown(t *testing.T) {
+	tr := NewTranslator()
+	res := tr.Line([]byte(`{"type":"system","subtype":"hologram_ready","depth":3}`))
+	if len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "unknown" {
+		t.Fatalf("an unknown line: %+v", res.Events)
+	}
+	var b map[string]any
+	_ = json.Unmarshal(res.Events[0].Item.Body, &b)
+	if b["where"] != "claude system/hologram_ready" || b["count"] != float64(1) {
+		t.Fatalf("the card: %v", b)
+	}
+}
+
 // A command sent to the background keeps saying it runs until its task ends, the way a
 // background sub-agent does, and then says how it ended.
 func TestABackgroundCommandFollowsItsTask(t *testing.T) {
@@ -548,20 +562,21 @@ func TestABackgroundCommandFollowsItsTask(t *testing.T) {
 	}
 }
 
-func TestUnknownLinesAreReportedWithoutSessionItems(t *testing.T) {
+// Lines this code cannot read are shown, not dropped.
+func TestUnreadableLinesAreShown(t *testing.T) {
 	tr := NewTranslator()
 	var seen []string
 	tr.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
-	for _, line := range []string{`{"type":"system","subtype":"hologram_ready","depth":3}`, `{"kind":"mystery"}`, `not json at all`} {
-		if res := tr.Line([]byte(line)); len(res.Events) != 0 {
+	for _, line := range []string{`{"kind":"mystery"}`, `not json at all`} {
+		if res := tr.Line([]byte(line)); len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "unknown" {
 			t.Fatalf("%s: %+v", line, res.Events)
 		}
 	}
 	res := tr.Line([]byte(`{"type":"control_request","request_id":"h1","request":{"subtype":"hook_callback"}}`))
-	if len(res.Replies) != 1 || len(res.Events) != 0 {
+	if len(res.Replies) != 1 || len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
 		t.Fatalf("an unknown control request: %+v", res)
 	}
-	if strings.Join(seen, ",") != "claude system/hologram_ready,claude line without a type,claude not json,claude control_request/hook_callback" {
+	if strings.Join(seen, ",") != "claude line without a type,claude not json,claude control_request/hook_callback" {
 		t.Fatalf("reported: %v", seen)
 	}
 }

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import type { Item } from '../outpost/sessions'
-import { Conversation, visibleConversationItem } from './Conversation'
+import { Conversation } from './Conversation'
 
 it('shows the counted divider once when an older host recorded overlapping compaction updates', () => {
   const first: Item = {
@@ -23,17 +23,16 @@ it('shows the counted divider once when an older host recorded overlapping compa
   expect(render([first, { ...result, turnId: 'other' }]).match(/Earlier turns summarised/g)).toHaveLength(2)
 })
 
-it('hides unsupported rows in saved sessions and preserves ordinary tool calls', () => {
-  const codex = { harness: 'codex' } as const
-  const tool: Item = {
-    id: 'tool-row', nativeId: 'native1', type: 'tool', status: 'completed', parentItemId: null,
-    body: { name: 'lookup', server: null, input: { type: 'lookup', id: 'target1' }, output: '', isError: false },
+it('shows unknown and unsupported rows, including diagnostic rows saved by older hosts', () => {
+  const unknown: Item = {
+    id: 'unknown-row', type: 'unknown', turnId: 'turn', parentItemId: null, status: 'completed',
+    body: { where: 'notification something/new', sample: '{"depth":3}', count: 2 },
   }
-  const fallback = { ...tool, body: { ...tool.body, input: { type: 'lookup', id: tool.nativeId } } }
-  expect(visibleConversationItem({ ...tool, type: 'unknown' }, codex)).toBe(false)
-  expect(visibleConversationItem({ ...tool, type: 'future_item' }, codex)).toBe(false)
-  expect(visibleConversationItem(fallback, codex)).toBe(false)
-  expect(visibleConversationItem({ ...fallback, nativeId: null }, { ...codex, forkedFrom: { sessionId: 'source', turnId: 't', title: 'Source', nativeId: 'thread' } })).toBe(false)
-  expect(visibleConversationItem(tool, codex)).toBe(true)
-  expect(visibleConversationItem(fallback, { harness: 'claude' })).toBe(true)
+  const future: Item = { ...unknown, id: 'future-row', type: 'future_item', body: { depth: 4 } }
+  const html = renderToStaticMarkup(
+    <Conversation items={[unknown, future]} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
+  )
+  expect(html.match(/data-shape="unknown"/g)).toHaveLength(2)
+  expect(html).toContain('notification something/new, 2 times')
+  expect(html).toContain('item type &quot;future_item&quot;')
 })
