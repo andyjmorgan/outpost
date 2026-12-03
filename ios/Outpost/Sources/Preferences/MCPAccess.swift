@@ -1,3 +1,4 @@
+import os
 import Observation
 import OutpostTransport
 import SwiftUI
@@ -130,16 +131,26 @@ final class MCPAccess {
         return error.localizedDescription
     }
 
-    /// A machine that never answers must not hold its row on Checking, nor the queue behind it.
+    /// A machine that never answers must not hold its row on Checking, nor the queue behind it. A task group would
+    /// wait for a connect that ignores cancellation, so the deadline answers on its own.
     nonisolated static func within<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await work() }
-            group.addTask {
-                try await Task.sleep(for: limit)
-                throw CallTimedOut(method: "mcp")
+        let once = OSAllocatedUnfairLock<CheckedContinuation<T, Error>?>(initialState: nil)
+        let finish: @Sendable (Result<T, Error>) -> Void = { result in
+            once.withLock { slot in
+                slot?.resume(with: result)
+                slot = nil
             }
-            defer { group.cancelAll() }
-            return try await group.next()!
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            once.withLock { $0 = continuation }
+            let worker = Task {
+                do { finish(.success(try await work())) } catch { finish(.failure(error)) }
+            }
+            Task {
+                try? await Task.sleep(for: limit)
+                worker.cancel()
+                finish(.failure(CallTimedOut(method: "mcp")))
+            }
         }
     }
 
