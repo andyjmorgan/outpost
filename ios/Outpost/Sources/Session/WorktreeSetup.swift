@@ -4,6 +4,40 @@ import SwiftUI
 
 /// Shown in place of the conversation while the machine prepares a new worktree; turns into an
 /// editable draft when setup is cancelled or fails.
+/// A fast setup would only flash: once it finishes, its last moment holds as "Starting session" before the conversation.
+/// A cancelled or failed setup never clears, so it is never held.
+struct HeldPreparation<Content: View>: View {
+    let prep: SessionPreparation?
+    @ViewBuilder let content: (SessionPreparation?) -> Content
+    @State private var held: SessionPreparation?
+    @State private var release: Task<Void, Never>?
+
+    static var hold: Duration { .seconds(2.5) }
+
+    var body: some View {
+        VStack(spacing: 0) { content(prep ?? held) }
+            .animation(.easeInOut(duration: 0.2), value: prep == nil && held == nil)
+            .onChange(of: prep) { old, new in
+                if new != nil {
+                    release?.cancel()
+                    held = nil
+                    return
+                }
+                guard let old, !["cancelled", "failed"].contains(old.phase) else { return }
+                var finished = old
+                finished.phase = .finalizing
+                finished.operation = nil
+                finished.done = nil
+                finished.total = nil
+                held = finished
+                release = Task {
+                    try? await Task.sleep(for: Self.hold)
+                    if !Task.isCancelled { held = nil }
+                }
+            }
+    }
+}
+
 struct WorktreeSetup: View {
     let prep: SessionPreparation
     let model: SessionScreenModel

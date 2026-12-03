@@ -21,6 +21,8 @@ struct PreferencesGallery: View {
         var id: String { rawValue }
     }
 
+    @State private var query = ""
+
     var body: some View {
         VStack(spacing: 0) {
             Menu {
@@ -41,6 +43,19 @@ struct PreferencesGallery: View {
         .background(c.background)
         .navigationTitle("Preferences gallery")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a control")
+        .searchSuggestions {
+            ForEach(matches) { found in
+                Button(found.rawValue) { selected = found; query = "" }
+            }
+        }
+        .onSubmit(of: .search) { if let first = matches.first { selected = first; query = "" } }
+    }
+
+    private var matches: [Case] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return [] }
+        return Case.allCases.filter { c in words.allSatisfy { c.rawValue.lowercased().contains($0) } }
     }
 }
 

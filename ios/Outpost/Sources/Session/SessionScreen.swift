@@ -164,13 +164,15 @@ private struct SessionContent: View {
 
     private var column: some View {
         VStack(spacing: 0) {
-            if let prep = model.session?.preparation {
-                WorktreeSetup(prep: prep, model: model, connected: isConnected)
-                    .transition(.opacity)
-            } else {
-                if regular { header }
-                refusal
-                conversation
+            HeldPreparation(prep: model.session?.preparation) { shown in
+                if let prep = shown {
+                    WorktreeSetup(prep: prep, model: model, connected: isConnected)
+                        .transition(.opacity)
+                } else {
+                    if regular { header }
+                    refusal
+                    conversation
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }

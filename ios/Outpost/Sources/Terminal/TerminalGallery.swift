@@ -34,11 +34,12 @@ struct TerminalGallery: View {
         }
         .background(c.background)
         .navigationTitle("Terminal gallery")
+        .gallerySearch()
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).opFont(.overline).foregroundStyle(c.faintForeground)
+            GalleryLabel(title)
             content().clipShape(RoundedRectangle(cornerRadius: OPRadius.md))
         }
     }

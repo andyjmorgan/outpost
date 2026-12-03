@@ -144,7 +144,7 @@ struct NavigationContent: View {
         case .preferences: active ? c.foreground : c.mutedForeground
         }
         return Button {
-            navigation.selection = destination
+            if navigation.selection == destination { navigation.path = [] } else { navigation.selection = destination }
             if inDrawer { close() }
         } label: {
             HStack(spacing: 12) {
@@ -155,13 +155,6 @@ struct NavigationContent: View {
                 if !rail {
                     Text(destination.title).opFont(.bodyMedium)
                     Spacer(minLength: 0)
-                }
-                if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
-                    Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }
-                        .opStyle(.outline, size: .iconSmall)
-                        .foregroundStyle(c.mutedForeground)
-                        .accessibilityLabel("New session")
-                        .help("New session")
                 }
                 if !rail, badge > 0 {
                     Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
@@ -180,6 +173,16 @@ struct NavigationContent: View {
         .hoverEffect(.highlight)
         .help(rail ? destination.title : "")
         .accessibilityLabel(destination.title)
+        .overlay(alignment: .trailing) {
+            if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
+                Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }
+                    .opStyle(.outline, size: .iconSmall)
+                    .foregroundStyle(c.mutedForeground)
+                    .padding(.trailing, 8)
+                    .accessibilityLabel("New session")
+                    .help("New session")
+            }
+        }
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -289,7 +292,9 @@ private struct SidebarTerminals: View {
 
     var body: some View {
         let rows = store.listed
-        Group {
+        // An empty view never starts its task, so a zero-height placeholder keeps the tmux poll running.
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 0)
             if !rows.isEmpty {
                 ScrollView {
                     VStack(alignment: rail ? .center : .leading, spacing: 1) {
