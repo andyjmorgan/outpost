@@ -19,9 +19,9 @@ const clients = [
   { icon: Workflow, label: 'MCP server', detail: 'For other agents' },
 ];
 const machines = [
-  { id: 'studio-mac', os: 'macOS', icon: Laptop, agent: 'Codex', task: 'Review the iOS build', state: 'Needs input', tone: 'amber', branch: 'fix/ios-build' },
-  { id: 'devbox', os: 'Linux', icon: Cpu, agent: 'Claude Code', task: 'Tighten retry handling', state: 'Working', tone: 'sage', branch: 'fix/retry-limit' },
-  { id: 'build-01', os: 'Linux', icon: Server, agent: 'Codex', task: 'Run integration tests', state: 'Complete', tone: 'blue', branch: 'test/integration' },
+  { id: 'studio-mac', os: 'macOS', icon: Laptop, agent: 'Codex', task: 'Review the iOS build', state: 'Needs input', tone: 'waiting', branch: 'fix/ios-build' },
+  { id: 'devbox', os: 'Linux', icon: Cpu, agent: 'Claude Code', task: 'Tighten retry handling', state: 'Working', tone: 'working', branch: 'fix/retry-limit' },
+  { id: 'build-01', os: 'Linux', icon: Server, agent: 'Codex', task: 'Run integration tests', state: 'Complete', tone: 'complete', branch: 'test/integration' },
 ];
 ---
 <fieldset class="fleet" aria-describedby="fleet-description">

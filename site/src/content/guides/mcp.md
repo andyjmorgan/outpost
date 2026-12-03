@@ -24,6 +24,14 @@ Give the delegating agent the machine name, project folder and outcome you want.
 
 The delegating agent can use `session_start` to open the worktree and send the assignment. Codex edits the files and runs the tests on devbox. Ask the delegating agent for an update. It can use `session_read` to inspect the diff and test output, or `session_send` to pass along a follow-up. You can also open the session in Agent Outpost to review the change yourself.
 
+## Coordinate a team across machines
+
+Give the coordinating agent a full brief, including what each specialist owns and how to tell when the work is done. For example, “Have the deployment agent on the build host check the release. Once it reports the shipped version, send the version and changes to the documentation agent on my other machine.”
+
+The coordinator can start a fresh session with `session_start` or send work to an existing agent with `session_send`. It can read the deployment result with `session_read`, then pass the relevant commit, version and test results to the documentation session. The coordinator handles that handoff. Each worker sees its own conversation and works in its own folder, so a commit or branch is a useful way to share code between machines.
+
+Claude Code and Codex run under the account signed in on each selected host and consume its normal allowance. A separate service hosting the coordinating agent can have its own usage terms. The [Usage panel](/docs/usage/) shows the subscription windows your coding CLIs report.
+
 ## Choose what other agents can do
 
 **Allow MCP** grants read access to session summaries. **Allow steering** also lets clients start sessions, read detailed results, send follow-ups and answer pending requests. These settings apply across the account’s machines. A delegated session starts in **Ask** mode by default.
