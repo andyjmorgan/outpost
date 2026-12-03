@@ -2,10 +2,10 @@ package peer
 
 import (
 	"bytes"
-	"fmt"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
