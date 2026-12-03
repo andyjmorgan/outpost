@@ -274,7 +274,7 @@ func TestTheCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(usage.Limits) != 2 || usage.Limits[0].Label != "Session" || usage.Limits[0].UsedPercent != 39 || usage.Limits[0].WindowSeconds != 18000 ||
-		usage.Limits[1].Label != "Weekly" || usage.Limits[1].ResetsAt == "" || usage.Plan != "ChatGPT Pro" {
+		usage.Limits[1].Label != "Weekly" || usage.Limits[1].ResetsAt == "" || usage.Plan != "ChatGPT Pro" || usage.AccountKey == "" {
 		t.Fatalf("usage: %+v", usage)
 	}
 	if len(r.sent("thread/start")) != 0 || len(r.sent("turn/start")) != 0 {

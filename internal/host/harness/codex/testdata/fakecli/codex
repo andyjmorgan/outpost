@@ -97,10 +97,10 @@ for line in sys.stdin:
             {'name': 'github', 'runtimeStatus': 'connected', 'tools': {'a': {}, 'b': {}, 'c': {}}, 'toolsError': None, 'authStatus': 'oAuth'},
             {'name': 'drive', 'runtimeStatus': 'authenticationRequired', 'tools': {}, 'toolsError': None, 'authStatus': 'notLoggedIn'}], 'nextCursor': None}})
     elif method == 'account/rateLimits/read':
-        out({'id': m['id'], 'result': {'rateLimits': {'limitId': 'codex', 'primary': {'usedPercent': 39, 'windowDurationMins': 300, 'resetsAt': 1796079836},
+        out({'id': m['id'], 'result': {'accountId': 'workspace', 'rateLimits': {'limitId': 'codex', 'primary': {'usedPercent': 39, 'windowDurationMins': 300, 'resetsAt': 1796079836},
                                                        'secondary': {'usedPercent': 12, 'windowDurationMins': 10080, 'resetsAt': 1796579836}, 'planType': 'pro'}}})
     elif method == 'account/read':
-        out({'id': m['id'], 'result': {'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': False}})
+        out({'id': m['id'], 'result': {'userId': 'user', 'workspaceRouting': {'chatgptAccountId': 'workspace'}, 'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': False}})
     elif method == 'turn/start':
         n += 1
         key = id_prefix + str(n)

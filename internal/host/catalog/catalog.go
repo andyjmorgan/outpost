@@ -5,6 +5,8 @@ package catalog
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"sync"
 	"time"
@@ -40,11 +42,21 @@ type Limit struct {
 	WindowSeconds int64   `json:"windowSeconds,omitempty"` // how long the window is
 }
 
+// AccountKey identifies a provider seat without publishing the provider's raw IDs.
+func AccountKey(provider, user, workspace string) string {
+	if user == "" || workspace == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(provider + "\x00" + user + "\x00" + workspace))
+	return hex.EncodeToString(digest[:])
+}
+
 // Usage is what a provider knows about the account's limits. Reason is set when Limits is empty.
 type Usage struct {
-	Limits []Limit
-	Plan   string
-	Reason string
+	AccountKey string
+	Limits     []Limit
+	Plan       string
+	Reason     string
 }
 
 // Provider asks one harness's CLI. Calls may take seconds and may start a process; the service
@@ -66,10 +78,11 @@ type ModelsResult struct {
 
 // UsageResult answers usage.read.
 type UsageResult struct {
-	Limits    []Limit `json:"limits"`
-	Plan      string  `json:"plan,omitempty"`
-	Reason    string  `json:"reason,omitempty"`
-	FetchedAt string  `json:"fetchedAt"`
+	Limits     []Limit `json:"limits"`
+	AccountKey string  `json:"accountKey,omitempty"`
+	Plan       string  `json:"plan,omitempty"`
+	Reason     string  `json:"reason,omitempty"`
+	FetchedAt  string  `json:"fetchedAt"`
 }
 
 // ErrUnknownHarness is returned for a harness with no provider.
@@ -204,7 +217,7 @@ func (s *Service) Usage(ctx context.Context, harness string) (UsageResult, error
 		if err != nil {
 			return UsageResult{}, err
 		}
-		out := UsageResult{Limits: u.Limits, Plan: u.Plan, Reason: u.Reason, FetchedAt: stamp(s.now())}
+		out := UsageResult{AccountKey: u.AccountKey, Limits: u.Limits, Plan: u.Plan, Reason: u.Reason, FetchedAt: stamp(s.now())}
 		if out.Limits == nil {
 			out.Limits = []Limit{}
 		}
@@ -222,21 +235,17 @@ func (s *Service) Usage(ctx context.Context, harness string) (UsageResult, error
 
 // Observe merges limits a harness reported by itself (during a turn) into what usage.read
 // returns, by id. It does not postpone the next full read.
-func (s *Service) Observe(harness string, limits []Limit) {
+func (s *Service) Observe(harness, accountKey string, limits []Limit) {
 	if len(limits) == 0 {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.usage[harness]
-	if e == nil {
-		e = &entry[UsageResult]{}
-		s.usage[harness] = e
+	if accountKey == "" || e == nil || e.value == nil || e.value.AccountKey != accountKey {
+		return
 	}
-	next := UsageResult{}
-	if e.value != nil {
-		next = *e.value
-	}
+	next := *e.value
 	merged := append([]Limit(nil), next.Limits...)
 	for _, l := range limits {
 		found := false
@@ -250,7 +259,6 @@ func (s *Service) Observe(harness string, limits []Limit) {
 		}
 	}
 	next.Limits, next.Reason, next.FetchedAt = merged, "", stamp(s.now())
-	// With nothing read yet, e.fetched stays zero, so the next usage.read still asks the CLI.
 	e.value = &next
 }
 
@@ -285,7 +293,7 @@ func (m Model) wire() wire.CatalogModel {
 }
 
 func (r UsageResult) wire() wire.UsageReadResult {
-	return wire.UsageReadResult{Limits: wire.Each(r.Limits, Limit.wire), Plan: wire.Opt(r.Plan), Reason: wire.Opt(r.Reason), FetchedAt: r.FetchedAt}
+	return wire.UsageReadResult{AccountKey: wire.Opt(r.AccountKey), Limits: wire.Each(r.Limits, Limit.wire), Plan: wire.Opt(r.Plan), Reason: wire.Opt(r.Reason), FetchedAt: r.FetchedAt}
 }
 
 func (l Limit) wire() wire.CatalogLimit {

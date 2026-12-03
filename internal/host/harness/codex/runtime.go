@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/catalog"
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
 	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
@@ -39,7 +40,7 @@ type Adapter struct {
 	OnUnknown func(where string, raw json.RawMessage)
 	OnWire    func(sessionID, direction string, line []byte)
 	// OnRateLimits is given the account's limits whenever a session's app-server reports them.
-	OnRateLimits func(raw json.RawMessage)
+	OnRateLimits func(key string, raw json.RawMessage)
 }
 
 func (a *Adapter) Harness() string { return session.HarnessCodex }
@@ -145,7 +146,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	}
 	rt := &runtime{a: a, cmd: cmd, stdin: stdin, tr: NewTranslator(), conf: s,
 		out: feed.New(), checkTerminals: make(chan struct{}, 1), waiters: map[string]chan *Response{}, done: make(chan struct{})}
-	rt.tr.OnUnknown, rt.tr.OnRateLimits = a.OnUnknown, a.OnRateLimits
+	rt.tr.OnUnknown = a.OnUnknown
 	rt.tr.Icons.Fetch = mcpicon.Fetch
 	cmd.Stderr = &rt.stderr
 	started := func(int) {}
@@ -245,6 +246,21 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	rt.mu.Lock()
 	rt.tr.SetThread(opened.Thread.ID)
 	rt.mu.Unlock()
+	if a.OnRateLimits != nil {
+		// Both callbacks run under rt.mu. A changed sign-in invalidates the binding,
+		// including a change while the initial account read is in flight.
+		changed := false
+		rt.mu.Lock()
+		rt.tr.onAccountChange = func() { changed = true; rt.tr.OnRateLimits = nil }
+		rt.mu.Unlock()
+		account := rt.readAccount()
+		key := catalog.AccountKey(session.HarnessCodex, account.UserID, account.WorkspaceRouting.AccountID)
+		rt.mu.Lock()
+		if !changed && key != "" {
+			rt.tr.OnRateLimits = func(raw json.RawMessage) { a.OnRateLimits(key, raw) }
+		}
+		rt.mu.Unlock()
+	}
 	meta := session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &opened.Thread.ID}
 	if opened.Model != "" {
 		meta.Model = &opened.Model

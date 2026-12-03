@@ -135,12 +135,14 @@ func TestUsageWithNothingToShow(t *testing.T) {
 }
 
 func TestObserveMergesByID(t *testing.T) {
-	f := &fake{usage: Usage{Limits: []Limit{{ID: "five_hour", Label: "Session", UsedPercent: 10}, {ID: "seven_day", Label: "Weekly", UsedPercent: 5}}, Plan: "max"}}
+	f := &fake{usage: Usage{AccountKey: "active", Limits: []Limit{{ID: "five_hour", Label: "Session", UsedPercent: 10}, {ID: "seven_day", Label: "Weekly", UsedPercent: 5}}, Plan: "max"}}
 	s := New(f)
 	if _, err := s.Usage(context.Background(), "claude"); err != nil {
 		t.Fatal(err)
 	}
-	s.Observe("claude", []Limit{{ID: "five_hour", Label: "Session", UsedPercent: 12}})
+	s.Observe("claude", "active", []Limit{{ID: "five_hour", Label: "Session", UsedPercent: 12}})
+	s.Observe("claude", "old-seat", []Limit{{ID: "five_hour", UsedPercent: 99}})
+	s.Observe("claude", "", []Limit{{ID: "five_hour", UsedPercent: 98}})
 	res, _ := s.Usage(context.Background(), "claude")
 	if len(res.Limits) != 2 || res.Limits[0].UsedPercent != 12 || res.Limits[1].UsedPercent != 5 || res.Plan != "max" || f.calls.Load() != 1 {
 		t.Fatalf("usage = %+v after %d calls", res, f.calls.Load())
@@ -149,7 +151,7 @@ func TestObserveMergesByID(t *testing.T) {
 	// Seen before anything was read: the first read still asks the CLI, and its answer wins.
 	g := &fake{usage: Usage{Limits: []Limit{{ID: "seven_day", Label: "Weekly", UsedPercent: 5}}}}
 	s = New(g)
-	s.Observe("claude", []Limit{{ID: "five_hour", Label: "Session", UsedPercent: 3}})
+	s.Observe("claude", "active", []Limit{{ID: "five_hour", Label: "Session", UsedPercent: 3}})
 	res, _ = s.Usage(context.Background(), "claude")
 	if g.calls.Load() != 1 || len(res.Limits) != 1 || res.Limits[0].ID != "seven_day" {
 		t.Fatalf("usage = %+v after %d calls", res, g.calls.Load())

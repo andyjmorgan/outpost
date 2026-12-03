@@ -1564,7 +1564,9 @@ type CatalogModel struct {
 
 type UsageReadResult struct {
 	Limits []CatalogLimit `json:"limits"`
-	Plan   *string        `json:"plan,omitempty"`
+	// Opaque identity of the provider seat in its workspace, when known.
+	AccountKey *string `json:"accountKey,omitempty"`
+	Plan       *string `json:"plan,omitempty"`
 	// Why limits is empty.
 	Reason    *string `json:"reason,omitempty"`
 	FetchedAt string  `json:"fetchedAt"`

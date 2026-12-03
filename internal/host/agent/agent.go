@@ -287,10 +287,12 @@ func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter, codexAdapter *co
 	claudeCatalog := &claudecode.Catalog{Adapter: claudeAdapter}
 	a.Catalog = catalog.New(claudeCatalog)
 	a.Catalog.Logf = log.Printf
-	claudeCatalog.OnLimits = func(limits []catalog.Limit) { a.Catalog.Observe(claudeCatalog.Harness(), limits) }
+	claudeCatalog.OnLimits = func(key string, limits []catalog.Limit) { a.Catalog.Observe(claudeCatalog.Harness(), key, limits) }
 	claudeAdapter.OnRateLimit = claudeCatalog.RateLimitEvent
 	a.Catalog.Add(&codexcli.Catalog{Adapter: codexAdapter})
-	codexAdapter.OnRateLimits = func(raw json.RawMessage) { a.Catalog.Observe(session.HarnessCodex, codexcli.Limits(raw)) }
+	codexAdapter.OnRateLimits = func(key string, raw json.RawMessage) {
+		a.Catalog.Observe(session.HarnessCodex, key, codexcli.Limits(raw))
+	}
 	a.Catalog.Register(a.Router)
 }
 

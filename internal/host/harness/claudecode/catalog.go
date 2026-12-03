@@ -33,7 +33,7 @@ type Catalog struct {
 	// so no project's settings, hooks or MCP servers load).
 	Dir string
 	// OnLimits is told about limits the CLI reports while a turn runs (RateLimitEvent).
-	OnLimits func([]catalog.Limit)
+	OnLimits func(key string, limits []catalog.Limit)
 	// Timeout bounds each control request (default 20 s).
 	Timeout time.Duration
 
@@ -48,9 +48,11 @@ type Catalog struct {
 func (c *Catalog) Harness() string { return session.HarnessClaude }
 
 type probe struct {
-	init     initBody
-	usage    *usageBody
-	usageErr error
+	accountKey string
+	tier       string
+	init       initBody
+	usage      *usageBody
+	usageErr   error
 }
 
 // initBody is the part of the `initialize` control response the catalog reads.
@@ -63,9 +65,53 @@ type initBody struct {
 		SupportsEffort bool     `json:"supportsEffort"`
 		EffortLevels   []string `json:"supportedEffortLevels"`
 	} `json:"models"`
-	Account struct {
-		SubscriptionType string `json:"subscriptionType"`
-	} `json:"account"`
+	Account initAccount `json:"account"`
+}
+
+type initAccount struct {
+	Email            string `json:"email"`
+	Organization     string `json:"organization"`
+	SubscriptionType string `json:"subscriptionType"`
+}
+
+// Claude sends display details during initialize. Match them to this profile's
+// local account metadata before using its stable IDs or tier.
+func (a initAccount) identity(env []string) (key, tier string) {
+	if a.Email == "" || a.Organization == "" {
+		return "", ""
+	}
+	dir := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), lookup(env, "HOME"))
+	if dir == "" {
+		return "", ""
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
+	if err != nil {
+		return "", ""
+	}
+	var config struct {
+		Account struct {
+			User         string `json:"accountUuid"`
+			Workspace    string `json:"organizationUuid"`
+			Email        string `json:"emailAddress"`
+			Organization string `json:"organizationName"`
+			UserTier     string `json:"userRateLimitTier"`
+			OrgTier      string `json:"organizationRateLimitTier"`
+		} `json:"oauthAccount"`
+	}
+	if json.Unmarshal(data, &config) != nil {
+		return "", ""
+	}
+	stored := config.Account
+	if !strings.EqualFold(a.Email, stored.Email) || a.Organization != stored.Organization {
+		return "", ""
+	}
+	switch cmp.Or(stored.UserTier, stored.OrgTier) {
+	case "default_claude_max_20x":
+		tier = "Claude Max 20×"
+	case "default_claude_max_5x":
+		tier = "Claude Max 5×"
+	}
+	return catalog.AccountKey(session.HarnessClaude, stored.User, stored.Workspace), tier
 }
 
 type usageWindow struct {
@@ -303,12 +349,12 @@ func LimitsFromRateLimitEvent(raw json.RawMessage, scoped string) []catalog.Limi
 
 // RateLimitEvent takes a `rate_limit_event` line from a running session (Adapter.OnRateLimit)
 // and passes what it says to OnLimits.
-func (c *Catalog) RateLimitEvent(raw json.RawMessage) {
+func (c *Catalog) RateLimitEvent(key string, raw json.RawMessage) {
 	c.nmu.Lock()
 	scoped := c.scoped
 	c.nmu.Unlock()
 	if limits := LimitsFromRateLimitEvent(raw, scoped); len(limits) > 0 && c.OnLimits != nil {
-		c.OnLimits(limits)
+		c.OnLimits(key, limits)
 	}
 }
 
@@ -337,7 +383,8 @@ func (c *Catalog) Usage(ctx context.Context) (catalog.Usage, error) {
 		return catalog.Usage{}, p.usageErr
 	}
 	u, _ := p.usage.usage()
-	u.Plan = cmp.Or(p.init.Account.SubscriptionType, u.Plan)
+	u.AccountKey = p.accountKey
+	u.Plan = cmp.Or(p.tier, p.init.Account.SubscriptionType, u.Plan)
 	return u, nil
 }
 
@@ -493,6 +540,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 	if err := json.Unmarshal(raw, &p.init); err != nil {
 		return nil, fmt.Errorf("reading Claude Code's models: %w", err)
 	}
+	p.accountKey, p.tier = p.init.Account.identity(env)
 	// skip_behaviors leaves out the scan of local transcripts that /usage's advice needs.
 	raw, err = ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true})
 	if err != nil {
