@@ -48,6 +48,7 @@ type MemoryStore struct {
 	wakes   map[string]map[string]time.Time
 	prefs   map[string]json.RawMessage
 	shapes  map[string]map[string]ReportedShape
+	sighted map[string]map[string]map[string]bool // owner, shape id, host line (see ReportedShape.Sighting)
 	github  memoryGitHub
 }
 

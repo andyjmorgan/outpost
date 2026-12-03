@@ -2050,6 +2050,14 @@ export interface ShapesListResult {
 
 export interface RecordedShape {
     /**
+     * The agent version that recorded the outline. Absent on lines recorded before it was kept.
+     */
+    agentVersion?: string;
+    /**
+     * When the outline was recorded. Absent on lines recorded before it was kept.
+     */
+    recordedAt?: string;
+    /**
      * The outline: the message with every value replaced by its type name.
      */
     shape: unknown;

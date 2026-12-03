@@ -560,8 +560,8 @@ func TestShapesAreSharedOnlyByChoiceAndOnlyAsOutlines(t *testing.T) {
 	}
 	h.do("POST", "/api/v1/shapes", "web:alice", report)
 	_, body := h.do("GET", "/api/v1/shapes", "web:alice", "")
-	if strings.Count(body, `"where":"item hologram"`) != 1 || !strings.Contains(body, `"count":2`) {
-		t.Fatalf("the same shape twice: %s", body)
+	if strings.Count(body, `"where":"item hologram"`) != 1 || !strings.Contains(body, `"count":1`) {
+		t.Fatalf("the same report twice: %s", body)
 	}
 	// Anything that is not an outline (a value where a type name belongs) is dropped.
 	if _, body := h.do("POST", "/api/v1/shapes", "web:alice", `{"shapes":[{"where":"x","shape":{"text":"the user's secret prompt"}}]}`); !strings.Contains(body, `"recorded":0`) {
