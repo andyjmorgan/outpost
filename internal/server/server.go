@@ -88,6 +88,9 @@ type Server struct {
 	hosts    map[string]*hostConn
 	tickets  map[string]ticket
 	dirLocks map[string]*sync.Mutex
+	// dirDirty and dirPushing are each account's pending directory push (directoryChanged).
+	dirDirty   map[string]bool
+	dirPushing map[string]bool
 }
 
 // ticket lets a browser open its socket without putting a bearer token in a URL: short-lived,
@@ -121,6 +124,10 @@ type hostConn struct {
 
 	pmu     sync.Mutex
 	pending map[string]chan *wire.Message // the server's requests awaiting the machine's answer
+
+	// gone is set, under Server.mu, once the socket's handler has cleaned up: a connection
+	// still waiting to prove its key must not be registered after that.
+	gone bool
 
 	mu      sync.Mutex
 	clients map[uint32]*clientConn
@@ -280,6 +287,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() {
 		s.mu.Lock()
+		h.gone = true
 		if s.hosts[id] == h {
 			delete(s.hosts, id)
 		}

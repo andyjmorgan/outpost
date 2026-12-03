@@ -241,7 +241,7 @@ func TestAMachineProvesItsKeyAndIsSentItsDirectory(t *testing.T) {
 		t.Fatalf("stored: %+v", d)
 	}
 	// Sibling traffic needs a proof and a snapshot on this connection.
-	if c := r.conn("box1"); c == nil || !c.siblingReady() {
+	if c := r.conn("box1"); c == nil || !ready(c) {
 		t.Fatal("the proven machine is not ready for sibling traffic after its snapshot")
 	}
 	l := r.list("alice")["box1"]
@@ -391,7 +391,7 @@ func TestAKeyChangeIsRefusedWhileTheProvenConnectionIsLive(t *testing.T) {
 	if code := real.closeCode(t); code != closeReplaced {
 		t.Fatalf("the lingering connection closed with %d", code)
 	}
-	if c := r.conn("box1"); c == original || c == nil || !c.siblingReady() {
+	if c := r.conn("box1"); c == original || c == nil || !ready(c) {
 		t.Fatal("the restarted connection is not the registered one")
 	}
 }
@@ -507,7 +507,64 @@ func TestAKeyChangeIsRefusedWhenTheLiveConnectionChangedWhileProving(t *testing.
 	if d := r.device("box1"); hex.EncodeToString(d.NoisePub) != hex.EncodeToString(key.Public) {
 		t.Fatal("the impostor's key was stored")
 	}
-	if c := r.conn("box1"); c == nil || !c.siblingReady() || hex.EncodeToString(*c.provenKey.Load()) != hex.EncodeToString(key.Public) {
+	if c := r.conn("box1"); c == nil || !ready(c) || hex.EncodeToString(*c.provenKey.Load()) != hex.EncodeToString(key.Public) {
 		t.Fatal("the restarted connection is not the registered one")
+	}
+}
+
+// ready waits for a connection's snapshot write to be recorded: the machine can read the
+// snapshot a moment before the server marks it sent.
+func ready(c *hostConn) bool {
+	for range 100 {
+		if c.siblingReady() {
+			return true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+// A connection that waited to prove its key and went away meanwhile is never registered.
+func TestAWaitingConnectionThatLeftIsNotAdmitted(t *testing.T) {
+	r := newDirRig(t, nil)
+	r.enrol("alice", "box1")
+	key := newKey(t)
+	real := startHost(t, r.h.srv.URL, "alice", "box1", key, answerGood)
+	real.snapshot(t)
+	original := r.conn("box1")
+	gone := &hostConn{id: "box1", owner: "alice", gone: true}
+	if r.s.admit(context.Background(), gone) {
+		t.Fatal("a connection whose handler finished was admitted")
+	}
+	if r.conn("box1") != original {
+		t.Fatal("the live connection was replaced")
+	}
+}
+
+// Pushes after a change happen off the request, and changes that pile up while one is being
+// sent are folded into one more round.
+func TestDirectoryPushesAreFoldedAndOrdered(t *testing.T) {
+	r := newDirRig(t, nil)
+	r.enrol("alice", "box1", "box2")
+	a := startHost(t, r.h.srv.URL, "alice", "box1", newKey(t), answerGood)
+	a.snapshot(t)
+	b := startHost(t, r.h.srv.URL, "alice", "box2", newKey(t), answerGood)
+	b.snapshot(t)
+	a.snapshot(t)
+	for i := range 20 {
+		if code, _ := r.h.do("PATCH", "/api/v1/devices/box2", "web:alice", `{"displayName":"n`+string(rune('a'+i))+`"}`); code != 204 {
+			t.Fatalf("rename: %d", code)
+		}
+	}
+	var last int64
+	for {
+		snap := a.snapshot(t)
+		if snap.Revision < last {
+			t.Fatalf("revision went back: %d after %d", snap.Revision, last)
+		}
+		last = snap.Revision
+		if snap.Siblings[0].Name == "nt" {
+			break
+		}
 	}
 }

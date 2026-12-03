@@ -148,9 +148,8 @@ func (s *Server) askProof(ctx context.Context, h *hostConn) ([]byte, error) {
 	return pub, nil
 }
 
-// ownerLock serialises one account's directory changes and pushes, so snapshots reach each
-// machine in the order they were taken, and a machine is sent its first one before any push
-// can skip it.
+// ownerLock serialises one account's key proofs, so two connections for one device cannot both
+// pass the check against the registered one.
 func (s *Server) ownerLock(owner string) *sync.Mutex {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -189,10 +188,15 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waitingOn *hostConn
 		}
 		return
 	}
+	// From here the work outlives the socket: a key stored just before the machine went away
+	// must still reach its siblings.
+	sock := ctx
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushTimeout)
+	defer cancel()
 	l := s.ownerLock(h.owner)
 	l.Lock()
 	defer l.Unlock()
-	if ctx.Err() != nil {
+	if sock.Err() != nil {
 		return
 	}
 	// Look at whichever connection is registered now, not the one this one found: another
@@ -228,18 +232,29 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waitingOn *hostConn
 		}
 		return
 	}
+	s.logf("host %s proved its key (%s)", h.id, [...]string{"same", "first", "changed: level reset to view"}[outcome])
+	if outcome != KeySame {
+		s.directoryChanged(h.owner)
+	}
 	h.provenKey.Store(&pub)
 	h.proof.Store(proofOK)
-	s.logf("host %s proved its key (%s)", h.id, [...]string{"same", "first", "changed: level reset to view"}[outcome])
 	if waitingOn != nil && !s.admit(ctx, h) {
 		return
 	}
-	s.pushDirectoryLocked(ctx, h.owner)
+	// The machine is sent its directory before anything may route machine-to-machine traffic
+	// to or from it (siblingReady).
+	s.directoryChanged(h.owner)
 }
 
 // admit registers a connection that waited for its proof, replacing the one it waited on.
 func (s *Server) admit(ctx context.Context, h *hostConn) bool {
 	s.mu.Lock()
+	if h.gone {
+		// Its socket's handler has finished and cleaned up: registering it now would leave a
+		// dead connection listed.
+		s.mu.Unlock()
+		return false
+	}
 	old := s.hosts[h.id]
 	if old != nil && old.owner != h.owner {
 		s.mu.Unlock()
@@ -264,49 +279,79 @@ func (s *Server) admit(ctx context.Context, h *hostConn) bool {
 	return true
 }
 
-// pushDirectory sends the owner's directory to each of their connected machines that has proved
-// its key. Call it after any change to their machines' keys, levels or membership.
-func (s *Server) pushDirectory(ctx context.Context, owner string) {
-	l := s.ownerLock(owner)
-	l.Lock()
-	defer l.Unlock()
-	s.pushDirectoryLocked(ctx, owner)
-}
-
-// pushDirectoryDetached pushes a change that is already committed, outliving the request that
-// made it: a browser that goes away mid-answer must not leave the other machines with a stale
-// directory, since asking again finds nothing left to change.
-func (s *Server) pushDirectoryDetached(ctx context.Context, owner string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushTimeout)
-	defer cancel()
-	s.pushDirectory(ctx, owner)
-}
-
-// pushTimeout bounds one push to every machine of an account.
+// pushTimeout bounds the storage work of one proof or one push.
 const pushTimeout = 30 * time.Second
 
-func (s *Server) pushDirectoryLocked(ctx context.Context, owner string) {
+// directoryChanged has the owner's machines sent their directory: after a change to their keys,
+// levels or membership, and when a machine has newly proved its key. One pusher per account
+// sends, so each machine gets snapshots in the order they were taken; changes that land while
+// it is busy are folded into its next round. It never waits on the caller.
+func (s *Server) directoryChanged(owner string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dirDirty == nil {
+		s.dirDirty, s.dirPushing = map[string]bool{}, map[string]bool{}
+	}
+	s.dirDirty[owner] = true
+	if !s.dirPushing[owner] {
+		s.dirPushing[owner] = true
+		go s.pushLoop(owner)
+	}
+}
+
+func (s *Server) pushLoop(owner string) {
+	for {
+		s.mu.Lock()
+		if !s.dirDirty[owner] {
+			delete(s.dirPushing, owner)
+			delete(s.dirDirty, owner)
+			s.mu.Unlock()
+			return
+		}
+		s.dirDirty[owner] = false
+		s.mu.Unlock()
+		if err := s.pushOnce(owner); err != nil {
+			s.logf("pushing the directory: %v; trying again", err)
+			time.Sleep(pushRetry)
+			s.mu.Lock()
+			s.dirDirty[owner] = true
+			s.mu.Unlock()
+		}
+	}
+}
+
+// pushRetry is the wait before a push that could not read the directory tries again.
+var pushRetry = 2 * time.Second
+
+// pushOnce sends the current directory to each of the owner's proven machines that does not
+// have this revision yet, all at once; a slow machine holds up only the next round.
+func (s *Server) pushOnce(owner string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
+	defer cancel()
 	rev, devices, err := s.Devices.Directory(ctx, owner)
 	if err != nil {
-		s.logf("reading the directory: %v", err)
-		return
+		return err
 	}
 	s.mu.Lock()
 	var targets []*hostConn
 	for _, h := range s.hosts {
-		if h.owner == owner && h.proof.Load() == proofOK {
+		if h.owner == owner && h.proof.Load() == proofOK && (!h.snapshotSent.Load() || h.snapshotRev.Load() != rev) {
 			targets = append(targets, h)
 		}
 	}
 	s.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, h := range targets {
-		// Full state every time: a machine left out has been removed.
-		if err := h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices)); err != nil {
-			continue
-		}
-		h.snapshotRev.Store(rev)
-		h.snapshotSent.Store(true)
+		wg.Go(func() {
+			// Full state every time: a machine left out has been removed.
+			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices)) == nil {
+				h.snapshotRev.Store(rev)
+				h.snapshotSent.Store(true)
+			}
+		})
 	}
+	wg.Wait()
+	return nil
 }
 
 // snapshotFor is the directory as the machine self sees it: every other machine of the owner
