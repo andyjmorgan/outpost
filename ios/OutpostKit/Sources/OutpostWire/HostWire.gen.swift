@@ -5785,7 +5785,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
     public var turnId: String
     public var parentItemId: String?
     public var ordinal: Int
-    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can.
+    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can.
     public var type: String
     public var status: ItemStatus
     public var startedAt: String
@@ -7596,27 +7596,39 @@ public struct RecordedShape: Codable, Hashable, Sendable {
     public var `where`: String
     /// The outline: the message with every value replaced by its type name.
     public var shape: JSONValue
+    /// The agent version that recorded the outline. Absent on lines recorded before it was kept.
+    public var agentVersion: String?
+    /// When the outline was recorded. Absent on lines recorded before it was kept.
+    public var recordedAt: String?
 
     enum CodingKeys: String, CodingKey {
         case `where`
         case shape
+        case agentVersion
+        case recordedAt
     }
 
-    public init(`where`: String, shape: JSONValue) {
+    public init(`where`: String, shape: JSONValue, agentVersion: String? = nil, recordedAt: String? = nil) {
         self.`where` = `where`
         self.shape = shape
+        self.agentVersion = agentVersion
+        self.recordedAt = recordedAt
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.`where` = try c.decode(String.self, forKey: .`where`)
         self.shape = try c.decode(JSONValue.self, forKey: .shape)
+        self.agentVersion = try c.decodeIfPresent(String.self, forKey: .agentVersion)
+        self.recordedAt = try c.decodeIfPresent(String.self, forKey: .recordedAt)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(`where`, forKey: .`where`)
         try c.encode(shape, forKey: .shape)
+        try c.encodeIfPresent(agentVersion, forKey: .agentVersion)
+        try c.encodeIfPresent(recordedAt, forKey: .recordedAt)
     }
 }
 

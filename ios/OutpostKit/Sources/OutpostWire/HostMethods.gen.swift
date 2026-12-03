@@ -121,12 +121,12 @@ public enum HostMethods {
     public static let command = HostMethod<Command, CommandResult>("command", scope: "steer")
     /// Create a named agent's idle permanent session (Ask mode, home directory). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, mode, plan and model. Reachable by the Outpost MCP key.
     public static let agentsCreate = HostMethod<AgentProfile, Session>("agents.create", scope: "steer")
-    /// Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md.
-    public static let agentsSaveProfile = HostMethod<AgentProfile, Session>("agents.saveProfile", scope: "admin")
+    /// Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
+    public static let agentsSaveProfile = HostMethod<AgentProfile, Session>("agents.saveProfile", scope: "steer")
     /// Save a standalone definition (id and prompt only). Refused for a named agent's id (409).
     public static let agentsSaveDefinition = HostMethod<AgentProfile, EmptyResult>("agents.saveDefinition", scope: "admin")
-    /// A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt.
-    public static let agentsReadDefinition = HostMethod<AgentIdParams, AgentProfile>("agents.readDefinition", scope: "admin")
+    /// A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt. A caller without the admin scope (the Outpost MCP key) reads named agents only.
+    public static let agentsReadDefinition = HostMethod<AgentIdParams, AgentProfile>("agents.readDefinition", scope: "steer")
     /// Remove a named agent: its definition file, permanent session, profile and pending timers.
     public static let agentsDelete = HostMethod<AgentIdParams, EmptyResult>("agents.delete", scope: "admin")
     /// Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
