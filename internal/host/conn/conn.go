@@ -182,7 +182,7 @@ func (c *Client) GitHubToken(ctx context.Context, repo string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	resp, err := s.call(ctx, wire.MethodGithubToken, wire.GithubTokenParams{Repo: repo})
+	resp, err := s.call(ctx, wire.MethodGithubToken, wire.GithubTokenParams{Repo: wire.Opt(repo)})
 	if err != nil {
 		if resp != nil && resp.Error != nil {
 			return "", errors.New(resp.Error.Message)

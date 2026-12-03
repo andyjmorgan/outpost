@@ -263,21 +263,23 @@ type SessionsInput struct {
 
 // Session is one row of sessions_list.
 type Session struct {
-	SetupPhase  string     `json:"setupPhase,omitempty" jsonschema:"worktree preparation stage while a setup or draft exists"`
-	Machine     string     `json:"machine"`
-	MachineID   string     `json:"machineId"`
-	ID          string     `json:"id"`
-	Harness     string     `json:"harness"`
-	Title       string     `json:"title,omitempty"`
-	Cwd         string     `json:"cwd"`
-	Branch      string     `json:"branch,omitempty"`
-	Model       string     `json:"model,omitempty"`
-	Status      string     `json:"status" jsonschema:"idle, starting, running, waiting or failed"`
-	NeedsYou    string     `json:"needsYou,omitempty" jsonschema:"the kind of request waiting on the user, if any"`
-	LastError   string     `json:"lastError,omitempty"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
-	ArchivedAt  *time.Time `json:"archivedAt,omitempty" jsonschema:"when the session was marked complete; absent while it is open"`
-	BackgroundN int        `json:"backgroundTasks,omitempty"`
+	SetupPhase         string                    `json:"setupPhase,omitempty" jsonschema:"worktree preparation stage while a setup or draft exists"`
+	Machine            string                    `json:"machine"`
+	MachineID          string                    `json:"machineId"`
+	ID                 string                    `json:"id"`
+	Harness            string                    `json:"harness"`
+	Title              string                    `json:"title,omitempty"`
+	Cwd                string                    `json:"cwd"`
+	Branch             string                    `json:"branch,omitempty"`
+	Model              string                    `json:"model,omitempty"`
+	Status             string                    `json:"status" jsonschema:"idle, starting, running, waiting or failed"`
+	NeedsYou           string                    `json:"needsYou,omitempty" jsonschema:"the kind of request waiting on the user, if any"`
+	LastError          string                    `json:"lastError,omitempty"`
+	UpdatedAt          time.Time                 `json:"updatedAt"`
+	ArchivedAt         *time.Time                `json:"archivedAt,omitempty" jsonschema:"when the session was marked complete; absent while it is open"`
+	BackgroundN        int                       `json:"backgroundTasks,omitempty"`
+	PullRequests       []wire.SessionPullRequest `json:"pullRequests,omitempty" jsonschema:"Linked GitHub pull requests in attachment order, newest last"`
+	GitHubRepositories []string                  `json:"githubRepositories,omitempty" jsonschema:"GitHub repositories this session touched, in first-touch order"`
 }
 
 // Sessions is sessions_list's answer.
@@ -477,7 +479,7 @@ type SessionRead struct {
 
 func sessionRow(h relayHost, hs hostSession) Session {
 	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: string(hs.Harness), Cwd: hs.Cwd, Status: string(hs.Status), UpdatedAt: hs.updated,
-		ArchivedAt: hs.archived, BackgroundN: len(hs.BackgroundTasks)}
+		ArchivedAt: hs.archived, BackgroundN: len(hs.BackgroundTasks), PullRequests: hs.PullRequests, GitHubRepositories: wire.GitHubRepositories(hs.Repositories)}
 	if hs.Title != nil {
 		row.Title = *hs.Title
 	}

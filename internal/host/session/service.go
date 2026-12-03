@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // Error is a command or query refused, with a code a client can act on.
@@ -53,8 +54,9 @@ type Service struct {
 	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
 	// from, and returns the repository's main folder and the worktree's. Nil where the machine
 	// cannot: starting a session on a branch of its own is then refused.
-	Worktree func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
-	Prepare  prepareWorktree
+	Worktree   func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
+	Prepare    prepareWorktree
+	Repository func(context.Context, string) *wire.SessionRepository
 	// PrepareGitHub clones a GitHub repository into the machine's own folder (GitHubFolder) and
 	// prepares a worktree from one of its branches; DiscardGitHub cleans up after a restart.
 	PrepareGitHub      func(ctx context.Context, repo, base, branch, key string, report func(gitops.Progress) error) (string, string, error)
@@ -80,6 +82,7 @@ type Service struct {
 	commands keyed
 
 	maintaining sync.Once
+	pullRefresh chan struct{}
 
 	// closing is set when the agent is shutting down. What its processes report as they are
 	// killed is not recorded, so the turns they were in are still marked running for Recover.
@@ -182,7 +185,7 @@ func (k *keyed) lock(key string) func() {
 
 // New returns a service over store. Call Recover before serving clients.
 func New(store *Store, adapters ...Adapter) *Service {
-	s := &Service{store: store, hub: newHub(), adapters: map[string]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
+	s := &Service{pullRefresh: make(chan struct{}, 1), store: store, hub: newHub(), adapters: map[string]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
 	for _, a := range adapters {
 		s.adapters[a.Harness()] = a
 	}
@@ -211,6 +214,15 @@ func (s *Service) commit(ctx context.Context, w Write) (int64, error) {
 		return 0, err
 	}
 	s.hub.Publish(events)
+	for _, event := range events {
+		if event.Type == EventSessionTagsChanged {
+			select {
+			case s.pullRefresh <- struct{}{}:
+			default:
+			}
+			break
+		}
+	}
 	if len(events) > 0 {
 		return events[len(events)-1].Seq, nil
 	}
@@ -605,6 +617,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	sess := &Session{ID: a.SessionID, Harness: a.Harness, Title: a.Title, Cwd: a.Cwd, Git: a.Git, Model: a.Model, Effort: a.Effort,
 		Mode: a.Mode, Plan: a.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External,
 		CreatedAt: now, UpdatedAt: now}
+	s.seedRepositories(ctx, sess, github)
 	if sess.Title != nil && strings.TrimSpace(*sess.Title) != "" {
 		sess.TitleBy = "user" // named when it was started
 	} else {
@@ -1357,6 +1370,24 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 		w.Changes = append(w.Changes, touch(sess))
 
+	case EventRepository:
+		var repo *wire.SessionRepository
+		if gitops.ValidGitHubRepo(ev.GitHubRepository) {
+			repo = &wire.SessionRepository{Github: &ev.GitHubRepository}
+		} else if s.Repository != nil && ev.RepositoryDir != "" {
+			repo = s.Repository(ctx, ev.RepositoryDir)
+		}
+		before := sess.repositoryTags()
+		changed := sess.addRepository(repo)
+		if ev.PullNumber > 0 && gitops.ValidGitHubRepo(ev.GitHubRepository) {
+			changed = sess.notePullRequest(wire.SessionPullRequest{Repo: ev.GitHubRepository, Number: ev.PullNumber, State: publicationState(ev.PullAction)}) || changed
+		}
+		if !changed {
+			return nil
+		}
+		w.Changes = append(w.Changes, sess)
+		w.noteRepositoryTags(sess, before)
+
 	case EventTurnStarted:
 		turn, err := activeTurn()
 		if err != nil || turn == nil {
@@ -1444,6 +1475,13 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		} else if item.Type == "subagent" && !terminal(item.Status) {
 			// A later message can put the same sub-agent back to work.
 			item.EndedAt = nil
+		}
+		if item.Status == ItemCompleted && (item.Type == "file_change" || item.Type == "command") {
+			before := sess.repositoryTags()
+			if s.recordEdits(ctx, sess, item, nil) || sess.recordPullCommand(item) {
+				w.Changes = append(w.Changes, sess)
+				w.noteRepositoryTags(sess, before)
+			}
 		}
 		w.Changes = append(w.Changes, item)
 

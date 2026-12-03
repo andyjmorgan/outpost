@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -121,7 +122,13 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 	fork := &Session{ID: id, Harness: src.Harness, Title: &title, TitleBy: "user", Cwd: src.Cwd, Git: src.Git, Model: src.Model, Effort: src.Effort,
 		Mode: src.Mode, Plan: src.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: caps.External, CreatedAt: now, UpdatedAt: now,
 		ForkedFrom: &ForkedFrom{SessionID: src.ID, Title: from, ItemID: a.FromItemID, TurnID: at.ID, NativeID: *src.NativeID, NativeTurnID: nativeTurn}}
+	if latest && src.Repositories != nil {
+		fork.Repositories = slices.Clone(src.Repositories)
+	} else {
+		s.seedRepositories(ctx, fork, "")
+	}
 	if latest {
+		fork.PullRequests = slices.Clone(src.PullRequests)
 		fork.ContextUsage = src.ContextUsage // the same conversation, so the same amount of it
 	}
 
@@ -183,8 +190,15 @@ read:
 		}
 		w.Copies = append(w.Copies, &c)
 	}
+	seenDirs := make(map[string]bool)
 	for i := len(items) - 1; i >= 0; i-- {
 		c := *items[i]
+		if !latest {
+			fork.recordPullCommand(&c)
+		}
+		if !latest || src.Repositories == nil {
+			s.recordEdits(ctx, fork, &c, seenDirs)
+		}
 		c.ID, c.SessionID, c.TurnID, c.NativeID, c.ParentItemID = itemIDs[c.ID], id, turnIDs[c.TurnID], nil, nil
 		if p := items[i].ParentItemID; p != nil && itemIDs[*p] != "" {
 			c.ParentItemID = ptr(itemIDs[*p])

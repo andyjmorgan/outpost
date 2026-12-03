@@ -116,6 +116,8 @@ Session {
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
   git: { repo: string, branch: string | null, worktree: string | null } | null
+  repositories?: { root?: string, github?: string }[]
+  pullRequests?: { repo: string, number: number, title: string, state: string }[]
   model: string | null, effort: string | null
   mode: 'ask' | 'accept-edits' | 'auto' | 'full-access'      // section 7
   plan: boolean                                              // plan-only interaction
@@ -257,7 +259,7 @@ One durable log on the host, one global sequence. Events are **whole-entity upse
 
 ```ts
 Event { seq: number, at: string, commandId: string | null,
-        type: 'session.updated' | 'session.removed' | 'turn.updated' | 'turn.removed'
+        type: 'session.updated' | 'session.removed' | 'session.tags.changed' | 'turn.updated' | 'turn.removed'
             | 'item.updated' | 'request.updated',
         sessionId: string, entity: Session | Turn | Item | Request }
 ```
@@ -267,6 +269,19 @@ Event { seq: number, at: string, commandId: string | null,
   a client that joins mid-stream is correct after one event.
 - There is no live stream of a running command's output. The output arrives in the item when the
   command ends; a background command's latest line is on its `Session.backgroundTasks` entry.
+- The host keeps `session.repositories` in first-touch order. The selected GitHub repository or
+  local checkout seeds the list. Successful structured edits, Claude push events with a checkout
+  path, and identified pull requests can add entries. Each repository carries its local checkout
+  root, its GitHub owner/name, or both.
+- `session.pullRequests` keeps PRs in attachment order, identified by base repo and number.
+  Claude GitHub publication events and successful `gh pr create` or structured `gh pr view`
+  results can attach a PR, including from a native child. With a connected GitHub account the
+  host checks linked PRs directly for their titles and states. State is `draft`, `open`, `closed`,
+  `merged`, or `unknown`. Updating a PR preserves its position and the session’s activity time.
+- When either GitHub tag changes, the encrypted `session.tags.changed` event carries the session
+  ID and both full ordered arrays, `githubRepositories` (owner/name strings) and `pullRequests`.
+  It commits together with the session update. After reconnect, clients can read both lists from
+  the session snapshot.
 - `turn.removed` carries `{ id, sessionId }` as its entity and `session.removed` carries `{ id }`.
 - RPC answers and session lists are never events. Fabric journalled them and one room reached 33 MB.
 - Unknown event or item types must decode to "unknown" and still advance the cursor, so an old client
@@ -284,7 +299,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 
 | Call | Purpose |
 |---|---|
-| `sessions.watch` | The home screen. Takes no parameters and always answers with every session: `{ sub, seq, sessions }`. Changes follow as `sessions.events` notifications (`session.updated` / `session.removed`). No message bodies. |
+| `sessions.watch` | The home screen. Takes no parameters and always answers with every session: `{ sub, seq, sessions }`. Changes follow as `sessions.events` notifications (`session.updated`, `session.removed`, and `session.tags.changed`). No message bodies. |
 | `sessions.folders { limit? }` | `{ folders: [{ path, lastUsed }] }`: the folders sessions have worked in, most recently used first, each once (10 by default, 50 at most). The machine keeps it from its session store: a session in a worktree of its own counts as its repository, named agents are left out, and the legacy registry's folders count too. The New session dialog's recent folders. |
 | `session.subscribe { sessionId, after? }` | Answers `{ sub, mode: 'snapshot', snapshot }` or `{ sub, mode: 'replay', events }`. Live events follow as `session.events` notifications. |
 | `session.page { sessionId, before, limit? }` | Older items: those with an `ordinal` below `before` (more than 0), with their turns and requests: `{ items, turns, requests, hasMore }`. |

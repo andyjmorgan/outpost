@@ -36,3 +36,14 @@ func TimePtr(t *time.Time) *string {
 	}
 	return Ptr(Time(*t))
 }
+
+// GitHubRepositories is the ordered GitHub part of the repository tag, without local paths.
+func GitHubRepositories(repositories []SessionRepository) []string {
+	names := make([]string, 0, len(repositories))
+	for _, repo := range repositories {
+		if repo.Github != nil {
+			names = append(names, *repo.Github)
+		}
+	}
+	return names
+}

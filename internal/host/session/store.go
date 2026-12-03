@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -200,6 +201,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 			last[sess] = i
 		}
 	}
+	for sess := range last {
+		if slices.Contains(w.Creates, sess.ID) {
+			w.noteRepositoryTags(sess, repositoryTags{})
+		}
+	}
 	events := make([]Event, 0, len(w.Changes))
 	for i, c := range w.Changes {
 		if sess, ok := c.(*Session); ok && last[sess] != i {
@@ -248,6 +254,8 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 		payload, _ = json.Marshal(v)
 		_, err = tx.ExecContext(ctx, `INSERT INTO sessions (id, harness, status, payload) VALUES (?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.Harness, v.Status, payload)
+	case repositoryTags:
+		typ, sessionID, payload = EventSessionTagsChanged, v.sessionID, body(v)
 	case *Turn:
 		typ, sessionID = EventTurnUpdated, v.SessionID
 		payload, _ = json.Marshal(v)

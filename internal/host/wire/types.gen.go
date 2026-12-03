@@ -803,8 +803,8 @@ type HostWakeClearParams struct {
 }
 
 type GithubTokenParams struct {
-	// owner/name of the repository the token is for.
-	Repo string `json:"repo"`
+	// Owner/name when cloning. Omitted for reading linked pull requests.
+	Repo *string `json:"repo,omitempty"`
 }
 
 type GithubTokenResult struct {
@@ -974,16 +974,20 @@ type Session struct {
 	NativeID    *string             `json:"nativeId"`
 	Title       *string             `json:"title"`
 	// prompt, harness or user.
-	TitleBy        *string         `json:"titleBy,omitempty"`
-	Cwd            string          `json:"cwd"`
-	Git            *SessionGit     `json:"git"`
-	Model          *string         `json:"model"`
-	Effort         *string         `json:"effort"`
-	Mode           SessionMode     `json:"mode"`
-	Plan           bool            `json:"plan"`
-	Status         SessionStatus   `json:"status"`
-	ActiveTurnID   *string         `json:"activeTurnId"`
-	PendingRequest *PendingRequest `json:"pendingRequest"`
+	TitleBy *string     `json:"titleBy,omitempty"`
+	Cwd     string      `json:"cwd"`
+	Git     *SessionGit `json:"git"`
+	// Confirmed repositories in first-touch order. The first is primary.
+	Repositories []SessionRepository `json:"repositories,omitzero"`
+	// Linked PRs in attachment order, newest last. Status updates preserve this order.
+	PullRequests   []SessionPullRequest `json:"pullRequests,omitempty"`
+	Model          *string              `json:"model"`
+	Effort         *string              `json:"effort"`
+	Mode           SessionMode          `json:"mode"`
+	Plan           bool                 `json:"plan"`
+	Status         SessionStatus        `json:"status"`
+	ActiveTurnID   *string              `json:"activeTurnId"`
+	PendingRequest *PendingRequest      `json:"pendingRequest"`
 	// null or empty when there are none.
 	BackgroundTasks []SessionBackgroundTask `json:"backgroundTasks"`
 	LastError       *SessionFailure         `json:"lastError"`
@@ -1070,6 +1074,23 @@ type SessionPreparation struct {
 	Github *string `json:"github,omitempty"`
 }
 
+type SessionPullRequest struct {
+	// GitHub owner/name of the base repository.
+	Repo   string `json:"repo"`
+	Number int64  `json:"number"`
+	// Last observed state: draft, open, closed, merged, or unknown.
+	State string `json:"state"`
+	// Empty until the title is known.
+	Title string `json:"title"`
+}
+
+type SessionRepository struct {
+	// Path of the main checkout when the host has identified one.
+	Root *string `json:"root,omitempty"`
+	// Owner/name from the GitHub picker, a github.com origin or a native GitHub publication.
+	Github *string `json:"github,omitempty"`
+}
+
 type SessionSubscribeParams struct {
 	// The last seq the client holds (0: none).
 	After     *int64 `json:"after,omitempty"`
@@ -1088,8 +1109,9 @@ type SessionEvent struct {
 	Seq       int64   `json:"seq"`
 	At        string  `json:"at"`
 	CommandID *string `json:"commandId"`
-	// session.updated | session.removed | turn.updated | turn.removed | item.updated |
-	// request.updated; an unknown type still advances the cursor.
+	// session.updated | session.removed | session.tags.changed (entity contains the complete
+	// githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated
+	// | request.updated; an unknown type still advances the cursor.
 	Type      string `json:"type"`
 	SessionID string `json:"sessionId"`
 	// The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest.

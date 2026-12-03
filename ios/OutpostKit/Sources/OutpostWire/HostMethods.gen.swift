@@ -85,6 +85,8 @@ public enum HostMethods {
     public static let hostMetricsUnsubscribe = HostMethod<HostMetricsUnsubscribeParams, OkResult>("host.metrics.unsubscribe", scope: "view")
     /// One metrics sample now (CPU percentages measured over 250 ms).
     public static let hostMetricsSnapshot = HostMethod<NoParams, HostMetrics>("host.metrics.snapshot", scope: "view")
+    /// Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info "outpost-host-prove/1") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.
+    public static let hostProve = HostMethod<HostProveParams, HostProveResult>("host.prove")
     /// Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
     public static let authToken = HostMethod<AuthTokenParams, AuthTokenResult>("auth.token")
     /// Who the client is talking to and what its key may do. host (the full host.hello, naming the machine, its user and its tools) is only included for a key with view.
@@ -93,7 +95,7 @@ public enum HostMethods {
     public static let grantsList = HostMethod<NoParams, GrantsListResult>("grants.list", scope: "admin")
     /// Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
     public static let mcpSet = HostMethod<McpSetting, McpState>("mcp.set", scope: "admin")
-    /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
+    /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
     public static let sessionsWatch = HostMethod<NoParams, SessionsWatchResult>("sessions.watch", scope: "view")
     /// The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
     public static let sessionsFolders = HostMethod<SessionsFoldersParams?, SessionsFoldersResult>("sessions.folders", scope: "view")
@@ -193,6 +195,8 @@ public enum ClientNotifications {
     public static let streamAck = HostNotification<StreamAckParams>("stream.ack")
     /// Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
     public static let hostWakeDue = HostNotification<HostWakeDueParams>("host.wake.due")
+    /// The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
+    public static let directorySnapshot = HostNotification<DirectorySnapshotParams>("directory.snapshot")
 }
 
 extension HostMethods {
@@ -239,6 +243,7 @@ extension HostMethods {
         "host.metrics.subscribe": MethodCodec(HostMethods.hostMetricsSubscribe),
         "host.metrics.unsubscribe": MethodCodec(HostMethods.hostMetricsUnsubscribe),
         "host.metrics.snapshot": MethodCodec(HostMethods.hostMetricsSnapshot),
+        "host.prove": MethodCodec(HostMethods.hostProve),
         "auth.token": MethodCodec(HostMethods.authToken),
         "host.info": MethodCodec(HostMethods.hostInfo),
         "grants.list": MethodCodec(HostMethods.grantsList),

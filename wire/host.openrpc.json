@@ -553,7 +553,7 @@
     },
     {
       "name": "github.token",
-      "summary": "The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine asks for it only to clone or fetch a repository a session was started from on GitHub, passes it to Git in its environment and never stores it. 404 when the account has not connected GitHub.",
+      "summary": "The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine uses it to clone or fetch a selected repository or read linked pull requests from GitHub. It keeps the token in memory. 404 when the account has not connected GitHub.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
@@ -628,7 +628,7 @@
     },
     {
       "name": "sessions.watch",
-      "summary": "Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.",
+      "summary": "Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.",
       "x-direction": "plane",
       "x-scope": "view",
       "paramStructure": "by-name",
@@ -2077,8 +2077,7 @@
       },
       "GithubTokenParams": {
         "type": "object",
-        "properties": { "repo": { "type": "string", "description": "owner/name of the repository the token is for." } },
-        "required": ["repo"]
+        "properties": { "repo": { "type": "string", "description": "Owner/name when cloning. Omitted for reading linked pull requests." } }
       },
       "GithubTokenResult": {
         "type": "object",
@@ -2314,6 +2313,25 @@
         },
         "required": ["id", "op"]
       },
+      "SessionPullRequest": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "repo": { "type": "string", "description": "GitHub owner/name of the base repository." },
+          "number": { "type": "integer" },
+          "state": { "type": "string", "description": "Last observed state: draft, open, closed, merged, or unknown." },
+          "title": { "type": "string", "description": "Empty until the title is known." }
+        },
+        "required": ["repo", "number", "state", "title"]
+      },
+      "SessionRepository": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "root": { "type": "string", "description": "Path of the main checkout when the host has identified one." },
+          "github": { "type": "string", "description": "Owner/name from the GitHub picker, a github.com origin or a native GitHub publication." }
+        }
+      },
       "SessionGit": {
         "type": "object",
         "x-go-ordered": true,
@@ -2424,6 +2442,8 @@
           "titleBy": { "type": "string", "description": "prompt, harness or user." },
           "cwd": { "type": "string" },
           "git": { "oneOf": [{ "$ref": "#/components/schemas/SessionGit" }, { "type": "null" }] },
+          "repositories": { "x-go-omitzero": true, "type": "array", "items": { "$ref": "#/components/schemas/SessionRepository" }, "description": "Confirmed repositories in first-touch order. The first is primary." },
+          "pullRequests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionPullRequest" }, "description": "Linked PRs in attachment order, newest last. Status updates preserve this order." },
           "model": { "type": ["string", "null"] },
           "effort": { "type": ["string", "null"] },
           "mode": { "$ref": "#/components/schemas/SessionMode" },
@@ -2546,7 +2566,7 @@
           "seq": { "type": "integer" },
           "at": { "type": "string", "format": "date-time" },
           "commandId": { "type": ["string", "null"] },
-          "type": { "type": "string", "description": "session.updated | session.removed | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor." },
+          "type": { "type": "string", "description": "session.updated | session.removed | session.tags.changed (entity contains the complete githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor." },
           "sessionId": { "type": "string" },
           "entity": { "type": "object", "description": "The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest. session.removed carries { id }, turn.removed { id, sessionId }." }
         },

@@ -1,3 +1,4 @@
+import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { CircleCheck, RotateCcw } from 'lucide-react'
 import { Cell, ListRow, Primary } from '../components/ListCard'
 import { SessionIcon } from '../components/HarnessIcon'
@@ -77,7 +78,17 @@ export function SessionRow({
   // On a phone the group heading and the animated icon already say Working/Starting/Idle/
   // Complete; the word earns its space only for setup progress, a hold-up or a failure.
   const said = !!s.preparation || (!st.live && st.tone !== 'muted')
-  const detail = [stale ? 'Reconnecting…' : machine, s.preparation?.branch || folder].filter(Boolean).join(' · ')
+  const machineName = stale ? 'Reconnecting…' : machine
+  const repo = s.repositories?.[0]
+  const latestPR = s.pullRequests?.at(-1)
+  const chips = (
+    <>
+      {repo && <RepositoryChip repo={repo} />}
+      {latestPR && <PullRequestChip pr={latestPR} showRepo={latestPR.repo.toLowerCase() !== repo?.github?.toLowerCase()} />}
+    </>
+  )
+  const location = s.preparation?.branch || (folder === '~' ? '' : folder.split('/.claude/worktrees/')[0].split('/').filter(Boolean).at(-1))
+  const detail = [machineName, s.preparation?.branch].filter(Boolean).join(' · ')
   const quiet = s.status === 'idle'
   const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
   const archive = !s.agent && onArchive && !stale && !(s.preparation && s.status === 'starting') && (
@@ -112,9 +123,14 @@ export function SessionRow({
               )}
             </span>
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs leading-4 text-muted-foreground">{detail}</span>
+              <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+                {machineName && <span className="truncate">{machineName}</span>}
+                {!latestPR && machineName && (repo || location) && <span aria-hidden="true">·</span>}
+                {!latestPR && (repo ? chips : <span className="truncate">{location}</span>)}
+              </span>
               <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{stale && 'Last report '}{short(relativeTime(s.preparation?.reportedAt ?? s.updatedAt))}</span>
             </span>
+            {latestPR && <span className="mt-1 flex flex-wrap items-center gap-1">{chips}</span>}
           </span>
         </button>
         {archive}
@@ -126,9 +142,9 @@ export function SessionRow({
             <Primary title={title} subtitle={s.preparation ? detail : machine ?? (s.git?.branch || undefined)} />
           </div>
           <Cell label="Where">
-            <span className="block truncate font-mono text-xs text-muted-foreground" title={folder}>
-              {folder || '—'}
-            </span>
+            {repo || latestPR ? <span className="flex flex-wrap gap-1">{chips}</span> : (
+              <span className="block truncate text-xs text-muted-foreground" title={folder}>{location || '—'}</span>
+            )}
           </Cell>
           <Cell label="Status">
             <StatusPill tone={st.tone} className={cn(st.tone === 'muted' && 'font-medium', st.live && '[&>svg]:animate-pulse')}>

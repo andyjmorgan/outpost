@@ -69,6 +69,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 			return nil, errf("not_found", "this agent no longer exists")
 		}
 		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: ModeAsk, Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
+		s.seedRepositories(ctx, sess, "")
 		w.Creates = []string{id}
 	} else {
 		if sess.Agent == nil || sess.Harness != settings.Harness {

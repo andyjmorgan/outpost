@@ -1016,9 +1016,9 @@ export interface HostWakeClearParams {
 
 export interface GithubTokenParams {
     /**
-     * owner/name of the repository the token is for.
+     * Owner/name when cloning. Omitted for reading linked pull requests.
      */
-    repo: string;
+    repo?: string;
 }
 
 export interface GithubTokenResult {
@@ -1281,8 +1281,16 @@ export interface Session {
     pendingRequest: null | PendingRequest;
     plan:           boolean;
     preparation?:   SessionPreparation;
-    status:         SessionStatus;
-    title:          null | string;
+    /**
+     * Linked PRs in attachment order, newest last. Status updates preserve this order.
+     */
+    pullRequests?: SessionPullRequest[];
+    /**
+     * Confirmed repositories in first-touch order. The first is primary.
+     */
+    repositories?: SessionRepository[];
+    status:        SessionStatus;
+    title:         null | string;
     /**
      * prompt, harness or user.
      */
@@ -1394,6 +1402,33 @@ export interface SessionPreparation {
  */
 export type PreparationPhase = "preparing" | "clone" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
 
+export interface SessionPullRequest {
+    number: number;
+    /**
+     * GitHub owner/name of the base repository.
+     */
+    repo: string;
+    /**
+     * Last observed state: draft, open, closed, merged, or unknown.
+     */
+    state: string;
+    /**
+     * Empty until the title is known.
+     */
+    title: string;
+}
+
+export interface SessionRepository {
+    /**
+     * Owner/name from the GitHub picker, a github.com origin or a native GitHub publication.
+     */
+    github?: string;
+    /**
+     * Path of the main checkout when the host has identified one.
+     */
+    root?: string;
+}
+
 /**
  * The status of the latest turn. A session can also be waiting between turns for a question
  * answered by message.
@@ -1429,8 +1464,9 @@ export interface SessionEvent {
     seq:       number;
     sessionId: string;
     /**
-     * session.updated | session.removed | turn.updated | turn.removed | item.updated |
-     * request.updated; an unknown type still advances the cursor.
+     * session.updated | session.removed | session.tags.changed (entity contains the complete
+     * githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated
+     * | request.updated; an unknown type still advances the cursor.
      */
     type: string;
 }
