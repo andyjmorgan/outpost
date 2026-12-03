@@ -11,11 +11,31 @@ import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
+import { listRelayHosts, machineLabel, removeMachine, renameMachine, type MachineLevel, type RelayHost } from '../outpost/hosts'
+import { useFeature } from '../features'
 import { pinnedHosts } from '../outpost/keystore'
 import { cn, relativeTime, absoluteTime } from '../lib'
 
 const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px 72px'
+const LEVEL_COLS = 'minmax(0,1.6fr) 130px 150px minmax(0,1fr) 150px 72px'
+
+const levels: Record<MachineLevel, string> = { view: 'View', steer: 'Steer', terminal: 'Terminal' }
+const accessNotes: Record<string, string> = {
+  waiting: 'Waiting for machine',
+  update: 'Update Outpost here',
+  changed: 'Key changed: reset to View',
+}
+
+/** A machine's level, read-only for now, with what stops it applying. */
+function Access({ row }: { row: RelayHost }) {
+  const note = row.access ? accessNotes[row.access] : undefined
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="text-sm">{levels[row.level ?? 'view']}</span>
+      {note && <span className={cn('truncate text-xs', row.access === 'changed' ? 'text-warning' : 'text-muted-foreground')}>{note}</span>}
+    </span>
+  )
+}
 
 interface Row extends RelayHost {
   label: string
@@ -36,6 +56,8 @@ export function MachinesPage() {
   const [removeError, setRemoveError] = useState<string>()
   const seen = useRef<Set<string> | null>(null)
   const navigate = useNavigate()
+  const showLevels = useFeature('machine_levels')
+  const cols = showLevels ? LEVEL_COLS : COLS
 
   useEffect(() => {
     let live = true
@@ -128,9 +150,10 @@ export function MachinesPage() {
         <ListBar>
           <span>{rows ? (rows.length === 0 ? 'No machines' : `${online} of ${rows.length} online`) : 'Loading…'}</span>
         </ListBar>
-        <ListHead cols={COLS}>
+        <ListHead cols={cols}>
           <span>Machine</span>
           <span>Status</span>
+          {showLevels && <span>Access</span>}
           <span>System</span>
           <span>Added</span>
           <span />
@@ -162,7 +185,7 @@ export function MachinesPage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold leading-5">{row.label}</span>
-                    <span className="block truncate text-xs leading-4 text-muted-foreground">{[system(row), row.agentVersion ? `agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ')}</span>
+                    <span className="block truncate text-xs leading-4 text-muted-foreground">{[system(row), row.agentVersion ? `agent ${row.agentVersion}` : '', showLevels ? (row.access && accessNotes[row.access]) || levels[row.level ?? 'view'] : ''].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold', row.online ? 'text-success' : 'text-muted-foreground')}>
                     <span className="size-1.5 rounded-full bg-current" />
@@ -172,7 +195,7 @@ export function MachinesPage() {
                 {actions(row)}
               </div>,
               <div key={row.hostId} className="hidden md:block">
-                <ListRow cols={COLS} onClick={() => open(row)}>
+                <ListRow cols={cols} onClick={() => open(row)}>
                   <div className="flex min-w-0 items-center gap-3">
                     <IconTile icon={Server} tone={tile} />
                     <Primary title={row.label} subtitle={[row.displayName && row.own !== row.displayName ? row.own : '', row.agentVersion ? `Agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ') || undefined} />
@@ -180,6 +203,11 @@ export function MachinesPage() {
                   <Cell label="Status">
                     <StatusPill tone={row.online ? 'success' : 'muted'}>{row.online ? 'Online' : 'Offline'}</StatusPill>
                   </Cell>
+                  {showLevels && (
+                    <Cell label="Access">
+                      <Access row={row} />
+                    </Cell>
+                  )}
                   <Cell label="System">
                     <span className="text-sm text-muted-foreground">{system(row)}</span>
                   </Cell>

@@ -571,6 +571,25 @@
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostWakeDueParams" } }]
     },
     {
+      "name": "host.prove",
+      "summary": "Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info \"outpost-host-prove/1\") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.",
+      "x-direction": "plane",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostProveParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostProveResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "directory.snapshot",
+      "summary": "The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.",
+      "x-direction": "plane",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/DirectorySnapshotParams" } }]
+    },
+    {
       "name": "auth.token",
       "summary": "Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.",
       "x-direction": "plane",
@@ -2073,6 +2092,50 @@
         "type": "object",
         "properties": { "ids": { "type": "array", "items": { "type": "string" }, "description": "A notification with more than 32, or one arriving while the last is still being processed, is ignored; undelivered timers come again." } },
         "required": ["ids"]
+      },
+      "HostProveParams": {
+        "type": "object",
+        "properties": {
+          "nonce": { "type": "string", "description": "Hex, 32 random bytes, fresh for this proof." },
+          "ephemeral": { "type": "string", "description": "Hex, the control plane's ephemeral X25519 public key (32 bytes)." }
+        },
+        "required": ["nonce", "ephemeral"]
+      },
+      "HostProveResult": {
+        "type": "object",
+        "properties": {
+          "publicKey": { "type": "string", "description": "Hex, the machine's Noise static public key (32 bytes)." },
+          "mac": { "type": "string", "description": "Hex, the HMAC-SHA256 described in host.prove." }
+        },
+        "required": ["publicKey", "mac"]
+      },
+      "DirectorySibling": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "name": { "type": "string", "description": "What the owner calls the machine." },
+          "noisePub": { "type": "string", "description": "Hex, the machine's proven Noise static public key." },
+          "level": { "$ref": "#/components/schemas/MachineLevel" }
+        },
+        "required": ["deviceId", "name", "noisePub", "level"]
+      },
+      "MachineLevel": {
+        "type": "string",
+        "enum": ["view", "steer", "terminal"],
+        "description": "What a machine's agents may do to the owner's other machines: view (list and read), steer (start and drive sessions) or terminal (terminals and files too)."
+      },
+      "DirectorySnapshotParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "owner": { "type": "string", "description": "The account; an agent enrolled to another refuses the snapshot." },
+          "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
+          "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
+          "siblingAccess": { "type": "boolean", "description": "Machines may reach each other directly (the server's kill switch)." },
+          "siblings": { "type": "array", "items": { "$ref": "#/components/schemas/DirectorySibling" }, "description": "Every other machine on the account with a proven key." }
+        },
+        "required": ["owner", "revision", "localMcp", "siblingAccess", "siblings"]
       },
       "EmptyResult": {
         "type": "object",

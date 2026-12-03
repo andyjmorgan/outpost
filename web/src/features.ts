@@ -3,7 +3,7 @@
 // useFeature("...").
 import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'react'
 
-export type FeatureName = 'github'
+export type FeatureName = 'github' | 'machine_levels'
 
 let flags: Record<string, boolean> = {}
 let loading: Promise<void> | undefined

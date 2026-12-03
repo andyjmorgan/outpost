@@ -235,7 +235,7 @@ func TestGitHubConnection(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":1,"method":"github.token","params":{"repo":"acme/widget"}}`))
-		_, data, err := ws.Read(ctx)
+		_, data, err := readHost(ctx, ws)
 		if err != nil {
 			t.Fatal(err)
 		}

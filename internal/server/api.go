@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"mime"
@@ -119,16 +120,32 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 		Device
 		Online      bool       `json:"online"`
 		ConnectedAt *time.Time `json:"connectedAt,omitempty"`
-		// HostKey is the key the machine announced. Browsers pin it the first time they see it.
+		// HostKey is the key the machine proved, or for an agent from before host.prove the key
+		// it announced. Browsers pin it the first time they see it.
 		HostKey string `json:"hostKey,omitempty"`
+		// Level is what the machine's agents may do to the account's other machines, and Access
+		// where that stands: waiting, update, changed or applied (accessState).
+		Level  string `json:"level"`
+		Access string `json:"access"`
 	}
 	rows := make([]row, 0, len(devices))
+	now := time.Now()
 	s.mu.Lock()
 	for _, d := range devices {
-		rw := row{Device: d}
-		if h := s.hosts[d.ID]; h != nil && h.owner == owner {
+		rw := row{Device: d, Level: d.Level}
+		if rw.Level == "" {
+			rw.Level = LevelView
+		}
+		h := s.hosts[d.ID]
+		if h != nil && h.owner != owner {
+			h = nil
+		}
+		rw.Access = accessState(d, h, now)
+		if h != nil {
 			rw.Online, rw.ConnectedAt = true, &h.connectedAt
-			if k := h.key.Load(); k != nil {
+			if k := h.provenKey.Load(); k != nil {
+				rw.HostKey = hex.EncodeToString(*k)
+			} else if k := h.key.Load(); k != nil {
 				rw.HostKey = *k
 			}
 			// What the agent reports now is fresher than what it enrolled with.
@@ -189,6 +206,7 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		s.logf("enrolling a device: %v", err)
 		http.Error(w, "storage error", http.StatusInternalServerError)
 	default:
+		s.directoryChanged(owner)
 		name := clip(strings.TrimSpace(body.Name))
 		if name == "" {
 			name = body.DeviceID
@@ -219,6 +237,9 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	if h != nil && h.owner == owner {
 		s.revoke(h)
 	}
+	// The removal reaches the owner's other machines in the same step: their next snapshot
+	// leaves this one out.
+	s.directoryChanged(owner)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -256,6 +277,7 @@ func (s *Server) renameDevice(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.directoryChanged(owner)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -1037,6 +1037,70 @@ export interface HostWakeDueParams {
     ids: string[];
 }
 
+export interface HostProveParams {
+    /**
+     * Hex, the control plane's ephemeral X25519 public key (32 bytes).
+     */
+    ephemeral: string;
+    /**
+     * Hex, 32 random bytes, fresh for this proof.
+     */
+    nonce: string;
+}
+
+export interface HostProveResult {
+    /**
+     * Hex, the HMAC-SHA256 described in host.prove.
+     */
+    mac: string;
+    /**
+     * Hex, the machine's Noise static public key (32 bytes).
+     */
+    publicKey: string;
+}
+
+export interface DirectorySnapshotParams {
+    /**
+     * Named agents may use the on-device Outpost MCP server (the server's kill switch).
+     */
+    localMcp: boolean;
+    /**
+     * The account; an agent enrolled to another refuses the snapshot.
+     */
+    owner: string;
+    /**
+     * Bumped on every key, level or membership change. Not a floor: a lower one is applied.
+     */
+    revision: number;
+    /**
+     * Machines may reach each other directly (the server's kill switch).
+     */
+    siblingAccess: boolean;
+    /**
+     * Every other machine on the account with a proven key.
+     */
+    siblings: DirectorySibling[];
+}
+
+export interface DirectorySibling {
+    deviceId: string;
+    level:    MachineLevel;
+    /**
+     * What the owner calls the machine.
+     */
+    name: string;
+    /**
+     * Hex, the machine's proven Noise static public key.
+     */
+    noisePub: string;
+}
+
+/**
+ * What a machine's agents may do to the owner's other machines: view (list and read), steer
+ * (start and drive sessions) or terminal (terminals and files too).
+ */
+export type MachineLevel = "view" | "steer" | "terminal";
+
 export interface AuthTokenParams {
     /**
      * An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
@@ -2225,6 +2289,8 @@ export interface HostMethods {
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
     "github.token": { params: GithubTokenParams; result: GithubTokenResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
+    "host.prove": { params: HostProveParams; result: HostProveResult };
+    "directory.snapshot": { params: DirectorySnapshotParams; result: void };
     "auth.token": { params: AuthTokenParams; result: AuthTokenResult };
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };

@@ -33,7 +33,7 @@ func TestQueuedFramesReachTheClientBeforeTheClose(t *testing.T) {
 		if err := cli.Write(ctx, websocket.MessageBinary, []byte{sc.KindOpen, '{', '}'}); err != nil {
 			t.Fatal(err)
 		}
-		_, in, err := host.Read(ctx)
+		_, in, err := readHost(ctx, host)
 		if err != nil || len(in) < 5 {
 			t.Fatalf("host read: %v", err)
 		}
@@ -66,7 +66,7 @@ func TestQueuedFramesReachTheClientBeforeTheClose(t *testing.T) {
 		cli.CloseNow()
 		// The relay tells the host the client has gone; skip that before the next run.
 		for {
-			_, in, err := host.Read(ctx)
+			_, in, err := readHost(ctx, host)
 			if err != nil {
 				t.Fatal(err)
 			}

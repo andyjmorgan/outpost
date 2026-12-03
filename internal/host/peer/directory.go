@@ -1,0 +1,248 @@
+package peer
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/flynn/noise"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+)
+
+// DirectoryFile is where the directory cache is kept, next to peers.json.
+const DirectoryFile = "directory.json"
+
+// Sibling is another machine on the owner's account, as the control plane's directory lists it.
+// Siblings live only in the Directory, never in peers.json: those records expire, show up in
+// grants and the peers command, and are trusted through auth.token, none of which applies.
+type Sibling struct {
+	DeviceID string `json:"deviceId"`
+	Name     string `json:"name"`
+	// NoisePub is the sibling's proven Noise static public key, hex.
+	NoisePub string `json:"noisePub"`
+	// Level is what the sibling's agents may do to this machine: view, steer or terminal.
+	Level string `json:"level"`
+}
+
+// directoryState is directory.json.
+type directoryState struct {
+	// Owner and DeviceID key the cache: a file written for another account or device is
+	// ignored.
+	Owner         string    `json:"owner"`
+	DeviceID      string    `json:"deviceId"`
+	Revision      int64     `json:"revision"`
+	LocalMCP      bool      `json:"localMcp"`
+	SiblingAccess bool      `json:"siblingAccess"`
+	Siblings      []Sibling `json:"siblings"`
+	AppliedAt     time.Time `json:"appliedAt"`
+}
+
+// ErrDirectoryOwner: a snapshot for another account.
+var ErrDirectoryOwner = errors.New("the directory snapshot is for another account")
+
+// Directory is this machine's copy of the account's machine directory: each sibling's proven key
+// and level, and the control plane's switches. It is replaced in full by each snapshot, kept in
+// Dir (empty: memory only) so it survives restarts, and wiped on enrolment.
+//
+// Ready says whether the current connection has received its snapshot; until it has, nothing
+// may rely on the cache, since a machine removed while this one was offline may still be in it.
+type Directory struct {
+	Dir      string
+	Owner    string
+	DeviceID string
+	// Changed, when set, hears which siblings changed level or key or went away with each
+	// snapshot applied, after the cache has the new state.
+	Changed func(deviceIDs []string)
+
+	mu    sync.Mutex
+	st    *directoryState
+	ready bool
+}
+
+// Load reads the cache kept on disk, if it is this account's and device's.
+func (d *Directory) Load() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.Dir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(d.Dir, DirectoryFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var st directoryState
+	if json.Unmarshal(data, &st) != nil || st.Owner != d.Owner || st.DeviceID != d.DeviceID {
+		// Another account's or device's cache, or a broken one: start empty and wait for a
+		// snapshot.
+		return nil
+	}
+	d.st = &st
+	return nil
+}
+
+// Apply replaces the cache with a snapshot (conn.DirectorySink) and tells Changed.
+func (d *Directory) Apply(p wire.DirectorySnapshotParams) error {
+	changed, err := d.Update(p)
+	if len(changed) > 0 && d.Changed != nil {
+		d.Changed(changed)
+	}
+	return err
+}
+
+// Update replaces the cache with a snapshot, whatever its revision: a lower one comes from a
+// restored database and is still the current truth. It returns the siblings whose level or key
+// changed or that are gone, for whoever needs to close their channels.
+func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, err error) {
+	if p.Owner != d.Owner {
+		return nil, ErrDirectoryOwner
+	}
+	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
+		SiblingAccess: p.SiblingAccess, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
+	seen := map[string]bool{}
+	for _, s := range p.Siblings {
+		pub, err := hex.DecodeString(s.NoisePub)
+		if err != nil || len(pub) != 32 || s.DeviceID == "" || s.DeviceID == d.DeviceID || seen[s.DeviceID] || !knownLevel(string(s.Level)) {
+			continue
+		}
+		seen[s.DeviceID] = true
+		st.Siblings = append(st.Siblings, Sibling{DeviceID: s.DeviceID, Name: s.Name, NoisePub: hex.EncodeToString(pub), Level: string(s.Level)})
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st != nil {
+		for _, old := range d.st.Siblings {
+			i := slices.IndexFunc(st.Siblings, func(s Sibling) bool { return s.DeviceID == old.DeviceID })
+			if i < 0 || st.Siblings[i].NoisePub != old.NoisePub || st.Siblings[i].Level != old.Level {
+				changed = append(changed, old.DeviceID)
+			}
+		}
+	}
+	// The snapshot is the truth whether or not it reaches the disk: a cache that failed to save
+	// is only stale after a restart, and a restart waits for a fresh snapshot anyway.
+	d.st, d.ready = st, true
+	if err := d.save(st); err != nil {
+		return changed, fmt.Errorf("kept in memory only: %w", err)
+	}
+	return changed, nil
+}
+
+func knownLevel(l string) bool {
+	return l == string(wire.MachineLevelView) || l == string(wire.MachineLevelSteer) || l == string(wire.MachineLevelTerminal)
+}
+
+func (d *Directory) save(st *directoryState) error {
+	if d.Dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(d.Dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(d.Dir, DirectoryFile)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Disconnected marks the cache as not confirmed by the control plane: the next connection must
+// send a snapshot before it is relied on again.
+func (d *Directory) Disconnected() {
+	d.mu.Lock()
+	d.ready = false
+	d.mu.Unlock()
+}
+
+// Ready reports whether this connection's snapshot has arrived.
+func (d *Directory) Ready() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready
+}
+
+// Sibling returns the sibling whose proven key is pub, or nil.
+func (d *Directory) Sibling(pub []byte) *Sibling {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st == nil {
+		return nil
+	}
+	for _, s := range d.st.Siblings {
+		if k, err := hex.DecodeString(s.NoisePub); err == nil && bytes.Equal(k, pub) {
+			cp := s
+			return &cp
+		}
+	}
+	return nil
+}
+
+// Siblings lists the cached siblings.
+func (d *Directory) Siblings() []Sibling {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st == nil {
+		return nil
+	}
+	return slices.Clone(d.st.Siblings)
+}
+
+// Switches are the control plane's switches from the last snapshot (both off before one).
+func (d *Directory) Switches() (localMCP, siblingAccess bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st == nil {
+		return false, false
+	}
+	return d.st.LocalMCP, d.st.SiblingAccess
+}
+
+// Revision is the last applied snapshot's revision (0 before one).
+func (d *Directory) Revision() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st == nil {
+		return 0
+	}
+	return d.st.Revision
+}
+
+// WipeDirectory forgets the directory cache in dir: enrolling again starts from the control
+// plane's next snapshot.
+func WipeDirectory(dir string) error {
+	err := os.Remove(filepath.Join(dir, DirectoryFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// Prove answers the control plane's host.prove for this machine's static key
+// (securechannel.ProveMAC), bound to its device id and the account it is enrolled to.
+func Prove(static noise.DHKey, deviceID, owner string, p wire.HostProveParams) (*wire.HostProveResult, error) {
+	nonce, nerr := hex.DecodeString(p.Nonce)
+	eph, eerr := hex.DecodeString(p.Ephemeral)
+	if nerr != nil || eerr != nil || len(nonce) < 16 || len(nonce) > 64 || len(eph) != 32 {
+		return nil, errors.New("bad host.prove params")
+	}
+	mac, err := sc.ProveMAC(static.Private, static.Public, eph, nonce, deviceID, owner)
+	if err != nil {
+		return nil, err
+	}
+	return &wire.HostProveResult{PublicKey: hex.EncodeToString(static.Public), MAC: hex.EncodeToString(mac)}, nil
+}

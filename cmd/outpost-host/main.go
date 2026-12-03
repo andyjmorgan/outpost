@@ -225,6 +225,10 @@ func cmdEnrol(args []string) error {
 	if err := config.SaveDevice(dir, dev); err != nil {
 		return err
 	}
+	// A new enrolment starts from the control plane's next directory, never an older one.
+	if err := peer.WipeDirectory(dir); err != nil {
+		return err
+	}
 	fmt.Printf("Signed in. Device %s; refresh token in the %s store.\n", dev.DeviceID, dev.CredentialStore)
 
 	label := pick(*name, hostenv.Host().Hostname)
@@ -472,7 +476,18 @@ func cmdRun(args []string) error {
 			return rec != nil && rec.Has(peer.ScopeSteer) && rec.Active(time.Now())
 		}
 	}
-	client := conn.New(conn.Config{Wake: wake,
+	// The account's other machines, as the control plane's directory lists them. Kept for
+	// machine-to-machine access; nothing reads it yet.
+	directory := &peer.Directory{Dir: dir, Owner: peers.Owner, DeviceID: dev.DeviceID}
+	if err := directory.Load(); err != nil {
+		log.Printf("reading the machine directory: %v", err)
+	}
+	client := conn.New(conn.Config{Wake: wake, Directory: directory,
+		// The control plane asks on every connection: proving the key lets it list this
+		// machine to the account's others under a key it knows is this machine's.
+		Prove: func(p wire.HostProveParams) (*wire.HostProveResult, error) {
+			return peer.Prove(static, dev.DeviceID, peers.Owner, p)
+		},
 		URL: target, DeviceID: dev.DeviceID, Tokens: tokens, Peers: peers, Hello: a.SafeHello, UserAgent: userAgent(),
 		// The machine's public key, so browsers can open a channel to it. They pin it on first
 		// use; the control plane could lie about it once, and never unnoticed after that.
