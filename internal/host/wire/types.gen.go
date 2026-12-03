@@ -819,6 +819,42 @@ type HostWakeDueParams struct {
 	IDS []string `json:"ids"`
 }
 
+type HostProveParams struct {
+	// Hex, the control plane's ephemeral X25519 public key (32 bytes).
+	Ephemeral string `json:"ephemeral"`
+	// Hex, 32 random bytes, fresh for this proof.
+	Nonce string `json:"nonce"`
+}
+
+type HostProveResult struct {
+	// Hex, the HMAC-SHA256 described in host.prove.
+	MAC string `json:"mac"`
+	// Hex, the machine's Noise static public key (32 bytes).
+	PublicKey string `json:"publicKey"`
+}
+
+type DirectorySnapshotParams struct {
+	// The account; an agent enrolled to another refuses the snapshot.
+	Owner string `json:"owner"`
+	// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
+	Revision int64 `json:"revision"`
+	// Named agents may use the on-device Outpost MCP server (the server's kill switch).
+	LocalMCP bool `json:"localMcp"`
+	// Machines may reach each other directly (the server's kill switch).
+	SiblingAccess bool `json:"siblingAccess"`
+	// Every other machine on the account with a proven key.
+	Siblings []DirectorySibling `json:"siblings"`
+}
+
+type DirectorySibling struct {
+	DeviceID string `json:"deviceId"`
+	// What the owner calls the machine.
+	Name string `json:"name"`
+	// Hex, the machine's proven Noise static public key.
+	NoisePub string       `json:"noisePub"`
+	Level    MachineLevel `json:"level"`
+}
+
 type AuthTokenParams struct {
 	// An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
 	// key.
@@ -1629,6 +1665,16 @@ type RPCError struct {
 	Data    interface{} `json:"data"`
 	Message string      `json:"message"`
 }
+
+// What a machine's agents may do to the owner's other machines: view (list and read), steer
+// (start and drive sessions) or terminal (terminals and files too).
+type MachineLevel string
+
+const (
+	MachineLevelSteer    MachineLevel = "steer"
+	MachineLevelTerminal MachineLevel = "terminal"
+	MachineLevelView     MachineLevel = "view"
+)
 
 // The coding agent a session runs.
 type Harness string

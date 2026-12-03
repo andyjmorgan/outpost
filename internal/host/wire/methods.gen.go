@@ -123,6 +123,10 @@ const (
 	MethodGithubToken = "github.token"
 	// MethodHostWakeDue: Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
 	MethodHostWakeDue = "host.wake.due"
+	// MethodHostProve: Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info "outpost-host-prove/1") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.
+	MethodHostProve = "host.prove"
+	// MethodDirectorySnapshot: The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
+	MethodDirectorySnapshot = "directory.snapshot"
 	// MethodAuthToken: Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
 	MethodAuthToken = "auth.token"
 	// MethodHostInfo: Who the client is talking to and what its key may do. host (the full host.hello, naming the machine, its user and its tools) is only included for a key with view.
@@ -265,6 +269,8 @@ var Methods = []MethodInfo{
 	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},
 	{Name: MethodGithubToken, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeDue, Direction: "plane", Notification: true},
+	{Name: MethodHostProve, Direction: "plane", Notification: false},
+	{Name: MethodDirectorySnapshot, Direction: "plane", Notification: true},
 	{Name: MethodAuthToken, Direction: "plane", Notification: false},
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},
 	{Name: MethodGrantsList, Direction: "plane", Notification: false},

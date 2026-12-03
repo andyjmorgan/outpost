@@ -24,7 +24,13 @@ export interface RelayHost {
   os?: string
   arch?: string
   agentVersion?: string
+  /** What this machine's agents may do to your other machines. */
+  level?: MachineLevel
+  /** Where the level stands: no proven key yet, an agent too old to prove one, a key that changed, or in effect. */
+  access?: 'waiting' | 'update' | 'changed' | 'applied'
 }
+
+export type MachineLevel = 'view' | 'steer' | 'terminal'
 
 /**
  * host.info as this browser reads it. host is there for a key with view, which a browser's key

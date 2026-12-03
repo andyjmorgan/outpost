@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 
@@ -68,7 +69,45 @@ CREATE TABLE IF NOT EXISTS github_accounts (
 	connected_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE github_accounts ADD COLUMN IF NOT EXISTS refresh_token text NOT NULL DEFAULT '';
-ALTER TABLE github_accounts ADD COLUMN IF NOT EXISTS expires_at timestamptz;`
+ALTER TABLE github_accounts ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS noise_pub      bytea;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS key_proven_at  timestamptz;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS key_changed_at timestamptz;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS level          text NOT NULL DEFAULT 'view'
+	CHECK (level IN ('view','steer','terminal'));
+CREATE TABLE IF NOT EXISTS directory (
+	owner    text PRIMARY KEY,
+	revision bigint NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS access_events (
+	id            bigserial PRIMARY KEY,
+	owner         text NOT NULL,
+	at            timestamptz NOT NULL DEFAULT now(),
+	source_device text NOT NULL,
+	target_device text NOT NULL,
+	class         text NOT NULL,
+	method        text NOT NULL,
+	outcome       text NOT NULL,
+	count         integer NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS access_events_owner_at ON access_events (owner, at DESC);`
+
+// deviceColumns is what Get, List and Directory read, in scanDevice's order.
+const deviceColumns = `id, owner, os, arch, agent_version, enrolled_at, name, display_name, noise_pub, key_proven_at, key_changed_at, level`
+
+func scanDevice(row pgx.Row) (Device, error) {
+	var d Device
+	err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name, &d.DisplayName,
+		&d.NoisePub, &d.KeyProvenAt, &d.KeyChangedAt, &d.Level)
+	return d, err
+}
+
+// bumpRevision raises owner's directory revision inside tx.
+func bumpRevision(ctx context.Context, tx pgx.Tx, owner string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO directory (owner, revision) VALUES ($1, 1)
+		ON CONFLICT (owner) DO UPDATE SET revision = directory.revision + 1`, owner)
+	return err
+}
 
 // OpenPostgres connects and applies the schema (idempotent).
 func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
@@ -107,9 +146,7 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 }
 
 func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
-	var d Device
-	err := p.pool.QueryRow(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name, display_name FROM devices WHERE id = $1`, id).
-		Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name, &d.DisplayName)
+	d, err := scanDevice(p.pool.QueryRow(ctx, `SELECT `+deviceColumns+` FROM devices WHERE id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -120,25 +157,80 @@ func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
 }
 
 func (p *PostgresStore) List(ctx context.Context, owner string) ([]Device, error) {
-	rows, err := p.pool.Query(ctx, `SELECT id, owner, os, arch, agent_version, enrolled_at, name, display_name FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
+	return listDevices(ctx, p.pool, owner)
+}
+
+func listDevices(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, owner string) ([]Device, error) {
+	rows, err := q.Query(ctx, `SELECT `+deviceColumns+` FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Device, error) {
-		var d Device
-		err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name, &d.DisplayName)
-		return d, err
-	})
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Device, error) { return scanDevice(row) })
 }
 
 func (p *PostgresStore) Rename(ctx context.Context, owner, id, name string) (bool, error) {
-	tag, err := p.pool.Exec(ctx, `UPDATE devices SET display_name = $3 WHERE id = $1 AND owner = $2`, id, owner, name)
-	return tag.RowsAffected() > 0, err
+	return p.changeAndBump(ctx, owner, `UPDATE devices SET display_name = $3 WHERE id = $1 AND owner = $2`, id, owner, name)
 }
 
 func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, error) {
-	tag, err := p.pool.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND owner = $2`, id, owner)
-	return tag.RowsAffected() > 0, err
+	return p.changeAndBump(ctx, owner, `DELETE FROM devices WHERE id = $1 AND owner = $2`, id, owner)
+}
+
+// changeAndBump runs one statement and, when it changed a row, bumps owner's directory revision
+// in the same transaction.
+func (p *PostgresStore) changeAndBump(ctx context.Context, owner, sql string, args ...any) (bool, error) {
+	found := false
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, sql, args...)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		found = true
+		return bumpRevision(ctx, tx, owner)
+	})
+	return found, err
+}
+
+func (p *PostgresStore) ProveKey(ctx context.Context, owner, id string, pub []byte) (KeyOutcome, error) {
+	out := KeySame
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var old []byte
+		err := tx.QueryRow(ctx, `SELECT noise_pub FROM devices WHERE id = $1 AND owner = $2 FOR UPDATE`, id, owner).Scan(&old)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotEnrolled
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case bytes.Equal(old, pub):
+			return nil
+		case old == nil:
+			out = KeyFirst
+			_, err = tx.Exec(ctx, `UPDATE devices SET noise_pub = $2, key_proven_at = now() WHERE id = $1`, id, pub)
+		default:
+			out = KeyChanged
+			_, err = tx.Exec(ctx, `UPDATE devices SET noise_pub = $2, key_proven_at = now(), key_changed_at = now(), level = 'view' WHERE id = $1`, id, pub)
+		}
+		if err != nil {
+			return err
+		}
+		return bumpRevision(ctx, tx, owner)
+	})
+	return out, err
+}
+
+func (p *PostgresStore) Directory(ctx context.Context, owner string) (rev int64, devices []Device, err error) {
+	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT revision FROM directory WHERE owner = $1`, owner).Scan(&rev); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		devices, err = listDevices(ctx, tx, owner)
+		return err
+	})
+	return rev, devices, err
 }
 
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

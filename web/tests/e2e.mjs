@@ -84,7 +84,7 @@ const procs = [
   startServer(),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -1356,6 +1356,10 @@ for (const engine of engines) {
     // The machine page: its files can be browsed and read.
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
+    // The machine proved its key on connecting, so its level (view, read-only for now) is in effect.
+    await page.locator('main').getByText('Access', { exact: true }).first().waitFor()
+    ok('Machines shows the level the machine proved its key for', await page.locator('main').getByText('View', { exact: true }).first().isVisible()
+      && await page.locator('main').getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)
     await page.locator('main').getByText(/^Agent /).last().click()
     await page.waitForFunction(() => Number(document.querySelector('[aria-label="Performance"]')?.getAttribute('data-readings')) >= 4, null, { timeout: 4000 })
     ok('performance opens with what the machine remembers', true)

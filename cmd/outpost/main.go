@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,6 +26,15 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// switchOn reads an on-by-default switch: off only when set to off, false, 0 or no.
+func switchOn(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "off", "false", "0", "no":
+		return false
+	}
+	return true
 }
 
 func main() {
@@ -44,7 +54,10 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	ctx := context.Background()
 
-	s := &server.Server{Logf: log.Printf, Features: server.FeaturesFromEnv(os.Environ())}
+	s := &server.Server{Logf: log.Printf, Features: server.FeaturesFromEnv(os.Environ()),
+		// On unless turned off: the rollback levers for the on-device MCP and for machines
+		// reaching each other. Machines learn of a change in their next directory snapshot.
+		LocalMCP: switchOn("OUTPOST_LOCAL_MCP"), SiblingAccess: switchOn("OUTPOST_SIBLING_ACCESS")}
 	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:
@@ -83,6 +96,7 @@ func main() {
 		s.GitHub = &server.GitHub{ClientID: *githubClient, ClientSecret: secret, CallbackURL: *githubCallback}
 		log.Printf("GitHub sign-in on (app %s)", *githubClient)
 	}
+	log.Printf("switches: local MCP %t, sibling access %t", s.LocalMCP, s.SiblingAccess)
 	for name := range s.Features {
 		log.Printf("feature on: %s", name)
 	}

@@ -78,7 +78,12 @@ type Config struct {
 	// what it was for in its own records. Nil: the device takes no wakes.
 	Wake func(context.Context, string) error
 	// Announce, when set, sends further notifications right after host.hello.
-	Announce  func(notify func(method string, params any) error)
+	Announce func(notify func(method string, params any) error)
+	// Prove answers the control plane's host.prove: it shows the machine holds its key. Nil:
+	// the method is unknown, as on an agent from before it.
+	Prove func(wire.HostProveParams) (*wire.HostProveResult, error)
+	// Directory takes the account's machine directory (directory.snapshot). Nil: ignored.
+	Directory DirectorySink
 	UserAgent string
 
 	Backoff   []time.Duration
@@ -93,6 +98,14 @@ type Config struct {
 
 	Logf    func(format string, args ...any)
 	OnState func(state string, err error)
+}
+
+// DirectorySink keeps the directory the control plane sends.
+type DirectorySink interface {
+	// Apply takes one snapshot, on the read loop, in the order they arrive.
+	Apply(wire.DirectorySnapshotParams) error
+	// Disconnected is called when a socket ends: the next one must send a snapshot again.
+	Disconnected()
 }
 
 // PeerFrames is the far side of the clients' encrypted channels (peer.Table).
@@ -302,6 +315,9 @@ func (c *Client) once(ctx context.Context) (connected bool, err error) {
 		if c.cfg.Peers != nil {
 			c.cfg.Peers.Detach()
 		}
+		if c.cfg.Directory != nil {
+			c.cfg.Directory.Disconnected()
+		}
 		s.ep.Mux.Close()
 		ws.CloseNow()
 	}()
@@ -435,6 +451,30 @@ func (s *session) local(msg *wire.Message) bool {
 					cancel()
 				}
 			}()
+		}
+		return true
+	}
+	switch {
+	case msg.Method == wire.MethodHostProve && msg.IsRequest() && s.c.cfg.Prove != nil:
+		var p wire.HostProveParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			s.ep.Answer(msg, nil, wire.Errorf(wire.CodeBadParams, "bad host.prove params"))
+			return true
+		}
+		res, err := s.c.cfg.Prove(p)
+		if err != nil {
+			s.ep.Answer(msg, nil, wire.Errorf(wire.CodeBadParams, "%v", err))
+			return true
+		}
+		s.ep.Answer(msg, res, nil)
+		return true
+	case msg.Method == wire.MethodDirectorySnapshot && !msg.IsRequest() && s.c.cfg.Directory != nil:
+		// Inline, on the read loop: snapshots apply in the order the control plane sent them.
+		var p wire.DirectorySnapshotParams
+		if err := json.Unmarshal(msg.Params, &p); err == nil {
+			if err := s.c.cfg.Directory.Apply(p); err != nil {
+				s.c.cfg.Logf("directory snapshot %d not applied: %v", p.Revision, err)
+			}
 		}
 		return true
 	}

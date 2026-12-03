@@ -1,0 +1,340 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+)
+
+// The machine directory: each account's machines, the Noise key each one proved it holds
+// (host.prove) and its level, sent to every machine of the account in full (directory.snapshot)
+// when it connects and whenever it changes.
+
+// Where a connection stands with host.prove.
+const (
+	proofPending     int32 = iota // asked, no answer yet
+	proofOK                       // proved the key in provenKey
+	proofUnsupported              // an agent from before host.prove (-32601)
+	proofFailed                   // a wrong answer, no answer in time, or no storage
+)
+
+// DefaultProveTimeout is how long a machine has to answer host.prove.
+const DefaultProveTimeout = 10 * time.Second
+
+// keyChangeShown is how long the Machines page says a machine's key changed, unless its owner
+// sets a level first.
+const keyChangeShown = 7 * 24 * time.Hour
+
+// errProofUnsupported: the agent does not know host.prove.
+var errProofUnsupported = errors.New("the agent does not know host.prove")
+
+func (s *Server) proveTimeout() time.Duration {
+	if s.ProveTimeout > 0 {
+		return s.ProveTimeout
+	}
+	return DefaultProveTimeout
+}
+
+// holdsProof reports whether a connection has proved its key or may still: a newer connection
+// for its device must prove the same key before it replaces this one.
+func (h *hostConn) holdsProof() bool {
+	p := h.proof.Load()
+	return p == proofOK || p == proofPending
+}
+
+// call sends the machine a request on its socket and waits for the answer.
+func (h *hostConn) call(ctx context.Context, method string, params any) (*wire.Message, error) {
+	msg, id, err := wire.NewRequest(method, params)
+	if err != nil {
+		return nil, err
+	}
+	ch := make(chan *wire.Message, 1)
+	h.pmu.Lock()
+	if h.pending == nil {
+		h.pending = map[string]chan *wire.Message{}
+	}
+	h.pending[id] = ch
+	h.pmu.Unlock()
+	defer func() {
+		h.pmu.Lock()
+		delete(h.pending, id)
+		h.pmu.Unlock()
+	}()
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.write(websocket.MessageText, data); err != nil {
+		return nil, err
+	}
+	select {
+	case resp := <-ch:
+		if resp.Error != nil {
+			return resp, resp.Error
+		}
+		return resp, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// answered hands an answer from the machine to the call waiting for it; others are dropped.
+func (h *hostConn) answered(msg *wire.Message) {
+	h.pmu.Lock()
+	ch := h.pending[msg.IDString()]
+	h.pmu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+
+func (h *hostConn) notify(method string, params any) error {
+	msg, err := wire.NewNotification(method, params)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	return h.write(websocket.MessageText, data)
+}
+
+// askProof runs host.prove and returns the key the machine proved.
+func (s *Server) askProof(ctx context.Context, h *hostConn) ([]byte, error) {
+	nonce := make([]byte, 32)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	eph, err := sc.GenerateKeypair()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.proveTimeout())
+	defer cancel()
+	resp, err := h.call(ctx, wire.MethodHostProve, wire.HostProveParams{Nonce: hex.EncodeToString(nonce), Ephemeral: hex.EncodeToString(eph.Public)})
+	if err != nil {
+		if resp != nil && resp.Error != nil && resp.Error.Code == wire.CodeMethodNotFound {
+			return nil, errProofUnsupported
+		}
+		return nil, err
+	}
+	var res wire.HostProveResult
+	if err := json.Unmarshal(resp.Result, &res); err != nil {
+		return nil, sc.ErrProof
+	}
+	pub, perr := hex.DecodeString(res.PublicKey)
+	mac, merr := hex.DecodeString(res.MAC)
+	if perr != nil || merr != nil || len(pub) != 32 {
+		return nil, sc.ErrProof
+	}
+	if err := sc.VerifyProof(eph.Private, eph.Public, pub, nonce, mac, h.id, h.owner); err != nil {
+		return nil, err
+	}
+	return pub, nil
+}
+
+// ownerLock serialises one account's directory changes and pushes, so snapshots reach each
+// machine in the order they were taken, and a machine is sent its first one before any push
+// can skip it.
+func (s *Server) ownerLock(owner string) *sync.Mutex {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dirLocks == nil {
+		s.dirLocks = map[string]*sync.Mutex{}
+	}
+	l := s.dirLocks[owner]
+	if l == nil {
+		l = &sync.Mutex{}
+		s.dirLocks[owner] = l
+	}
+	return l
+}
+
+// proveHost asks a new connection to prove its key, records the key, and sends the machine its
+// directory. waitingOn is the connection this one has to replace when it has proved the key
+// the device already has; nil when it was registered at once.
+//
+// A connection that does not prove (an older agent, a wrong answer) keeps working as before,
+// without a directory, unless it was waiting on a live connection that holds a proof: then it
+// is told to try again later, so a device id cannot be taken over by another machine.
+func (s *Server) proveHost(ctx context.Context, h *hostConn, waitingOn *hostConn) {
+	pub, err := s.askProof(ctx, h)
+	if err != nil {
+		if errors.Is(err, errProofUnsupported) {
+			h.proof.Store(proofUnsupported)
+			s.logf("host %s cannot prove its key: its agent predates host.prove", h.id)
+		} else {
+			h.proof.Store(proofFailed)
+			if ctx.Err() == nil {
+				s.logf("host %s failed to prove its key: %v", h.id, err)
+			}
+		}
+		if waitingOn != nil {
+			h.ws.Close(websocket.StatusTryAgainLater, "this device's proven connection is still live")
+		}
+		return
+	}
+	l := s.ownerLock(h.owner)
+	l.Lock()
+	defer l.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	if waitingOn != nil {
+		s.mu.Lock()
+		live := s.hosts[h.id] == waitingOn && waitingOn.holdsProof()
+		s.mu.Unlock()
+		if live {
+			dev, err := s.Devices.Get(ctx, h.id)
+			if err != nil || dev == nil || dev.Owner != h.owner || (dev.NoisePub != nil && !bytes.Equal(dev.NoisePub, pub)) {
+				h.proof.Store(proofFailed)
+				s.logf("host %s: a connection with another key was refused while its proven connection is live", h.id)
+				h.ws.Close(websocket.StatusTryAgainLater, "this device's proven connection is still live")
+				return
+			}
+		}
+	}
+	outcome, err := s.Devices.ProveKey(ctx, h.owner, h.id, pub)
+	switch {
+	case errors.Is(err, ErrNotEnrolled):
+		h.proof.Store(proofFailed)
+		s.revoke(h)
+		return
+	case err != nil:
+		h.proof.Store(proofFailed)
+		s.logf("host %s: storing its proven key: %v", h.id, err)
+		if waitingOn != nil {
+			h.ws.Close(websocket.StatusTryAgainLater, "storage error")
+		}
+		return
+	}
+	h.provenKey.Store(&pub)
+	h.proof.Store(proofOK)
+	s.logf("host %s proved its key (%s)", h.id, [...]string{"same", "first", "changed: level reset to view"}[outcome])
+	if waitingOn != nil && !s.admit(ctx, h) {
+		return
+	}
+	s.pushDirectoryLocked(ctx, h.owner)
+}
+
+// admit registers a connection that waited for its proof, replacing the one it waited on.
+func (s *Server) admit(ctx context.Context, h *hostConn) bool {
+	s.mu.Lock()
+	old := s.hosts[h.id]
+	if old != nil && old.owner != h.owner {
+		s.mu.Unlock()
+		h.ws.Close(websocket.StatusPolicyViolation, "device belongs to another account")
+		return false
+	}
+	s.hosts[h.id] = h
+	s.mu.Unlock()
+	if old != nil && old != h {
+		old.ws.Close(closeReplaced, "replaced by a newer connection")
+	}
+	// As in hostSocket: a removal that landed before the registration found nothing to close.
+	dev, err := s.Devices.Get(ctx, h.id)
+	switch {
+	case err != nil:
+		h.ws.Close(websocket.StatusTryAgainLater, "storage error")
+		return false
+	case dev == nil || dev.Owner != h.owner:
+		s.revoke(h)
+		return false
+	}
+	return true
+}
+
+// pushDirectory sends the owner's directory to each of their connected machines that has proved
+// its key. Call it after any change to their machines' keys, levels or membership.
+func (s *Server) pushDirectory(ctx context.Context, owner string) {
+	l := s.ownerLock(owner)
+	l.Lock()
+	defer l.Unlock()
+	s.pushDirectoryLocked(ctx, owner)
+}
+
+func (s *Server) pushDirectoryLocked(ctx context.Context, owner string) {
+	rev, devices, err := s.Devices.Directory(ctx, owner)
+	if err != nil {
+		s.logf("reading the directory: %v", err)
+		return
+	}
+	s.mu.Lock()
+	var targets []*hostConn
+	for _, h := range s.hosts {
+		if h.owner == owner && h.proof.Load() == proofOK {
+			targets = append(targets, h)
+		}
+	}
+	s.mu.Unlock()
+	for _, h := range targets {
+		// Full state every time: a machine left out has been removed.
+		if err := h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices)); err != nil {
+			continue
+		}
+		h.snapshotRev.Store(rev)
+		h.snapshotSent.Store(true)
+	}
+}
+
+// snapshotFor is the directory as the machine self sees it: every other machine of the owner
+// with a proven key.
+func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device) wire.DirectorySnapshotParams {
+	out := wire.DirectorySnapshotParams{Owner: owner, Revision: rev, LocalMCP: s.LocalMCP, SiblingAccess: s.SiblingAccess,
+		Siblings: []wire.DirectorySibling{}}
+	for _, d := range devices {
+		if d.ID == self || len(d.NoisePub) != 32 {
+			continue
+		}
+		name := d.DisplayName
+		if name == "" {
+			name = d.Name
+		}
+		if name == "" {
+			name = d.ID
+		}
+		level := d.Level
+		if level == "" {
+			level = LevelView
+		}
+		out.Siblings = append(out.Siblings, wire.DirectorySibling{DeviceID: d.ID, Name: name, NoisePub: hex.EncodeToString(d.NoisePub), Level: wire.MachineLevel(level)})
+	}
+	sort.Slice(out.Siblings, func(i, j int) bool { return out.Siblings[i].DeviceID < out.Siblings[j].DeviceID })
+	return out
+}
+
+// accessState is what the Machines page says about a machine's level: waiting (no proven key
+// yet), update (its agent cannot prove one), changed (its key changed and the level went back
+// to view) or applied.
+func accessState(d Device, h *hostConn, now time.Time) string {
+	switch {
+	case h != nil && h.proof.Load() == proofUnsupported:
+		return "update"
+	case d.NoisePub == nil:
+		return "waiting"
+	case d.KeyChangedAt != nil && now.Sub(*d.KeyChangedAt) < keyChangeShown:
+		return "changed"
+	}
+	return "applied"
+}
+
+// siblingReady reports whether a connection may carry machine-to-machine traffic: it proved its
+// key and has been sent its directory.
+func (h *hostConn) siblingReady() bool {
+	return h.proof.Load() == proofOK && h.snapshotSent.Load()
+}
