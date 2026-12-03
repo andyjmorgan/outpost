@@ -283,19 +283,19 @@ struct ActivityRowView: View {
                                       agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                                       size: .md, tinted: false, dim: row.session.status == "idle", working: state.live,
                                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
-                            Text([row.stale ? "Reconnecting…" : row.machine, row.session.preparation?.branch].compactMap { $0 }.joined(separator: " · "))
-                                .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
-                        }
-                    }
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    Group {
-                        if row.session.repositories?.first != nil || row.session.pullRequests?.last != nil {
-                            ActivityRepositoryChips(row: row)
-                        } else {
-                            Text(row.shortFolder.isEmpty ? "—" : row.shortFolder).opFont(.mono)
-                                .foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+                            HStack(alignment: .center, spacing: 6) {
+                                Text(row.stale ? "Reconnecting…" : row.machine).lineLimit(1).fixedSize()
+                                if row.session.repositories?.first != nil || row.session.pullRequests?.last != nil {
+                                    Text("·")
+                                    ActivityRepositoryChips(row: row)
+                                } else if !row.shortFolder.isEmpty {
+                                    Text("·")
+                                    Text(verbatim: row.shortFolder).lineLimit(1).truncationMode(.middle)
+                                }
+                            }
+                            .opFont(.footnote).foregroundStyle(c.mutedForeground)
                         }
                     }
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
