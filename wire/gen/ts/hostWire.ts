@@ -1421,9 +1421,9 @@ export interface SessionItem {
     turnId:       string;
     /**
      * user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
-     * subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or
-     * unknown (a native message no adapter maps); a client draws a type it does not know as
-     * best it can.
+     * subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
+     * session's CLI opened) or unknown (a native message no adapter maps); a client draws a
+     * type it does not know as best it can.
      */
     type: string;
 }
