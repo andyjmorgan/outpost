@@ -66,7 +66,9 @@ CREATE TABLE IF NOT EXISTS github_accounts (
 	token        text NOT NULL,
 	scope        text NOT NULL DEFAULT '',
 	connected_at timestamptz NOT NULL DEFAULT now()
-);`
+);
+ALTER TABLE github_accounts ADD COLUMN IF NOT EXISTS refresh_token text NOT NULL DEFAULT '';
+ALTER TABLE github_accounts ADD COLUMN IF NOT EXISTS expires_at timestamptz;`
 
 // OpenPostgres connects and applies the schema (idempotent).
 func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {

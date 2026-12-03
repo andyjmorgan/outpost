@@ -19,6 +19,7 @@ import {
 import { Button } from "../ui/components/button";
 import { Callout } from "../components/Callout";
 import { FolderPanel } from "./FolderPanel";
+import { GitHubSignInButton } from "./GitHubConnect";
 import { GitHubSource, type GitHubChoice } from "./GitHubSource";
 import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
 import { useFeature } from "../features";
@@ -731,15 +732,25 @@ export function NewSessionDialog({
                 {fromGitHub && !gh?.connected && (
                   <div className="px-4 py-2">
                     <Callout tone="info">
-                      <a className="underline" href="/preferences" onClick={(e) => { e.preventDefault(); onClose(); navigate("/preferences"); }}>
-                        Connect GitHub
-                      </a>
+                      {gh?.needsReconnect ? (
+                        <>
+                          <p className="mb-2">GitHub needs a fresh sign-in{gh.login ? ` for @${gh.login}` : ""}.</p>
+                          <GitHubSignInButton reconnect />
+                        </>
+                      ) : (
+                        <a className="underline" href="/preferences" onClick={(e) => { e.preventDefault(); onClose(); navigate("/preferences"); }}>
+                          Connect GitHub
+                        </a>
+                      )}
                     </Callout>
                   </div>
                 )}
                 {fromGitHub && gh?.connected && (
                   <>
-                    <GitHubSource value={ghChoice} onChange={setGhChoice} />
+                    <GitHubSource value={ghChoice} onChange={setGhChoice} onConnectionLost={() => {
+                      setGh({ ...gh, connected: false, needsReconnect: true });
+                      setGhChoice({ repo: "", base: "" });
+                    }} />
                     {ghChoice.repo && (
                       <Row
                         label="New branch"
