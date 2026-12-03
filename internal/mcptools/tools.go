@@ -67,6 +67,7 @@ var places = map[string]Place{
 	"folders_list":         Both,
 	"agent_schedule":       Both,
 	"agent_wake":           Both,
+	"notify_operator":      Device,
 	"agent_profile":        Both,
 	"agent_create":         Both,
 	"session_start":        Both,
@@ -102,6 +103,8 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	if extend != nil {
 		extend(srv)
 	}
+	tool(srv, place, &mcp.Tool{Name: "notify_operator", Title: "Notify the operator", Annotations: acts(false),
+		Description: "Send the operator a one-way push on their registered Outpost devices. Takes no arguments and returns when the relay queues the alert. Continue working without waiting for a reply."}, s.notifyOperator)
 	tool(srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP, steering and full-access sessions."}, s.whoami)
 	tool(srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
@@ -156,6 +159,16 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set; nothing in it is lost. " +
 			"A named agent's permanent chat cannot be completed."}, s.sessionComplete)
 	return srv
+}
+
+func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	if s.NotifyOperator == nil {
+		return nil, nil, errUnsupported
+	}
+	if err := s.NotifyOperator(ctx); err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued."}}}, nil, nil
 }
 
 // Access is what a machine says about this connection.

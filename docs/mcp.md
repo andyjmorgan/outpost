@@ -245,6 +245,13 @@ other caller is refused and logged (`outpost-local: refused a caller`). Calls on
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
 The user's own MCP servers are left as they are.
 
+A named agent can call `notify_operator {}` over stdio to send a one-way Apple push.
+The relay needs `OUTPOST_FEATURE_APNS=true` and a registered iOS installation.
+Each registered installation on the host owner's account gets the fixed alert “Your Outpost
+agent needs your attention.” This applies even with a browser open. The installation's
+`kinds` filter applies to automatic session alerts. The tool returns when the relay queues
+the push, and reports an error if no device is registered. It leaves the session untouched.
+
 Calls about the account's other machines go machine to machine: an encrypted channel (Noise IK,
 bound to both device ids) through the relay, which checks both machines are proven and the
 account's (CHECK 1); the target checks every call against the caller's level (CHECK 2). A

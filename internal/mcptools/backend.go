@@ -73,6 +73,8 @@ var errUnsupported = errors.New("not available here")
 // Tools serves the registry through one Backend.
 type Tools struct {
 	b Backend
+	// NotifyOperator queues a push through this machine's authenticated relay connection.
+	NotifyOperator func(context.Context) error
 	// WebURL is the web app's origin, for links to chats.
 	WebURL string
 	// Version is the serving program's version.

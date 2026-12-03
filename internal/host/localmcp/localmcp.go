@@ -69,7 +69,8 @@ type Server struct {
 	Owner string
 	// GitHub lists the account's GitHub repositories or a repository's branches through the
 	// control plane (github.list; nil: not here).
-	GitHub func(ctx context.Context, p wire.GithubListParams) (json.RawMessage, error)
+	GitHub         func(ctx context.Context, p wire.GithubListParams) (json.RawMessage, error)
+	NotifyOperator func(context.Context) error
 	// WebURL is the web app's origin, for links to chats.
 	WebURL  string
 	Version string
@@ -241,7 +242,9 @@ func (nopClose) Close() error { return nil }
 
 // Tools is the registry as this machine serves it.
 func (s *Server) Tools() *mcptools.Tools {
-	return mcptools.New(backend{s}, s.WebURL, s.Version, mcptools.LocalName)
+	t := mcptools.New(backend{s}, s.WebURL, s.Version, mcptools.LocalName)
+	t.NotifyOperator = s.NotifyOperator
+	return t
 }
 
 // backend serves the tools on this machine.

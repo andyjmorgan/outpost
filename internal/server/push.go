@@ -92,13 +92,15 @@ func (s *Server) pushEnabled(h *hostConn) bool {
 	return ok && err == nil
 }
 
-// An open app already receives the encrypted events. A connection to any of
-// the account's machines counts. Background MCP clients do not display them.
-func (s *Server) needsPush(host *hostConn) bool {
+// An open app receives lifecycle events in place. Explicit operator alerts always go to the phone.
+func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.hosts[host.id] != host {
 		return false
+	}
+	if alert.attention == "" {
+		return true
 	}
 	for _, h := range s.hosts {
 		if h.owner != host.owner {
@@ -131,13 +133,55 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 		return
 	}
 	h.lastPushSeq = p.Seq
-	if !s.needsPush(h) {
+	alert := pushAlert{text: alertText[p.Attention], attention: p.Attention, sessionID: p.SessionID}
+	if !s.needsPush(h, alert) {
 		return
 	}
 	select {
-	case h.push <- p:
+	case h.push <- alert:
 	default:
 		s.logf("push queue full")
+	}
+}
+
+func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
+	if !msg.IsRequest() {
+		return
+	}
+	if len(msg.Params) != 0 {
+		dec := json.NewDecoder(bytes.NewReader(msg.Params))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&struct{}{}); err != nil {
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "notify_operator takes no arguments")))
+			return
+		}
+	}
+	if !s.LocalMCP || !s.applePushOn() {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "operator notifications are disabled on this relay")))
+		return
+	}
+	alert := pushAlert{text: "Your Outpost agent needs your attention."}
+	if !s.needsPush(h, alert) {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "host connection is no longer current")))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ok, err := s.Devices.hasPush(ctx, h.owner, s.APNS.topic)
+	if err != nil {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not load push registrations")))
+		return
+	}
+	if !ok {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "no Outpost device registered for push notifications")))
+		return
+	}
+	select {
+	case h.push <- alert:
+		res, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
+		h.reply(res)
+	default:
+		h.reply(wire.NewError(msg.ID, wire.Errorf(429, "push queue is full")))
 	}
 }
 
@@ -149,13 +193,13 @@ func (s *Server) deliverPush(ctx context.Context, h *hostConn) {
 		case <-ctx.Done():
 			return
 		case p := <-h.push:
-			targets, err := s.Devices.pushTargets(ctx, h.owner, s.APNS.topic, string(p.Attention))
+			targets, err := s.Devices.pushTargets(ctx, h.owner, s.APNS.topic, string(p.attention))
 			if err != nil {
 				s.logf("could not load push registrations")
 				continue
 			}
 			for _, target := range targets {
-				if ctx.Err() != nil || !s.needsPush(h) {
+				if ctx.Err() != nil || !s.needsPush(h, p) {
 					break
 				}
 				invalid, err := s.APNS.send(ctx, target, p)
