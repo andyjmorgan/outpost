@@ -25,6 +25,7 @@ const (
 	answerWrongOwner  = "wrong-owner"
 	answerWrongDevice = "wrong-device"
 	answerZero        = "zero" // a low-order key, whose DH result is all zero
+	answerSlow        = "slow" // a good answer, 300 ms late
 )
 
 // fakeHost is a machine's socket that answers host.prove and collects directory snapshots.
@@ -69,7 +70,7 @@ func startHost(t *testing.T, url, owner, device string, key noise.DHKey, answer 
 				json.Unmarshal(msg.Params, &p)
 				f.snapshots <- p
 			case wire.MethodHostProve:
-				f.prove(&msg, owner, device, key, answer)
+				go f.prove(&msg, owner, device, key, answer)
 			}
 		}
 	}()
@@ -90,6 +91,8 @@ func (f *fakeHost) prove(msg *wire.Message, owner, device string, key noise.DHKe
 	switch answer {
 	case answerSilent:
 		return
+	case answerSlow:
+		time.Sleep(300 * time.Millisecond)
 	case answerUnsupported:
 		f.send(wire.NewError(msg.ID, wire.Errorf(wire.CodeMethodNotFound, "method not found: host.prove")))
 		return
@@ -483,5 +486,28 @@ func TestTheRevisionIsStableWhenNothingChanges(t *testing.T) {
 	}
 	if revs[0] != revs[1] || revs[1] != revs[2] {
 		t.Fatalf("revisions moved without a change: %v", revs)
+	}
+}
+
+// Two connections wait on the same proven one: the machine itself, restarting, gets in first;
+// the impostor, answering later, must still be checked against the key now registered.
+func TestAKeyChangeIsRefusedWhenTheLiveConnectionChangedWhileProving(t *testing.T) {
+	r := newDirRig(t, nil)
+	r.enrol("alice", "box1")
+	key := newKey(t)
+	real := startHost(t, r.h.srv.URL, "alice", "box1", key, answerGood)
+	real.snapshot(t)
+	impostor := startHost(t, r.h.srv.URL, "alice", "box1", newKey(t), answerSlow)
+	time.Sleep(50 * time.Millisecond)
+	restart := startHost(t, r.h.srv.URL, "alice", "box1", key, answerGood)
+	restart.snapshot(t)
+	if code := impostor.closeCode(t); code != websocket.StatusTryAgainLater {
+		t.Fatalf("impostor closed with %d", code)
+	}
+	if d := r.device("box1"); hex.EncodeToString(d.NoisePub) != hex.EncodeToString(key.Public) {
+		t.Fatal("the impostor's key was stored")
+	}
+	if c := r.conn("box1"); c == nil || !c.siblingReady() || hex.EncodeToString(*c.provenKey.Load()) != hex.EncodeToString(key.Public) {
+		t.Fatal("the restarted connection is not the registered one")
 	}
 }

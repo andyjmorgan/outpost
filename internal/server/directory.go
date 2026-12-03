@@ -195,18 +195,23 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waitingOn *hostConn
 	if ctx.Err() != nil {
 		return
 	}
-	if waitingOn != nil {
-		s.mu.Lock()
-		live := s.hosts[h.id] == waitingOn && waitingOn.holdsProof()
-		s.mu.Unlock()
-		if live {
-			dev, err := s.Devices.Get(ctx, h.id)
-			if err != nil || dev == nil || dev.Owner != h.owner || (dev.NoisePub != nil && !bytes.Equal(dev.NoisePub, pub)) {
-				h.proof.Store(proofFailed)
-				s.logf("host %s: a connection with another key was refused while its proven connection is live", h.id)
-				h.ws.Close(websocket.StatusTryAgainLater, "this device's proven connection is still live")
-				return
-			}
+	// Look at whichever connection is registered now, not the one this one found: another
+	// may have replaced it meanwhile.
+	s.mu.Lock()
+	cur := s.hosts[h.id]
+	s.mu.Unlock()
+	if waitingOn == nil && cur != h {
+		// Replaced by a newer connection while proving: that one speaks for the device.
+		h.proof.Store(proofFailed)
+		return
+	}
+	if waitingOn != nil && cur != nil && cur.holdsProof() {
+		dev, err := s.Devices.Get(ctx, h.id)
+		if err != nil || dev == nil || dev.Owner != h.owner || (dev.NoisePub != nil && !bytes.Equal(dev.NoisePub, pub)) {
+			h.proof.Store(proofFailed)
+			s.logf("host %s: a connection with another key was refused while its proven connection is live", h.id)
+			h.ws.Close(websocket.StatusTryAgainLater, "this device's proven connection is still live")
+			return
 		}
 	}
 	outcome, err := s.Devices.ProveKey(ctx, h.owner, h.id, pub)
