@@ -209,6 +209,15 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 		return
 	}
 	srv := s.Tools().Server(mcptools.Device, nil)
+	// The switch is checked on every call too: turning it off stops connections already open.
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/call" && s.Enabled != nil && !s.Enabled() {
+				return nil, ErrOff
+			}
+			return next(ctx, method, req)
+		}
+	})
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if err := srv.Run(cctx, &mcp.IOTransport{Reader: c, Writer: nopClose{c}}); err != nil && !errors.Is(err, io.EOF) && cctx.Err() == nil {

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -323,5 +324,22 @@ func TestTheSocketIsPerStateDirectory(t *testing.T) {
 	}
 	if cmd := localmcp.Command("/bin/outpost-host", a); !slices.Equal(cmd, []string{"/bin/outpost-host", "mcp", "--socket", a}) {
 		t.Fatalf("command: %v", cmd)
+	}
+}
+
+// Turning the switch off stops tool calls on connections already open.
+func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
+	var on atomic.Bool
+	on.Store(true)
+	_, path := listen(t, &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Enabled: on.Load})
+	cs := connect(t, path)
+	ctx := context.Background()
+	if res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}}); err != nil || res.IsError {
+		t.Fatalf("on: %v %+v", err, res)
+	}
+	on.Store(false)
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
+	if err == nil && !res.IsError {
+		t.Fatal("a tool call ran with localMcp off")
 	}
 }

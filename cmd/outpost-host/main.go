@@ -440,8 +440,40 @@ func cmdRun(args []string) error {
 		promptURL == config.LegacyControlPlane+"/api/v1/agents/stable-prompt") {
 		mcpURL = "https://mcp.agentoutpost.app/mcp"
 	}
+	// The account this machine signed in as.
+	var owner string
+	var verifier peer.Verifier
+	if tokens != nil {
+		// A browser is trusted when its owner proves, with a token from the identity provider,
+		// that they are the account this machine signed in as. The account comes from this
+		// machine's own sign-in; the control plane has no say in it.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		token, _, err := tokens.Token(ctx)
+		cancel()
+		if err != nil {
+			return err
+		}
+		if owner = enrol.Subject(token); owner == "" {
+			return errors.New("the sign-in token names no account: run `outpost-host enrol --force`")
+		}
+		issuer := pick(os.Getenv("OUTPOST_ISSUER"), dev.Issuer, config.DefaultIssuer)
+		verifier = peer.NewOIDCVerifier(context.Background(), issuer, pick(os.Getenv("OUTPOST_WEB_CLIENT_ID"), config.DefaultWebClientID))
+	} else {
+		// Dev mode has no identity provider: the dev server's single account owns everything.
+		owner, verifier = "dev", peer.DevVerifier{}
+	}
+	// The account's other machines, as the control plane's directory lists them, and its
+	// switches.
+	directory := &peer.Directory{Dir: dir, Owner: owner, DeviceID: dev.DeviceID}
+	if err := directory.Load(); err != nil {
+		log.Printf("reading the machine directory: %v", err)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	// outpost-local listens before the agent starts, so named agents it recovers get it too.
+	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
-		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog})
+		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin)})
 	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The
@@ -453,31 +485,7 @@ func cmdRun(args []string) error {
 	}
 	peers := &peer.Table{MCPURL: mcpURL, HostID: dev.DeviceID, Static: static, Store: store, Router: a.Router,
 		Info: a.Hello, Logf: log.Printf}
-	if tokens != nil {
-		// A browser is trusted when its owner proves, with a token from the identity provider,
-		// that they are the account this machine signed in as. The account comes from this
-		// machine's own sign-in; the control plane has no say in it.
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		token, _, err := tokens.Token(ctx)
-		cancel()
-		if err != nil {
-			return err
-		}
-		if peers.Owner = enrol.Subject(token); peers.Owner == "" {
-			return errors.New("the sign-in token names no account: run `outpost-host enrol --force`")
-		}
-		issuer := pick(os.Getenv("OUTPOST_ISSUER"), dev.Issuer, config.DefaultIssuer)
-		peers.Verifier = peer.NewOIDCVerifier(context.Background(), issuer, pick(os.Getenv("OUTPOST_WEB_CLIENT_ID"), config.DefaultWebClientID))
-	} else {
-		// Dev mode has no identity provider: the dev server's single account owns everything.
-		peers.Owner, peers.Verifier = "dev", peer.DevVerifier{}
-	}
-	// The account's other machines, as the control plane's directory lists them, and its
-	// switches.
-	directory := &peer.Directory{Dir: dir, Owner: peers.Owner, DeviceID: dev.DeviceID}
-	if err := directory.Load(); err != nil {
-		log.Printf("reading the machine directory: %v", err)
-	}
+	peers.Owner, peers.Verifier = owner, verifier
 	var wake func(context.Context, string) error
 	if a.Sessions2 != nil {
 		wake = a.Sessions2.DeliverWake
@@ -514,9 +522,7 @@ func cmdRun(args []string) error {
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	startLocalMCP(ctx, a, dir, bin, binErr, dev.DeviceID, pick(updateFrom, target), directory)
+	local.serve(ctx, a)
 	a.SetGitHubToken(client.GitHubToken)
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
@@ -555,26 +561,44 @@ func cmdRun(args []string) error {
 	return err
 }
 
-// startLocalMCP serves outpost-local, the on-device MCP server, to this machine's named agents,
-// and has their harnesses add it while the server's switch (localMcp) is on. Without it they keep
-// today's configuration.
-func startLocalMCP(ctx context.Context, a *agent.Agent, dir, bin string, binErr error, deviceID, webURL string, directory *peer.Directory) {
-	if a.Sessions2 == nil || binErr != nil {
-		return
+// localMCP is outpost-local, the on-device MCP server for this machine's named agents (nil when
+// its socket could not be opened: they keep today's configuration).
+type localMCP struct{ srv *localmcp.Server }
+
+// listenLocalMCP opens outpost-local's socket. It serves once the agent is up (serve); callers
+// that connect sooner wait in the socket's queue. Named agents get it while the server's switch
+// (localMcp) is on.
+func listenLocalMCP(dir string, binErr error, deviceID, webURL string, directory *peer.Directory) *localMCP {
+	if binErr != nil {
+		return nil
 	}
-	enabled := func() bool {
-		on, _ := directory.Switches()
-		return on
-	}
-	srv := &localmcp.Server{Router: a.Router, DeviceID: deviceID, Hello: a.Hello, Spawns: a.OpenURL, Enabled: enabled,
-		WebURL: webOrigin(webURL), Version: version, Logf: log.Printf}
+	srv := &localmcp.Server{DeviceID: deviceID, WebURL: webOrigin(webURL), Version: version, Logf: log.Printf,
+		Enabled: func() bool {
+			on, _ := directory.Switches()
+			return on
+		}}
 	if err := srv.Listen(localmcp.SocketPath(dir)); err != nil {
 		log.Printf("outpost-local is off: %v", err)
+		return nil
+	}
+	return &localMCP{srv}
+}
+
+// launcher is what a named agent's harness adds, or nil while it is off.
+func (l *localMCP) launcher(bin string) func() []string {
+	if l == nil {
+		return nil
+	}
+	return func() []string { return l.srv.Launch(bin) }
+}
+
+func (l *localMCP) serve(ctx context.Context, a *agent.Agent) {
+	if l == nil {
 		return
 	}
-	go srv.Serve(ctx)
-	log.Printf("outpost-local listening on %s", srv.Path())
-	a.Sessions2.LocalMCP = func() []string { return srv.Launch(bin) }
+	l.srv.Router, l.srv.Hello, l.srv.Spawns = a.Router, a.Hello, a.OpenURL
+	go l.srv.Serve(ctx)
+	log.Printf("outpost-local listening on %s", l.srv.Path())
 }
 
 // webOrigin is the web app's origin for a control plane or socket URL.
