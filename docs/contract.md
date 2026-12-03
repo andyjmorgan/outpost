@@ -692,7 +692,7 @@ Model { id, label, description?, efforts?: string[], default?: boolean,
 
 ```ts
 UsageResult { limits: { id, label, usedPercent /* 0-100 */, resetsAt?, windowSeconds? }[],
-              plan?, reason?: 'unsupported' | 'failed' | 'unavailable' | 'none', fetchedAt }
+              accountKey?, plan?, reason?: 'unsupported' | 'failed' | 'unavailable' | 'none', fetchedAt }
 ```
 
 `reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
@@ -700,11 +700,12 @@ UsageResult { limits: { id, label, usedPercent /* 0-100 */, resetsAt?, windowSec
 in) or `none` (no windows reported).
 
 - Codex: `account/rateLimits/read` for the snapshot, `account/rateLimits/updated` for sparse live
-  updates merged by window, `account/read` for plan and email. Prefer the `codex` bucket.
+  updates merged by window, `account/read` for the plan and user ID. Prefer the `codex` bucket.
 - Claude: the `rate_limit_event` stream message while a turn runs (utilisation 0 to 1, reset in epoch
   seconds), and a usage control request for the snapshot (five-hour and seven-day windows,
   utilisation 0 to 100, ISO reset times). Units differ between the two; normalise in the adapter.
-- Cached for five minutes. Limits a running session reports (Claude's `rate_limit_event`, Codex's
+- The optional opaque `accountKey` identifies the provider user in its workspace. Clients group matching keys and display the freshest snapshot. Without a key, keep each host separate.
+- Cached for five minutes. Limits a running session with a matching key reports (Claude's `rate_limit_event`, Codex's
   `account/rateLimits/updated`) update the cached answer; nothing is pushed to clients, which ask
   again. A failed refresh keeps the last good answer.
 

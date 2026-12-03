@@ -23,7 +23,8 @@ type Translator struct {
 	// OnUnknown is told about a frame or item this code has no mapping for.
 	OnUnknown func(where string, raw json.RawMessage)
 	// OnRateLimits is given the account's limits whenever the app-server reports them.
-	OnRateLimits func(raw json.RawMessage)
+	OnRateLimits    func(raw json.RawMessage)
+	onAccountChange func()
 	// Icons are the MCP servers' icons, passed on with their tool steps once Icons.Fetch is set.
 	Icons mcpicon.Servers
 
@@ -273,6 +274,15 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		RateLimits json.RawMessage `json:"rateLimits"`
 	}
 	_ = json.Unmarshal(f.Params, &p)
+	if f.Method == "account/updated" && t.onAccountChange != nil {
+		var update struct {
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(f.Params, &update)
+		if update.Reason != "workspaceRoutingReady" {
+			t.onAccountChange()
+		}
+	}
 	if f.Method == "serverRequest/resolved" {
 		// Answered, by us or by another client on the same thread. If it is still open here,
 		// someone else did.

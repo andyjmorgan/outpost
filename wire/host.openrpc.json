@@ -2792,6 +2792,7 @@
         "x-go-ordered": true,
         "properties": {
           "limits": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogLimit" } },
+          "accountKey": { "type": "string", "description": "Opaque identity of the provider seat in its workspace, when known." },
           "plan": { "type": "string" },
           "reason": { "type": "string", "description": "Why limits is empty." },
           "fetchedAt": { "type": "string", "format": "date-time" }

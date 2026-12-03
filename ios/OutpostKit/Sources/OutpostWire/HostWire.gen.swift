@@ -7429,6 +7429,8 @@ public struct CatalogLimit: Codable, Hashable, Sendable {
 
 public struct UsageReadResult: Codable, Hashable, Sendable {
     public var limits: [CatalogLimit]
+    /// Opaque identity of the provider seat in its workspace, when known.
+    public var accountKey: String?
     public var plan: String?
     /// Why limits is empty.
     public var reason: String?
@@ -7436,13 +7438,15 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case limits
+        case accountKey
         case plan
         case reason
         case fetchedAt
     }
 
-    public init(limits: [CatalogLimit], plan: String? = nil, reason: String? = nil, fetchedAt: String) {
+    public init(limits: [CatalogLimit], accountKey: String? = nil, plan: String? = nil, reason: String? = nil, fetchedAt: String) {
         self.limits = limits
+        self.accountKey = accountKey
         self.plan = plan
         self.reason = reason
         self.fetchedAt = fetchedAt
@@ -7451,6 +7455,7 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.limits = try c.decodeLossyArray(CatalogLimit.self, forKey: .limits) ?? []
+        self.accountKey = try c.decodeIfPresent(String.self, forKey: .accountKey)
         self.plan = try c.decodeIfPresent(String.self, forKey: .plan)
         self.reason = try c.decodeIfPresent(String.self, forKey: .reason)
         self.fetchedAt = try c.decode(String.self, forKey: .fetchedAt)
@@ -7459,6 +7464,7 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(limits, forKey: .limits)
+        try c.encodeIfPresent(accountKey, forKey: .accountKey)
         try c.encodeIfPresent(plan, forKey: .plan)
         try c.encodeIfPresent(reason, forKey: .reason)
         try c.encode(fetchedAt, forKey: .fetchedAt)

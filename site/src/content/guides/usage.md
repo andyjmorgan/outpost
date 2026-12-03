@@ -10,7 +10,7 @@ description: Read Claude Code and Codex usage windows and choose the agent with 
 
 Open **Usage** in the web console sidebar. Each signed-in account shows the limits its provider reports, the percentage used and the next reset time where available. A short usage window and a weekly window can reset at different times.
 
-The web console asks your online machines for fresh readings every five minutes. It groups matching provider windows reported by multiple machines, so you can follow a shared subscription in one place. If usage is missing, check that a machine is online and its CLI is authenticated.
+The web console asks your online machines for fresh readings every five minutes. Machines signed into the same provider seat share one row showing the freshest reading. When a host cannot identify the seat, its reading stays separate. If usage is missing, check that a machine is online and its CLI is authenticated.
 
 ## Delegate new work by headroom
 

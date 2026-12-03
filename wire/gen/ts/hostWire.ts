@@ -1985,9 +1985,13 @@ export interface CatalogModel {
 }
 
 export interface UsageReadResult {
-    fetchedAt: string;
-    limits:    CatalogLimit[];
-    plan?:     string;
+    /**
+     * Opaque identity of the provider seat in its workspace, when known.
+     */
+    accountKey?: string;
+    fetchedAt:   string;
+    limits:      CatalogLimit[];
+    plan?:       string;
     /**
      * Why limits is empty.
      */
