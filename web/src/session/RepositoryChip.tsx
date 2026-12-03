@@ -3,12 +3,13 @@ import type { PullRequestState, SessionPullRequest, SessionRepository } from '@w
 import { cn } from '../lib'
 import { GitHubIcon } from '../components/GitHubIcon'
 
-export function RepositoryChip({ repo, full = false }: { repo: SessionRepository; full?: boolean }) {
+export function RepositoryChip({ repo, full = false, compact = false, className }: { repo: SessionRepository; full?: boolean; compact?: boolean; className?: string }) {
   const identity = repo.github ?? repo.root ?? ''
   const label = full ? identity : identity.split('/').filter(Boolean).at(-1) || identity
   const Icon = repo.github ? GitHubIcon : FolderGit2
   return (
-    <span title={identity} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-border px-1.5 py-px text-xs leading-4 text-muted-foreground">
+    <span title={identity} className={cn('inline-flex min-w-0 max-w-full items-center gap-1 text-xs leading-4 text-muted-foreground',
+      !compact && 'rounded border border-border px-1.5 py-px', className)}>
       <Icon className="size-3 shrink-0" />
       <span className="truncate">{label}</span>
     </span>
@@ -23,14 +24,15 @@ const pullStates: Record<PullRequestState, { label: string; Icon: LucideIcon; co
   unknown: { label: 'Status unknown', Icon: CircleQuestionMark, color: 'text-muted-foreground' },
 }
 
-export function PullRequestChip({ pr, showRepo = false }: { pr: SessionPullRequest; showRepo?: boolean }) {
+export function PullRequestChip({ pr, repoLabel, compact = false }: { pr: SessionPullRequest; repoLabel?: string; compact?: boolean }) {
   const { label, Icon, color } = pullStates[pr.state] ?? pullStates.unknown
   const description = `${pr.repo}#${pr.number} · ${label}`
   return (
     <span role="img" aria-label={description} title={pr.title ? `${description} · ${pr.title}` : description}
-      className={cn('inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-current/30 px-1.5 py-px text-xs leading-4', color)}>
+      className={cn('inline-flex min-w-0 max-w-full items-center gap-1 rounded text-xs leading-4', color,
+        compact ? 'px-1' : 'border border-current/30 px-1.5 py-px', !repoLabel && 'shrink-0')}>
       <Icon aria-hidden="true" className="size-3 shrink-0" />
-      {showRepo && <span className="truncate">{pr.repo}</span>}
+      {repoLabel && <span className={cn('truncate', compact && 'max-w-[12ch]')}>{repoLabel}</span>}
       <span className="shrink-0">#{pr.number}</span>
     </span>
   )

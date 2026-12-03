@@ -81,10 +81,15 @@ export function SessionRow({
   const machineName = stale ? 'Reconnecting…' : machine
   const repo = s.repositories?.[0]
   const latestPR = s.pullRequests?.at(-1)
-  const chips = (
+  const firstSlug = repo?.github?.toLowerCase()
+  const otherRepo = latestPR?.repo.toLowerCase() !== firstSlug ? latestPR?.repo : undefined
+  const otherName = otherRepo?.split('/').at(-1)
+  // Two owners can have repositories with the same name.
+  const compactRepoLabel = otherName?.toLowerCase() === firstSlug?.split('/').at(-1) ? otherRepo : otherName
+  const chips = (compact = false) => (
     <>
-      {repo && <RepositoryChip repo={repo} />}
-      {latestPR && <PullRequestChip pr={latestPR} showRepo={latestPR.repo.toLowerCase() !== repo?.github?.toLowerCase()} />}
+      {repo && <RepositoryChip repo={repo} compact={compact} className={compact && otherRepo ? 'max-w-1/4 shrink-0' : undefined} />}
+      {latestPR && <PullRequestChip pr={latestPR} compact={compact} repoLabel={compact ? compactRepoLabel : otherRepo} />}
     </>
   )
   const location = s.preparation?.branch || (folder === '~' ? '' : folder.split('/.claude/worktrees/')[0].split('/').filter(Boolean).at(-1))
@@ -124,13 +129,12 @@ export function SessionRow({
             </span>
             <span className="flex items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
-                {machineName && <span className="truncate">{machineName}</span>}
-                {!latestPR && machineName && (repo || location) && <span aria-hidden="true">·</span>}
-                {!latestPR && (repo ? chips : <span className="truncate">{location}</span>)}
+                {machineName && <span className={cn('truncate', (repo || latestPR) && 'max-w-[42%] shrink-0', otherRepo && 'max-w-1/3')}>{machineName}</span>}
+                {machineName && (repo || latestPR || location) && <span aria-hidden="true">·</span>}
+                {repo || latestPR ? chips(true) : <span className="truncate">{location}</span>}
               </span>
               <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{stale && 'Last report '}{short(relativeTime(s.preparation?.reportedAt ?? s.updatedAt))}</span>
             </span>
-            {latestPR && <span className="mt-1 flex flex-wrap items-center gap-1">{chips}</span>}
           </span>
         </button>
         {archive}
@@ -142,7 +146,7 @@ export function SessionRow({
             <Primary title={title} subtitle={s.preparation ? detail : machine ?? (s.git?.branch || undefined)} />
           </div>
           <Cell label="Where">
-            {repo || latestPR ? <span className="flex flex-wrap gap-1">{chips}</span> : (
+            {repo || latestPR ? <span className="flex flex-wrap gap-1">{chips()}</span> : (
               <span className="block truncate text-xs text-muted-foreground" title={folder}>{location || '—'}</span>
             )}
           </Cell>

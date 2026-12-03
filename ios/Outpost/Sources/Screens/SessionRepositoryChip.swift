@@ -5,6 +5,7 @@ import SwiftUI
 struct SessionRepositoryChip: View {
     let repository: SessionRepository
     var full = false
+    var compact = false
     @Environment(\.op) private var c
 
     var body: some View {
@@ -15,15 +16,16 @@ struct SessionRepositoryChip: View {
             Text(verbatim: label).opFont(.footnote).lineLimit(1).truncationMode(.middle)
         }
         .foregroundStyle(c.mutedForeground)
-        .padding(.horizontal, 5).padding(.vertical, 1)
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(c.border))
+        .padding(.horizontal, compact ? 0 : 5).padding(.vertical, compact ? 0 : 1)
+        .overlay { if !compact { RoundedRectangle(cornerRadius: 4).strokeBorder(c.border) } }
         .accessibilityLabel(identity)
     }
 }
 
 struct SessionPullRequestChip: View {
     let pull: SessionPullRequest
-    var showRepo = false
+    var repoLabel: String?
+    var compact = false
     @Environment(\.op) private var c
 
     private var style: (icon: OPIcon, color: Color) {
@@ -41,15 +43,15 @@ struct SessionPullRequestChip: View {
         let label = "Pull request \(pull.number), \(pull.state.rawValue), \(pull.repo)"
         HStack(spacing: 4) {
             style.icon.view(size: 12)
-            if showRepo {
-                Text(verbatim: pull.repo).lineLimit(1).truncationMode(.middle)
+            if let repoLabel {
+                Text(verbatim: repoLabel).lineLimit(1).truncationMode(.middle)
             }
             Text(verbatim: "#\(pull.number)").fixedSize()
         }
         .opFont(.footnote).foregroundStyle(style.color)
-        .padding(.horizontal, 5).padding(.vertical, 1)
+        .padding(.horizontal, compact ? 4 : 5).padding(.vertical, compact ? 0 : 1)
         .background(style.color.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(style.color.opacity(0.30)))
+        .overlay { if !compact { RoundedRectangle(cornerRadius: 4).strokeBorder(style.color.opacity(0.30)) } }
         .accessibilityLabel(label)
         .help(label)
     }
@@ -66,19 +68,27 @@ extension ActivityRow {
 
 struct ActivityRepositoryChips: View {
     let row: ActivityRow
+    var compact = false
 
     @ViewBuilder private var chips: some View {
         let repo = row.session.repositories?.first
-        if let repo { SessionRepositoryChip(repository: repo) }
+        if let repo { SessionRepositoryChip(repository: repo, compact: compact) }
         if let pull = row.session.pullRequests?.last {
-            SessionPullRequestChip(pull: pull, showRepo: pull.repo.lowercased() != repo?.github?.lowercased())
+            let otherRepo = pull.repo.lowercased() == repo?.github?.lowercased() ? nil : pull.repo
+            let name = otherRepo?.split(separator: "/").last.map(String.init)
+            let firstName = repo?.github?.split(separator: "/").last.map(String.init)
+            SessionPullRequestChip(pull: pull, repoLabel: compact && name?.lowercased() != firstName?.lowercased() ? name : otherRepo, compact: compact)
         }
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) { chips }.fixedSize()
-            VStack(alignment: .leading, spacing: 3) { chips }
+        if compact {
+            HStack(spacing: 4) { chips }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) { chips }.fixedSize()
+                VStack(alignment: .leading, spacing: 3) { chips }
+            }
         }
     }
 }
@@ -88,21 +98,14 @@ struct ActivityLocation: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Text(row.stale ? "Reconnecting…" : row.machine).lineLimit(1)
-                if row.session.pullRequests?.last == nil {
-                    if let repo = row.session.repositories?.first {
-                        Text("·")
-                        SessionRepositoryChip(repository: repo)
-                    } else if !row.shortFolder.isEmpty {
-                        Text("·")
-                        Text(verbatim: row.shortFolder).lineLimit(1).truncationMode(.middle)
-                    }
-                }
-            }
-            if row.session.pullRequests?.last != nil {
-                ActivityRepositoryChips(row: row)
+        HStack(spacing: 5) {
+            Text(row.stale ? "Reconnecting…" : row.machine).lineLimit(1)
+            if row.session.repositories?.first != nil || row.session.pullRequests?.last != nil {
+                Text("·")
+                ActivityRepositoryChips(row: row, compact: true)
+            } else if !row.shortFolder.isEmpty {
+                Text("·")
+                Text(verbatim: row.shortFolder).lineLimit(1).truncationMode(.middle)
             }
         }
         .opFont(.footnote).foregroundStyle(c.mutedForeground)
