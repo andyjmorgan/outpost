@@ -1028,10 +1028,12 @@ type Session struct {
 	LastError       *SessionFailure         `json:"lastError"`
 	ContextUsage    *ContextUsage           `json:"contextUsage"`
 	// Other clients can drive it (Codex's shared daemon).
-	External   bool               `json:"external"`
-	CreatedAt  string             `json:"createdAt"`
-	UpdatedAt  string             `json:"updatedAt"`
-	ArchivedAt *string            `json:"archivedAt"`
+	External   bool    `json:"external"`
+	CreatedAt  string  `json:"createdAt"`
+	UpdatedAt  string  `json:"updatedAt"`
+	ArchivedAt *string `json:"archivedAt"`
+	// When an explicit harness reload last succeeded.
+	ReloadedAt *string            `json:"reloadedAt,omitempty"`
 	ForkedFrom *SessionForkedFrom `json:"forkedFrom,omitempty"`
 }
 
@@ -1319,23 +1321,24 @@ type Command struct {
 	// git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } }
 	// (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is
 	// then ignored; needs background and the session.github capability). session.rename { title
-	// }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? }
-	// (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }.
-	// worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send
-	// { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}.
-	// message.send_now { messageId }. message.remove { messageId }. request.answer { requestId,
-	// decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already
-	// answered, with data.resolution). subagent.send { itemId, text, images? } and
-	// subagent.stop { itemId } target a Codex child card belonging to this session. A send
-	// steers its active turn or starts another in the same child. task.stop { taskId } stops a
-	// Claude task. A named agent's session refuses rename, archive and delete; one preparing a
-	// worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once
-	// setup has stopped.
+	// }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
+	// same conversation in a fresh harness once idle (session.reload capability).
+	// session.archive { archived? } (false unarchives). session.delete {}. session.fork {
+	// sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
+	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
+	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
+	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
+	// via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
+	// images? } and subagent.stop { itemId } target a Codex child card belonging to this
+	// session. A send steers its active turn or starts another in the same child. task.stop {
+	// taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
+	// one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
+	// archive or delete once setup has stopped.
 	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
-	// session.start, session.rename, session.configure, session.archive, session.delete,
-	// session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
+	// session.start, session.rename, session.configure, session.reload, session.archive,
+	// session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
 	// message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
 	// task.stop. Anything else is 422.
 	Op string `json:"op"`

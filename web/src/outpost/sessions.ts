@@ -105,7 +105,7 @@ export async function command(hostId: string, op: string, sessionId: string | un
         const target = (args as { sessionId?: string } | undefined)?.sessionId
         if (target) await conn.call('session.debug', { sessionId: target, action: 'prime' }, 3000).catch(() => {})
       }
-      await conn.call('command', cmd)
+      await conn.call('command', cmd, op === 'session.reload' ? 300_000 : undefined)
       return
     } catch (e) {
       if (!(e instanceof ChannelClosed) || attempt >= 2) throw e

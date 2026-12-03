@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RotateCcw, SendHorizontal, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, SendHorizontal, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -52,7 +52,7 @@ export const sessionTitle = (s: Pick<Session, 'title' | 'cwd' | 'preparation'>) 
 // another session and back finds it as it was. A message being sent is held here too, with the
 // ids it was sent under: sending the same thing again after a failure is then the same command,
 // which the machine carries out once however many times it arrives.
-type Composer = { draft: string; sending?: { key: string; id: string; messageId: string } }
+type Composer = { draft: string; reloadId?: string; sending?: { key: string; id: string; messageId: string } }
 const composers = new Map<string, Composer>()
 const composerOf = (key: string) => {
   let c = composers.get(key)
@@ -122,6 +122,7 @@ function SessionPage() {
     setDraftState(text)
   }
   const [sending, setSending] = useState(false)
+  const [reloading, setReloading] = useState(false)
   // The changes panel: what is uncommitted (true), or one commit a git step made.
   // A commit is read where its command ran, when the agent said so.
   const [changes, setChanges] = useState<boolean | { sha: string; subject?: string; cwd?: string }>(false)
@@ -250,6 +251,22 @@ function SessionPage() {
     },
     [hostId, sessionId],
   )
+  const reload = async () => {
+    if (reloading) return
+    setReloading(true)
+    const toastId = toast.loading('Reloading harness…')
+    const id = composer.reloadId ??= crypto.randomUUID()
+    try {
+      await command(hostId, 'session.reload', sessionId, {}, id)
+      if (composer.reloadId === id) delete composer.reloadId
+      toast.success('Harness reloaded', { id: toastId })
+    } catch (e) {
+      toast.error(refusal(e), { id: toastId })
+    } finally {
+      setReloading(false)
+    }
+  }
+
   const onQueued = useCallback((messageId: string, op: 'message.send_now' | 'message.remove') => run(op, { messageId }), [run])
   // The card that asked waits on this: refused or lost, it offers the choice again.
   const onAnswer = useCallback(
@@ -538,6 +555,11 @@ function SessionPage() {
                 <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
                   {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
                 </DropdownMenuItem>
+                {canSteer && host.info.host.capabilities?.includes('session.reload') && (
+                  <DropdownMenuItem disabled={reloading} onSelect={() => void reload()}>
+                    <RefreshCw /> {reloading ? 'Reloading…' : 'Reload harness'}
+                  </DropdownMenuItem>
+                )}
                 {canSteer && !session.agent && (
                   <>
                     <DropdownMenuSeparator />
@@ -742,7 +764,7 @@ function SessionPage() {
           available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: work.working || work.agentCount || undefined, jobs: work.tasks.length || undefined }}
           render={(tab, shown) =>
-            tab === 'details' ? <SessionSheet key={session.id} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
+            tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)
@@ -761,7 +783,7 @@ function SessionPage() {
       {/* A commit a git step made opens over either layout. */}
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
-      {!desktop && sheet && session && <SessionSheet conn={conn} session={session} workspace={workspace} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
+      {!desktop && sheet && session && <SessionSheet key={session.reloadedAt} conn={conn} session={session} workspace={workspace} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>

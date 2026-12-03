@@ -213,12 +213,17 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	nativeID, resume, fork := newUUID(), false, false
 	if s.NativeID != nil && *s.NativeID != "" {
 		nativeID, resume = *s.NativeID, a.hasTranscript(env, *s.NativeID)
+		if !resume && s.RequireResume {
+			return nil, errors.New("the Claude Code transcript for this conversation is missing")
+		}
 	} else if f := s.ForkedFrom; f != nil && f.NativeID != "" {
 		// A fork not yet made. The CLI names the new conversation itself, on its first turn.
 		if !a.hasTranscript(env, f.NativeID) {
 			return nil, errors.New("the conversation this was forked from is no longer on this machine")
 		}
 		nativeID, fork = f.NativeID, true
+	} else if s.RequireResume {
+		return nil, errors.New("the Claude Code conversation ID is missing")
 	}
 	binary := cmp.Or(a.Binary, "claude")
 	if !strings.Contains(binary, "/") {
@@ -348,6 +353,8 @@ type runtime struct {
 	closed  bool
 	exited  bool // the reader has seen the process end; no answer will come to a new request
 }
+
+func (rt *runtime) Done() <-chan struct{} { return rt.done }
 
 func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.out.Events() }
 

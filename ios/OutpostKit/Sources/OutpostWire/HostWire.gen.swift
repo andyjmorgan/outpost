@@ -5466,9 +5466,9 @@ public struct Command: Codable, Hashable, Sendable {
     public var id: String
     /// The session acted on; absent only for session.start, which names its session in args.
     public var sessionId: String?
-    /// session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
+    /// session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
@@ -6049,6 +6049,8 @@ public struct Session: Codable, Hashable, Sendable {
     public var createdAt: String
     public var updatedAt: String
     public var archivedAt: String?
+    /// When an explicit harness reload last succeeded.
+    public var reloadedAt: String?
     public var forkedFrom: SessionForkedFrom?
 
     enum CodingKeys: String, CodingKey {
@@ -6078,10 +6080,11 @@ public struct Session: Codable, Hashable, Sendable {
         case createdAt
         case updatedAt
         case archivedAt
+        case reloadedAt
         case forkedFrom
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
@@ -6108,6 +6111,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.archivedAt = archivedAt
+        self.reloadedAt = reloadedAt
         self.forkedFrom = forkedFrom
     }
 
@@ -6139,6 +6143,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.createdAt = try c.decode(String.self, forKey: .createdAt)
         self.updatedAt = try c.decode(String.self, forKey: .updatedAt)
         self.archivedAt = try c.decodeIfPresent(String.self, forKey: .archivedAt)
+        self.reloadedAt = try c.decodeIfPresent(String.self, forKey: .reloadedAt)
         self.forkedFrom = try c.decodeIfPresent(SessionForkedFrom.self, forKey: .forkedFrom)
     }
 
@@ -6170,6 +6175,7 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encodeIfPresent(archivedAt, forKey: .archivedAt)
+        try c.encodeIfPresent(reloadedAt, forKey: .reloadedAt)
         try c.encodeIfPresent(forkedFrom, forKey: .forkedFrom)
     }
 }

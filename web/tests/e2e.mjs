@@ -334,6 +334,10 @@ for (const engine of engines) {
     await page.locator('[data-session-status="waiting"]').waitFor()
     ok('the machine started the session, streamed, and waits for approval', true)
     ok('the Debug tab is hidden by default', await page.getByRole('tab', { name: 'Debug', exact: true }).count() === 0)
+    const reloadHarness = async () => {
+      await page.getByRole('button', { name: 'Session menu' }).click()
+      await page.getByRole('menuitem', { name: 'Reload harness' }).click()
+    }
     await shot('4-approval')
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
@@ -341,9 +345,22 @@ for (const engine of engines) {
     ok('approval reached the machine and the turn finished', true)
     await shot('5-done')
 
-    // A second turn, denied this time.
+    // The host resumes the same native conversation while its page and draft stay open.
+    const chatUrl = page.url()
+    const firstLaunch = JSON.parse(readFileSync(join(home, 'cli.log'), 'utf8').trim().split('\n').findLast((line) => JSON.parse(line).argv?.includes('--session-id')))
+    const nativeId = firstLaunch.argv[firstLaunch.argv.indexOf('--session-id') + 1]
     await page.getByPlaceholder('Message Claude…').fill('again')
-    await page.keyboard.press('Enter')
+    await reloadHarness()
+    await page.getByText('Harness reloaded', { exact: true }).waitFor()
+    const resumed = readFileSync(join(home, 'cli.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((launch) => launch.argv?.includes('--resume') && launch.argv.includes(nativeId))
+    ok('reload resumes the same CLI session and preserves the conversation and draft',
+      resumed.length === 1 && page.url() === chatUrl && await page.getByPlaceholder('Message Claude…').inputValue() === 'again' &&
+      await page.getByText('Looking at what is in this folder?').isVisible())
+    // A second turn, denied this time.
+    await page.getByPlaceholder('Message Claude…').press('Enter')
+    await page.locator('[data-session-status="waiting"]').waitFor()
+    await reloadHarness()
+    await page.getByText('answer or dismiss the pending request before reloading', { exact: true }).waitFor()
     await page.getByRole('button', { name: 'Deny', exact: true }).click()
     await page.getByText('Denied', { exact: true }).first().waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -1864,7 +1881,9 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Session menu' }).click()
     ok('a permanent chat has no completion or deletion action', !(await page.getByRole('menuitem', { name: /Mark complete|Delete/ }).count()))
     ok('agent editing and scheduling are absent from the chat canvas', await page.getByRole('menuitem', { name: 'Edit agent' }).count() === 0 && await page.getByRole('button', { name: /schedule|Session settings/i }).count() === 0)
-    await page.keyboard.press('Escape')
+    await page.getByRole('menuitem', { name: 'Reload harness' }).click()
+    await page.getByText('Harness reloaded', { exact: true }).waitFor()
+    ok('a named Codex agent reloads in its permanent chat', page.url() === permanentUrl && await page.getByText('Looking at the release checklist', { exact: true }).isVisible())
     await page.getByRole('link', { name: 'Back to agents' }).click()
     await page.setViewportSize({ width: 390, height: 844 })
     const edit = (name) => page.getByRole('button', { name: 'Edit ' + name, exact: true }).click()

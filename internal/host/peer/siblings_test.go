@@ -78,6 +78,7 @@ func TestEachLevelIsAFixedCaller(t *testing.T) {
 		}
 	}
 	if !peer.SiblingAllows("steer", wire.MethodCommand, "session.start") || peer.SiblingAllows("steer", wire.MethodCommand, "session.delete") ||
+		!peer.SiblingAllows("steer", wire.MethodCommand, session.ReloadCapability) || peer.SiblingAllows("view", wire.MethodCommand, session.ReloadCapability) ||
 		peer.SiblingAllows("view", wire.MethodCommand, "turn.send") || peer.SiblingAllows("terminal", wire.MethodCommand, "made.up") {
 		t.Fatal("command kinds")
 	}

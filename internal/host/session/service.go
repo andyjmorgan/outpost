@@ -97,7 +97,8 @@ type Service struct {
 // live is what the service holds in memory for one session.
 type live struct {
 	cancelSetup   context.CancelFunc
-	mu            sync.Mutex // one decision at a time per session
+	mu            sync.Mutex      // one decision at a time per session
+	retiring      <-chan struct{} // an old process must exit before its conversation can be opened again
 	rt            Runtime
 	loaded        bool
 	turnOrd       int
@@ -288,7 +289,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 var CommandOps = []string{
 	"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
 	"subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
-	"session.archive", "session.delete", "worktree.cancel", "worktree.retry",
+	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry",
 }
 
 func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int64, error) {
@@ -426,6 +427,12 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		rt := l.rt
 		after = append(after, s.effect(&w, sess.ID, "task.stop", func() error { return rt.StopTask(a.TaskID) }))
+	case ReloadCapability:
+		if err := s.reload(ctx, l, sess); err != nil {
+			return 0, err
+		}
+		sess.ReloadedAt = ptr(time.Now().UTC())
+		w.Changes = append(w.Changes, touch(sess))
 	case "session.rename":
 		var a struct {
 			Title string `json:"title"`
@@ -502,6 +509,10 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	if err != nil {
 		// The ordinals this command counted on were not written; they are read again next time.
 		l.loaded = false
+		if cmd.Op == ReloadCapability {
+			// A replacement with no receipt must not serve turns as a successful reload.
+			err = errors.Join(err, l.stopRuntime())
+		}
 		return 0, err
 	}
 	if cmd.Op == "session.delete" {
@@ -1094,6 +1105,10 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	if sess == nil {
 		return nil, errf("not_found", "no such session")
 	}
+	return s.ensureRuntime(ctx, l, sess, forTurn)
+}
+
+func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, forTurn string) (Runtime, error) {
 	adapter := s.adapter(sess.Harness, sess.Profile)
 	if adapter == nil {
 		return nil, errf("unavailable", "%s subscription profile %q is unavailable on this machine", sess.Harness, sess.Profile)
@@ -1130,10 +1145,20 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		// The effort was changed since this process started and it cannot take the change, so
 		// it is replaced. The conversation is resumed by the new one; nothing the old one says
 		// from here on is listened to.
-		old := l.rt
-		l.rt = nil
-		go func() { _ = old.Close() }()
+		if err := l.stopRuntime(); err != nil {
+			return nil, err
+		}
 	}
+	if err := l.waitForExit(ctx); err != nil {
+		return nil, err
+	}
+	// Both CLIs may assign an ID before the first prompt creates a transcript.
+	// Only that empty conversation can be recreated if the CLI cannot resume it.
+	history, err := s.store.hasNativeHistory(ctx, sess)
+	if err != nil {
+		return nil, err
+	}
+	sess.RequireResume = history
 	if sess.Agent != nil {
 		doc, err := s.store.agentDocument(ctx, sess.ID)
 		if err != nil {
@@ -1150,9 +1175,9 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	l.rt, l.effort, l.ended = rt, effort, 0
 	l.agentRevision, l.localMCP = revision, localKey
 	if err := s.noteDrift(ctx, l, sess); err != nil {
-		s.Logf("session %s: %v", sessionID, err)
+		s.Logf("session %s: %v", sess.ID, err)
 	}
-	go s.ingest(sessionID, rt)
+	go s.ingest(sess.ID, rt)
 	return rt, nil
 }
 

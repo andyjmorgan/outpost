@@ -48,6 +48,8 @@ type Runtime interface {
 	Configure(c Config) error
 	StopTask(taskID string) error
 	Close() error
+	// Done closes after the native process has exited. Close may only initiate shutdown.
+	Done() <-chan struct{}
 }
 
 type TurnInput struct {
