@@ -62,7 +62,7 @@ struct NewSessionSheet: View {
         }
         .task { await model.load() }
         .task(id: model.hostId) { await model.connect() }
-        .task(id: "\(model.connected)\(model.harness?.rawValue ?? "")\(model.preferencesLoaded)") {
+        .task(id: "\(model.connected)\(model.harness?.rawValue ?? "")\(model.preferencesLoaded):\(model.profile ?? "")") {
             await model.loadUsage()
             await model.loadModels()
         }
@@ -115,6 +115,17 @@ struct NewSessionSheet: View {
             hairline
             agentRow
             hairline
+            if let h = model.harness, !model.profiles(h).isEmpty {
+                line("Subscription") {
+                    Menu {
+                        Button("Default sign-in") { model.pick(h) }
+                        ForEach(model.profiles(h), id: \.self) { name in
+                            Button(name) { model.pick(h, profile: name) }
+                        }
+                    } label: { menuValue(model.profile ?? "Default sign-in") }
+                }
+                hairline
+            }
             permissionsRow
             hairline
             if model.githubOffered {

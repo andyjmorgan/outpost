@@ -35,7 +35,7 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, errf("invalid", "bad arguments")
 	}
-	adapter := s.adapters[src.Harness]
+	adapter := s.adapter(src.Harness, src.Profile)
 	if adapter == nil {
 		return nil, errf("unavailable", "%q is not available on this machine", src.Harness)
 	}
@@ -119,7 +119,7 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 	if title == "" {
 		title = from + " (fork)"
 	}
-	fork := &Session{ID: id, Harness: src.Harness, Title: &title, TitleBy: "user", Cwd: src.Cwd, Git: src.Git, Model: src.Model, Effort: src.Effort,
+	fork := &Session{ID: id, Harness: src.Harness, Profile: src.Profile, Title: &title, TitleBy: "user", Cwd: src.Cwd, Git: src.Git, Model: src.Model, Effort: src.Effort,
 		Mode: src.Mode, Plan: src.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: caps.External, CreatedAt: now, UpdatedAt: now,
 		ForkedFrom: &ForkedFrom{SessionID: src.ID, Title: from, ItemID: a.FromItemID, TurnID: at.ID, NativeID: *src.NativeID, NativeTurnID: nativeTurn}}
 	if latest && src.Repositories != nil {

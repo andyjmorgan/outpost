@@ -28,6 +28,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/metrics"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
 	"github.com/andyjmorgan/outpost/internal/host/process"
+	"github.com/andyjmorgan/outpost/internal/host/profiles"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/terminal"
@@ -58,6 +59,8 @@ type Options struct {
 	// LocalMCP is the command line a named agent's harness adds to reach outpost-local, or nil
 	// while it is off. Set before sessions are recovered, so recovered agents get it too.
 	LocalMCP func() []string
+	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
+	PublicMCP func() bool
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
 	// negative: never).
 	TerminalIdle time.Duration
@@ -85,6 +88,7 @@ type Agent struct {
 	Router     *rpc.Router
 	toolsMu    sync.Mutex // tools changes when a CLI is updated from a client
 	tools      map[string]string
+	profiles   map[string][]string
 	probing    bool      // a background look for a missing CLI is running
 	probedAt   time.Time // when the last one started
 	tempDir    string
@@ -194,6 +198,13 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		log.Printf("sessions are off: %v", err)
 		return
 	}
+	// A named CLI home must still resolve to the same directory when the
+	// session process runs in the user's project.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		log.Printf("sessions are off: %v", err)
+		return
+	}
 	store, err := session.Open(filepath.Join(dir, "sessions.db"))
 	if err != nil {
 		log.Printf("sessions are off: %v", err)
@@ -226,8 +237,8 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		}
 		claudeAdapter.Spawn, codexAdapter.Spawn = spawn, spawn
 	}
-	a.startCatalog(claudeAdapter, codexAdapter)
-	svc := session.New(store, claudeAdapter, codexAdapter)
+	svc := session.New(store)
+	a.startCatalog(dir, svc, claudeAdapter, codexAdapter)
 	svc.Logf = log.Printf
 	if links := a.OpenURL; links != nil {
 		// A tool server's sign-in link, from the session's harness rather than a spawned
@@ -272,7 +283,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		svc.GitHubFolder = a.git.GitHubFolder
 		svc.DiscardGitHub = a.git.DiscardGitHub
 	}
-	svc.LocalMCP = opts.LocalMCP
+	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
 	}
@@ -282,14 +293,40 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 
 // startCatalog serves models.list and usage.read. Limits a running Claude session reports go
 // into what usage.read returns.
-func (a *Agent) startCatalog(claudeAdapter *claudecode.Adapter, codexAdapter *codexcli.Adapter) {
-	claudeCatalog := &claudecode.Catalog{Adapter: claudeAdapter}
-	a.Catalog = catalog.New(claudeCatalog)
+func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *claudecode.Adapter, codexAdapter *codexcli.Adapter) {
+	a.Catalog = catalog.New()
 	a.Catalog.Logf = log.Printf
-	claudeCatalog.OnLimits = func(limits []catalog.Limit) { a.Catalog.Observe(claudeCatalog.Harness(), limits) }
-	claudeAdapter.OnRateLimit = claudeCatalog.RateLimitEvent
-	a.Catalog.Add(&codexcli.Catalog{Adapter: codexAdapter})
-	codexAdapter.OnRateLimits = func(raw json.RawMessage) { a.Catalog.Observe(session.HarnessCodex, codexcli.Limits(raw)) }
+	a.profiles = make(map[string][]string)
+	for _, harness := range []string{session.HarnessClaude, session.HarnessCodex} {
+		names, err := profiles.List(dir, harness)
+		if err != nil {
+			log.Printf("listing %s subscription profiles: %v", harness, err)
+		}
+		a.profiles[harness] = names
+		for _, name := range append([]string{""}, names...) {
+			env := a.opts.Env
+			if name != "" {
+				ref := profiles.Ref{Harness: harness, Name: name}
+				env = ref.Environment(dir, env)
+			}
+			observe := func(key string, limits []catalog.Limit) { a.Catalog.Observe(harness, name, key, limits) }
+			switch harness {
+			case session.HarnessClaude:
+				adapter := *claudeAdapter
+				adapter.Env = env
+				provider := &claudecode.Catalog{Adapter: &adapter, OnLimits: observe}
+				adapter.OnRateLimit = provider.RateLimitEvent
+				a.Catalog.Add(name, provider)
+				svc.AddProfile(name, &adapter)
+			case session.HarnessCodex:
+				adapter := *codexAdapter
+				adapter.Env = env
+				adapter.OnRateLimits = func(key string, raw json.RawMessage) { observe(key, codexcli.Limits(raw)) }
+				a.Catalog.Add(name, &codexcli.Catalog{Adapter: &adapter})
+				svc.AddProfile(name, &adapter)
+			}
+		}
+	}
 	a.Catalog.Register(a.Router)
 }
 
@@ -372,10 +409,10 @@ func (a *Agent) Hello() wire.HostHelloParams {
 	a.toolsMu.Lock()
 	defer a.toolsMu.Unlock()
 	if v := a.tools["codex"]; v != "" {
-		h.Codex = &wire.ToolVersion{Version: v}
+		h.Codex = &wire.ToolVersion{Version: v, Profiles: a.profiles["codex"]}
 	}
 	if v := a.tools["claude"]; v != "" {
-		h.Claude = &wire.ToolVersion{Version: v}
+		h.Claude = &wire.ToolVersion{Version: v, Profiles: a.profiles["claude"]}
 	}
 	if v := a.tools["python"]; v != "" {
 		h.Python = &wire.ToolVersion{Version: v}

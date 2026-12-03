@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,6 +61,15 @@ type Server struct {
 	Spawns *openurl.Service
 	// Enabled reports the server's switch (directory.snapshot's localMcp). Off: refused.
 	Enabled func() bool
+	// Directory lists the account's other machines; Dialer opens a channel to one of them (nil:
+	// this machine alone).
+	Directory *peer.Directory
+	Dialer    func(ctx context.Context, deviceID string) (mcptools.Conn, error)
+	// Owner is the account this machine is enrolled to (whoami).
+	Owner string
+	// GitHub lists the account's GitHub repositories or a repository's branches through the
+	// control plane (github.list; nil: not here).
+	GitHub func(ctx context.Context, p wire.GithubListParams) (json.RawMessage, error)
 	// WebURL is the web app's origin, for links to chats.
 	WebURL  string
 	Version string
@@ -257,20 +267,68 @@ func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error
 			h.Name = hello.Hostname
 		}
 	}
-	return []mcptools.Host{h}, nil
+	hosts := []mcptools.Host{h}
+	// The account's other machines, reached machine to machine at the level each gives this
+	// one. Whether one is online shows when it is dialled.
+	if d := b.s.Directory; d != nil && b.s.Dialer != nil {
+		if _, on := d.Switches(); on {
+			for _, sib := range d.Siblings() {
+				hosts = append(hosts, mcptools.Host{ID: sib.DeviceID, Name: sib.Name, Online: true})
+			}
+		}
+	}
+	return hosts, nil
 }
 
-func (b backend) Dial(context.Context, mcptools.Caller, mcptools.Host) (mcptools.Conn, string, error) {
-	return b.s.Dial(), mcptools.AccessGranted, nil
+func (b backend) Dial(ctx context.Context, _ mcptools.Caller, h mcptools.Host) (mcptools.Conn, string, error) {
+	if h.ID == b.s.DeviceID {
+		return b.s.Dial(), mcptools.AccessGranted, nil
+	}
+	if b.s.Dialer == nil {
+		return nil, mcptools.AccessError, peer.ErrSiblingOff
+	}
+	c, err := b.s.Dialer(ctx, h.ID)
+	if errors.Is(err, peer.ErrSiblingOffline) {
+		return nil, mcptools.AccessOffline, err
+	}
+	if err != nil {
+		return nil, mcptools.AccessError, err
+	}
+	return c, mcptools.AccessGranted, nil
 }
 
-func (backend) KeyID(mcptools.Caller) (string, error) { return "", errNotHere }
+// KeyID: other machines know this one by its device id.
+func (b backend) KeyID(mcptools.Caller) (string, error) {
+	return rpc.CallerLocal + ":" + b.s.DeviceID, nil
+}
 
-func (backend) Identity(mcptools.Caller) mcptools.WhoAmI { return mcptools.WhoAmI{} }
+func (b backend) Identity(mcptools.Caller) mcptools.WhoAmI {
+	return mcptools.WhoAmI{Subject: b.s.Owner}
+}
 
-func (backend) GitHubGet(context.Context, mcptools.Caller, string, any) error { return errNotHere }
-
-var errNotHere = errors.New("only the public Outpost MCP server has this")
+func (b backend) GitHubGet(ctx context.Context, _ mcptools.Caller, path string, out any) error {
+	if b.s.GitHub == nil {
+		return errors.New("GitHub is not reachable from this machine")
+	}
+	u, err := url.Parse(path)
+	if err != nil {
+		return err
+	}
+	var p wire.GithubListParams
+	switch u.Path {
+	case "/api/v1/github/repos":
+		p = wire.GithubListParams{Kind: wire.KindRepos, Query: wire.Ptr(u.Query().Get("q"))}
+	case "/api/v1/github/branches":
+		p = wire.GithubListParams{Kind: wire.KindBranches, Repo: wire.Ptr(u.Query().Get("repo"))}
+	default:
+		return fmt.Errorf("no GitHub listing at %s", u.Path)
+	}
+	raw, err := b.s.GitHub(ctx, p)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
 
 // Dial opens a line to this machine's own methods as the local caller: a pair of endpoints
 // joined in memory, as a browser's channel would join them over the relay.

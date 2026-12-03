@@ -176,6 +176,8 @@ public enum HostNotifications {
     public static let hostKey = HostNotification<HostKeyParams>("host.key")
     /// Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
     public static let hostWakeReady = HostNotification<NoParams>("host.wake.ready")
+    /// What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.
+    public static let hostAccess = HostNotification<HostAccessParams>("host.access")
     /// Changes to the list of sessions for a sessions.watch subscription, in seq order, up to 64 per notification.
     public static let sessionsEvents = HostNotification<SessionEventsParams>("sessions.events")
     /// Changes inside one session for a session.subscribe subscription, in seq order, up to 64 per notification.
@@ -293,6 +295,7 @@ extension HostNotifications {
         "host.metrics": NotificationCodec(HostNotifications.hostMetrics),
         "host.key": NotificationCodec(HostNotifications.hostKey),
         "host.wake.ready": NotificationCodec(HostNotifications.hostWakeReady),
+        "host.access": NotificationCodec(HostNotifications.hostAccess),
         "sessions.events": NotificationCodec(HostNotifications.sessionsEvents),
         "session.events": NotificationCodec(HostNotifications.sessionEvents),
         "subscription.closed": NotificationCodec(HostNotifications.subscriptionClosed),

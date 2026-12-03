@@ -77,8 +77,11 @@ type Server struct {
 	// ProveTimeout is how long a machine has to answer host.prove (default
 	// DefaultProveTimeout).
 	ProveTimeout time.Duration
+	// AccessFlush is how often access events are written (default a minute; tests).
+	AccessFlush time.Duration
 
 	traffic *relayTraffic
+	access  accessAgg
 
 	// prefsMu makes each preference change one read and write, so two at once cannot take the
 	// same Outpost MCP revision. One server process serves an account's preferences.
@@ -131,7 +134,10 @@ type hostConn struct {
 
 	mu      sync.Mutex
 	clients map[uint32]*clientConn
-	nextID  uint32
+	// links are this machine's ends of machine-to-machine channels (sibling.go): the ones it
+	// dialled under ids with sc.DialBit, and the ones dialled to it under ids from nextID.
+	links  map[uint32]*link
+	nextID uint32
 }
 
 // safeHello is the part of host.hello the control plane keeps. Hostname, user and home are
@@ -299,6 +305,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		for _, c := range clients {
 			c.close([]byte(sc.ReasonHostGone))
 		}
+		h.dropLinks()
 		s.logf("host %s disconnected", id)
 	}()
 	// Look again now that the socket is registered. A removal that landed between the first
@@ -337,6 +344,14 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ch, kind, payload := binary.BigEndian.Uint32(data), data[4], data[5:]
+		if kind == sc.KindDial {
+			s.dial(h, ch, payload)
+			continue
+		}
+		if h.relayLink(ch, kind, payload) {
+			s.Observe(kind, payload)
+			continue
+		}
 		h.mu.Lock()
 		c := h.clients[ch]
 		h.mu.Unlock()
@@ -401,6 +416,10 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		s.changeWake(h, &msg)
 	case wire.MethodGithubToken:
 		s.githubToken(h, &msg)
+	case wire.MethodGithubList:
+		s.githubList(h, &msg)
+	case wire.MethodHostAccess:
+		s.hostAccess(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			res, _ := wire.NewResult(msg.ID, wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)})

@@ -18,6 +18,9 @@ import (
 
 // Handler is the server's routes.
 func (s *Server) Handler() http.Handler {
+	s.access.mu.Lock()
+	s.startAccess()
+	s.access.mu.Unlock()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Auth.Public()) })
@@ -27,6 +30,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
 	mux.HandleFunc("PATCH /api/v1/devices/{id}", s.renameDevice)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)
+	mux.HandleFunc("PUT /api/v1/devices/{id}/level", s.setLevel)
+	mux.HandleFunc("GET /api/v1/access-events", s.listAccess)
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
 	mux.HandleFunc("GET /api/v1/preferences", s.getPreferences)
 	mux.HandleFunc("PUT /api/v1/preferences", s.putPreferences)

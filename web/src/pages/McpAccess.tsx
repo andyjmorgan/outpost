@@ -8,6 +8,7 @@ import { connect, listRelayHosts, type RelayHost } from '../outpost/hosts'
 import { applyMcp, describeState, readMcp, settingOf, type McpSetting, type McpState } from '../outpost/mcp'
 import { RpcError } from '../outpost/connection'
 import { refusal } from '../outpost/sessions'
+import { useFeature } from '../features'
 import { freshPreferences, getPreferences, savePreferences, usePreferences } from '../preferences'
 import { cn } from '../lib'
 
@@ -36,6 +37,8 @@ function describe(s: Status | undefined, want: McpSetting): { text: string; tone
 }
 
 export function McpAccess() {
+  // With machine levels, these switches are for apps outside your machines only.
+  const outside = useFeature('machine_levels')
   const prefs = usePreferences()
   const setting = settingOf(prefs)
   const [hosts, setHosts] = useState<RelayHost[] | null>(null)
@@ -97,7 +100,7 @@ export function McpAccess() {
 
   return (
     <>
-      <FormSection title="Outpost MCP">
+      <FormSection title={outside ? 'Outside apps (claude.ai, laptops)' : 'Outpost MCP'}>
         <div className="divide-y divide-border rounded-xl border border-border bg-card">
           <Row label="Allow MCP" hint="claude.ai, Claude Code, Codex and named agents you sign in to Outpost MCP with can reach your machines. No approval each time.">
             <Switch label="Allow MCP" on={setting.enabled} disabled={busy} onChange={(on) => void change({ enabled: on, steer: on && setting.steer, fullAccess: on && setting.fullAccess })} />

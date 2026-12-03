@@ -72,14 +72,14 @@ function SettingsFields({ hostId, session, onConfigure }: SettingsProps) {
   const [models, setModels] = useState<Model[] | null>(null)
   useEffect(() => {
     let live = true
-    listModels(hostId, session.harness).then(
+    listModels(hostId, session.harness, session.profile).then(
       (r) => live && setModels(r.models),
       () => live && setModels([]),
     )
     return () => {
       live = false
     }
-  }, [hostId, session.harness])
+  }, [hostId, session.harness, session.profile])
   const modes = MODES.filter((m) => session.harness === 'claude' || !m.plan)
   const mode = modeOf(session)
   // The session's model may be one the machine no longer lists, or the agent's own default.

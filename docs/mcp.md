@@ -235,3 +235,32 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 | `OUTPOST_WEB_URL` | the web app, for chat links |
 | `OUTPOST_MCP_SECRET` | 32+ bytes, hex |
 | `ADDR` | listen address; default `0.0.0.0:8080` |
+
+## On each machine: outpost-local
+
+Named agents reach Outpost through `outpost-local`, the same tools served by the agent on their
+own machine, with no sign-in. The harness runs `outpost-host mcp --socket <path>`, a stdio bridge
+to a per-user socket (0600). Only processes under a session the agent started may connect; any
+other caller is refused and logged (`outpost-local: refused a caller`). Calls on the machine itself
+are always allowed, full-access sessions included, whatever the outside-app switches above say.
+The user's own MCP servers are left as they are.
+
+Calls about the account's other machines go machine to machine: an encrypted channel (Noise IK,
+bound to both device ids) through the relay, which checks both machines are proven and the
+account's (CHECK 1); the target checks every call against the caller's level (CHECK 2). A
+machine's level, set on the Machines page, is what its agents may do to the others:
+
+| Level | The machine's agents can, on your other machines |
+|---|---|
+| View (default) | List and read sessions, folders and status. |
+| Steer (danger zone) | Also start, send to, answer and stop sessions, including unsupervised full-access ones, and use the agent tools. What those sessions reach is reachable too. |
+| Terminal (danger zone) | Also open terminals, run processes and read and write files and git. |
+
+Changing a level closes that machine's open channels; the next call is judged at the new level.
+Sessions it already started keep running. A machine whose key changes (a reinstall) goes back to
+View. Calls and refusals are counted per minute under Machines → Activity, kept 30 days.
+
+Two server switches turn this off for every machine in its next directory snapshot:
+`OUTPOST_LOCAL_MCP=off` (named agents go back to the public entry only) and
+`OUTPOST_SIBLING_ACCESS=off` (no machine-to-machine channels; named agents get the public entry
+back for calls about other machines).

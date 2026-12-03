@@ -196,6 +196,25 @@ func (c *Client) GitHubToken(ctx context.Context, repo string) (string, error) {
 	return res.Token, nil
 }
 
+// GitHubList asks the control plane for the account's GitHub repositories or a repository's
+// branches, as the web app lists them (the on-device MCP server's GitHub tools).
+func (c *Client) GitHubList(ctx context.Context, p wire.GithubListParams) (json.RawMessage, error) {
+	s := c.current.Load()
+	if s == nil {
+		return nil, ErrNotConnected
+	}
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	resp, err := s.call(ctx, wire.MethodGithubList, p)
+	if err != nil {
+		if resp != nil && resp.Error != nil {
+			return nil, errors.New(resp.Error.Message)
+		}
+		return nil, err
+	}
+	return resp.Result, nil
+}
+
 // Connects is how many connections succeeded so far.
 func (c *Client) Connects() int { return int(c.connects.Load()) }
 

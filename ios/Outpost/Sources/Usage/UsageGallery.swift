@@ -53,7 +53,7 @@ struct UsageGallery: View {
 
     private static func account(_ harness: Harness, plan: String?, machines: [String], _ limits: [CatalogLimit]) -> UsageStore.Account {
         let usage = UsageReadResult(limits: limits, plan: plan, fetchedAt: at(0))
-        return UsageStore.Account(id: UsageStore.fingerprint(harness, usage) + machines.joined(), harness: harness, usage: usage, machines: machines)
+        return UsageStore.Account(id: UsageStore.key(harness, usage, hostId: machines.joined()), harness: harness, usage: usage, machines: machines)
     }
 
     static let both = [

@@ -48,6 +48,14 @@ type Table struct {
 	// Info is the host description host.info returns.
 	Info func() wire.HostHelloParams
 	Logf func(format string, args ...any)
+	// Directory is the account's other machines and their levels (nil: no machine-to-machine
+	// channels either way).
+	Directory *Directory
+	// Report sends a notification to the control plane (host.access).
+	Report func(method string, params any) error
+	// AccessEvery is how often host.access goes (default a minute; tests).
+	AccessEvery time.Duration
+	access      accessLog
 
 	// mcp.set: the order changes were asked in, and the last one applied.
 	mcpSeq     atomic.Uint64
@@ -59,6 +67,9 @@ type Table struct {
 	cancel context.CancelFunc
 	ctx    context.Context
 	peers  map[uint32]*Peer
+	// dials are the channels this machine opened to its siblings, under ids with sc.DialBit.
+	dials    map[uint32]*dialed
+	nextDial uint32
 }
 
 // Identity is what a verified identity token says.
@@ -107,9 +118,12 @@ type Peer struct {
 	clientID string
 	pub      []byte
 	rec      atomic.Pointer[Record] // nil until the key is approved
-	sess     *sc.Session
-	wmu      sync.Mutex
-	ep       *rpc.Endpoint
+	// sibling is the machine on the other end of a machine-to-machine channel ("" for a
+	// browser's or a grant's). Set under Table.mu.
+	sibling string
+	sess    *sc.Session
+	wmu     sync.Mutex
+	ep      *rpc.Endpoint
 }
 
 func (t *Table) logf(format string, args ...any) {
@@ -127,6 +141,7 @@ func (t *Table) Attach(send func([]byte) error) {
 	t.peers = map[uint32]*Peer{}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	go t.sweep(t.ctx)
+	go t.reportAccess(t.ctx)
 }
 
 // Detach ends every channel: the socket they ran on is gone. Processes are untouched.
@@ -136,7 +151,7 @@ func (t *Table) Detach() {
 	if t.cancel != nil {
 		t.cancel()
 	}
-	t.send, t.cancel, t.peers = nil, nil, nil
+	t.send, t.cancel, t.peers, t.dials = nil, nil, nil, nil
 }
 
 // sweep keeps connected browsers' idle timers fresh, drops keys that are no longer active, and
@@ -225,6 +240,10 @@ func (t *Table) HandleFrame(data []byte) {
 		return
 	}
 	id, kind, payload := binary.BigEndian.Uint32(data), data[4], data[5:]
+	if id&sc.DialBit != 0 {
+		t.handleDialed(id, kind, payload)
+		return
+	}
 	t.mu.Lock()
 	if t.peers == nil {
 		t.mu.Unlock()
@@ -317,8 +336,19 @@ func (p *Peer) run(open []byte) string {
 		V        int    `json:"v"`
 		ClientID string `json:"clientId"`
 		Pattern  string `json:"pattern"`
+		// Sibling is set by the relay on a channel another of the owner's machines opened.
+		Sibling string `json:"sibling"`
 	}
-	if json.Unmarshal(open, &o) != nil || o.V != 1 || len(o.ClientID) != 32 {
+	if json.Unmarshal(open, &o) != nil || o.V != 1 {
+		return sc.ReasonProtocolError
+	}
+	if o.Sibling != "" {
+		if o.Pattern != "IK" || o.ClientID != "" {
+			return sc.ReasonProtocolError
+		}
+		return p.runSibling(o.Sibling)
+	}
+	if len(o.ClientID) != 32 {
 		return sc.ReasonProtocolError
 	}
 	p.clientID = o.ClientID
@@ -364,6 +394,11 @@ func (p *Peer) run(open []byte) string {
 	p.pub = hs.PeerStatic()
 	if sc.ClientID(p.pub) != o.ClientID {
 		return sc.ReasonHandshakeFailed
+	}
+	// A machine's key never opens a browser's channel: siblings come through the relay's
+	// machine-to-machine channels, under their level, or not at all.
+	if t.Directory != nil && t.Directory.Sibling(p.pub) != nil {
+		return sc.ReasonUnknownClient
 	}
 	if known != nil {
 		want, _ := hex.DecodeString(known.PublicKey)

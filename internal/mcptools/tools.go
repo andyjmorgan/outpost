@@ -47,18 +47,20 @@ const LocalName = "outpost-local"
 const PublicInstructions = "Outpost reaches coding sessions on the user's own machines. The user turns this on, and decides whether it may " +
 	"steer or only read, and whether sessions may be started in full access, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
 	"Reading is free. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement. " +
-	"If an outpost-local server is available, use it for Outpost tools: it is on this machine, faster and needs no sign-in."
+	"Always use outpost-local first: whenever an outpost-local server is available, call its tools, not these. It runs on this machine, is faster and needs no sign-in. " +
+	"Use this server only when outpost-local is not available, or for something it cannot do, such as reaching a machine it cannot reach."
 
 // DeviceInstructions are the on-device server's instructions to the model.
-const DeviceInstructions = "Outpost tools for this machine, served on it: no sign-in. It reaches the coding sessions and named agents on the machine this " +
-	"agent runs on. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement."
+const DeviceInstructions = "Outpost tools served on this machine: no sign-in. Always use these first, before the public Outpost server (outpost). " +
+	"They reach the coding sessions and named agents on this machine and, at the level the user set for this machine, on the user's other machines. " +
+	"Use the public server only for something these cannot do, such as a machine machines_list here does not show or cannot reach. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement."
 
 // places is where each tool is served. Every tool must be listed: registering one that is not
 // panics, so a new tool is placed on purpose.
 var places = map[string]Place{
-	"whoami":               Public,
-	"github_repos_list":    Public,
-	"github_branches_list": Public,
+	"whoami":               Both,
+	"github_repos_list":    Both,
+	"github_branches_list": Both,
 	"machines_list":        Both,
 	"sessions_list":        Both,
 	"session_read":         Both,
@@ -168,14 +170,28 @@ const (
 
 // Machine is one row of machines_list.
 type Machine struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	OS           string   `json:"os,omitempty"`
-	AgentVersion string   `json:"agentVersion,omitempty"`
-	Online       bool     `json:"online"`
-	Access       string   `json:"access" jsonschema:"granted, not_enabled, offline or error"`
-	Scopes       []string `json:"scopes,omitempty" jsonschema:"what this connection may do on the machine"`
-	Error        string   `json:"error,omitempty"`
+	Profiles     map[string][]string `json:"profiles,omitempty" jsonschema:"additional subscription profile names by coding agent"`
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	OS           string              `json:"os,omitempty"`
+	AgentVersion string              `json:"agentVersion,omitempty"`
+	Online       bool                `json:"online"`
+	Access       string              `json:"access" jsonschema:"granted, not_enabled, offline or error"`
+	Scopes       []string            `json:"scopes,omitempty" jsonschema:"what this connection may do on the machine"`
+	Error        string              `json:"error,omitempty"`
+}
+
+func hostProfiles(host *wire.HostHelloParams) map[string][]string {
+	if host == nil {
+		return nil
+	}
+	profiles := make(map[string][]string)
+	for name, tool := range map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex} {
+		if tool != nil && len(tool.Profiles) > 0 {
+			profiles[name] = tool.Profiles
+		}
+	}
+	return profiles
 }
 
 // Machines is machines_list's answer.
@@ -216,6 +232,9 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 		m := Machine{ID: h.ID, Name: h.Name, OS: h.OS, AgentVersion: h.AgentVersion, Online: h.Online}
 		c, access, err := s.dial(ctx, u, h)
 		m.Access = access
+		if access == AccessOffline {
+			m.Online = false
+		}
 		if err != nil {
 			m.Error = err.Error()
 		}
@@ -226,6 +245,7 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 				m.Access, m.Error = AccessError, err.Error()
 			}
 			m.Scopes = info.Scopes
+			m.Profiles = hostProfiles(info.Host)
 		}
 		return m
 	})}
@@ -268,6 +288,7 @@ type Session struct {
 	MachineID          string                    `json:"machineId"`
 	ID                 string                    `json:"id"`
 	Harness            string                    `json:"harness"`
+	Profile            string                    `json:"profile,omitempty"`
 	Title              string                    `json:"title,omitempty"`
 	Cwd                string                    `json:"cwd"`
 	Branch             string                    `json:"branch,omitempty"`
@@ -478,7 +499,7 @@ type SessionRead struct {
 }
 
 func sessionRow(h relayHost, hs hostSession) Session {
-	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: string(hs.Harness), Cwd: hs.Cwd, Status: string(hs.Status), UpdatedAt: hs.updated,
+	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: string(hs.Harness), Profile: wire.Val(hs.Profile, ""), Cwd: hs.Cwd, Status: string(hs.Status), UpdatedAt: hs.updated,
 		ArchivedAt: hs.archived, BackgroundN: len(hs.BackgroundTasks), PullRequests: hs.PullRequests, GitHubRepositories: wire.GitHubRepositories(hs.Repositories)}
 	if hs.Title != nil {
 		row.Title = *hs.Title
@@ -822,6 +843,7 @@ func (s *Tools) foldersList(ctx context.Context, req *mcp.CallToolRequest, in Fo
 
 // SessionStartInput is session_start's request.
 type SessionStartInput struct {
+	Profile     string `json:"profile,omitempty" jsonschema:"subscription profile for this agent on this machine from machines_list; omit for its default sign-in"`
 	Machine     string `json:"machine" jsonschema:"the machine id or name, from machines_list"`
 	Agent       string `json:"agent" jsonschema:"claude (Claude Code) or codex"`
 	Folder      string `json:"folder,omitempty" jsonschema:"the full path of the folder to work in, such as one from folders_list; required unless github is given; do not combine with github"`
@@ -884,18 +906,24 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 		return nil, early, err
 	}
 	defer c.Close()
-	if in.GitHub != "" {
+	if in.Profile != "" || in.GitHub != "" {
 		var info wire.HostInfoResult
 		if err := c.Call(ctx, wire.MethodHostInfo, nil, &info); err != nil {
 			return nil, SessionRead{}, err
 		}
-		if info.Host == nil || !slices.Contains(info.Host.Capabilities, "session.github") {
+		if in.Profile != "" && !slices.Contains(hostProfiles(info.Host)[in.Agent], in.Profile) {
+			return nil, SessionRead{}, fmt.Errorf("unknown %s subscription profile %q on %s", in.Agent, in.Profile, h.Name)
+		}
+		if in.GitHub != "" && (info.Host == nil || !slices.Contains(info.Host.Capabilities, "session.github")) {
 			return nil, SessionRead{}, fmt.Errorf("update Outpost on %s to start sessions from GitHub", h.Name)
 		}
 	}
 	id := "ses_mcp-" + hex.EncodeToString(randomBytes(12))
 	args := map[string]any{"sessionId": id, "harness": in.Agent, "cwd": in.Folder, "mode": in.Permissions, "plan": in.Plan,
 		"prompt": in.Prompt, "messageId": "msg-mcp-" + hex.EncodeToString(randomBytes(12))}
+	if in.Profile != "" {
+		args["profile"] = in.Profile
+	}
 	if in.Name = strings.TrimSpace(in.Name); in.Name != "" {
 		args["title"] = in.Name
 	}

@@ -10,11 +10,27 @@ description: Read Claude Code and Codex usage windows and choose the agent with 
 
 Open **Usage** in the web console sidebar. Each signed-in account shows the limits its provider reports, the percentage used and the next reset time where available. A short usage window and a weekly window can reset at different times.
 
-The web console asks your online machines for fresh readings every five minutes. It groups matching provider windows reported by multiple machines, so you can follow a shared subscription in one place. If usage is missing, check that a machine is online and its CLI is authenticated.
+The web console asks your online machines for fresh readings every five minutes. Machines signed into the same provider seat share one row showing the freshest reading. When a host cannot identify the seat, its reading stays separate. If usage is missing, check that a machine is online and its CLI is authenticated.
+
+## Use another subscription on the same machine
+
+The usual CLI sign-in appears as **Default sign-in**. To add a subscription, create a directory named for it under the host's configuration directory and sign in there. For a profile called **Work**, run the commands for the provider you use.
+
+```sh
+state_dir="${OUTPOST_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/outpost-host}"
+
+mkdir -p "$state_dir/profiles/codex/Work"
+CODEX_HOME="$state_dir/profiles/codex/Work" codex login
+
+mkdir -p "$state_dir/profiles/claude/Work"
+CLAUDE_CONFIG_DIR="$state_dir/profiles/claude/Work" claude auth login
+```
+
+Restart the Outpost host after adding a directory. Choose **Subscription** when starting a session on web or iOS. The host uses that sign-in for the model list, usage, session, and forks. Keep the directory name when resuming existing sessions. MCP clients can discover names with `machines_list` and pass `profile` to `session_start`.
 
 ## Delegate new work by headroom
 
-In **Preferences**, find **New sessions start with** and set **Agent** to **Most headroom**. When you select a machine for a new web-console session, Agent Outpost compares the installed, supported coding agents and preselects the one with the most reported headroom. You can send your task straight to that agent or choose the other one.
+In **Preferences**, find **New sessions start with** and set **Agent** to **Most headroom**. When you select a machine for a new web-console session, Agent Outpost compares the subscription profiles of installed, supported coding agents and preselects the profile with the most reported headroom. You can send your task straight to that agent or choose the other one.
 
 Outpost compares each subscription’s fullest account-wide usage window. For example, if Claude is 20% through its five-hour allowance but 80% through its weekly allowance, its tightest window has 20% left. If Codex has at least 45% left in each window, Outpost selects Codex. Claude’s model-specific limits and extra-spend budget are excluded from this ranking.
 

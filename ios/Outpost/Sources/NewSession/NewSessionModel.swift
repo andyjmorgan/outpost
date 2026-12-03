@@ -57,8 +57,13 @@ final class NewSessionModel {
     private var defaultMode = "full-access"
     private var defaultModels: [String: String] = [:]
 
-    private var pickedHarness: Harness?
-    private(set) var usage: [Harness: UsageReadResult] = [:]
+    private struct Choice: Hashable {
+        let harness: Harness
+        var profile: String? = nil
+    }
+    private var picked: Choice?
+    private var usage: [Choice: UsageReadResult] = [:]
+    private var attempted: Set<Choice> = []
     private(set) var checkingUsage = false
 
     var mode = "full-access"
@@ -191,7 +196,8 @@ final class NewSessionModel {
         attachments = []
         usage = [:]
         models = nil
-        if defaultHarness == "lowest-usage" { pickedHarness = nil }
+        attempted = []
+        picked = nil
     }
 
     // MARK: Agent
@@ -203,38 +209,48 @@ final class NewSessionModel {
 
     var candidates: [Harness] { Harness.allCases.filter(installed) }
 
-    /// A manual pick, else the account default; "lowest-usage" waits for the usage reads.
-    var harness: Harness? {
-        if let pickedHarness { return pickedHarness }
-        guard preferencesLoaded else { return nil }
-        if defaultHarness == "lowest-usage" {
-            let c = candidates
-            if c.count == 1 { return c[0] }
-            guard !c.isEmpty, c.allSatisfy({ usage[$0] != nil }) else { return nil }
-            return c.min { (Self.used(usage[$0], $0) ?? .infinity) < (Self.used(usage[$1], $1) ?? .infinity) }
-        }
-        return Harness(rawValue: defaultHarness) ?? .claude
+    func profiles(_ h: Harness) -> [String] {
+        (h == .claude ? info?.claude : info?.codex)?.profiles ?? []
     }
 
-    var usable: Bool { harness.map(installed) ?? false }
+    private var choices: [Choice] {
+        candidates.flatMap { h in
+            [Choice(harness: h)] + profiles(h).map { Choice(harness: h, profile: $0) }
+        }
+    }
 
-    func pick(_ h: Harness) {
+    private var selection: Choice? {
+        if let picked { return picked }
+        guard preferencesLoaded else { return nil }
+        if defaultHarness != "lowest-usage" { return Choice(harness: Harness(rawValue: defaultHarness) ?? .claude) }
+        let available = choices
+        if available.count == 1 { return available.first }
+        guard available.allSatisfy(attempted.contains) else { return nil }
+        return available.min { (Self.used(usage[$0], $0.harness) ?? .infinity) < (Self.used(usage[$1], $1.harness) ?? .infinity) }
+    }
+
+    var harness: Harness? { selection?.harness }
+    var profile: String? { selection?.profile }
+    var usable: Bool { selection.map { choices.contains($0) } ?? false }
+
+    func pick(_ h: Harness, profile: String? = nil) {
         guard installed(h) else { return }
-        pickedHarness = h
+        picked = Choice(harness: h, profile: profile)
         if mode == "plan", h == .codex { mode = defaultMode == "plan" ? "full-access" : defaultMode }
     }
 
     func loadUsage() async {
-        let wanted = defaultHarness == "lowest-usage" ? candidates : (harness.map { [$0] } ?? [])
-        let missing = wanted.filter { usage[$0] == nil }
-        guard let hostId, connected, !missing.isEmpty else { return }
+        let wanted = defaultHarness == "lowest-usage" && picked == nil ? choices : [selection].compactMap { $0 }
+        let missing = wanted.filter { !attempted.contains($0) }
+        guard let hostId, connected, !missing.isEmpty, let conn = try? await app.transport.manager.connect(hostId) else { return }
         checkingUsage = true
         defer { checkingUsage = false }
-        for h in missing {
-            guard let conn = try? await app.transport.manager.connect(hostId),
-                  let result = try? await conn.call(HostMethods.usageRead, HarnessParams(harness: OutpostWire.Harness(rawValue: h.rawValue)), timeout: .seconds(60)),
-                  hostId == self.hostId else { continue }
-            usage[h] = result
+        for choice in missing {
+            let params = HarnessParams(harness: OutpostWire.Harness(rawValue: choice.harness.rawValue), profile: choice.profile)
+            let result = try? await conn.call(HostMethods.usageRead, params, timeout: .seconds(60))
+            guard hostId == self.hostId, !Task.isCancelled else { return }
+            usage[choice] = result
+            attempted.insert(choice)
         }
     }
 
@@ -245,11 +261,11 @@ final class NewSessionModel {
     }
 
     var usageLine: String {
-        guard let h = harness, let result = usage[h], let used = Self.used(result, h) else {
+        guard let choice = selection, let result = usage[choice], let used = Self.used(result, choice.harness) else {
             return checkingUsage || (!connected && hostId != nil) ? "Checking usage…" : "Usage unavailable"
         }
         var line = "\(Int((100 - used).rounded()))% left"
-        if h == .claude, let fable = result.limits.first(where: { $0.id == "seven_day_fable" }) {
+        if choice.harness == .claude, let fable = result.limits.first(where: { $0.id == "seven_day_fable" }) {
             line += " · Fable \(Int((100 - fable.usedPercent).rounded()))%"
         }
         return line
@@ -258,18 +274,19 @@ final class NewSessionModel {
     // MARK: Models
 
     func loadModels() async {
-        guard let hostId, connected, let h = harness, usable else { return }
+        guard let hostId, connected, let choice = selection, usable else { return }
+        let h = choice.harness
         models = nil
         modelsFailed = false
         model = ""
         do {
             let conn = try await app.transport.manager.connect(hostId)
-            let list = try await conn.call(HostMethods.modelsList, HarnessParams(harness: OutpostWire.Harness(rawValue: h.rawValue)), timeout: .seconds(60)).models
-            guard hostId == self.hostId, h == harness else { return }
+            let list = try await conn.call(HostMethods.modelsList, HarnessParams(harness: OutpostWire.Harness(rawValue: h.rawValue), profile: choice.profile), timeout: .seconds(60)).models
+            guard hostId == self.hostId, choice == selection else { return }
             models = list
             if let last = defaultModels[h.rawValue], list.contains(where: { $0.id == last }) { model = last }
         } catch {
-            guard !Task.isCancelled, !(error is CancellationError), hostId == self.hostId, h == harness else { return }
+            guard !Task.isCancelled, !(error is CancellationError), hostId == self.hostId, choice == selection else { return }
             modelsFailed = true
         }
     }
@@ -481,6 +498,7 @@ final class NewSessionModel {
             "sessionId": .string(sessionId), "harness": .string(h.rawValue), "cwd": .string(fromGitHub ? githubFolder : picked),
             "mode": .string(mode == "plan" ? "ask" : mode),
         ]
+        if let profile { args["profile"] = .string(profile) }
         if mode == "plan" { args["plan"] = .bool(true) }
         if fromGitHub {
             args["worktree"] = .object(["branch": .string(branch), "from": .string(githubBase), "background": .bool(true),

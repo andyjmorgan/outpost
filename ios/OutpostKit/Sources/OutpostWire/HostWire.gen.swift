@@ -382,23 +382,29 @@ public typealias Offset = Int
 
 public struct ToolVersion: Codable, Hashable, Sendable {
     public var version: String
+    /// Additional named subscription profiles on this host.
+    public var profiles: [String]?
 
     enum CodingKeys: String, CodingKey {
         case version
+        case profiles
     }
 
-    public init(version: String) {
+    public init(version: String, profiles: [String]? = nil) {
         self.version = version
+        self.profiles = profiles
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.version = try c.decode(String.self, forKey: .version)
+        self.profiles = try c.decodeLossyArray(String.self, forKey: .profiles)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(version, forKey: .version)
+        try c.encodeIfPresent(profiles, forKey: .profiles)
     }
 }
 
@@ -4611,6 +4617,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var localMcp: Bool
     /// Machines may reach each other directly (the server's kill switch).
     public var siblingAccess: Bool
+    /// This server bridges machine-to-machine channels (relay.dial) and answers github.list. Older servers leave it out; a machine then treats siblingAccess as off and keeps its agents' public Outpost entry.
+    public var relay: Bool?
     /// Every other machine on the account with a proven key.
     public var siblings: [DirectorySibling]
 
@@ -4619,14 +4627,16 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case revision
         case localMcp
         case siblingAccess
+        case relay
         case siblings
     }
 
-    public init(owner: String, revision: Int, localMcp: Bool, siblingAccess: Bool, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
+        self.relay = relay
         self.siblings = siblings
     }
 
@@ -4636,6 +4646,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
+        self.relay = try c.decodeIfPresent(Bool.self, forKey: .relay)
         self.siblings = try c.decodeLossyArray(DirectorySibling.self, forKey: .siblings) ?? []
     }
 
@@ -4645,7 +4656,159 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encode(revision, forKey: .revision)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)
+        try c.encodeIfPresent(relay, forKey: .relay)
         try c.encode(siblings, forKey: .siblings)
+    }
+}
+
+public struct AccessEvent: Codable, Hashable, Sendable {
+    /// The start of the minute.
+    public var at: String
+    /// The calling machine's device id.
+    public var source: String
+    public var `class`: MachineLevel
+    /// The method, or command:<op> for a session command.
+    public var method: String
+    /// allowed, or refused:<reason>.
+    public var outcome: String
+    public var count: Int
+
+    enum CodingKeys: String, CodingKey {
+        case at
+        case source
+        case `class`
+        case method
+        case outcome
+        case count
+    }
+
+    public init(at: String, source: String, `class`: MachineLevel, method: String, outcome: String, count: Int) {
+        self.at = at
+        self.source = source
+        self.`class` = `class`
+        self.method = method
+        self.outcome = outcome
+        self.count = count
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.source = try c.decode(String.self, forKey: .source)
+        self.`class` = try c.decode(MachineLevel.self, forKey: .`class`)
+        self.method = try c.decode(String.self, forKey: .method)
+        self.outcome = try c.decode(String.self, forKey: .outcome)
+        self.count = try c.decode(Int.self, forKey: .count)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(at, forKey: .at)
+        try c.encode(source, forKey: .source)
+        try c.encode(`class`, forKey: .`class`)
+        try c.encode(method, forKey: .method)
+        try c.encode(outcome, forKey: .outcome)
+        try c.encode(count, forKey: .count)
+    }
+}
+
+public struct HostAccessParams: Codable, Hashable, Sendable {
+    public var events: [AccessEvent]
+
+    enum CodingKeys: String, CodingKey {
+        case events
+    }
+
+    public init(events: [AccessEvent]) {
+        self.events = events
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.events = try c.decodeLossyArray(AccessEvent.self, forKey: .events) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(events, forKey: .events)
+    }
+}
+
+public enum GithubListParamsKind: Codable, Hashable, Sendable {
+    case repos
+    case branches
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "repos": self = .repos
+        case "branches": self = .branches
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .repos: "repos"
+        case .branches: "branches"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct GithubListParams: Codable, Hashable, Sendable {
+    public var kind: GithubListParamsKind
+    /// With repos: a substring of owner/name, at most 100 bytes.
+    public var query: String?
+    /// With branches: owner/name.
+    public var repo: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case query
+        case repo
+    }
+
+    public init(kind: GithubListParamsKind, query: String? = nil, repo: String? = nil) {
+        self.kind = kind
+        self.query = query
+        self.repo = repo
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try c.decode(GithubListParamsKind.self, forKey: .kind)
+        self.query = try c.decodeIfPresent(String.self, forKey: .query)
+        self.repo = try c.decodeIfPresent(String.self, forKey: .repo)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(query, forKey: .query)
+        try c.encodeIfPresent(repo, forKey: .repo)
+    }
+}
+
+/// The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.
+public struct GithubListResult: Codable, Hashable, Sendable {
+
+    public init() {
+    }
+
+    public init(from decoder: Decoder) throws {
+    }
+
+    public func encode(to encoder: Encoder) throws {
     }
 }
 
@@ -5858,6 +6021,8 @@ public struct Session: Codable, Hashable, Sendable {
     public var id: String
     public var agent: SessionAgent?
     public var harness: Harness
+    /// Named local subscription profile, absent for the default sign-in.
+    public var profile: String?
     public var nativeId: String?
     public var title: String?
     /// prompt, harness or user.
@@ -5891,6 +6056,7 @@ public struct Session: Codable, Hashable, Sendable {
         case id
         case agent
         case harness
+        case profile
         case nativeId
         case title
         case titleBy
@@ -5915,11 +6081,12 @@ public struct Session: Codable, Hashable, Sendable {
         case forkedFrom
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
         self.harness = harness
+        self.profile = profile
         self.nativeId = nativeId
         self.title = title
         self.titleBy = titleBy
@@ -5950,6 +6117,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.id = try c.decode(String.self, forKey: .id)
         self.agent = try c.decodeIfPresent(SessionAgent.self, forKey: .agent)
         self.harness = try c.decode(Harness.self, forKey: .harness)
+        self.profile = try c.decodeIfPresent(String.self, forKey: .profile)
         self.nativeId = try c.decodeIfPresent(String.self, forKey: .nativeId)
         self.title = try c.decodeIfPresent(String.self, forKey: .title)
         self.titleBy = try c.decodeIfPresent(String.self, forKey: .titleBy)
@@ -5980,6 +6148,7 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encode(id, forKey: .id)
         try c.encodeIfPresent(agent, forKey: .agent)
         try c.encode(harness, forKey: .harness)
+        try c.encodeIfPresent(profile, forKey: .profile)
         try c.encodeIfPresent(nativeId, forKey: .nativeId)
         try c.encodeIfPresent(title, forKey: .title)
         try c.encodeIfPresent(titleBy, forKey: .titleBy)
@@ -7589,23 +7758,28 @@ public struct AgentScheduleState: Codable, Hashable, Sendable {
 
 public struct HarnessParams: Codable, Hashable, Sendable {
     public var harness: Harness
+    public var profile: String?
 
     enum CodingKeys: String, CodingKey {
         case harness
+        case profile
     }
 
-    public init(harness: Harness) {
+    public init(harness: Harness, profile: String? = nil) {
         self.harness = harness
+        self.profile = profile
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.harness = try c.decode(Harness.self, forKey: .harness)
+        self.profile = try c.decodeIfPresent(String.self, forKey: .profile)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(harness, forKey: .harness)
+        try c.encodeIfPresent(profile, forKey: .profile)
     }
 }
 
@@ -7729,6 +7903,8 @@ public struct CatalogLimit: Codable, Hashable, Sendable {
 
 public struct UsageReadResult: Codable, Hashable, Sendable {
     public var limits: [CatalogLimit]
+    /// Opaque identity of the provider seat in its workspace, when known.
+    public var accountKey: String?
     public var plan: String?
     /// Why limits is empty.
     public var reason: String?
@@ -7736,13 +7912,15 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case limits
+        case accountKey
         case plan
         case reason
         case fetchedAt
     }
 
-    public init(limits: [CatalogLimit], plan: String? = nil, reason: String? = nil, fetchedAt: String) {
+    public init(limits: [CatalogLimit], accountKey: String? = nil, plan: String? = nil, reason: String? = nil, fetchedAt: String) {
         self.limits = limits
+        self.accountKey = accountKey
         self.plan = plan
         self.reason = reason
         self.fetchedAt = fetchedAt
@@ -7751,6 +7929,7 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.limits = try c.decodeLossyArray(CatalogLimit.self, forKey: .limits) ?? []
+        self.accountKey = try c.decodeIfPresent(String.self, forKey: .accountKey)
         self.plan = try c.decodeIfPresent(String.self, forKey: .plan)
         self.reason = try c.decodeIfPresent(String.self, forKey: .reason)
         self.fetchedAt = try c.decode(String.self, forKey: .fetchedAt)
@@ -7759,6 +7938,7 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(limits, forKey: .limits)
+        try c.encodeIfPresent(accountKey, forKey: .accountKey)
         try c.encodeIfPresent(plan, forKey: .plan)
         try c.encodeIfPresent(reason, forKey: .reason)
         try c.encode(fetchedAt, forKey: .fetchedAt)

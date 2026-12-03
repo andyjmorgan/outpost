@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { lowestUsageHarness } from './catalog'
-import type { Harness } from './sessions'
+import type { HarnessChoice } from './catalog'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('./hosts', () => ({ connect: async () => ({ call }) }))
 
-const installed: Harness[] = ['claude', 'codex']
+const installed: HarnessChoice[] = [{ id: 'claude' }, { id: 'codex' }]
 const limit = (id: string, usedPercent: number) => ({ id, usedPercent })
 beforeEach(() => { call.mockReset() })
 
@@ -29,11 +29,17 @@ it('breaks ties in installed order, including when neither agent reports a limit
 
 it('reads the quota for a single agent', async () => {
   call.mockResolvedValueOnce({ limits: [limit('primary', 100)] })
-  expect(await lowestUsageHarness('machine', ['codex'])).toEqual({ id: 'codex', usedPercent: 100 })
+  expect(await lowestUsageHarness('machine', [{ id: 'codex' }])).toEqual({ id: 'codex', usedPercent: 100 })
   expect(call).toHaveBeenCalledTimes(1)
 })
 
 it('skips probes when there are no installed agents', async () => {
   expect(await lowestUsageHarness('machine', [])).toBeUndefined()
   expect(call).not.toHaveBeenCalled()
+})
+
+it('returns the exact profile with the most headroom on one harness', async () => {
+  call.mockResolvedValueOnce({ limits: [limit('primary', 80)] }).mockResolvedValueOnce({ limits: [limit('primary', 15)] })
+  expect(await lowestUsageHarness('machine', [{ id: 'codex' }, { id: 'codex', profile: 'Work' }])).toMatchObject({ id: 'codex', profile: 'Work', usedPercent: 15 })
+  expect(call).toHaveBeenLastCalledWith('usage.read', { harness: 'codex', profile: 'Work' }, 60000)
 })

@@ -3,7 +3,7 @@
 // account seen from two machines is shown once.
 
 import { useEffect, useState } from 'react'
-import { readUsage, type Usage } from '../outpost/catalog'
+import { profileChoices, readUsage, type Usage } from '../outpost/catalog'
 import { connect, listRelayHosts, machineLabel, type HostInfo } from '../outpost/hosts'
 import type { Harness } from '../outpost/sessions'
 
@@ -16,22 +16,28 @@ export interface Account {
   machines: string[]
 }
 
-/** Two machines signed in to the same account report the same windows resetting at the same time. */
-const fingerprint = (h: Harness, u: Usage) => [h, u.plan ?? '', ...u.limits.map((l) => `${l.id}@${l.resetsAt ?? ''}`)].join('|')
+interface Reading {
+  profile?: string
+  harness: Harness
+  hostId: string
+  machine: string
+  usage: Usage
+}
 
-// The provider works a reset out afresh on each ask, so two machines can be a second or so
-// apart on the same window. Closer than this is the same window.
-const SAME_RESET_MS = 5 * 60 * 1000
-const resetAt = (s: string | undefined) => (s ? Date.parse(s) : NaN)
-function sameAccount(h: Harness, u: Usage, a: Account): boolean {
-  if (a.harness !== h || (a.usage.plan && u.plan && a.usage.plan !== u.plan) || a.usage.limits.length !== u.limits.length) return false
-  return u.limits.every((l, i) => {
-    const o = a.usage.limits[i]
-    if (o.id !== l.id) return false
-    const x = resetAt(l.resetsAt)
-    const y = resetAt(o.resetsAt)
-    return Number.isNaN(x) && Number.isNaN(y) ? true : Math.abs(x - y) < SAME_RESET_MS
-  })
+export function groupUsage(readings: Reading[]): Account[] {
+  const accounts = new Map<string, Account>()
+  for (const { harness, hostId, machine, profile, usage } of [...readings].sort((a, b) => a.hostId.localeCompare(b.hostId) || (a.profile ?? "").localeCompare(b.profile ?? ""))) {
+    const key = JSON.stringify([harness, usage.accountKey ? ['seat', usage.accountKey] : ['host', hostId, profile ?? '']])
+    const source = profile ? `${machine} · ${profile}` : machine
+    const account = accounts.get(key)
+    if (account) {
+      account.machines.push(source)
+      if (Date.parse(usage.fetchedAt) > Date.parse(account.usage.fetchedAt)) account.usage = usage
+    } else {
+      accounts.set(key, { key, harness, usage, machines: [source] })
+    }
+  }
+  return [...accounts.values()].sort((a, b) => a.key.localeCompare(b.key))
 }
 
 /** Each signed-in account's limits, or null until the machines have answered once. */
@@ -42,7 +48,7 @@ export function useAccounts(): Account[] | null {
     const load = async () => {
       try {
         const hosts = (await listRelayHosts()).filter((h) => h.online)
-        const seen = new Map<string, Account>()
+        const readings: Reading[] = []
         await Promise.all(
           hosts.map(async (h) => {
             try {
@@ -51,13 +57,11 @@ export function useAccounts(): Account[] | null {
               await Promise.all(
                 (['claude', 'codex'] as const)
                   .filter((harness) => info.host[harness]?.version)
-                  .map(async (harness) => {
-                    const usage = await readUsage(h.hostId, harness).catch(() => null)
+                  .flatMap(harness => profileChoices(harness, info.host[harness]?.profiles))
+                  .map(async ({ id: harness, profile }) => {
+                    const usage = await readUsage(h.hostId, harness, profile).catch(() => null)
                     if (!usage || usage.limits.length === 0) return
-                    const key = fingerprint(harness, usage)
-                    const have = [...seen.values()].find((a) => sameAccount(harness, usage, a))
-                    if (have) have.machines.push(machine)
-                    else seen.set(key, { key, harness, usage, machines: [machine] })
+                    readings.push({ hostId: h.hostId, harness, profile, usage, machine })
                   }),
               )
             } catch {
@@ -65,7 +69,7 @@ export function useAccounts(): Account[] | null {
             }
           }),
         )
-        if (live) setAccounts([...seen.values()].sort((a, b) => a.harness.localeCompare(b.harness)))
+        if (live) setAccounts(groupUsage(readings))
       } catch {
         if (live) setAccounts((a) => a ?? [])
       }

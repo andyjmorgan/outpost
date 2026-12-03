@@ -427,3 +427,36 @@ func TestANamedAgentPicksUpOutpostLocalWhenItTurnsOn(t *testing.T) {
 		t.Fatalf("the next process: %+v", next.session.LocalMCP)
 	}
 }
+
+// Once outpost-local reaches the account's other machines, named agents have it alone: the
+// public Outpost entry goes, and comes back on the next turn when either switch turns off.
+func TestThePublicEntryIsSwappedOutAndBack(t *testing.T) {
+	r := newRig(t, false)
+	const id = "navi"
+	newAgent(t, r, id)
+	r.svc.MCPURL = "https://mcp.test/mcp"
+	r.svc.LocalMCP = func() []string { return []string{"/bin/outpost-host", "mcp", "--socket", "/run/x.sock"} }
+	var public atomic.Bool
+	r.svc.PublicMCP = public.Load
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "first"}))
+	rt := r.untilCalls(1)
+	if rt.session.MCPURL != "" || len(rt.session.LocalMCP) != 4 {
+		t.Fatalf("swapped: %q %v", rt.session.MCPURL, rt.session.LocalMCP)
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	public.Store(true)
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "second"}))
+	deadline := time.After(10 * time.Second)
+	for r.fake.last() == rt || len(r.fake.last().Calls()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the next turn did not get the public entry back")
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+	if next := r.fake.last(); next.session.MCPURL != "https://mcp.test/mcp" {
+		t.Fatalf("back: %q", next.session.MCPURL)
+	}
+}

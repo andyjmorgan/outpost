@@ -192,17 +192,18 @@ function SessionPage() {
   // The model by the name its agent gives it ("Opus 5.5"), not its id.
   const [modelNames, setModelNames] = useState<Record<string, string>>({})
   const harness = snap.session?.harness
+  const profile = snap.session?.profile
   useEffect(() => {
     if (!conn || !harness) return
     let live = true
-    listModels(hostId, harness).then(
+    listModels(hostId, harness, profile).then(
       (r) => live && setModelNames(Object.fromEntries(r.models.map((m) => [m.id, m.label]))),
       () => {},
     )
     return () => {
       live = false
     }
-  }, [conn, hostId, harness])
+  }, [conn, hostId, harness, profile])
   const modelName = snap.session?.model ? (modelNames[snap.session.model] ?? snap.session.model) : ''
   const measure = useRef<CanvasRenderingContext2D | null>(null)
   const { attachments, unattach, picker, attach } = useAttachments(session?.preparation ? undefined : conn, home, sessionId)

@@ -562,6 +562,16 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "github.list",
+      "summary": "The account's GitHub repositories (kind repos, filtered by query) or one repository's branches, default first (kind branches, with repo), as the web app lists them: for the machine's on-device Outpost MCP server, whose named agents have no sign-in of their own. 404 when the account has not connected GitHub.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GithubListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GithubListResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "host.wake.due",
       "summary": "Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.",
       "x-direction": "plane",
@@ -588,6 +598,15 @@
       "x-transport": "socket",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/DirectorySnapshotParams" } }]
+    },
+    {
+      "name": "host.access",
+      "summary": "What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostAccessParams" } }]
     },
     {
       "name": "auth.token",
@@ -946,7 +965,7 @@
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
         "type": "object",
-        "properties": { "version": { "type": "string" } },
+        "properties": { "version": { "type": "string" }, "profiles": { "type": "array", "items": { "type": "string" }, "description": "Additional named subscription profiles on this host." } },
         "required": ["version"],
         "additionalProperties": false
       },
@@ -2132,9 +2151,44 @@
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
           "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
           "siblingAccess": { "type": "boolean", "description": "Machines may reach each other directly (the server's kill switch)." },
+          "relay": { "type": "boolean", "description": "This server bridges machine-to-machine channels (relay.dial) and answers github.list. Older servers leave it out; a machine then treats siblingAccess as off and keeps its agents' public Outpost entry." },
           "siblings": { "type": "array", "items": { "$ref": "#/components/schemas/DirectorySibling" }, "description": "Every other machine on the account with a proven key." }
         },
         "required": ["owner", "revision", "localMcp", "siblingAccess", "siblings"]
+      },
+      "AccessEvent": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "at": { "type": "string", "format": "date-time", "description": "The start of the minute." },
+          "source": { "type": "string", "description": "The calling machine's device id." },
+          "class": { "$ref": "#/components/schemas/MachineLevel" },
+          "method": { "type": "string", "description": "The method, or command:<op> for a session command." },
+          "outcome": { "type": "string", "description": "allowed, or refused:<reason>." },
+          "count": { "type": "integer" }
+        },
+        "required": ["at", "source", "class", "method", "outcome", "count"]
+      },
+      "HostAccessParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": { "events": { "type": "array", "items": { "$ref": "#/components/schemas/AccessEvent" } } },
+        "required": ["events"]
+      },
+      "GithubListParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "kind": { "type": "string", "enum": ["repos", "branches"] },
+          "query": { "type": "string", "description": "With repos: a substring of owner/name, at most 100 bytes." },
+          "repo": { "type": "string", "description": "With branches: owner/name." }
+        },
+        "required": ["kind"]
+      },
+      "GithubListResult": {
+        "type": "object",
+        "description": "The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.",
+        "additionalProperties": true
       },
       "EmptyResult": {
         "type": "object",
@@ -2438,6 +2492,7 @@
           "id": { "type": "string" },
           "agent": { "$ref": "#/components/schemas/SessionAgent" },
           "harness": { "$ref": "#/components/schemas/Harness" },
+          "profile": { "type": "string", "description": "Named local subscription profile, absent for the default sign-in." },
           "nativeId": { "type": ["string", "null"] },
           "title": { "type": ["string", "null"] },
           "titleBy": { "type": "string", "description": "prompt, harness or user." },
@@ -2834,7 +2889,7 @@
       },
       "HarnessParams": {
         "type": "object",
-        "properties": { "harness": { "$ref": "#/components/schemas/Harness" } },
+        "properties": { "harness": { "$ref": "#/components/schemas/Harness" }, "profile": { "type": "string" } },
         "required": ["harness"]
       },
       "CatalogModel": {
@@ -2876,6 +2931,7 @@
         "x-go-ordered": true,
         "properties": {
           "limits": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogLimit" } },
+          "accountKey": { "type": "string", "description": "Opaque identity of the provider seat in its workspace, when known." },
           "plan": { "type": "string" },
           "reason": { "type": "string", "description": "Why limits is empty." },
           "fetchedAt": { "type": "string", "format": "date-time" }
