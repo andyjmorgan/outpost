@@ -757,12 +757,15 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
   const finish = async () => {
     let back: URL
     try {
-      back = new URL(pasted.trim())
+      const address = pasted.trim()
+      // Safari can leave the scheme off a copied localhost address.
+      const bareLoopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(address)
+      back = new URL(bareLoopback ? 'http://' + address : address)
     } catch {
       return setState('That is not an address.')
     }
     if (!port || Number(back.port || (back.protocol === 'https:' ? 443 : 80)) !== port || !['localhost', '127.0.0.1', '[::1]'].includes(back.hostname))
-      return setState(`It should start with http://localhost:${port}/`)
+      return setState(`Paste the localhost callback address for port ${port}.`)
     setState('sending')
     try {
       const status = await ctx.loopback!(port, back.pathname + back.search)
