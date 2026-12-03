@@ -1,0 +1,886 @@
+[
+ {
+  "method": "files.list",
+  "params": {
+   "path": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "entries": [
+    {
+     "isDir": false,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.861321049Z",
+     "name": ".env.example",
+     "path": "/sandbox/repo/.env.example",
+     "size": 10
+    },
+    {
+     "isDir": true,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.878847269Z",
+     "name": ".git",
+     "path": "/sandbox/repo/.git",
+     "size": 4096
+    },
+    {
+     "isDir": false,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.861321049Z",
+     "name": "NOTES.md",
+     "path": "/sandbox/repo/NOTES.md",
+     "size": 25
+    },
+    {
+     "isDir": false,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.861321049Z",
+     "name": "README.md",
+     "path": "/sandbox/repo/README.md",
+     "size": 6
+    },
+    {
+     "isDir": false,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.861321049Z",
+     "name": "package.json",
+     "path": "/sandbox/repo/package.json",
+     "size": 58
+    }
+   ],
+   "path": "/sandbox/repo"
+  }
+ },
+ {
+  "method": "files.list",
+  "params": {
+   "path": "/sandbox/repo",
+   "includeDotNames": false,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "entries": [
+    {
+     "isDir": false,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.861321049Z",
+     "name": "NOTES.md",
+     "path": "/sandbox/repo/NOTES.md",
+     "size": 25
+    },
+    {
+     "isDir": false,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.861321049Z",
+     "name": "README.md",
+     "path": "/sandbox/repo/README.md",
+     "size": 6
+    },
+    {
+     "isDir": false,
+     "isSymlink": false,
+     "mtime": "2026-12-01T20:41:48.861321049Z",
+     "name": "package.json",
+     "path": "/sandbox/repo/package.json",
+     "size": 58
+    }
+   ],
+   "path": "/sandbox/repo"
+  }
+ },
+ {
+  "method": "files.list",
+  "params": {
+   "path": "/sandbox/repo"
+  },
+  "error": {
+   "code": 422,
+   "message": "path is outside the home directory: /sandbox/repo"
+  }
+ },
+ {
+  "method": "files.list",
+  "params": {
+   "path": "/sandbox/nope",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 404,
+   "message": "no such directory: /sandbox/nope"
+  }
+ },
+ {
+  "method": "files.list",
+  "params": {
+   "path": "/sandbox/repo/README.md",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "not a directory: /sandbox/repo/README.md"
+  }
+ },
+ {
+  "method": "files.list",
+  "params": {
+   "path": "/sandbox/config",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 403,
+   "message": "path is inside the agent's own state directory, which no client may reach: /sandbox/config"
+  }
+ },
+ {
+  "method": "files.stat",
+  "params": {
+   "path": "/sandbox/repo/README.md",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "exists": true,
+   "isDir": false,
+   "mode": "-rw-rw-r--",
+   "mtime": "2026-12-01T20:41:48.861321049Z",
+   "path": "/sandbox/repo/README.md",
+   "size": 6
+  }
+ },
+ {
+  "method": "files.stat",
+  "params": {
+   "path": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "exists": true,
+   "isDir": true,
+   "mode": "drwxrwxr-x",
+   "mtime": "2026-12-01T20:41:48.864365743Z",
+   "path": "/sandbox/repo",
+   "size": 4096
+  }
+ },
+ {
+  "method": "files.stat",
+  "params": {
+   "path": "/sandbox/repo/nope",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "exists": false,
+   "isDir": false,
+   "mode": "",
+   "path": "/sandbox/repo/nope",
+   "size": 0
+  }
+ },
+ {
+  "method": "files.read",
+  "params": {
+   "path": "/sandbox/repo/NOTES.md",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "content": "# Notes\n\nhello **there**\n",
+   "encoding": "utf8",
+   "exists": true,
+   "path": "/sandbox/repo/NOTES.md",
+   "size": 25,
+   "truncated": false
+  }
+ },
+ {
+  "method": "files.read",
+  "params": {
+   "path": "/sandbox/repo/NOTES.md",
+   "encoding": "base64",
+   "maxBytes": 8,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "content": "IyBOb3Rlcwo=",
+   "encoding": "base64",
+   "exists": true,
+   "path": "/sandbox/repo/NOTES.md",
+   "size": 25,
+   "truncated": true
+  }
+ },
+ {
+  "method": "files.read",
+  "params": {
+   "path": "/sandbox/repo/nope.md",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "content": "",
+   "encoding": "utf8",
+   "exists": false,
+   "path": "/sandbox/repo/nope.md",
+   "size": 0,
+   "truncated": false
+  }
+ },
+ {
+  "method": "files.read",
+  "params": {
+   "path": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "is a directory: /sandbox/repo"
+  }
+ },
+ {
+  "method": "files.read",
+  "params": {
+   "path": "/sandbox/repo/NOTES.md",
+   "maxBytes": 0,
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "maxBytes must be between 1 and 8388608"
+  }
+ },
+ {
+  "method": "files.read",
+  "params": {
+   "path": "/sandbox/repo/NOTES.md",
+   "encoding": "latin1",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "encoding must be utf8 or base64"
+  }
+ },
+ {
+  "method": "files.realpath",
+  "params": {
+   "path": "/sandbox/repo/../repo/README.md",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "exists": true,
+   "path": "/sandbox/repo/README.md"
+  }
+ },
+ {
+  "method": "files.realpath",
+  "params": {
+   "path": "/sandbox/zzz",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "exists": false,
+   "path": "/sandbox/zzz"
+  }
+ },
+ {
+  "method": "files.realpath",
+  "params": {
+   "path": "~"
+  },
+  "result": {
+   "exists": true,
+   "path": "/home/localuser"
+  }
+ },
+ {
+  "method": "files.mkdir",
+  "params": {
+   "path": "/sandbox/scratch/a/b",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "created": true,
+   "path": "/sandbox/scratch/a/b"
+  }
+ },
+ {
+  "method": "files.mkdir",
+  "params": {
+   "path": "/sandbox/scratch/a/b",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "created": false,
+   "path": "/sandbox/scratch/a/b"
+  }
+ },
+ {
+  "method": "files.write",
+  "params": {
+   "path": "/sandbox/scratch/a/hello.txt",
+   "data": "aGVsbG8gb3V0cG9zdAo=",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "path": "/sandbox/scratch/a/hello.txt",
+   "sha256": "452bb278dac952fddda50f98e9038286372341fa79d6cf9d24956e9eb9ab2984",
+   "written": 14
+  }
+ },
+ {
+  "method": "files.write",
+  "params": {
+   "path": "/sandbox/scratch/new/dir/x.bin",
+   "data": "AAEC",
+   "mkdirs": true,
+   "mode": 384,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "path": "/sandbox/scratch/new/dir/x.bin",
+   "sha256": "ae4b3280e56e2faf83f414a6e3dabe9d5fbe18976544c05fed121accb85b53fc",
+   "written": 3
+  }
+ },
+ {
+  "method": "files.write",
+  "params": {
+   "path": "/sandbox/scratch/missing/x.bin",
+   "data": "AAEC",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 404,
+   "message": "no such file or directory: /sandbox/scratch/missing"
+  }
+ },
+ {
+  "method": "files.write",
+  "params": {
+   "path": "/sandbox/scratch/a/hello.txt",
+   "data": "!!notbase64",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "data must be base64"
+  }
+ },
+ {
+  "method": "files.stat",
+  "params": {
+   "path": "/sandbox/scratch/new/dir/x.bin",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "exists": true,
+   "isDir": false,
+   "mode": "-rw-------",
+   "mtime": "2026-12-01T20:42:02.828339147Z",
+   "path": "/sandbox/scratch/new/dir/x.bin",
+   "size": 3
+  }
+ },
+ {
+  "method": "files.remove",
+  "params": {
+   "path": "/sandbox/scratch/a",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 409,
+   "message": "directory not empty (pass recursive): /sandbox/scratch/a"
+  }
+ },
+ {
+  "method": "files.remove",
+  "params": {
+   "path": "/sandbox/scratch/a",
+   "recursive": true,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "existed": true,
+   "path": "/sandbox/scratch/a"
+  }
+ },
+ {
+  "method": "files.remove",
+  "params": {
+   "path": "/sandbox/scratch/a",
+   "recursive": true,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "existed": false,
+   "path": "/sandbox/scratch/a"
+  }
+ },
+ {
+  "method": "files.remove",
+  "params": {
+   "path": "~"
+  },
+  "error": {
+   "code": 422,
+   "message": "refusing to remove /home/localuser"
+  }
+ },
+ {
+  "method": "files.read",
+  "params": {
+   "path": ""
+  },
+  "error": {
+   "code": 422,
+   "message": "path must be a non-empty string"
+  }
+ },
+ {
+  "method": "files.pull",
+  "params": {
+   "path": "/sandbox/repo/NOTES.md",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "channel": 1,
+   "path": "/sandbox/repo/NOTES.md",
+   "sha256": "70ed9e6c09c72d81f6309db75e4e91e683a84a1ad203a9a63631dc8ce6c35248",
+   "size": 25
+  },
+  "streamedBytes": 25,
+  "text": "# Notes\n\nhello **there**\n",
+  "ended": true
+ },
+ {
+  "method": "files.push",
+  "params": {
+   "path": "/sandbox/scratch/pushed.txt",
+   "size": 22,
+   "sha256": "dd15ee1703e25248f99ea17b03b3fc661695a5cdf25c57041915adeb74269b2b",
+   "mkdirs": true,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "channel": 3,
+   "path": "/sandbox/scratch/pushed.txt"
+  },
+  "notification": {
+   "channel": 3,
+   "ok": true,
+   "path": "/sandbox/scratch/pushed.txt",
+   "sha256": "dd15ee1703e25248f99ea17b03b3fc661695a5cdf25c57041915adeb74269b2b",
+   "written": 22
+  }
+ },
+ {
+  "method": "files.push (sha mismatch)",
+  "params": {
+   "path": "/sandbox/scratch/bad.txt",
+   "size": 3,
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "channel": 5,
+   "path": "/sandbox/scratch/bad.txt"
+  },
+  "notification": {
+   "channel": 5,
+   "error": {
+    "code": 422,
+    "message": "sha256 mismatch: declared 0000000000000000000000000000000000000000000000000000000000000000, received ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+   },
+   "ok": false,
+   "path": "/sandbox/scratch/bad.txt",
+   "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+   "written": 3
+  }
+ },
+ {
+  "method": "files.write",
+  "params": {
+   "path": "/sandbox/repo/README.md",
+   "data": "aGVsbG8Kd29ybGQK",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "path": "/sandbox/repo/README.md",
+   "sha256": "4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+   "written": 12
+  }
+ },
+ {
+  "method": "files.write",
+  "params": {
+   "path": "/sandbox/repo/new file.txt",
+   "data": "eAo=",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "path": "/sandbox/repo/new file.txt",
+   "sha256": "73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac",
+   "written": 2
+  }
+ },
+ {
+  "method": "git.info",
+  "params": {
+   "path": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branch": "main",
+   "isRepo": true,
+   "mainWorktree": "/sandbox/repo",
+   "repo": "repo",
+   "root": "/sandbox/repo",
+   "worktree": null
+  }
+ },
+ {
+  "method": "git.info",
+  "params": {
+   "path": "/sandbox/work",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "isRepo": false,
+   "worktree": null
+  }
+ },
+ {
+  "method": "git.info",
+  "params": {
+   "path": "/sandbox/repo"
+  },
+  "error": {
+   "code": 422,
+   "message": "path is outside the home directory: /sandbox/repo"
+  }
+ },
+ {
+  "method": "git.status",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branch": "main",
+   "clean": false,
+   "files": [
+    {
+     "index": " ",
+     "path": "README.md",
+     "worktree": "M"
+    },
+    {
+     "index": "?",
+     "path": "new file.txt",
+     "worktree": "?"
+    }
+   ],
+   "isRepo": true,
+   "root": "/sandbox/repo",
+   "status": " M README.md\n?? new file.txt\n"
+  }
+ },
+ {
+  "method": "git.status",
+  "params": {
+   "cwd": "/sandbox/work",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "isRepo": false
+  }
+ },
+ {
+  "method": "git.diff",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "base": "HEAD",
+   "stat": true,
+   "maxBytes": 1,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "diff": "d",
+   "files": [
+    {
+     "additions": 1,
+     "deletions": 0,
+     "path": "README.md"
+    }
+   ],
+   "isRepo": true,
+   "root": "/sandbox/repo",
+   "truncated": true
+  }
+ },
+ {
+  "method": "git.diff",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "base": "HEAD",
+   "path": "README.md",
+   "maxBytes": 400000,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "diff": "diff --git a/README.md b/README.md\nindex ce01362..94954ab 100644\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n hello\n+world\n",
+   "isRepo": true,
+   "root": "/sandbox/repo"
+  }
+ },
+ {
+  "method": "git.diff",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "diff": "diff --git a/README.md b/README.md\nindex ce01362..94954ab 100644\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n hello\n+world\n",
+   "isRepo": true,
+   "root": "/sandbox/repo"
+  }
+ },
+ {
+  "method": "git.diff",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "head": "HEAD",
+   "stat": true,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "base": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+   "diff": "diff --git a/.env.example b/.env.example\nnew file mode 100644\nindex 0000000..f8327c3\n--- /dev/null\n+++ b/.env.example\n@@ -0,0 +1 @@\n+KEY=value\ndiff --git a/NOTES.md b/NOTES.md\nnew file mode 100644\nindex 0000000..ebd4a49\n--- /dev/null\n+++ b/NOTES.md\n@@ -0,0 +1,3 @@\n+# Notes\n+\n+hello **there**\ndiff --git a/README.md b/README.md\nnew file mode 100644\nindex 0000000..ce01362\n--- /dev/null\n+++ b/README.md\n@@ -0,0 +1 @@\n+hello\ndiff --git a/package.json b/package.json\nnew file mode 100644\nindex 0000000..01f8d84\n--- /dev/null\n+++ b/package.json\n@@ -0,0 +1 @@\n+{\"name\":\"demo\",\"scripts\":{\"test\":\"vitest\"},\"private\":true}\n\\ No newline at end of file\n",
+   "files": [
+    {
+     "additions": 1,
+     "deletions": 0,
+     "path": ".env.example"
+    },
+    {
+     "additions": 3,
+     "deletions": 0,
+     "path": "NOTES.md"
+    },
+    {
+     "additions": 1,
+     "deletions": 0,
+     "path": "README.md"
+    },
+    {
+     "additions": 1,
+     "deletions": 0,
+     "path": "package.json"
+    }
+   ],
+   "isRepo": true,
+   "root": "/sandbox/repo"
+  }
+ },
+ {
+  "method": "git.diff",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "base": "--output=/tmp/x",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "base is not a revision: \"--output=/tmp/x\""
+  }
+ },
+ {
+  "method": "git.diff",
+  "params": {
+   "cwd": "/sandbox/work",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "isRepo": false
+  }
+ },
+ {
+  "method": "git.revs",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "refs": [
+    "main",
+    "nope"
+   ],
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branch": "main",
+   "defaultBranch": "main",
+   "head": "f494d73cd84308a0743f4d5000614d91f75288cb",
+   "isRepo": true,
+   "mergeBase": "f494d73cd84308a0743f4d5000614d91f75288cb",
+   "refs": [
+    {
+     "ref": "main",
+     "sha": "f494d73cd84308a0743f4d5000614d91f75288cb"
+    },
+    {
+     "ref": "nope",
+     "sha": null
+    }
+   ],
+   "root": "/sandbox/repo",
+   "upstream": null
+  }
+ },
+ {
+  "method": "git.branches",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branches": [
+    "main"
+   ],
+   "current": "main",
+   "isRepo": true
+  }
+ },
+ {
+  "method": "git.branches",
+  "params": {
+   "cwd": "/sandbox/work",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branches": [],
+   "isRepo": false
+  }
+ },
+ {
+  "method": "git.worktreeCreate",
+  "params": {
+   "repo": "/sandbox/repo",
+   "branch": "spec-demo",
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "source": "main",
+   "timeoutMs": 120000,
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branch": "spec-demo",
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "sourceBranch": "main",
+   "success": true
+  }
+ },
+ {
+  "method": "git.info",
+  "params": {
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branch": "spec-demo",
+   "isRepo": true,
+   "mainWorktree": "/sandbox/repo",
+   "repo": "spec-demo",
+   "root": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "worktree": "/sandbox/repo/.claude/worktrees/spec-demo"
+  }
+ },
+ {
+  "method": "git.branches",
+  "params": {
+   "cwd": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "branches": [
+    "main",
+    "spec-demo"
+   ],
+   "current": "main",
+   "isRepo": true
+  }
+ },
+ {
+  "method": "git.worktreeCreate",
+  "params": {
+   "repo": "/sandbox/repo",
+   "branch": "spec-demo",
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo2",
+   "source": "main",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "error": "Preparing worktree (new branch 'spec-demo')\nfatal: a branch named 'spec-demo' already exists",
+   "success": false
+  }
+ },
+ {
+  "method": "git.worktreeCreate",
+  "params": {
+   "repo": "/sandbox/repo",
+   "branch": "spec-pub",
+   "path": "/sandbox/repo/.claude/worktrees/spec-pub",
+   "source": "published main",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "error": "the remote for main is not configured",
+   "fetchFailed": true,
+   "success": false
+  }
+ },
+ {
+  "method": "git.worktreeCreate",
+  "params": {
+   "repo": "/sandbox/work",
+   "branch": "x",
+   "path": "/sandbox/work/wt",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "/sandbox/work is not a git repository"
+  }
+ },
+ {
+  "method": "git.worktreeCreate",
+  "params": {
+   "repo": "/sandbox/repo",
+   "branch": "",
+   "path": "/sandbox/x",
+   "allowOutsideHome": true
+  },
+  "error": {
+   "code": 422,
+   "message": "branch must be a non-empty string"
+  }
+ },
+ {
+  "method": "git.worktreeRemove",
+  "params": {
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "repo": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "success": true
+  }
+ },
+ {
+  "method": "git.worktreeRemove",
+  "params": {
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "repo": "/sandbox/repo",
+   "allowOutsideHome": true
+  },
+  "result": {
+   "error": "fatal: '/sandbox/repo/.claude/worktrees/spec-demo' is not a working tree",
+   "path": "/sandbox/repo/.claude/worktrees/spec-demo",
+   "success": false
+  }
+ }
+]

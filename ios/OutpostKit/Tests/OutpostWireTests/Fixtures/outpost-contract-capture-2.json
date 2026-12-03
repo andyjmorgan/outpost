@@ -1,0 +1,4344 @@
+{
+ "log": [
+  {
+   "t": 305,
+   "dir": "call",
+   "label": "watch",
+   "method": "sessions.watch",
+   "result": {
+    "seq": 235,
+    "sessions": [
+     {
+      "id": "ses_3a89fbc8-1dbd-4ef9-926e-0012912777e6",
+      "harness": "codex",
+      "nativeId": "thr-1",
+      "title": "Codex tour",
+      "titleBy": "user",
+      "cwd": "/home/dev/repo",
+      "git": null,
+      "model": "gpt-fake",
+      "effort": null,
+      "mode": "full-access",
+      "plan": false,
+      "status": "failed",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": {
+       "class": "transport",
+       "message": "outpost-host: sent the link to your room; open it there.\ncodex: lost its footing"
+      },
+      "contextUsage": {
+       "used": 10,
+       "window": 1000
+      },
+      "external": false,
+      "createdAt": "2026-12-01T20:54:09.587116918Z",
+      "updatedAt": "2026-12-01T20:54:11.890250306Z",
+      "archivedAt": null
+     },
+     {
+      "id": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+      "harness": "claude",
+      "nativeId": "5b0d0bb4-0f4d-471e-887d-a42107da2054",
+      "title": "Folder tour",
+      "titleBy": "user",
+      "cwd": "/home/dev/work",
+      "git": null,
+      "model": "m-1",
+      "effort": "high",
+      "mode": "ask",
+      "plan": true,
+      "status": "failed",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": {
+       "class": "transport",
+       "message": "claude: lost its footing"
+      },
+      "contextUsage": {
+       "used": 30000,
+       "window": 200000
+      },
+      "external": false,
+      "createdAt": "2026-12-01T20:54:06.565793351Z",
+      "updatedAt": "2026-12-01T20:54:09.24927427Z",
+      "archivedAt": null
+     },
+     {
+      "id": "ses_d0ba718f-863b-4e31-9662-cd0598f3b84a",
+      "harness": "codex",
+      "nativeId": "fork-of-thr-1",
+      "title": "Another way",
+      "titleBy": "user",
+      "cwd": "/home/dev/repo",
+      "git": null,
+      "model": "gpt-fake",
+      "effort": null,
+      "mode": "full-access",
+      "plan": false,
+      "status": "idle",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": null,
+      "contextUsage": null,
+      "external": false,
+      "createdAt": "2026-12-01T20:54:11.070016786Z",
+      "updatedAt": "2026-12-01T20:54:11.122377984Z",
+      "archivedAt": null,
+      "forkedFrom": {
+       "sessionId": "ses_3a89fbc8-1dbd-4ef9-926e-0012912777e6",
+       "title": "Codex tour",
+       "itemId": "itm_01a23362e7e47b24a54dfca1d594fa4a",
+       "turnId": "trn_01a23362e7b376868dd6177dfedc3582",
+       "nativeId": "thr-1",
+       "nativeTurnId": "turn-1"
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 310,
+   "dir": "call",
+   "label": "subscribe replay",
+   "method": "session.subscribe",
+   "params": {
+    "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+    "after": 135
+   },
+   "result": {
+    "events": [
+     {
+      "seq": 136,
+      "at": "2026-12-01T20:54:09.24934965Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+      "entity": {
+       "id": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "harness": "claude",
+       "nativeId": "5b0d0bb4-0f4d-471e-887d-a42107da2054",
+       "title": "Folder tour",
+       "titleBy": "user",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": "high",
+       "mode": "ask",
+       "plan": true,
+       "status": "failed",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": {
+        "class": "transport",
+        "message": "claude: lost its footing"
+       },
+       "contextUsage": {
+        "used": 30000,
+        "window": 200000
+       },
+       "external": false,
+       "createdAt": "2026-12-01T20:54:06.565793351Z",
+       "updatedAt": "2026-12-01T20:54:09.24927427Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "mode": "replay",
+    "sub": "sub_01a23362fb8e795c89f9d7a9ebb6b630"
+   }
+  },
+  {
+   "t": 312,
+   "dir": "call",
+   "label": "subscribe after > head",
+   "method": "session.subscribe",
+   "params": {
+    "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+    "after": 1235
+   },
+   "result": {
+    "mode": "snapshot",
+    "snapshot": {
+     "seq": 235,
+     "session": {
+      "id": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+      "harness": "claude",
+      "nativeId": "5b0d0bb4-0f4d-471e-887d-a42107da2054",
+      "title": "Folder tour",
+      "titleBy": "user",
+      "cwd": "/home/dev/work",
+      "git": null,
+      "model": "m-1",
+      "effort": "high",
+      "mode": "ask",
+      "plan": true,
+      "status": "failed",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": {
+       "class": "transport",
+       "message": "claude: lost its footing"
+      },
+      "contextUsage": {
+       "used": 30000,
+       "window": 200000
+      },
+      "external": false,
+      "createdAt": "2026-12-01T20:54:06.565793351Z",
+      "updatedAt": "2026-12-01T20:54:09.24927427Z",
+      "archivedAt": null
+     },
+     "turns": [
+      {
+       "id": "trn_01a23362dbe57110b530fabd80d0b4fe",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "ordinal": 1,
+       "status": "completed",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:06.565795829Z",
+       "endedAt": "2026-12-01T20:54:06.689765697Z",
+       "usage": {
+        "input": 7,
+        "output": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+       },
+       "failure": null
+      },
+      {
+       "id": "trn_01a23362dcde751d9e63978c33eaecc4",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "ordinal": 2,
+       "status": "completed",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:06.81399989Z",
+       "endedAt": "2026-12-01T20:54:06.872716094Z",
+       "usage": {
+        "input": 7,
+        "output": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+       },
+       "failure": null
+      },
+      {
+       "id": "trn_01a23362de457503bc06a0190ee9cb2e",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "ordinal": 3,
+       "status": "interrupted",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:07.173754075Z",
+       "endedAt": "2026-12-01T20:54:08.223342336Z",
+       "usage": null,
+       "failure": null
+      },
+      {
+       "id": "trn_01a23362dfde782d87ce053ac43a7baa",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "ordinal": 6,
+       "status": "completed",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:08.223633961Z",
+       "endedAt": "2026-12-01T20:54:08.32209413Z",
+       "usage": {
+        "input": 7,
+        "output": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+       },
+       "failure": null
+      },
+      {
+       "id": "trn_01a23362e34f7371938059b3b5493587",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "ordinal": 7,
+       "status": "completed",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:08.463416482Z",
+       "endedAt": "2026-12-01T20:54:08.566385483Z",
+       "usage": {
+        "input": 7,
+        "output": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+       },
+       "failure": null
+      },
+      {
+       "id": "trn_01a23362e6567adf9848d263b9182020",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "ordinal": 8,
+       "status": "failed",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:09.238840577Z",
+       "endedAt": "2026-12-01T20:54:09.24900588Z",
+       "usage": null,
+       "failure": {
+        "class": "transport",
+        "message": "claude: lost its footing"
+       }
+      }
+     ],
+     "items": [
+      {
+       "id": "msg_7f814157-09e5-4bde-8d0b-3bfe6faa6829",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dbe57110b530fabd80d0b4fe",
+       "parentItemId": null,
+       "ordinal": 1,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:06.565795829Z",
+       "endedAt": "2026-12-01T20:54:06.565795829Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "what is in this folder?"
+       }
+      },
+      {
+       "id": "itm_01a23362dc127a27b31c30158aa1b21f",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dbe57110b530fabd80d0b4fe",
+       "parentItemId": null,
+       "ordinal": 2,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:06.610416583Z",
+       "endedAt": "2026-12-01T20:54:06.610416583Z",
+       "nativeId": "msg:msg_c7640a6d:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at what is in this folder?"
+       }
+      },
+      {
+       "id": "itm_01a23362dc137a81b16801e9506ab7e5",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dbe57110b530fabd80d0b4fe",
+       "parentItemId": null,
+       "ordinal": 3,
+       "type": "command",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:06.611402604Z",
+       "endedAt": "2026-12-01T20:54:06.688606284Z",
+       "nativeId": "tool:toolu_50b5272c",
+       "body": {
+        "background": false,
+        "command": "ls",
+        "description": "",
+        "exitCode": null,
+        "output": "a.txt\nb.txt",
+        "outputTruncated": false
+       }
+      },
+      {
+       "id": "itm_01a23362dc1379cc9b55d13aa11665ab",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dbe57110b530fabd80d0b4fe",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "request",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:06.611946973Z",
+       "endedAt": "2026-12-01T20:54:06.686403736Z",
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a23362dc137fc895dafc428f2d78a0"
+       }
+      },
+      {
+       "id": "msg_3e806209-43c3-4f8d-91e9-431a587e5992",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dcde751d9e63978c33eaecc4",
+       "parentItemId": null,
+       "ordinal": 5,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:06.81399989Z",
+       "endedAt": "2026-12-01T20:54:06.81399989Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "again"
+       }
+      },
+      {
+       "id": "itm_01a23362dcdf70b2a0eedf1b4ee46c22",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dcde751d9e63978c33eaecc4",
+       "parentItemId": null,
+       "ordinal": 6,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:06.815885602Z",
+       "endedAt": "2026-12-01T20:54:06.815885602Z",
+       "nativeId": "msg:msg_7bdbcdb6:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at again"
+       }
+      },
+      {
+       "id": "itm_01a23362dce0729e87f953e143359785",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dcde751d9e63978c33eaecc4",
+       "parentItemId": null,
+       "ordinal": 7,
+       "type": "command",
+       "status": "failed",
+       "startedAt": "2026-12-01T20:54:06.816136183Z",
+       "endedAt": "2026-12-01T20:54:06.872328705Z",
+       "nativeId": "tool:toolu_7c187899",
+       "body": {
+        "background": false,
+        "command": "ls",
+        "description": "",
+        "exitCode": null,
+        "output": "denied",
+        "outputTruncated": false
+       }
+      },
+      {
+       "id": "itm_01a23362dce07dd9a3d7f29edfc42bb0",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dcde751d9e63978c33eaecc4",
+       "parentItemId": null,
+       "ordinal": 8,
+       "type": "request",
+       "status": "declined",
+       "startedAt": "2026-12-01T20:54:06.816399555Z",
+       "endedAt": "2026-12-01T20:54:06.871011451Z",
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a23362dce073d2a245aee016d0de0e"
+       }
+      },
+      {
+       "id": "msg_82387356-46ab-4073-84d3-fd7f3c3ab6aa",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362de457503bc06a0190ee9cb2e",
+       "parentItemId": null,
+       "ordinal": 9,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:07.173754075Z",
+       "endedAt": "2026-12-01T20:54:07.173754075Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "stoppable"
+       }
+      },
+      {
+       "id": "itm_01a23362de987ab3add9a74b51e5e14d",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362de457503bc06a0190ee9cb2e",
+       "parentItemId": null,
+       "ordinal": 10,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:07.256215981Z",
+       "endedAt": "2026-12-01T20:54:07.256215981Z",
+       "nativeId": "msg:msg_e572f89a:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at stoppable"
+       }
+      },
+      {
+       "id": "msg_7a4a3fcd-2c54-41c2-b269-b85d38606cdb",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dfde782d87ce053ac43a7baa",
+       "parentItemId": null,
+       "ordinal": 13,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:07.582473236Z",
+       "endedAt": "2026-12-01T20:54:07.582473236Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "queued",
+        "text": "auto delivery"
+       }
+      },
+      {
+       "id": "msg_dff27cab-b8eb-470d-99e1-ac713ba61664",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362de457503bc06a0190ee9cb2e",
+       "parentItemId": null,
+       "ordinal": 14,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:07.584403713Z",
+       "endedAt": "2026-12-01T20:54:07.584403713Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "steer",
+        "text": "steer me in"
+       }
+      },
+      {
+       "id": "msg_a2f6e1df-c45a-44a6-a766-cb9c001ce1cb",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362de457503bc06a0190ee9cb2e",
+       "parentItemId": null,
+       "ordinal": 15,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:07.913382489Z",
+       "endedAt": "2026-12-01T20:54:07.913382489Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "steer",
+        "text": "queued one"
+       }
+      },
+      {
+       "id": "itm_01a23362e2627fa6b3babddc549fcbb6",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dfde782d87ce053ac43a7baa",
+       "parentItemId": null,
+       "ordinal": 16,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:08.226344227Z",
+       "endedAt": "2026-12-01T20:54:08.226344227Z",
+       "nativeId": "msg:msg_4f4bac62:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at auto delivery"
+       }
+      },
+      {
+       "id": "itm_01a23362e2637ca39cd71bf8de05e2d7",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dfde782d87ce053ac43a7baa",
+       "parentItemId": null,
+       "ordinal": 17,
+       "type": "command",
+       "status": "failed",
+       "startedAt": "2026-12-01T20:54:08.22717615Z",
+       "endedAt": "2026-12-01T20:54:08.320983712Z",
+       "nativeId": "tool:toolu_2c5809de",
+       "body": {
+        "background": false,
+        "command": "ls",
+        "description": "",
+        "exitCode": null,
+        "output": "denied",
+        "outputTruncated": false
+       }
+      },
+      {
+       "id": "itm_01a23362e26374d49215a6b1a0da2452",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dfde782d87ce053ac43a7baa",
+       "parentItemId": null,
+       "ordinal": 18,
+       "type": "request",
+       "status": "declined",
+       "startedAt": "2026-12-01T20:54:08.227726569Z",
+       "endedAt": "2026-12-01T20:54:08.319226524Z",
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a23362e26376e390f8c255fff3a853"
+       }
+      },
+      {
+       "id": "msg_2d536656-9093-4e61-b4e5-ad6cf2a47171",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362e34f7371938059b3b5493587",
+       "parentItemId": null,
+       "ordinal": 19,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:08.463416482Z",
+       "endedAt": "2026-12-01T20:54:08.463416482Z",
+       "nativeId": null,
+       "body": {
+        "images": [
+         "/home/dev/.cache/outpost/attachments/ses_c2c57462-14fa-4fd1-9301-819599931ce5/0790fac1-79ac-4d94-87d3-04d99680a14d.png"
+        ],
+        "intent": "start",
+        "text": "and this picture"
+       }
+      },
+      {
+       "id": "itm_01a23362e3527175bf4204f36910bd14",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362e34f7371938059b3b5493587",
+       "parentItemId": null,
+       "ordinal": 20,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:08.465941684Z",
+       "endedAt": "2026-12-01T20:54:08.465941684Z",
+       "nativeId": "msg:msg_e19f3889:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at and this picture"
+       }
+      },
+      {
+       "id": "itm_01a23362e3527d8690a5db7ab4339257",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362e34f7371938059b3b5493587",
+       "parentItemId": null,
+       "ordinal": 21,
+       "type": "command",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:08.46633435Z",
+       "endedAt": "2026-12-01T20:54:08.565817666Z",
+       "nativeId": "tool:toolu_fdd259c7",
+       "body": {
+        "background": false,
+        "command": "ls",
+        "description": "",
+        "exitCode": null,
+        "output": "a.txt\nb.txt",
+        "outputTruncated": false
+       }
+      },
+      {
+       "id": "itm_01a23362e35274acb835a4030b78f7e6",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362e34f7371938059b3b5493587",
+       "parentItemId": null,
+       "ordinal": 22,
+       "type": "request",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:08.466730425Z",
+       "endedAt": "2026-12-01T20:54:08.563130485Z",
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a23362e3527c789fbe309699209265"
+       }
+      },
+      {
+       "id": "msg_df150f78-092a-4c5d-ad61-9f48c076252c",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362e6567adf9848d263b9182020",
+       "parentItemId": null,
+       "ordinal": 23,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:09.238840577Z",
+       "endedAt": "2026-12-01T20:54:09.238840577Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "die"
+       }
+      },
+      {
+       "id": "itm_01a23362e6597444bcf982a621d7f153",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362e6567adf9848d263b9182020",
+       "parentItemId": null,
+       "ordinal": 24,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:09.241194516Z",
+       "endedAt": "2026-12-01T20:54:09.241194516Z",
+       "nativeId": "msg:msg_9b315d58:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at die"
+       }
+      }
+     ],
+     "requests": [
+      {
+       "id": "req_01a23362dc137fc895dafc428f2d78a0",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dbe57110b530fabd80d0b4fe",
+       "itemId": "itm_01a23362dc1379cc9b55d13aa11665ab",
+       "kind": "command",
+       "status": "resolved",
+       "title": "Run a command",
+       "detail": {
+        "command": "ls",
+        "input": {
+         "command": "ls"
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": {
+        "decision": "accept",
+        "by": "user",
+        "at": "2026-12-01T20:54:06.686403736Z"
+       },
+       "createdAt": "2026-12-01T20:54:06.611946973Z"
+      },
+      {
+       "id": "req_01a23362dce073d2a245aee016d0de0e",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dcde751d9e63978c33eaecc4",
+       "itemId": "itm_01a23362dce07dd9a3d7f29edfc42bb0",
+       "kind": "command",
+       "status": "resolved",
+       "title": "Run a command",
+       "detail": {
+        "command": "ls",
+        "input": {
+         "command": "ls"
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": {
+        "decision": "decline",
+        "feedback": "not now",
+        "by": "user",
+        "at": "2026-12-01T20:54:06.871011451Z"
+       },
+       "createdAt": "2026-12-01T20:54:06.816399555Z"
+      },
+      {
+       "id": "req_01a23362e26376e390f8c255fff3a853",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362dfde782d87ce053ac43a7baa",
+       "itemId": "itm_01a23362e26374d49215a6b1a0da2452",
+       "kind": "command",
+       "status": "resolved",
+       "title": "Run a command",
+       "detail": {
+        "command": "ls",
+        "input": {
+         "command": "ls"
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": {
+        "decision": "cancel",
+        "by": "user",
+        "at": "2026-12-01T20:54:08.319226524Z"
+       },
+       "createdAt": "2026-12-01T20:54:08.227726569Z"
+      },
+      {
+       "id": "req_01a23362e3527c789fbe309699209265",
+       "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+       "turnId": "trn_01a23362e34f7371938059b3b5493587",
+       "itemId": "itm_01a23362e35274acb835a4030b78f7e6",
+       "kind": "command",
+       "status": "resolved",
+       "title": "Run a command",
+       "detail": {
+        "command": "ls",
+        "input": {
+         "command": "ls"
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": {
+        "decision": "accept",
+        "by": "user",
+        "at": "2026-12-01T20:54:08.563130485Z"
+       },
+       "createdAt": "2026-12-01T20:54:08.466730425Z"
+      }
+     ],
+     "hasMore": false
+    },
+    "sub": "sub_01a23362fb91784e8b766e880478bdc5"
+   }
+  },
+  {
+   "t": 319,
+   "dir": "call",
+   "label": "session.start worktree background",
+   "method": "command",
+   "params": {
+    "id": "899296cd-de0f-4d29-a49d-0751e2a4125f",
+    "op": "session.start",
+    "args": {
+     "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+     "harness": "claude",
+     "cwd": "/home/dev/repo",
+     "worktree": {
+      "branch": "feature/spec",
+      "from": "main",
+      "background": true
+     },
+     "mode": "ask",
+     "plan": false,
+     "prompt": "in the worktree",
+     "messageId": "msg_ebe940d8-74d4-4b4a-8767-7b2d26637d8e"
+    }
+   },
+   "result": {
+    "seq": 236
+   }
+  },
+  {
+   "t": 321,
+   "dir": "call",
+   "label": "subscribe W",
+   "method": "session.subscribe",
+   "params": {
+    "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+    "after": 0
+   },
+   "result": {
+    "mode": "snapshot",
+    "snapshot": {
+     "seq": 236,
+     "session": {
+      "preparation": {
+       "phase": "preparing",
+       "key": "prep_01a23362fb977fe2957c23cfce442b9b",
+       "attempt": "run_01a23362fb977c11a5240e59baacd888",
+       "branch": "feature/spec",
+       "from": "main",
+       "startedAt": "2026-12-01T20:54:14.679379848Z",
+       "reportedAt": "2026-12-01T20:54:14.679379848Z"
+      },
+      "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "harness": "claude",
+      "nativeId": null,
+      "title": null,
+      "cwd": "/home/dev/repo",
+      "git": null,
+      "model": null,
+      "effort": null,
+      "mode": "ask",
+      "plan": false,
+      "status": "starting",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": null,
+      "contextUsage": null,
+      "external": false,
+      "createdAt": "2026-12-01T20:54:14.679371917Z",
+      "updatedAt": "2026-12-01T20:54:14.679380043Z",
+      "archivedAt": null
+     },
+     "turns": null,
+     "items": [],
+     "requests": [],
+     "hasMore": false
+    },
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 322,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 236,
+      "at": "2026-12-01T20:54:14.679390032Z",
+      "commandId": "899296cd-de0f-4d29-a49d-0751e2a4125f",
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "preparation": {
+        "phase": "preparing",
+        "key": "prep_01a23362fb977fe2957c23cfce442b9b",
+        "attempt": "run_01a23362fb977c11a5240e59baacd888",
+        "branch": "feature/spec",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:14.679379848Z",
+        "reportedAt": "2026-12-01T20:54:14.679379848Z"
+       },
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.679380043Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 327,
+   "dir": "call",
+   "label": "worktreeDraft",
+   "method": "session.worktreeDraft",
+   "params": {
+    "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca"
+   },
+   "result": {
+    "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+    "text": "in the worktree",
+    "images": null,
+    "messageId": "msg_ebe940d8-74d4-4b4a-8767-7b2d26637d8e"
+   }
+  },
+  {
+   "t": 337,
+   "dir": "call",
+   "label": "turn.send during preparation",
+   "method": "command",
+   "params": {
+    "id": "adea710d-7cf1-45b5-b632-dd4c7e0b2609",
+    "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+    "op": "turn.send",
+    "args": {
+     "messageId": "msg_9025f36f-b766-47bd-b1c3-de461f6ddb75",
+     "text": "x",
+     "images": [],
+     "delivery": "steer"
+    }
+   },
+   "error": {
+    "code": 409,
+    "message": "finish worktree setup first"
+   }
+  },
+  {
+   "t": 338,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 237,
+      "at": "2026-12-01T20:54:14.693025359Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "preparation": {
+        "phase": "checkout",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a23362fb977fe2957c23cfce442b9b",
+        "attempt": "run_01a23362fb977c11a5240e59baacd888",
+        "branch": "feature/spec",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:14.679379848Z",
+        "reportedAt": "2026-12-01T20:54:14.693008132Z"
+       },
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.693009045Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 338,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 237,
+      "at": "2026-12-01T20:54:14.693025359Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "preparation": {
+        "phase": "checkout",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a23362fb977fe2957c23cfce442b9b",
+        "attempt": "run_01a23362fb977c11a5240e59baacd888",
+        "branch": "feature/spec",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:14.679379848Z",
+        "reportedAt": "2026-12-01T20:54:14.693008132Z"
+       },
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.693009045Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 354,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 238,
+      "at": "2026-12-01T20:54:14.705140823Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "preparation": {
+        "phase": "finalizing",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a23362fb977fe2957c23cfce442b9b",
+        "attempt": "run_01a23362fb977c11a5240e59baacd888",
+        "branch": "feature/spec",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:14.679379848Z",
+        "reportedAt": "2026-12-01T20:54:14.705122079Z"
+       },
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.705122724Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 355,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 238,
+      "at": "2026-12-01T20:54:14.705140823Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "preparation": {
+        "phase": "finalizing",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a23362fb977fe2957c23cfce442b9b",
+        "attempt": "run_01a23362fb977c11a5240e59baacd888",
+        "branch": "feature/spec",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:14.679379848Z",
+        "reportedAt": "2026-12-01T20:54:14.705122079Z"
+       },
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.705122724Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 369,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 241,
+      "at": "2026-12-01T20:54:14.718863324Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": null,
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.718843141Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 370,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 239,
+      "at": "2026-12-01T20:54:14.718863324Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "ordinal": 1,
+       "status": "starting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:14.718704781Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 240,
+      "at": "2026-12-01T20:54:14.718863324Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "msg_ebe940d8-74d4-4b4a-8767-7b2d26637d8e",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "turnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "parentItemId": null,
+       "ordinal": 1,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:14.718704781Z",
+       "endedAt": "2026-12-01T20:54:14.718704781Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "in the worktree"
+       }
+      }
+     },
+     {
+      "seq": 241,
+      "at": "2026-12-01T20:54:14.718863324Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": null,
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.718843141Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 404,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 242,
+      "at": "2026-12-01T20:54:14.759074341Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759007227Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 409,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 243,
+      "at": "2026-12-01T20:54:14.759270427Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759265878Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 410,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 242,
+      "at": "2026-12-01T20:54:14.759074341Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759007227Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 410,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 243,
+      "at": "2026-12-01T20:54:14.759270427Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759265878Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 410,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 245,
+      "at": "2026-12-01T20:54:14.759458275Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759454439Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 410,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 244,
+      "at": "2026-12-01T20:54:14.759458275Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "ordinal": 1,
+       "status": "running",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:14.718704781Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 245,
+      "at": "2026-12-01T20:54:14.759458275Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759454439Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 410,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 246,
+      "at": "2026-12-01T20:54:14.759740286Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759735899Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 410,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 246,
+      "at": "2026-12-01T20:54:14.759740286Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.759735899Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 247,
+      "at": "2026-12-01T20:54:14.759740286Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "itm_01a23362fbe77ee39833d6655fa18d9e",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "turnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "parentItemId": null,
+       "ordinal": 2,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:14.759638349Z",
+       "endedAt": "2026-12-01T20:54:14.759638349Z",
+       "nativeId": "msg:msg_18117574:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at in the worktree"
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 410,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 248,
+      "at": "2026-12-01T20:54:14.760199272Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.760193989Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 411,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 248,
+      "at": "2026-12-01T20:54:14.760199272Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.760193989Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 249,
+      "at": "2026-12-01T20:54:14.760199272Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "itm_01a23362fbe871cca2430d21024b529c",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "turnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "parentItemId": null,
+       "ordinal": 3,
+       "type": "command",
+       "status": "running",
+       "startedAt": "2026-12-01T20:54:14.760125361Z",
+       "endedAt": null,
+       "nativeId": "tool:toolu_6e3f1ce6",
+       "body": {
+        "background": false,
+        "command": "ls",
+        "description": "",
+        "exitCode": null,
+        "output": "",
+        "outputTruncated": false
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 411,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 253,
+      "at": "2026-12-01T20:54:14.760491382Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "waiting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": {
+        "id": "req_01a23362fbe877c7b32ed52689416201",
+        "kind": "command",
+        "createdAt": "2026-12-01T20:54:14.760454793Z"
+       },
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.760486444Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 411,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 250,
+      "at": "2026-12-01T20:54:14.760491382Z",
+      "commandId": null,
+      "type": "request.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "req_01a23362fbe877c7b32ed52689416201",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "turnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "itemId": "itm_01a23362fbe876528635d4281b3749e7",
+       "kind": "command",
+       "status": "pending",
+       "title": "Run a command",
+       "detail": {
+        "command": "ls",
+        "input": {
+         "command": "ls"
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": null,
+       "createdAt": "2026-12-01T20:54:14.760454793Z"
+      }
+     },
+     {
+      "seq": 251,
+      "at": "2026-12-01T20:54:14.760491382Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "itm_01a23362fbe876528635d4281b3749e7",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "turnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "request",
+       "status": "waiting",
+       "startedAt": "2026-12-01T20:54:14.760454793Z",
+       "endedAt": null,
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a23362fbe877c7b32ed52689416201"
+       }
+      }
+     },
+     {
+      "seq": 252,
+      "at": "2026-12-01T20:54:14.760491382Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "ordinal": 1,
+       "status": "waiting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:14.718704781Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 253,
+      "at": "2026-12-01T20:54:14.760491382Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+      "entity": {
+       "id": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca",
+       "harness": "claude",
+       "nativeId": "217e5830-a7b7-494a-98e5-61d9a11b55ed",
+       "title": "in the worktree",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/spec",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/spec",
+        "worktree": "/home/dev/repo/.claude/worktrees/spec"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "waiting",
+       "activeTurnId": "trn_01a23362fbbe78d084728f6c2e77b1ec",
+       "pendingRequest": {
+        "id": "req_01a23362fbe877c7b32ed52689416201",
+        "kind": "command",
+        "createdAt": "2026-12-01T20:54:14.760454793Z"
+       },
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:14.679371917Z",
+       "updatedAt": "2026-12-01T20:54:14.760486444Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb997dd5ab78f9d0abd9344a"
+   }
+  },
+  {
+   "t": 4342,
+   "dir": "call",
+   "label": "worktreeDraft after",
+   "method": "session.worktreeDraft",
+   "params": {
+    "sessionId": "ses_6234acd4-2876-4430-8dfa-382c1cc7e0ca"
+   },
+   "error": {
+    "code": 404,
+    "message": "no worktree draft for this session"
+   }
+  },
+  {
+   "t": 4344,
+   "dir": "call",
+   "label": "session.start worktree background (bad source)",
+   "method": "command",
+   "params": {
+    "id": "80d04bd6-a4ca-4b38-84d0-1ac84242e849",
+    "op": "session.start",
+    "args": {
+     "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+     "harness": "claude",
+     "cwd": "/home/dev/repo",
+     "worktree": {
+      "branch": "feature/bad",
+      "from": "no-such-branch",
+      "background": true
+     },
+     "mode": "ask",
+     "plan": false,
+     "prompt": "draft kept",
+     "messageId": "msg_9b9f3982-4a2e-4875-b07a-07b024c0393c"
+    }
+   },
+   "result": {
+    "seq": 254
+   }
+  },
+  {
+   "t": 4349,
+   "dir": "call",
+   "label": "subscribe W2",
+   "method": "session.subscribe",
+   "params": {
+    "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+    "after": 0
+   },
+   "result": {
+    "mode": "snapshot",
+    "snapshot": {
+     "seq": 254,
+     "session": {
+      "preparation": {
+       "phase": "preparing",
+       "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+       "attempt": "run_01a233630b507bf5a9ee0c57330209b6",
+       "branch": "feature/bad",
+       "from": "no-such-branch",
+       "startedAt": "2026-12-01T20:54:18.704076466Z",
+       "reportedAt": "2026-12-01T20:54:18.704076466Z"
+      },
+      "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "harness": "claude",
+      "nativeId": null,
+      "title": null,
+      "cwd": "/home/dev/repo",
+      "git": null,
+      "model": null,
+      "effort": null,
+      "mode": "ask",
+      "plan": false,
+      "status": "starting",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": null,
+      "contextUsage": null,
+      "external": false,
+      "createdAt": "2026-12-01T20:54:18.704065402Z",
+      "updatedAt": "2026-12-01T20:54:18.704076652Z",
+      "archivedAt": null
+     },
+     "turns": null,
+     "items": [],
+     "requests": [],
+     "hasMore": false
+    },
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 4350,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 254,
+      "at": "2026-12-01T20:54:18.704085901Z",
+      "commandId": "80d04bd6-a4ca-4b38-84d0-1ac84242e849",
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "preparing",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a233630b507bf5a9ee0c57330209b6",
+        "branch": "feature/bad",
+        "from": "no-such-branch",
+        "startedAt": "2026-12-01T20:54:18.704076466Z",
+        "reportedAt": "2026-12-01T20:54:18.704076466Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:18.704076652Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 4358,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 255,
+      "at": "2026-12-01T20:54:18.715374498Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "failed",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a233630b507bf5a9ee0c57330209b6",
+        "branch": "feature/bad",
+        "from": "no-such-branch",
+        "startedAt": "2026-12-01T20:54:18.704076466Z",
+        "reportedAt": "2026-12-01T20:54:18.704076466Z",
+        "error": "git rev-parse: fatal: Needed a single revision"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "failed",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:18.715361419Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 4359,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 255,
+      "at": "2026-12-01T20:54:18.715374498Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "failed",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a233630b507bf5a9ee0c57330209b6",
+        "branch": "feature/bad",
+        "from": "no-such-branch",
+        "startedAt": "2026-12-01T20:54:18.704076466Z",
+        "reportedAt": "2026-12-01T20:54:18.704076466Z",
+        "error": "git rev-parse: fatal: Needed a single revision"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "failed",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:18.715361419Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7352,
+   "dir": "call",
+   "label": "worktreeDraft W2",
+   "method": "session.worktreeDraft",
+   "params": {
+    "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2"
+   },
+   "result": {
+    "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+    "text": "draft kept",
+    "images": null,
+    "messageId": "msg_9b9f3982-4a2e-4875-b07a-07b024c0393c"
+   }
+  },
+  {
+   "t": 7354,
+   "dir": "call",
+   "label": "subscribe W2 again",
+   "method": "session.subscribe",
+   "params": {
+    "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+    "after": 0
+   },
+   "result": {
+    "mode": "snapshot",
+    "snapshot": {
+     "seq": 255,
+     "session": {
+      "preparation": {
+       "phase": "failed",
+       "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+       "attempt": "run_01a233630b507bf5a9ee0c57330209b6",
+       "branch": "feature/bad",
+       "from": "no-such-branch",
+       "startedAt": "2026-12-01T20:54:18.704076466Z",
+       "reportedAt": "2026-12-01T20:54:18.704076466Z",
+       "error": "git rev-parse: fatal: Needed a single revision"
+      },
+      "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "harness": "claude",
+      "nativeId": null,
+      "title": null,
+      "cwd": "/home/dev/repo",
+      "git": null,
+      "model": null,
+      "effort": null,
+      "mode": "ask",
+      "plan": false,
+      "status": "failed",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": null,
+      "contextUsage": null,
+      "external": false,
+      "createdAt": "2026-12-01T20:54:18.704065402Z",
+      "updatedAt": "2026-12-01T20:54:18.715361419Z",
+      "archivedAt": null
+     },
+     "turns": null,
+     "items": [],
+     "requests": [],
+     "hasMore": false
+    },
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7357,
+   "dir": "call",
+   "label": "worktree.cancel (stopped)",
+   "method": "command",
+   "params": {
+    "id": "f0b4d22b-3eb2-4601-a854-efbd7551eaec",
+    "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+    "op": "worktree.cancel",
+    "args": {
+     "attempt": "run_01a233630b507bf5a9ee0c57330209b6"
+    }
+   },
+   "error": {
+    "code": 409,
+    "message": "setup can no longer be cancelled"
+   }
+  },
+  {
+   "t": 7358,
+   "dir": "call",
+   "label": "worktree.retry wrong attempt",
+   "method": "command",
+   "params": {
+    "id": "eedec015-eea8-47bd-acae-03ead82fceba",
+    "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+    "op": "worktree.retry",
+    "args": {
+     "attempt": "run_x"
+    }
+   },
+   "error": {
+    "code": 409,
+    "message": "setup has changed; refresh its progress"
+   }
+  },
+  {
+   "t": 7360,
+   "dir": "call",
+   "label": "worktree.retry",
+   "method": "command",
+   "params": {
+    "id": "3e6886ed-7475-4183-9fc3-15ded98cbc53",
+    "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+    "op": "worktree.retry",
+    "args": {
+     "attempt": "run_01a233630b507bf5a9ee0c57330209b6",
+     "branch": "feature/good",
+     "from": "main",
+     "text": "draft edited"
+    }
+   },
+   "result": {
+    "seq": 256
+   }
+  },
+  {
+   "t": 7361,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 256,
+      "at": "2026-12-01T20:54:21.719724129Z",
+      "commandId": "3e6886ed-7475-4183-9fc3-15ded98cbc53",
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "preparing",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.719713257Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.719713336Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7362,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 256,
+      "at": "2026-12-01T20:54:21.719724129Z",
+      "commandId": "3e6886ed-7475-4183-9fc3-15ded98cbc53",
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "preparing",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.719713257Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.719713336Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7362,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 256,
+      "at": "2026-12-01T20:54:21.719724129Z",
+      "commandId": "3e6886ed-7475-4183-9fc3-15ded98cbc53",
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "preparing",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.719713257Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.719713336Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7375,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 257,
+      "at": "2026-12-01T20:54:21.732274817Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "checkout",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.732257816Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.73225845Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7375,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 257,
+      "at": "2026-12-01T20:54:21.732274817Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "checkout",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.732257816Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.73225845Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7375,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 257,
+      "at": "2026-12-01T20:54:21.732274817Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "checkout",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.732257816Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.73225845Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7389,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 258,
+      "at": "2026-12-01T20:54:21.747236129Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "finalizing",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.747216656Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.747217157Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7390,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 258,
+      "at": "2026-12-01T20:54:21.747236129Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "finalizing",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.747216656Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.747217157Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7390,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 258,
+      "at": "2026-12-01T20:54:21.747236129Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "preparation": {
+        "phase": "finalizing",
+        "commit": "87dd1e621cbfb8ebbf5482fb47b094ff2fb290ab",
+        "key": "prep_01a233630b5076ada6c3f6f3cd3d2417",
+        "attempt": "run_01a2336317177605abb9fd1618237675",
+        "branch": "feature/good",
+        "from": "main",
+        "startedAt": "2026-12-01T20:54:21.719713257Z",
+        "reportedAt": "2026-12-01T20:54:21.747216656Z"
+       },
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.747217157Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7402,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 259,
+      "at": "2026-12-01T20:54:21.76003356Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "trn_01a23363173f7814a81c58870fac6d0e",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "ordinal": 1,
+       "status": "starting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 260,
+      "at": "2026-12-01T20:54:21.76003356Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "msg_9b9f3982-4a2e-4875-b07a-07b024c0393c",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 1,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": "2026-12-01T20:54:21.759868965Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "draft edited"
+       }
+      }
+     },
+     {
+      "seq": 261,
+      "at": "2026-12-01T20:54:21.76003356Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.760007775Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7403,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 261,
+      "at": "2026-12-01T20:54:21.76003356Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.760007775Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7403,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 259,
+      "at": "2026-12-01T20:54:21.76003356Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "trn_01a23363173f7814a81c58870fac6d0e",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "ordinal": 1,
+       "status": "starting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 260,
+      "at": "2026-12-01T20:54:21.76003356Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "msg_9b9f3982-4a2e-4875-b07a-07b024c0393c",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 1,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": "2026-12-01T20:54:21.759868965Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "draft edited"
+       }
+      }
+     },
+     {
+      "seq": 261,
+      "at": "2026-12-01T20:54:21.76003356Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": null,
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.760007775Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7454,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 262,
+      "at": "2026-12-01T20:54:21.810089099Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810023474Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7454,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 263,
+      "at": "2026-12-01T20:54:21.810346299Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810340655Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7455,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 262,
+      "at": "2026-12-01T20:54:21.810089099Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810023474Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7455,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 263,
+      "at": "2026-12-01T20:54:21.810346299Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810340655Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7455,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 264,
+      "at": "2026-12-01T20:54:21.810501096Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "trn_01a23363173f7814a81c58870fac6d0e",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "ordinal": 1,
+       "status": "running",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 265,
+      "at": "2026-12-01T20:54:21.810501096Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810496362Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 262,
+      "at": "2026-12-01T20:54:21.810089099Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810023474Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 263,
+      "at": "2026-12-01T20:54:21.810346299Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810340655Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 265,
+      "at": "2026-12-01T20:54:21.810501096Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810496362Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 264,
+      "at": "2026-12-01T20:54:21.810501096Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "trn_01a23363173f7814a81c58870fac6d0e",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "ordinal": 1,
+       "status": "running",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 265,
+      "at": "2026-12-01T20:54:21.810501096Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810496362Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 266,
+      "at": "2026-12-01T20:54:21.81076322Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810757789Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 266,
+      "at": "2026-12-01T20:54:21.81076322Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810757789Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 267,
+      "at": "2026-12-01T20:54:21.81076322Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "itm_01a233631772748da843dc4f29d77432",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 2,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:21.810674939Z",
+       "endedAt": "2026-12-01T20:54:21.810674939Z",
+       "nativeId": "msg:msg_76455e8b:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at draft edited"
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 266,
+      "at": "2026-12-01T20:54:21.81076322Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.810757789Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 267,
+      "at": "2026-12-01T20:54:21.81076322Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "itm_01a233631772748da843dc4f29d77432",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 2,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:21.810674939Z",
+       "endedAt": "2026-12-01T20:54:21.810674939Z",
+       "nativeId": "msg:msg_76455e8b:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at draft edited"
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 268,
+      "at": "2026-12-01T20:54:21.811129067Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.811123261Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7461,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 268,
+      "at": "2026-12-01T20:54:21.811129067Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.811123261Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 269,
+      "at": "2026-12-01T20:54:21.811129067Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "itm_01a2336317737970a2fb8a67c64e255b",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 3,
+       "type": "command",
+       "status": "running",
+       "startedAt": "2026-12-01T20:54:21.811057809Z",
+       "endedAt": null,
+       "nativeId": "tool:toolu_157bbacb",
+       "body": {
+        "background": false,
+        "command": "ls",
+        "description": "",
+        "exitCode": null,
+        "output": "",
+        "outputTruncated": false
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 7462,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 268,
+      "at": "2026-12-01T20:54:21.811129067Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.811123261Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 269,
+      "at": "2026-12-01T20:54:21.811129067Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "itm_01a2336317737970a2fb8a67c64e255b",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 3,
+       "type": "command",
+       "status": "running",
+       "startedAt": "2026-12-01T20:54:21.811057809Z",
+       "endedAt": null,
+       "nativeId": "tool:toolu_157bbacb",
+       "body": {
+        "background": false,
+        "command": "ls",
+        "description": "",
+        "exitCode": null,
+        "output": "",
+        "outputTruncated": false
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7462,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 273,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "waiting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": {
+        "id": "req_01a2336317737538bcec27c4ce960736",
+        "kind": "command",
+        "createdAt": "2026-12-01T20:54:21.811357384Z"
+       },
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.811386591Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 7462,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 270,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "request.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "req_01a2336317737538bcec27c4ce960736",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "itemId": "itm_01a23363177378278ca20c834be18188",
+       "kind": "command",
+       "status": "pending",
+       "title": "Run a command",
+       "detail": {
+        "command": "ls",
+        "input": {
+         "command": "ls"
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": null,
+       "createdAt": "2026-12-01T20:54:21.811357384Z"
+      }
+     },
+     {
+      "seq": 271,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "itm_01a23363177378278ca20c834be18188",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "request",
+       "status": "waiting",
+       "startedAt": "2026-12-01T20:54:21.811357384Z",
+       "endedAt": null,
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a2336317737538bcec27c4ce960736"
+       }
+      }
+     },
+     {
+      "seq": 272,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "trn_01a23363173f7814a81c58870fac6d0e",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "ordinal": 1,
+       "status": "waiting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 273,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "waiting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": {
+        "id": "req_01a2336317737538bcec27c4ce960736",
+        "kind": "command",
+        "createdAt": "2026-12-01T20:54:21.811357384Z"
+       },
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.811386591Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233630b567ceb85f2c5a979cd159f"
+   }
+  },
+  {
+   "t": 7462,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 270,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "request.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "req_01a2336317737538bcec27c4ce960736",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "itemId": "itm_01a23363177378278ca20c834be18188",
+       "kind": "command",
+       "status": "pending",
+       "title": "Run a command",
+       "detail": {
+        "command": "ls",
+        "input": {
+         "command": "ls"
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": null,
+       "createdAt": "2026-12-01T20:54:21.811357384Z"
+      }
+     },
+     {
+      "seq": 271,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "itm_01a23363177378278ca20c834be18188",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "turnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "request",
+       "status": "waiting",
+       "startedAt": "2026-12-01T20:54:21.811357384Z",
+       "endedAt": null,
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a2336317737538bcec27c4ce960736"
+       }
+      }
+     },
+     {
+      "seq": 272,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "trn_01a23363173f7814a81c58870fac6d0e",
+       "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "ordinal": 1,
+       "status": "waiting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:21.759868965Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 273,
+      "at": "2026-12-01T20:54:21.811390593Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+      "entity": {
+       "id": "ses_644bab46-0d91-494e-959f-4ec829a6c0d2",
+       "harness": "claude",
+       "nativeId": "f6e759a6-7f51-48c3-bd25-b9ba487665db",
+       "title": "draft edited",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/repo/.claude/worktrees/good",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/good",
+        "worktree": "/home/dev/repo/.claude/worktrees/good"
+       },
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "waiting",
+       "activeTurnId": "trn_01a23363173f7814a81c58870fac6d0e",
+       "pendingRequest": {
+        "id": "req_01a2336317737538bcec27c4ce960736",
+        "kind": "command",
+        "createdAt": "2026-12-01T20:54:21.811357384Z"
+       },
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:18.704065402Z",
+       "updatedAt": "2026-12-01T20:54:21.811386591Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a2336317127bdfa612c881a32f14fd"
+   }
+  },
+  {
+   "t": 11362,
+   "dir": "call",
+   "label": "session.start worktree foreground",
+   "method": "command",
+   "params": {
+    "id": "6f0e7bb3-f468-4b78-ac1c-e38436ab474e",
+    "op": "session.start",
+    "args": {
+     "sessionId": "ses_1af04b96-6539-49da-8770-f93b913d1767",
+     "harness": "claude",
+     "cwd": "/home/dev/repo",
+     "worktree": {
+      "branch": "feature/fg"
+     },
+     "mode": "ask",
+     "plan": false
+    }
+   },
+   "result": {
+    "seq": 274
+   }
+  },
+  {
+   "t": 11395,
+   "dir": "call",
+   "label": "recent",
+   "method": "session.recent",
+   "params": {
+    "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+    "limit": 2
+   },
+   "result": {
+    "session": {
+     "id": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+     "harness": "claude",
+     "nativeId": "5b0d0bb4-0f4d-471e-887d-a42107da2054",
+     "title": "Folder tour",
+     "titleBy": "user",
+     "cwd": "/home/dev/work",
+     "git": null,
+     "model": "m-1",
+     "effort": "high",
+     "mode": "ask",
+     "plan": true,
+     "status": "failed",
+     "activeTurnId": null,
+     "pendingRequest": null,
+     "backgroundTasks": [],
+     "lastError": {
+      "class": "transport",
+      "message": "claude: lost its footing"
+     },
+     "contextUsage": {
+      "used": 30000,
+      "window": 200000
+     },
+     "external": false,
+     "createdAt": "2026-12-01T20:54:06.565793351Z",
+     "updatedAt": "2026-12-01T20:54:09.24927427Z",
+     "archivedAt": null
+    },
+    "waitingOn": null,
+    "entries": [
+     {
+      "kind": "step",
+      "at": "2026-12-01T20:54:08.46633435Z",
+      "text": "Ran ls",
+      "status": "completed"
+     },
+     {
+      "kind": "request",
+      "at": "2026-12-01T20:54:08.466730425Z",
+      "text": "Asked permission. Run a command: ls\nAnswered: Allow",
+      "status": "resolved"
+     },
+     {
+      "kind": "user",
+      "at": "2026-12-01T20:54:09.238840577Z",
+      "text": "die"
+     },
+     {
+      "kind": "assistant",
+      "at": "2026-12-01T20:54:09.241194516Z",
+      "text": "Looking at die"
+     }
+    ],
+    "hasMore": true
+   }
+  },
+  {
+   "t": 11396,
+   "dir": "notify",
+   "method": "sessions.events",
+   "params": {
+    "events": [
+     {
+      "seq": 274,
+      "at": "2026-12-01T20:54:25.75137382Z",
+      "commandId": "6f0e7bb3-f468-4b78-ac1c-e38436ab474e",
+      "type": "session.updated",
+      "sessionId": "ses_1af04b96-6539-49da-8770-f93b913d1767",
+      "entity": {
+       "id": "ses_1af04b96-6539-49da-8770-f93b913d1767",
+       "harness": "claude",
+       "nativeId": null,
+       "title": null,
+       "cwd": "/home/dev/repo/.claude/worktrees/fg",
+       "git": {
+        "repo": "/home/dev/repo",
+        "branch": "feature/fg",
+        "worktree": "/home/dev/repo/.claude/worktrees/fg"
+       },
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "idle",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:25.751340743Z",
+       "updatedAt": "2026-12-01T20:54:25.751340743Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a23362fb8a71a0a7ff91e78530327a"
+   }
+  },
+  {
+   "t": 11398,
+   "dir": "call",
+   "label": "read",
+   "method": "session.read",
+   "params": {
+    "sessionId": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+    "limit": 2
+   },
+   "result": {
+    "session": {
+     "id": "ses_c2c57462-14fa-4fd1-9301-819599931ce5",
+     "harness": "claude",
+     "nativeId": "5b0d0bb4-0f4d-471e-887d-a42107da2054",
+     "title": "Folder tour",
+     "titleBy": "user",
+     "cwd": "/home/dev/work",
+     "git": null,
+     "model": "m-1",
+     "effort": "high",
+     "mode": "ask",
+     "plan": true,
+     "status": "failed",
+     "activeTurnId": null,
+     "pendingRequest": null,
+     "backgroundTasks": [],
+     "lastError": {
+      "class": "transport",
+      "message": "claude: lost its footing"
+     },
+     "contextUsage": {
+      "used": 30000,
+      "window": 200000
+     },
+     "external": false,
+     "createdAt": "2026-12-01T20:54:06.565793351Z",
+     "updatedAt": "2026-12-01T20:54:09.24927427Z",
+     "archivedAt": null
+    },
+    "waitingOn": null,
+    "entries": [
+     {
+      "kind": "step",
+      "at": "2026-12-01T20:54:08.46633435Z",
+      "text": "Ran ls",
+      "status": "completed",
+      "detail": "ls\n\na.txt\nb.txt"
+     },
+     {
+      "kind": "request",
+      "at": "2026-12-01T20:54:08.466730425Z",
+      "text": "Asked permission. Run a command: ls\nAnswered: Allow",
+      "status": "resolved",
+      "detail": "{\"command\":\"ls\",\"input\":{\"command\":\"ls\"},\"tool\":\"Bash\"}"
+     },
+     {
+      "kind": "user",
+      "at": "2026-12-01T20:54:09.238840577Z",
+      "text": "die"
+     },
+     {
+      "kind": "assistant",
+      "at": "2026-12-01T20:54:09.241194516Z",
+      "text": "Looking at die"
+     }
+    ],
+    "hasMore": true
+   }
+  }
+ ]
+}

@@ -1,0 +1,1804 @@
+{
+ "log": [
+  {
+   "t": 279,
+   "dir": "call",
+   "label": "start idle",
+   "method": "command",
+   "params": {
+    "id": "41ea7cfa-5e2f-4d79-b11a-3e7956ede2d0",
+    "op": "session.start",
+    "args": {
+     "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+     "harness": "claude",
+     "cwd": "/home/dev/work",
+     "mode": "ask"
+    }
+   },
+   "result": {
+    "seq": 275
+   }
+  },
+  {
+   "t": 285,
+   "dir": "call",
+   "label": "subscribe idle session",
+   "method": "session.subscribe",
+   "params": {
+    "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+    "after": 0
+   },
+   "result": {
+    "mode": "snapshot",
+    "snapshot": {
+     "seq": 275,
+     "session": {
+      "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "harness": "claude",
+      "nativeId": null,
+      "title": null,
+      "cwd": "/home/dev/work",
+      "git": null,
+      "model": null,
+      "effort": null,
+      "mode": "ask",
+      "plan": false,
+      "status": "idle",
+      "activeTurnId": null,
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": null,
+      "contextUsage": null,
+      "external": false,
+      "createdAt": "2026-12-01T20:54:48.448017007Z",
+      "updatedAt": "2026-12-01T20:54:48.448017007Z",
+      "archivedAt": null
+     },
+     "turns": null,
+     "items": [],
+     "requests": [],
+     "hasMore": false
+    },
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 359,
+   "dir": "call",
+   "label": "inspect ifRunning (dormant)",
+   "method": "session.inspect",
+   "params": {
+    "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+    "ifRunning": true
+   },
+   "result": {
+    "fetchedAt": "2026-12-01T20:54:48.527252387Z",
+    "context": null,
+    "mcpServers": [],
+    "total": null,
+    "lastTurn": null,
+    "dormant": true
+   }
+  },
+  {
+   "t": 360,
+   "dir": "call",
+   "label": "send failing command",
+   "method": "command",
+   "params": {
+    "id": "506ba67d-143e-4d6b-8671-8374687bff4c",
+    "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+    "op": "turn.send",
+    "args": {
+     "messageId": "msg_6a0a6513-669a-4e88-ada5-bce7d9497648",
+     "text": "$ sh -c \"echo oops; exit 3\"",
+     "images": [],
+     "delivery": "steer"
+    }
+   },
+   "result": {
+    "seq": 278
+   }
+  },
+  {
+   "t": 367,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 276,
+      "at": "2026-12-01T20:54:48.52847528Z",
+      "commandId": "506ba67d-143e-4d6b-8671-8374687bff4c",
+      "type": "turn.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "trn_01a233637fd07234a59ee05971edf8bc",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "ordinal": 1,
+       "status": "starting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:48.52837907Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 277,
+      "at": "2026-12-01T20:54:48.52847528Z",
+      "commandId": "506ba67d-143e-4d6b-8671-8374687bff4c",
+      "type": "item.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "msg_6a0a6513-669a-4e88-ada5-bce7d9497648",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "parentItemId": null,
+       "ordinal": 1,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:48.52837907Z",
+       "endedAt": "2026-12-01T20:54:48.52837907Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "$ sh -c \"echo oops; exit 3\""
+       }
+      }
+     },
+     {
+      "seq": 278,
+      "at": "2026-12-01T20:54:48.52847528Z",
+      "commandId": "506ba67d-143e-4d6b-8671-8374687bff4c",
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": null,
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:48.528462006Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 406,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 279,
+      "at": "2026-12-01T20:54:48.572571029Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": null,
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:48.572461113Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 409,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 280,
+      "at": "2026-12-01T20:54:48.572892233Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:48.572882268Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 409,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 281,
+      "at": "2026-12-01T20:54:48.573184461Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "trn_01a233637fd07234a59ee05971edf8bc",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "ordinal": 1,
+       "status": "running",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:48.52837907Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 282,
+      "at": "2026-12-01T20:54:48.573184461Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:48.573174186Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 420,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 283,
+      "at": "2026-12-01T20:54:48.573578454Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:48.573563194Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 284,
+      "at": "2026-12-01T20:54:48.573578454Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "itm_01a233637ffd7fecaf0ca1c861501ae7",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "parentItemId": null,
+       "ordinal": 2,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:48.573466901Z",
+       "endedAt": "2026-12-01T20:54:48.573466901Z",
+       "nativeId": "msg:msg_1a880253:0",
+       "body": {
+        "streaming": false,
+        "text": "Looking at $ sh -c \"echo oops; exit 3\""
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 421,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 285,
+      "at": "2026-12-01T20:54:48.574022887Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:48.574009794Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 286,
+      "at": "2026-12-01T20:54:48.574022887Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "itm_01a233637ffe7f52a13165c1717902fa",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "parentItemId": null,
+       "ordinal": 3,
+       "type": "command",
+       "status": "running",
+       "startedAt": "2026-12-01T20:54:48.573918771Z",
+       "endedAt": null,
+       "nativeId": "tool:toolu_e323ab56",
+       "body": {
+        "background": false,
+        "command": "sh -c \"echo oops; exit 3\"",
+        "description": "",
+        "exitCode": null,
+        "output": "",
+        "outputTruncated": false
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 421,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 287,
+      "at": "2026-12-01T20:54:48.574468385Z",
+      "commandId": null,
+      "type": "request.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "req_01a233637ffe7b5c9c5a19b50329fca5",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "itemId": "itm_01a233637ffe7b6d82a7a4a3f3cbd86c",
+       "kind": "command",
+       "status": "pending",
+       "title": "Run a command",
+       "detail": {
+        "command": "sh -c \"echo oops; exit 3\"",
+        "input": {
+         "command": "sh -c \"echo oops; exit 3\""
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": null,
+       "createdAt": "2026-12-01T20:54:48.574408081Z"
+      }
+     },
+     {
+      "seq": 288,
+      "at": "2026-12-01T20:54:48.574468385Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "itm_01a233637ffe7b6d82a7a4a3f3cbd86c",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "request",
+       "status": "waiting",
+       "startedAt": "2026-12-01T20:54:48.574408081Z",
+       "endedAt": null,
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a233637ffe7b5c9c5a19b50329fca5"
+       }
+      }
+     },
+     {
+      "seq": 289,
+      "at": "2026-12-01T20:54:48.574468385Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "trn_01a233637fd07234a59ee05971edf8bc",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "ordinal": 1,
+       "status": "waiting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:48.52837907Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 290,
+      "at": "2026-12-01T20:54:48.574468385Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "waiting",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": {
+        "id": "req_01a233637ffe7b5c9c5a19b50329fca5",
+        "kind": "command",
+        "createdAt": "2026-12-01T20:54:48.574408081Z"
+       },
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:48.574459921Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 1566,
+   "dir": "call",
+   "label": "accept",
+   "method": "command",
+   "params": {
+    "id": "aa91cf91-d3a1-4d19-8d7c-12c5c3f3d3fd",
+    "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+    "op": "request.answer",
+    "args": {
+     "requestId": "req_01a233637ffe7b5c9c5a19b50329fca5",
+     "decision": "accept"
+    }
+   },
+   "result": {
+    "seq": 294
+   }
+  },
+  {
+   "t": 1573,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 291,
+      "at": "2026-12-01T20:54:49.735755639Z",
+      "commandId": "aa91cf91-d3a1-4d19-8d7c-12c5c3f3d3fd",
+      "type": "request.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "req_01a233637ffe7b5c9c5a19b50329fca5",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "itemId": "itm_01a233637ffe7b6d82a7a4a3f3cbd86c",
+       "kind": "command",
+       "status": "resolved",
+       "title": "Run a command",
+       "detail": {
+        "command": "sh -c \"echo oops; exit 3\"",
+        "input": {
+         "command": "sh -c \"echo oops; exit 3\""
+        },
+        "tool": "Bash"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": {
+        "decision": "accept",
+        "by": "user",
+        "at": "2026-12-01T20:54:49.735368246Z"
+       },
+       "createdAt": "2026-12-01T20:54:48.574408081Z"
+      }
+     },
+     {
+      "seq": 292,
+      "at": "2026-12-01T20:54:49.735755639Z",
+      "commandId": "aa91cf91-d3a1-4d19-8d7c-12c5c3f3d3fd",
+      "type": "item.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "itm_01a233637ffe7b6d82a7a4a3f3cbd86c",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "request",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:48.574408081Z",
+       "endedAt": "2026-12-01T20:54:49.735368246Z",
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a233637ffe7b5c9c5a19b50329fca5"
+       }
+      }
+     },
+     {
+      "seq": 293,
+      "at": "2026-12-01T20:54:49.735755639Z",
+      "commandId": "aa91cf91-d3a1-4d19-8d7c-12c5c3f3d3fd",
+      "type": "turn.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "trn_01a233637fd07234a59ee05971edf8bc",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "ordinal": 1,
+       "status": "running",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:48.52837907Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 294,
+      "at": "2026-12-01T20:54:49.735755639Z",
+      "commandId": "aa91cf91-d3a1-4d19-8d7c-12c5c3f3d3fd",
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:49.735722953Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 1585,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 295,
+      "at": "2026-12-01T20:54:49.751012691Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "itm_01a233637ffe7f52a13165c1717902fa",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "turnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "parentItemId": null,
+       "ordinal": 3,
+       "type": "command",
+       "status": "failed",
+       "startedAt": "2026-12-01T20:54:48.573918771Z",
+       "endedAt": "2026-12-01T20:54:49.750894913Z",
+       "nativeId": "tool:toolu_e323ab56",
+       "body": {
+        "background": false,
+        "command": "sh -c \"echo oops; exit 3\"",
+        "description": "",
+        "exitCode": null,
+        "output": "Exit code 3\noops",
+        "outputTruncated": false
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 1588,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 296,
+      "at": "2026-12-01T20:54:49.751466291Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "Listing the files",
+       "titleBy": "harness",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a233637fd07234a59ee05971edf8bc",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:49.751455703Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 1602,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 297,
+      "at": "2026-12-01T20:54:49.751994867Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "trn_01a233637fd07234a59ee05971edf8bc",
+       "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "ordinal": 1,
+       "status": "completed",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:48.52837907Z",
+       "endedAt": "2026-12-01T20:54:49.751735696Z",
+       "usage": {
+        "input": 7,
+        "output": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+       },
+       "failure": null
+      }
+     },
+     {
+      "seq": 298,
+      "at": "2026-12-01T20:54:49.751994867Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "Listing the files",
+       "titleBy": "harness",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "idle",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:49.751930019Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 1602,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 299,
+      "at": "2026-12-01T20:54:49.752787714Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+      "entity": {
+       "id": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+       "harness": "claude",
+       "nativeId": "08687b76-4d74-4c99-9dac-6a914cd34288",
+       "title": "Listing the files",
+       "titleBy": "harness",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "m-1",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "idle",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": {
+        "used": 30000,
+        "window": 200000
+       },
+       "external": false,
+       "createdAt": "2026-12-01T20:54:48.448017007Z",
+       "updatedAt": "2026-12-01T20:54:49.752762205Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233637f877aa399a97f6bc2db5941"
+   }
+  },
+  {
+   "t": 2770,
+   "dir": "call",
+   "label": "inspect ifRunning (running)",
+   "method": "session.inspect",
+   "params": {
+    "sessionId": "ses_dc681da1-0998-492b-b3cd-0c199c8cb602",
+    "ifRunning": true
+   },
+   "result": {
+    "fetchedAt": "2026-12-01T20:54:50.939511761Z",
+    "context": {
+     "used": 30000,
+     "window": 200000,
+     "autoCompactAt": 167000,
+     "parts": [
+      {
+       "name": "System prompt",
+       "tokens": 2800,
+       "kind": "used"
+      },
+      {
+       "name": "System tools",
+       "tokens": 21000,
+       "kind": "used"
+      },
+      {
+       "name": "MCP tools",
+       "tokens": 83000,
+       "kind": "deferred"
+      },
+      {
+       "name": "Memory files",
+       "tokens": 700,
+       "kind": "used"
+      },
+      {
+       "name": "Autocompact buffer",
+       "tokens": 33000,
+       "kind": "reserved"
+      },
+      {
+       "name": "Messages",
+       "tokens": 5500,
+       "kind": "used"
+      }
+     ],
+     "memoryFiles": [
+      {
+       "path": "/work/CLAUDE.md",
+       "tokens": 700
+      }
+     ],
+     "mcpTools": 2,
+     "skills": 4,
+     "commands": 6
+    },
+    "mcpServers": [
+     {
+      "name": "github",
+      "status": "connected",
+      "tools": 2,
+      "scope": "user"
+     },
+     {
+      "name": "drive",
+      "status": "needs_auth",
+      "tools": 0,
+      "scope": "user"
+     },
+     {
+      "name": "local",
+      "status": "failed",
+      "tools": 0,
+      "scope": "project",
+      "error": "spawn ENOENT"
+     }
+    ],
+    "total": {
+     "input": 7,
+     "output": 3,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "reasoning": 0
+    },
+    "lastTurn": {
+     "input": 7,
+     "output": 3,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "reasoning": 0
+    }
+   }
+  },
+  {
+   "t": 2773,
+   "dir": "call",
+   "label": "start codex failing command",
+   "method": "command",
+   "params": {
+    "id": "e7898da7-2ec0-43b8-9428-bab898224c54",
+    "op": "session.start",
+    "args": {
+     "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+     "harness": "codex",
+     "cwd": "/home/dev/work",
+     "mode": "ask",
+     "prompt": "$ sh -c \"echo oops; exit 3\"",
+     "messageId": "msg_9e12179c-caa5-40e3-879f-d0316b418d9e"
+    }
+   },
+   "result": {
+    "seq": 302
+   }
+  },
+  {
+   "t": 2780,
+   "dir": "call",
+   "label": "subscribe E",
+   "method": "session.subscribe",
+   "params": {
+    "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+    "after": 0
+   },
+   "result": {
+    "mode": "snapshot",
+    "snapshot": {
+     "seq": 302,
+     "session": {
+      "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "harness": "codex",
+      "nativeId": null,
+      "title": "$ sh -c \"echo oops; exit 3\"",
+      "titleBy": "prompt",
+      "cwd": "/home/dev/work",
+      "git": null,
+      "model": null,
+      "effort": null,
+      "mode": "ask",
+      "plan": false,
+      "status": "starting",
+      "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+      "pendingRequest": null,
+      "backgroundTasks": [],
+      "lastError": null,
+      "contextUsage": null,
+      "external": false,
+      "createdAt": "2026-12-01T20:54:50.942346923Z",
+      "updatedAt": "2026-12-01T20:54:50.942479154Z",
+      "archivedAt": null
+     },
+     "turns": [
+      {
+       "id": "trn_01a23363893e70f18b488f9b1ae70060",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "ordinal": 1,
+       "status": "starting",
+       "trigger": "user",
+       "nativeId": null,
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:50.942351261Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     ],
+     "items": [
+      {
+       "id": "msg_9e12179c-caa5-40e3-879f-d0316b418d9e",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "parentItemId": null,
+       "ordinal": 1,
+       "type": "user_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:50.942351261Z",
+       "endedAt": "2026-12-01T20:54:50.942351261Z",
+       "nativeId": null,
+       "body": {
+        "images": [],
+        "intent": "start",
+        "text": "$ sh -c \"echo oops; exit 3\""
+       }
+      }
+     ],
+     "requests": [],
+     "hasMore": false
+    },
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 2829,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 303,
+      "at": "2026-12-01T20:54:50.9924333Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "starting",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:50.992336693Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 2840,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 304,
+      "at": "2026-12-01T20:54:50.992711703Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "trn_01a23363893e70f18b488f9b1ae70060",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "ordinal": 1,
+       "status": "running",
+       "trigger": "user",
+       "nativeId": "turn-1",
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:50.942351261Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 305,
+      "at": "2026-12-01T20:54:50.992711703Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:50.99270432Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 306,
+      "at": "2026-12-01T20:54:50.993040618Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:50.99303457Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 307,
+      "at": "2026-12-01T20:54:50.993040618Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "itm_01a23363897171b591241261e1542ed7",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "parentItemId": null,
+       "ordinal": 2,
+       "type": "unknown",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:50.992955689Z",
+       "endedAt": "2026-12-01T20:54:50.992955689Z",
+       "nativeId": "unknown:notification something/new",
+       "body": {
+        "count": 1,
+        "sample": "{\"method\": \"something/new\", \"params\": {\"threadId\": \"thr-1\", \"secret\": \"do-not-leak\", \"depth\": 3}}",
+        "where": "notification something/new"
+       }
+      }
+     },
+     {
+      "seq": 308,
+      "at": "2026-12-01T20:54:50.993404393Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:50.993398599Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 309,
+      "at": "2026-12-01T20:54:50.993404393Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "itm_01a2336389717c37a5065cc0f5855368",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "parentItemId": null,
+       "ordinal": 3,
+       "type": "assistant_message",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:50.993333399Z",
+       "endedAt": "2026-12-01T20:54:50.993333399Z",
+       "nativeId": "a1",
+       "body": {
+        "streaming": false,
+        "text": "Looking at $ sh -c \"echo oops; exit 3\""
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 2840,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 310,
+      "at": "2026-12-01T20:54:50.993800823Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:50.993788332Z",
+       "archivedAt": null
+      }
+     },
+     {
+      "seq": 311,
+      "at": "2026-12-01T20:54:50.993800823Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "itm_01a23363897179acb7008d3ad7760854",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "command",
+       "status": "running",
+       "startedAt": "2026-12-01T20:54:50.993707056Z",
+       "endedAt": null,
+       "nativeId": "c1",
+       "body": {
+        "background": false,
+        "command": "sh -c \"echo oops; exit 3\"",
+        "description": "",
+        "exitCode": null,
+        "output": "",
+        "outputTruncated": false
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 2841,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 312,
+      "at": "2026-12-01T20:54:50.994196013Z",
+      "commandId": null,
+      "type": "request.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "req_01a23363897274708b10ec77540b8352",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "itemId": "itm_01a2336389727ceaa97642dfebb3f841",
+       "kind": "command",
+       "status": "pending",
+       "title": "Run a command",
+       "detail": {
+        "command": "sh -c \"echo oops; exit 3\"",
+        "cwd": "/home/dev/work"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "accept_session",
+         "label": "Allow for this session"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": null,
+       "createdAt": "2026-12-01T20:54:50.994158145Z"
+      }
+     },
+     {
+      "seq": 313,
+      "at": "2026-12-01T20:54:50.994196013Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "itm_01a2336389727ceaa97642dfebb3f841",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "parentItemId": null,
+       "ordinal": 5,
+       "type": "request",
+       "status": "waiting",
+       "startedAt": "2026-12-01T20:54:50.994158145Z",
+       "endedAt": null,
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a23363897274708b10ec77540b8352"
+       }
+      }
+     },
+     {
+      "seq": 314,
+      "at": "2026-12-01T20:54:50.994196013Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "trn_01a23363893e70f18b488f9b1ae70060",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "ordinal": 1,
+       "status": "waiting",
+       "trigger": "user",
+       "nativeId": "turn-1",
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:50.942351261Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 315,
+      "at": "2026-12-01T20:54:50.994196013Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "waiting",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": {
+        "id": "req_01a23363897274708b10ec77540b8352",
+        "kind": "command",
+        "createdAt": "2026-12-01T20:54:50.994158145Z"
+       },
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:50.994191713Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 3983,
+   "dir": "call",
+   "label": "accept codex",
+   "method": "command",
+   "params": {
+    "id": "c4586c00-7c2c-42b8-aefc-be3b28d8eba7",
+    "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+    "op": "request.answer",
+    "args": {
+     "requestId": "req_01a23363897274708b10ec77540b8352",
+     "decision": "accept"
+    }
+   },
+   "result": {
+    "seq": 319
+   }
+  },
+  {
+   "t": 3987,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 316,
+      "at": "2026-12-01T20:54:52.151545904Z",
+      "commandId": "c4586c00-7c2c-42b8-aefc-be3b28d8eba7",
+      "type": "request.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "req_01a23363897274708b10ec77540b8352",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "itemId": "itm_01a2336389727ceaa97642dfebb3f841",
+       "kind": "command",
+       "status": "resolved",
+       "title": "Run a command",
+       "detail": {
+        "command": "sh -c \"echo oops; exit 3\"",
+        "cwd": "/home/dev/work"
+       },
+       "options": [
+        {
+         "decision": "accept",
+         "label": "Allow"
+        },
+        {
+         "decision": "accept_session",
+         "label": "Allow for this session"
+        },
+        {
+         "decision": "decline",
+         "label": "Deny"
+        },
+        {
+         "decision": "cancel",
+         "label": "Deny and stop"
+        }
+       ],
+       "questions": [],
+       "answer": "live",
+       "resolution": {
+        "decision": "accept",
+        "by": "user",
+        "at": "2026-12-01T20:54:52.151353953Z"
+       },
+       "createdAt": "2026-12-01T20:54:50.994158145Z"
+      }
+     },
+     {
+      "seq": 317,
+      "at": "2026-12-01T20:54:52.151545904Z",
+      "commandId": "c4586c00-7c2c-42b8-aefc-be3b28d8eba7",
+      "type": "item.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "itm_01a2336389727ceaa97642dfebb3f841",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "parentItemId": null,
+       "ordinal": 5,
+       "type": "request",
+       "status": "completed",
+       "startedAt": "2026-12-01T20:54:50.994158145Z",
+       "endedAt": "2026-12-01T20:54:52.151353953Z",
+       "nativeId": null,
+       "body": {
+        "requestId": "req_01a23363897274708b10ec77540b8352"
+       }
+      }
+     },
+     {
+      "seq": 318,
+      "at": "2026-12-01T20:54:52.151545904Z",
+      "commandId": "c4586c00-7c2c-42b8-aefc-be3b28d8eba7",
+      "type": "turn.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "trn_01a23363893e70f18b488f9b1ae70060",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "ordinal": 1,
+       "status": "running",
+       "trigger": "user",
+       "nativeId": "turn-1",
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:50.942351261Z",
+       "endedAt": null,
+       "usage": null,
+       "failure": null
+      }
+     },
+     {
+      "seq": 319,
+      "at": "2026-12-01T20:54:52.151545904Z",
+      "commandId": "c4586c00-7c2c-42b8-aefc-be3b28d8eba7",
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": null,
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:52.151522437Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 3997,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 320,
+      "at": "2026-12-01T20:54:52.163846025Z",
+      "commandId": null,
+      "type": "item.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "itm_01a23363897179acb7008d3ad7760854",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "turnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "parentItemId": null,
+       "ordinal": 4,
+       "type": "command",
+       "status": "failed",
+       "startedAt": "2026-12-01T20:54:50.993707056Z",
+       "endedAt": "2026-12-01T20:54:52.163776056Z",
+       "nativeId": "c1",
+       "body": {
+        "background": false,
+        "command": "sh -c \"echo oops; exit 3\"",
+        "description": "",
+        "exitCode": 3,
+        "output": "oops\n",
+        "outputTruncated": false
+       }
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 4000,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 321,
+      "at": "2026-12-01T20:54:52.164159409Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "running",
+       "activeTurnId": "trn_01a23363893e70f18b488f9b1ae70060",
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": {
+        "used": 10,
+        "window": 1000
+       },
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:52.164154515Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  },
+  {
+   "t": 4001,
+   "dir": "notify",
+   "method": "session.events",
+   "params": {
+    "events": [
+     {
+      "seq": 322,
+      "at": "2026-12-01T20:54:52.164469059Z",
+      "commandId": null,
+      "type": "turn.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "trn_01a23363893e70f18b488f9b1ae70060",
+       "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "ordinal": 1,
+       "status": "completed",
+       "trigger": "user",
+       "nativeId": "turn-1",
+       "continuationOf": null,
+       "startedAt": "2026-12-01T20:54:50.942351261Z",
+       "endedAt": "2026-12-01T20:54:52.1642992Z",
+       "usage": {
+        "input": 7,
+        "output": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+       },
+       "failure": null
+      }
+     },
+     {
+      "seq": 323,
+      "at": "2026-12-01T20:54:52.164469059Z",
+      "commandId": null,
+      "type": "session.updated",
+      "sessionId": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+      "entity": {
+       "id": "ses_6a9e3083-251d-4684-89ef-ac89ca8a0646",
+       "harness": "codex",
+       "nativeId": "thr-1",
+       "title": "$ sh -c \"echo oops; exit 3\"",
+       "titleBy": "prompt",
+       "cwd": "/home/dev/work",
+       "git": null,
+       "model": "gpt-fake",
+       "effort": null,
+       "mode": "ask",
+       "plan": false,
+       "status": "idle",
+       "activeTurnId": null,
+       "pendingRequest": null,
+       "backgroundTasks": [],
+       "lastError": null,
+       "contextUsage": {
+        "used": 10,
+        "window": 1000
+       },
+       "external": false,
+       "createdAt": "2026-12-01T20:54:50.942346923Z",
+       "updatedAt": "2026-12-01T20:54:52.164430698Z",
+       "archivedAt": null
+      }
+     }
+    ],
+    "sub": "sub_01a233638944701788b3c1489ab0b4c5"
+   }
+  }
+ ]
+}

@@ -1,0 +1,226 @@
+import Foundation
+
+public struct ServerConfig: Codable, Equatable, Sendable {
+    public let dev: Bool
+    public let issuer: String?
+    public let clientId: String?
+    public let authorizationEndpoint: String?
+    public let endSessionEndpoint: String?
+}
+
+public struct RelayHost: Codable, Equatable, Sendable {
+    public let hostId: String
+    public let name: String?
+    public let os: String?
+    public let arch: String?
+    public let agentVersion: String?
+    public let enrolledAt: String
+    public let online: Bool
+    public let connectedAt: String?
+    public let hostKey: String?
+    /// The owner's rename, kept by the server for the account.
+    public var displayName: String? = nil
+
+    /// A machine listed online without a key is treated as offline.
+    public var dialableKey: Data? {
+        guard online, let hostKey else { return nil }
+        return Data(hex: hostKey, byteCount: 32)
+    }
+}
+
+private extension Array where Element == String {
+    var splitQuery: (String, String?) { (first ?? "", count > 1 ? self[1] : nil) }
+}
+
+extension CharacterSet {
+    /// A query value's characters: the query set without the separators a value must not carry raw.
+    static let urlQueryValueAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#/"))
+}
+
+/// The account's GitHub sign-in, which the server keeps.
+public struct GitHubStatus: Codable, Equatable, Sendable {
+    /// The server has an OAuth app set up.
+    public let available: Bool
+    public let connected: Bool
+    public let login: String?
+    public let connectedAt: String?
+
+    public init(available: Bool, connected: Bool, login: String? = nil, connectedAt: String? = nil) {
+        self.available = available
+        self.connected = connected
+        self.login = login
+        self.connectedAt = connectedAt
+    }
+}
+
+public struct GitHubRepo: Codable, Equatable, Sendable, Identifiable {
+    public let fullName: String
+    public let defaultBranch: String
+    public let `private`: Bool
+    public let description: String?
+    public let pushedAt: String
+    public var id: String { fullName }
+
+    public init(fullName: String, defaultBranch: String, private: Bool, description: String? = nil, pushedAt: String) {
+        self.fullName = fullName
+        self.defaultBranch = defaultBranch
+        self.private = `private`
+        self.description = description
+        self.pushedAt = pushedAt
+    }
+}
+
+/// A relay REST call answered with a status the caller must react to.
+public struct RelayStatusError: Error, Equatable, Sendable {
+    public let status: Int
+    public let body: String
+}
+
+/// Typed relay REST calls. Adds the bearer; never retries.
+/// Field names and value types only, never a value.
+public struct ReportedShape: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let `where`: String
+    public let shape: JSONValue
+    public let count: Int?
+
+    public init(id: String, where: String, shape: JSONValue, count: Int? = nil) {
+        self.id = id
+        self.where = `where`
+        self.shape = shape
+        self.count = count
+    }
+}
+
+public actor RelayAPI {
+    public let server: URL
+    private let accessToken: @Sendable () async throws -> String
+    private let session: URLSession
+
+    public init(server: URL, accessToken: @escaping @Sendable () async throws -> String) {
+        self.init(server: server, accessToken: accessToken, config: .ephemeral)
+    }
+
+    init(server: URL, accessToken: @escaping @Sendable () async throws -> String, config: URLSessionConfiguration) {
+        self.server = server
+        self.accessToken = accessToken
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForRequest = 15
+        session = URLSession(configuration: config)
+    }
+
+    public static func config(server: URL) async throws -> ServerConfig {
+        let (data, response) = try await URLSession.shared.data(from: server.appending(path: "api/v1/config"))
+        try check(response, data)
+        return try JSONDecoder().decode(ServerConfig.self, from: data)
+    }
+
+    public func hosts() async throws -> [RelayHost] {
+        struct Body: Decodable { let hosts: [RelayHost] }
+        let data = try await request("GET", "api/v1/hosts", timeout: 6)
+        return try JSONDecoder().decode(Body.self, from: data).hosts
+    }
+
+    public func ticket() async throws -> String {
+        struct Body: Decodable { let ticket: String }
+        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v1/ws-ticket",
+                                                                                  headers: ["X-Outpost-Client": "ios"])).ticket
+    }
+
+    /// The server's feature switches; anything absent is off.
+    public func features() async throws -> [String: Bool] {
+        try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
+    }
+
+    public func githubStatus() async throws -> GitHubStatus {
+        try JSONDecoder().decode(GitHubStatus.self, from: try await request("GET", "api/v1/github"))
+    }
+
+    /// Forgets the account's GitHub sign-in; false when GitHub did not confirm revoking the grant.
+    public func disconnectGitHub() async throws -> Bool {
+        struct Body: Decodable { let revoked: Bool }
+        return try JSONDecoder().decode(Body.self, from: try await request("DELETE", "api/v1/github")).revoked
+    }
+
+    /// Recently pushed repositories, or those matching `query`.
+    public func githubRepos(_ query: String = "") async throws -> [GitHubRepo] {
+        struct Body: Decodable { let repos: [GitHubRepo] }
+        var path = "api/v1/github/repos"
+        if !query.isEmpty { path += "?q=" + (query.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? query) }
+        return try JSONDecoder().decode(Body.self, from: try await request("GET", path)).repos
+    }
+
+    /// A repository's branches, its default first.
+    public func githubBranches(_ repo: String) async throws -> [String] {
+        struct Body: Decodable { let branches: [String] }
+        let path = "api/v1/github/branches?repo=" + (repo.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? repo)
+        return try JSONDecoder().decode(Body.self, from: try await request("GET", path)).branches
+    }
+
+    /// The account's preferences, kept on the server so they follow the user to every device.
+    public func preferences() async throws -> [String: JSONValue] {
+        try JSONDecoder().decode([String: JSONValue].self, from: try await request("GET", "api/v1/preferences"))
+    }
+
+    /// Merges `patch` into the account's preferences; answers with the whole set as stored.
+    public func savePreferences(_ patch: [String: JSONValue]) async throws -> [String: JSONValue] {
+        let data = try await request("PUT", "api/v1/preferences", body: try JSONEncoder().encode(patch))
+        return try JSONDecoder().decode([String: JSONValue].self, from: data)
+    }
+
+    /// The outlines of messages a machine could not show that this account has reported.
+    public func reportedShapes() async throws -> [ReportedShape] {
+        struct List: Decodable { let shapes: [ReportedShape]? }
+        return try JSONDecoder().decode(List.self, from: try await request("GET", "api/v1/shapes")).shapes ?? []
+    }
+
+    /// Passes a machine's recorded outlines (field names and types, never values) to the server.
+    public func reportShapes(agentVersion: String?, shapes: [RecordedShape]) async throws {
+        struct Body: Encodable { let agentVersion: String?; let shapes: [RecordedShape] }
+        _ = try await request("POST", "api/v1/shapes", body: try JSONEncoder().encode(Body(agentVersion: agentVersion, shapes: shapes)))
+    }
+
+    /// Removes a machine from the account and drops its socket. The machine must be enrolled again to come back.
+    /// Renames a machine for the account. An empty name goes back to the machine's own.
+    public func renameDevice(_ hostId: String, to displayName: String) async throws {
+        let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
+        _ = try await request("PATCH", "api/v1/devices/\(id)", body: try JSONEncoder().encode(["displayName": displayName]))
+    }
+
+    public func removeDevice(_ hostId: String) async throws {
+        let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
+        _ = try await request("DELETE", "api/v1/devices/\(id)")
+    }
+
+    private func request(_ method: String, _ path: String, timeout: TimeInterval = 15, body: Data? = nil,
+                         headers: [String: String] = [:]) async throws -> Data {
+        let (route, query) = path.split(separator: "?", maxSplits: 1).map(String.init).splitQuery
+        var url = server.appending(path: route)
+        if let query, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            parts.percentEncodedQuery = query
+            url = parts.url ?? url
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        request.timeoutInterval = timeout
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        try Self.check(response, data)
+        return data
+    }
+
+    private static func check(_ response: URLResponse, _ data: Data) throws {
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+            throw RelayStatusError(status: http.statusCode, body: body)
+        }
+    }
+}

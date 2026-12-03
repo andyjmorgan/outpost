@@ -1,0 +1,1225 @@
+[
+ {
+  "group": "terminal",
+  "log": [
+   {
+    "method": "terminal.open",
+    "params": {
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "cols": 80,
+     "rows": 24,
+     "command": [
+      "sh",
+      "-c",
+      "printf \"ready\\n\"; read line; echo \"got $line\"; exit 3"
+     ],
+     "cwd": "/sandbox/work",
+     "allowOutsideHome": true
+    },
+    "result": {
+     "channel": 7,
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "pid": 3436760
+    }
+   },
+   {
+    "method": "process.resize",
+    "params": {
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "cols": 100,
+     "rows": 30
+    },
+    "result": {
+     "ok": true
+    }
+   },
+   {
+    "method": "process.list",
+    "result": {
+     "processes": [
+      {
+       "argv": [
+        "sh",
+        "-c",
+        "printf \"ready\\n\"; read line; echo \"got $line\"; exit 3"
+       ],
+       "attached": true,
+       "command": "sh",
+       "cwd": "/sandbox/work",
+       "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+       "kind": "terminal",
+       "offsets": {
+        "stdin": 0,
+        "tty": 7
+       },
+       "pid": 3436760,
+       "pty": true,
+       "running": true,
+       "startedAt": "2026-12-01T20:42:05.438914745Z"
+      }
+     ]
+    }
+   },
+   {
+    "method": "terminal.open (same id again)",
+    "result": {
+     "error": {
+      "code": 409,
+      "message": "process id term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05 is already in use"
+     }
+    }
+   },
+   {
+    "stream": "end"
+   },
+   {
+    "method": "process.reattach",
+    "params": {
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "offsets": {
+      "tty": 0
+     }
+    },
+    "result": {
+     "channels": {
+      "tty": 9
+     },
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "offsets": {
+      "stdin": 0,
+      "tty": 0
+     },
+     "pid": 3436760,
+     "running": true
+    }
+   },
+   {
+    "stream2": "end"
+   },
+   {
+    "notification": "process.exited",
+    "params": {
+     "exitCode": 3,
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "offsets": {
+      "stdin": 3,
+      "tty": 19
+     },
+     "pid": 3436760
+    }
+   },
+   {
+    "firstChannelText": "ready\r\n",
+    "firstChannelErrors": [
+     "reattached"
+    ],
+    "secondChannelText": "ready\r\nhi\r\ngot hi\r\n",
+    "stdinOffsetAfterWrite": 3
+   },
+   {
+    "method": "process.list (after exit)",
+    "result": {
+     "processes": [
+      {
+       "argv": [
+        "sh",
+        "-c",
+        "printf \"ready\\n\"; read line; echo \"got $line\"; exit 3"
+       ],
+       "attached": false,
+       "command": "sh",
+       "cwd": "/sandbox/work",
+       "exitCode": 3,
+       "exitedAt": "2026-12-01T20:42:06.257752303Z",
+       "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+       "kind": "terminal",
+       "offsets": {
+        "stdin": 3,
+        "tty": 19
+       },
+       "pid": 3436760,
+       "pty": true,
+       "running": false,
+       "startedAt": "2026-12-01T20:42:05.438914745Z"
+      }
+     ]
+    }
+   },
+   {
+    "method": "process.reattach (exited)",
+    "result": {
+     "channels": {
+      "tty": 11
+     },
+     "exitCode": 3,
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "offsets": {
+      "stdin": 3,
+      "tty": 0
+     },
+     "pid": 3436760,
+     "running": false
+    }
+   },
+   {
+    "notification": "process.exited",
+    "params": {
+     "exitCode": 3,
+     "id": "term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05",
+     "offsets": {
+      "stdin": 3,
+      "tty": 19
+     },
+     "pid": 3436760
+    }
+   },
+   {
+    "method": "process.resize (exited)",
+    "result": {
+     "error": {
+      "code": 409,
+      "message": "process term-b59a99c0-8ef4-4d54-9548-eb8d8bf69a05 has exited"
+     }
+    }
+   },
+   {
+    "method": "process.kill (unknown)",
+    "result": {
+     "error": {
+      "code": 404,
+      "message": "no such process: term-nope"
+     }
+    }
+   },
+   {
+    "method": "process.kill (bad signal)",
+    "result": {
+     "error": {
+      "code": 422,
+      "message": "unknown signal \"BOGUS\""
+     }
+    }
+   },
+   {
+    "method": "terminal.open (bad size)",
+    "result": {
+     "error": {
+      "code": 422,
+      "message": "cols and rows must be between 1 and 65535"
+     }
+    }
+   },
+   {
+    "method": "process.kill",
+    "params": {
+     "id": "term-7224a06b-7500-48a2-8ed8-f4c389f041a2",
+     "signal": "HUP"
+    },
+    "result": {
+     "ok": true
+    }
+   }
+  ]
+ },
+ {
+  "group": "metrics",
+  "log": [
+   {
+    "method": "host.metrics.subscribe",
+    "params": {
+     "intervalSeconds": 1
+    },
+    "result": {
+     "intervalSeconds": 1,
+     "subscriptionId": "metrics-c497b929-05b1-4f8c-b45d-a45dd2643ef0"
+    }
+   },
+   {
+    "method": "host.metrics.unsubscribe",
+    "params": {
+     "subscriptionId": "metrics-c497b929-05b1-4f8c-b45d-a45dd2643ef0"
+    },
+    "result": {
+     "ok": true
+    }
+   },
+   {
+    "method": "host.metrics.unsubscribe (again)",
+    "error": {
+     "code": 404,
+     "message": "no metrics subscription metrics-c497b929-05b1-4f8c-b45d-a45dd2643ef0"
+    }
+   },
+   {
+    "notificationsReceived": 3,
+    "times": [
+     "2026-12-01T20:42:08.395282709Z",
+     "2026-12-01T20:42:09.145092206Z",
+     "2026-12-01T20:42:10.144846815Z"
+    ],
+    "first": {
+     "at": "2026-12-01T20:42:08.395282709Z",
+     "cpu": {
+      "cores": [
+       12,
+       3.7,
+       11.1,
+       8.3,
+       7.7,
+       4.2,
+       4,
+       12,
+       4.2,
+       8,
+       8.3,
+       8,
+       8.7,
+       4.2,
+       4.2,
+       4,
+       3.8,
+       4,
+       0,
+       0
+      ],
+      "idle": 6.2,
+      "iowait": 0,
+      "system": 15.8,
+      "user": 78
+     },
+     "disks": [
+      {
+       "fs": "ext4",
+       "mount": "/",
+       "total": 1004298338304,
+       "used": 561611841536
+      },
+      {
+       "fs": "ext4",
+       "mount": "/boot",
+       "total": 2040373248,
+       "used": 244047872
+      },
+      {
+       "fs": "vfat",
+       "mount": "/boot/efi",
+       "total": 1124999168,
+       "used": 6438912
+      }
+     ],
+     "load": [
+      33.34,
+      27.12,
+      15.74
+     ],
+     "memory": {
+      "buffers": 4448411648,
+      "cached": 43763388416,
+      "free": 4023672832,
+      "swapTotal": 8589930496,
+      "swapUsed": 3850719232,
+      "total": 67187798016,
+      "used": 20404994048
+     },
+     "net": [
+      {
+       "iface": "docker0",
+       "rxBytes": 7377042271,
+       "txBytes": 20089544403
+      },
+      {
+       "iface": "enp2s0",
+       "rxBytes": 360539299109,
+       "txBytes": 432440243652
+      },
+      {
+       "iface": "tailscale0",
+       "rxBytes": 40106081,
+       "txBytes": 178899847
+      },
+      {
+       "iface": "veth2997f1b",
+       "rxBytes": 126,
+       "txBytes": 6802
+      },
+      {
+       "iface": "veth5af44e5",
+       "rxBytes": 432880,
+       "txBytes": 19533336
+      },
+      {
+       "iface": "veth9ca1502",
+       "rxBytes": 12140563,
+       "txBytes": 39778101
+      },
+      {
+       "iface": "wlp3s0",
+       "rxBytes": 0,
+       "txBytes": 0
+      }
+     ],
+     "processes": 797,
+     "top": [
+      {
+       "cpu": 99.6,
+       "mem": 0.8,
+       "name": "WPEWebProcess",
+       "pid": 3435771,
+       "rss": 554131456,
+       "user": "localuser"
+      },
+      {
+       "cpu": 98.3,
+       "mem": 0.6,
+       "name": "WPEWebProcess",
+       "pid": 3435348,
+       "rss": 414416896,
+       "user": "localuser"
+      },
+      {
+       "cpu": 80.7,
+       "mem": 0.6,
+       "name": "WPEWebProcess",
+       "pid": 3436836,
+       "rss": 375189504,
+       "user": "localuser"
+      },
+      {
+       "cpu": 65.7,
+       "mem": 0.6,
+       "name": "WPEWebProcess",
+       "pid": 3437709,
+       "rss": 397713408,
+       "user": "localuser"
+      },
+      {
+       "cpu": 57.6,
+       "mem": 0.8,
+       "name": "WPEWebProcess",
+       "pid": 3428022,
+       "rss": 524980224,
+       "user": "localuser"
+      },
+      {
+       "cpu": 54.1,
+       "mem": 0.6,
+       "name": "WPEWebProcess",
+       "pid": 3434946,
+       "rss": 377110528,
+       "user": "localuser"
+      },
+      {
+       "cpu": 50.6,
+       "mem": 0.3,
+       "name": "link",
+       "pid": 3437861,
+       "rss": 200237056,
+       "user": "localuser"
+      },
+      {
+       "cpu": 38.2,
+       "mem": 0.3,
+       "name": "link",
+       "pid": 3437874,
+       "rss": 203149312,
+       "user": "localuser"
+      },
+      {
+       "cpu": 33.8,
+       "mem": 0.1,
+       "name": "compile",
+       "pid": 3437996,
+       "rss": 87474176,
+       "user": "root"
+      },
+      {
+       "cpu": 25.6,
+       "mem": 0.1,
+       "name": "go",
+       "pid": 3437656,
+       "rss": 35786752,
+       "user": "localuser"
+      },
+      {
+       "cpu": 0,
+       "mem": 6.5,
+       "name": "postgres",
+       "pid": 4056898,
+       "rss": 4347817984,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 5.1,
+       "name": "postgres",
+       "pid": 4056895,
+       "rss": 3451092992,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 1.9,
+       "name": "postgres",
+       "pid": 4056899,
+       "rss": 1279344640,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 1.6,
+       "name": "node",
+       "pid": 1270584,
+       "rss": 1071177728,
+       "user": "localuser"
+      },
+      {
+       "cpu": 4.4,
+       "mem": 1.1,
+       "name": "postgres",
+       "pid": 3266120,
+       "rss": 765661184,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0.5,
+       "mem": 1,
+       "name": "node-MainThread",
+       "pid": 1827845,
+       "rss": 673136640,
+       "user": "localuser"
+      },
+      {
+       "cpu": 10.6,
+       "mem": 1,
+       "name": "postgres",
+       "pid": 3409680,
+       "rss": 664879104,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 0.9,
+       "name": "postgres",
+       "pid": 4056896,
+       "rss": 573566976,
+       "user": "postgres"
+      }
+     ],
+     "uptimeSeconds": 4246293
+    }
+   },
+   {
+    "method": "host.metrics.history",
+    "count": 5,
+    "times": [
+     "2026-12-01T20:41:49.743957808Z",
+     "2026-12-01T20:41:54.494789039Z",
+     "2026-12-01T20:41:59.494009468Z",
+     "2026-12-01T20:42:04.494847856Z",
+     "2026-12-01T20:42:09.493852957Z"
+    ],
+    "firstSample": {
+     "at": "2026-12-01T20:41:49.743957808Z",
+     "cpu": {
+      "cores": [
+       52,
+       40,
+       40,
+       48,
+       48,
+       46.2,
+       42.3,
+       34.6,
+       40,
+       44,
+       42.3,
+       52,
+       48,
+       44,
+       56,
+       48,
+       50,
+       38.5,
+       32,
+       40
+      ],
+      "idle": 44.8,
+      "iowait": 0.2,
+      "system": 5.8,
+      "user": 49.2
+     },
+     "disks": [],
+     "load": [
+      25.61,
+      25.55,
+      15.01
+     ],
+     "memory": {
+      "buffers": 4456677376,
+      "cached": 43922038784,
+      "free": 4248137728,
+      "swapTotal": 8589930496,
+      "swapUsed": 3850723328,
+      "total": 67187798016,
+      "used": 20066824192
+     },
+     "net": [
+      {
+       "iface": "docker0",
+       "rxBytes": 7377042103,
+       "txBytes": 20089539814
+      },
+      {
+       "iface": "enp2s0",
+       "rxBytes": 360538463106,
+       "txBytes": 432427543434
+      },
+      {
+       "iface": "tailscale0",
+       "rxBytes": 40106081,
+       "txBytes": 178896091
+      },
+      {
+       "iface": "veth5af44e5",
+       "rxBytes": 432880,
+       "txBytes": 19528495
+      },
+      {
+       "iface": "veth9ca1502",
+       "rxBytes": 12140563,
+       "txBytes": 39773260
+      },
+      {
+       "iface": "wlp3s0",
+       "rxBytes": 0,
+       "txBytes": 0
+      }
+     ],
+     "processes": 0,
+     "top": [],
+     "uptimeSeconds": 4246274
+    }
+   },
+   {
+    "method": "host.metrics.snapshot",
+    "result": {
+     "at": "2026-12-01T20:42:11.006107559Z",
+     "cpu": {
+      "cores": [
+       16,
+       12.5,
+       4.2,
+       4,
+       16,
+       16,
+       4,
+       8,
+       16,
+       12,
+       20,
+       0,
+       8,
+       4,
+       4,
+       3.8,
+       0,
+       4,
+       0,
+       0
+      ],
+      "idle": 7.7,
+      "iowait": 0,
+      "system": 8.5,
+      "user": 83.8
+     },
+     "disks": [
+      {
+       "fs": "ext4",
+       "mount": "/",
+       "total": 1004298338304,
+       "used": 561679785984
+      },
+      {
+       "fs": "ext4",
+       "mount": "/boot",
+       "total": 2040373248,
+       "used": 244047872
+      },
+      {
+       "fs": "vfat",
+       "mount": "/boot/efi",
+       "total": 1124999168,
+       "used": 6438912
+      }
+     ],
+     "load": [
+      32.11,
+      26.97,
+      15.75
+     ],
+     "memory": {
+      "buffers": 4448473088,
+      "cached": 43854991360,
+      "free": 3963322368,
+      "swapTotal": 8589930496,
+      "swapUsed": 3850551296,
+      "total": 67187798016,
+      "used": 20392742912
+     },
+     "net": [
+      {
+       "iface": "docker0",
+       "rxBytes": 7377042271,
+       "txBytes": 20089545122
+      },
+      {
+       "iface": "enp2s0",
+       "rxBytes": 360539389656,
+       "txBytes": 432441936094
+      },
+      {
+       "iface": "tailscale0",
+       "rxBytes": 40106081,
+       "txBytes": 178900552
+      },
+      {
+       "iface": "veth2997f1b",
+       "rxBytes": 126,
+       "txBytes": 7521
+      },
+      {
+       "iface": "veth5af44e5",
+       "rxBytes": 432880,
+       "txBytes": 19534055
+      },
+      {
+       "iface": "veth9ca1502",
+       "rxBytes": 12140563,
+       "txBytes": 39778820
+      },
+      {
+       "iface": "wlp3s0",
+       "rxBytes": 0,
+       "txBytes": 0
+      }
+     ],
+     "processes": 802,
+     "top": [
+      {
+       "cpu": 151.4,
+       "mem": 0.4,
+       "name": "compile",
+       "pid": 3437996,
+       "rss": 282959872,
+       "user": "root"
+      },
+      {
+       "cpu": 122.2,
+       "mem": 0.7,
+       "name": "WPEWebProcess",
+       "pid": 3437709,
+       "rss": 484876288,
+       "user": "localuser"
+      },
+      {
+       "cpu": 116.8,
+       "mem": 0.7,
+       "name": "WPEWebProcess",
+       "pid": 3436836,
+       "rss": 442400768,
+       "user": "localuser"
+      },
+      {
+       "cpu": 95.8,
+       "mem": 0.6,
+       "name": "WPEWebProcess",
+       "pid": 3438374,
+       "rss": 385282048,
+       "user": "localuser"
+      },
+      {
+       "cpu": 91.9,
+       "mem": 0.5,
+       "name": "WPEWebProcess",
+       "pid": 3438138,
+       "rss": 346079232,
+       "user": "localuser"
+      },
+      {
+       "cpu": 71.2,
+       "mem": 0.6,
+       "name": "WPEWebProcess",
+       "pid": 3438548,
+       "rss": 408674304,
+       "user": "localuser"
+      },
+      {
+       "cpu": 64.9,
+       "mem": 0.1,
+       "name": "python3",
+       "pid": 3438494,
+       "rss": 43700224,
+       "user": "localuser"
+      },
+      {
+       "cpu": 60.9,
+       "mem": 0.8,
+       "name": "WPEWebProcess",
+       "pid": 3428022,
+       "rss": 530751488,
+       "user": "localuser"
+      },
+      {
+       "cpu": 56.3,
+       "mem": 0.1,
+       "name": "DonkeyWork.DeviceManager.DeviceClient",
+       "pid": 3438649,
+       "rss": 65490944,
+       "user": "donkeywork"
+      },
+      {
+       "cpu": 51.6,
+       "mem": 0.6,
+       "name": "WPEWebProcess",
+       "pid": 3434946,
+       "rss": 414523392,
+       "user": "localuser"
+      },
+      {
+       "cpu": 0,
+       "mem": 6.5,
+       "name": "postgres",
+       "pid": 4056898,
+       "rss": 4347817984,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 5.1,
+       "name": "postgres",
+       "pid": 4056895,
+       "rss": 3451092992,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 1.9,
+       "name": "postgres",
+       "pid": 4056899,
+       "rss": 1279344640,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 1.6,
+       "name": "node",
+       "pid": 1270584,
+       "rss": 1071177728,
+       "user": "localuser"
+      },
+      {
+       "cpu": 4.4,
+       "mem": 1.1,
+       "name": "postgres",
+       "pid": 3266120,
+       "rss": 765661184,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0.5,
+       "mem": 1,
+       "name": "node-MainThread",
+       "pid": 1827845,
+       "rss": 673136640,
+       "user": "localuser"
+      },
+      {
+       "cpu": 10.8,
+       "mem": 1,
+       "name": "postgres",
+       "pid": 3409680,
+       "rss": 664879104,
+       "user": "postgres"
+      },
+      {
+       "cpu": 0,
+       "mem": 0.9,
+       "name": "postgres",
+       "pid": 4056896,
+       "rss": 573566976,
+       "user": "postgres"
+      }
+     ],
+     "uptimeSeconds": 4246296
+    }
+   },
+   {
+    "method": "host.metrics.subscribe (default)",
+    "result": {
+     "intervalSeconds": 5,
+     "subscriptionId": "metrics-65000714-6615-44be-aade-15b74a70bf2b"
+    }
+   },
+   {
+    "method": "host.metrics.subscribe (0)",
+    "result": {
+     "intervalSeconds": 1,
+     "subscriptionId": "metrics-cde52725-47c7-4816-88cd-f144d61a574d"
+    }
+   }
+  ]
+ },
+ {
+  "method": "models.list",
+  "params": {
+   "harness": "claude"
+  },
+  "result": {
+   "models": [
+    {
+     "id": "m-1",
+     "label": "Model One"
+    }
+   ],
+   "fetchedAt": "2026-12-01T20:42:11Z"
+  }
+ },
+ {
+  "method": "models.list",
+  "params": {
+   "harness": "codex"
+  },
+  "result": {
+   "models": [
+    {
+     "id": "gpt-fake",
+     "label": "GPT Fake",
+     "description": "A stand-in.",
+     "efforts": [
+      "low",
+      "high"
+     ],
+     "default": true
+    }
+   ],
+   "fetchedAt": "2026-12-01T20:42:11Z"
+  }
+ },
+ {
+  "method": "models.list",
+  "params": {
+   "harness": "gemini"
+  },
+  "error": {
+   "code": 404,
+   "message": "no such harness on this machine"
+  }
+ },
+ {
+  "method": "models.list",
+  "params": null,
+  "error": {
+   "code": 404,
+   "message": "no such harness on this machine"
+  }
+ },
+ {
+  "method": "usage.read",
+  "params": {
+   "harness": "claude"
+  },
+  "result": {
+   "limits": [
+    {
+     "id": "five_hour",
+     "label": "Session",
+     "usedPercent": 42,
+     "resetsAt": "2026-12-01T10:00:00Z",
+     "windowSeconds": 18000
+    },
+    {
+     "id": "seven_day_fable",
+     "label": "Weekly · Fable",
+     "usedPercent": 7,
+     "windowSeconds": 604800
+    }
+   ],
+   "plan": "max",
+   "fetchedAt": "2026-12-01T20:42:11Z"
+  }
+ },
+ {
+  "method": "usage.read",
+  "params": {
+   "harness": "codex"
+  },
+  "result": {
+   "limits": [
+    {
+     "id": "primary",
+     "label": "Session",
+     "usedPercent": 39,
+     "resetsAt": "2026-11-30T23:03:56Z",
+     "windowSeconds": 18000
+    },
+    {
+     "id": "secondary",
+     "label": "Weekly",
+     "usedPercent": 12,
+     "resetsAt": "2026-12-06T17:57:16Z",
+     "windowSeconds": 604800
+    }
+   ],
+   "plan": "ChatGPT Pro",
+   "fetchedAt": "2026-12-01T20:42:11Z"
+  }
+ },
+ {
+  "method": "usage.read",
+  "params": {
+   "harness": "gemini"
+  },
+  "error": {
+   "code": 404,
+   "message": "no such harness on this machine"
+  }
+ },
+ {
+  "method": "tools.check",
+  "params": null,
+  "result": {
+   "tools": [
+    {
+     "tool": "claude",
+     "current": "2.1.300",
+     "latest": "2.1.333",
+     "available": true
+    },
+    {
+     "tool": "codex",
+     "current": "0.172.0",
+     "latest": "0.172.0",
+     "available": false
+    }
+   ]
+  }
+ },
+ {
+  "method": "tools.update",
+  "params": {
+   "tool": "codex"
+  },
+  "result": {
+   "tool": "codex",
+   "before": "0.172.0",
+   "after": "0.172.0",
+   "changed": false,
+   "output": "Codex is up to date (0.172.0)\n"
+  }
+ },
+ {
+  "method": "tools.update",
+  "params": {
+   "tool": "python"
+  },
+  "error": {
+   "code": 422,
+   "message": "there is no updater for \"python\""
+  }
+ },
+ {
+  "method": "host.info",
+  "params": null,
+  "result": {
+   "clientId": "3f8424630f3bad0a05e801d906116a3f",
+   "host": {
+    "agentVersion": "dev",
+    "arch": "amd64",
+    "capabilities": [
+     "host.ping",
+     "host.auth",
+     "stream.data",
+     "stream.eof",
+     "stream.error",
+     "stream.ack",
+     "host.metrics",
+     "session.inspect.ifRunning",
+     "agents.create",
+     "agents.delete",
+     "agents.getSchedule",
+     "agents.readDefinition",
+     "agents.saveDefinition",
+     "agents.saveProfile",
+     "agents.setSchedule",
+     "agents.setWake",
+     "claude.sessions.get",
+     "claude.sessions.history",
+     "claude.sessions.hostList",
+     "claude.sessions.import",
+     "claude.sessions.list",
+     "claude.sessions.remove",
+     "claude.sessions.update",
+     "claude.spawn",
+     "codex.attach",
+     "codex.detach",
+     "command",
+     "files.list",
+     "files.mkdir",
+     "files.pull",
+     "files.push",
+     "files.read",
+     "files.realpath",
+     "files.remove",
+     "files.stat",
+     "files.write",
+     "git.branches",
+     "git.diff",
+     "git.info",
+     "git.revs",
+     "git.status",
+     "git.worktreeCreate",
+     "git.worktreeRemove",
+     "host.metrics.history",
+     "host.metrics.snapshot",
+     "host.metrics.subscribe",
+     "host.metrics.unsubscribe",
+     "http.loopbackGet",
+     "models.list",
+     "process.kill",
+     "process.list",
+     "process.reattach",
+     "process.resize",
+     "process.spawn",
+     "process.stdin",
+     "process.stdin.close",
+     "session.inspect",
+     "session.page",
+     "session.read",
+     "session.recent",
+     "session.subscribe",
+     "session.worktreeDraft",
+     "sessions.watch",
+     "shapes.list",
+     "subscription.cancel",
+     "terminal.open",
+     "tmux.list",
+     "tools.check",
+     "tools.update",
+     "usage.read"
+    ],
+    "claude": {
+     "version": "2.1.300"
+    },
+    "codex": {
+     "version": "0.172.0"
+    },
+    "deviceId": "dev-ab7969e1-8204-45cd-b30f-68a9a0924f0d",
+    "home": "/home/localuser",
+    "hostname": "easternkingdoms",
+    "instanceId": "33c188e7-e223-4bf5-9ad7-abd1222741cc",
+    "os": "linux",
+    "protocol": 1,
+    "python": {
+     "version": "3.12.3"
+    },
+    "startedAt": "2026-12-01T20:41:49.492557035Z",
+    "user": "localuser"
+   },
+   "hostId": "dev-ab7969e1-8204-45cd-b30f-68a9a0924f0d",
+   "scopes": [
+    "view",
+    "steer",
+    "files",
+    "terminal",
+    "admin"
+   ]
+  }
+ },
+ {
+  "method": "tmux.list",
+  "params": null,
+  "result": {
+   "installed": true,
+   "sessions": [
+    {
+     "activity": "2026-12-01T19:28:40Z",
+     "attached": 0,
+     "created": "2026-10-14T13:59:41Z",
+     "name": "0",
+     "windows": 4
+    }
+   ]
+  }
+ },
+ {
+  "method": "tmux.list",
+  "params": {
+   "socket": "bad socket!"
+  },
+  "error": {
+   "code": 422,
+   "message": "socket must be 1 to 64 letters, digits, _ or -"
+  }
+ },
+ {
+  "method": "tmux.list",
+  "params": {
+   "socket": "outpost-spec-none"
+  },
+  "result": {
+   "installed": true,
+   "sessions": []
+  }
+ },
+ {
+  "method": "shapes.list",
+  "params": null,
+  "result": {
+   "shapes": []
+  }
+ },
+ {
+  "method": "claude.sessions.list",
+  "params": null,
+  "result": {
+   "sessions": []
+  }
+ },
+ {
+  "method": "http.loopbackGet",
+  "params": {
+   "port": 1,
+   "pathAndQuery": "/cb?code=x"
+  },
+  "error": {
+   "code": 404,
+   "message": "no login link named port 1 in the last 10 minutes"
+  }
+ },
+ {
+  "method": "host.ping",
+  "params": {
+   "at": "2026-12-01T20:42:13.022Z"
+  },
+  "error": {
+   "code": -32601,
+   "message": "method not found: host.ping"
+  }
+ },
+ {
+  "method": "host.hello",
+  "params": {},
+  "error": {
+   "code": -32601,
+   "message": "method not found: host.hello"
+  }
+ },
+ {
+  "method": "host.update",
+  "params": {},
+  "error": {
+   "code": -32601,
+   "message": "host.update is not implemented by this agent version"
+  }
+ }
+]

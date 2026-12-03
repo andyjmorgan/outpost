@@ -1,0 +1,48 @@
+[
+ {
+  "notification": "host.openUrl",
+  "params": {
+   "at": "2026-12-01T20:43:06.762697293Z",
+   "id": "063a2233-3685-4163-976b-7d7590021929",
+   "redirectHost": "localhost",
+   "redirectPath": "/callback",
+   "redirectPort": 45678,
+   "sessionHint": "terminal:term-1f323fe4-1e6c-42df-8b70-b71409dcd371",
+   "source": "BROWSER",
+   "url": "https://example.com/login?redirect_uri=http%3A%2F%2Flocalhost%3A45678%2Fcallback"
+  }
+ },
+ {
+  "terminalText": "BROWSER=/sandbox/config/open-url/bin/outpost-browser\r\noutpost-host: sent the link to your room; open it there.\r\nrc=0\r\n"
+ },
+ {
+  "method": "http.loopbackGet",
+  "params": {
+   "port": 45678,
+   "pathAndQuery": "/callback?code=abc&state=xyz"
+  },
+  "result": {
+   "address": "127.0.0.1",
+   "body": "<html>Signed in. You can close this tab.</html>",
+   "status": 200
+  }
+ },
+ {
+  "method": "http.loopbackGet (again)",
+  "result": {
+   "error": {
+    "code": 404,
+    "message": "no login link named port 45678 in the last 10 minutes"
+   }
+  }
+ },
+ {
+  "method": "http.loopbackGet (other path)",
+  "result": {
+   "error": {
+    "code": 404,
+    "message": "no login link named port 45678 in the last 10 minutes"
+   }
+  }
+ }
+]
