@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Lock } from "lucide-react";
 import { Pick, Row } from "../components/SettingsList";
 import { GitHubIcon } from "../components/GitHubIcon";
-import { githubBranches, githubRepos, type GitHubRepo } from "../outpost/github";
+import { GitHubConnectionError, githubBranches, githubRepos, type GitHubRepo } from "../outpost/github";
 
 // A GitHub repository and branch to start a session from, for the New session dialog. The
 // lists come from this server, which keeps the account's GitHub sign-in; the machine clones the
@@ -16,9 +16,11 @@ export interface GitHubChoice {
 export function GitHubSource({
   value,
   onChange,
+  onConnectionLost,
 }: {
   value: GitHubChoice;
   onChange: (v: GitHubChoice) => void;
+  onConnectionLost: () => void;
 }) {
   const [picking, setPicking] = useState(!value.repo);
   const [query, setQuery] = useState("");
@@ -39,7 +41,11 @@ export function GitHubSource({
             setRepos(list);
             setListError("");
           },
-          (e: Error) => live && setListError(e.message),
+          (e: Error) => {
+            if (!live) return;
+            if (e instanceof GitHubConnectionError) onConnectionLost();
+            else setListError(e.message);
+          },
         );
       },
       query ? 300 : 0,
@@ -62,7 +68,11 @@ export function GitHubSource({
         setBranches({ repo: value.repo, list: res.branches });
         if (!res.branches.includes(value.base)) onChange({ repo: value.repo, base: res.branches[0] ?? "" });
       },
-      (e: Error) => live && setBranchError(e.message),
+      (e: Error) => {
+        if (!live) return;
+        if (e instanceof GitHubConnectionError) onConnectionLost();
+        else setBranchError(e.message);
+      },
     );
     return () => {
       live = false;

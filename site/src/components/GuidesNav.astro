@@ -1,0 +1,15 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import { guideURL } from '../guides';
+interface Props { guides: CollectionEntry<'guides'>[]; current: string }
+const { guides, current } = Astro.props;
+const groups = [...new Set(guides.map((guide) => guide.data.group))];
+---
+<nav class="guides-nav" aria-label="Documentation guides">
+  {groups.map((group) => <div>
+    <p>{group}</p>
+    {guides.filter((guide) => guide.data.group === group).map(({ id, data }) =>
+      <a href={guideURL(id)} aria-current={current === id ? 'page' : undefined}>{data.nav}</a>
+    )}
+  </div>)}
+</nav>

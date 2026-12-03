@@ -14,6 +14,7 @@ import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
+import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
 import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
@@ -213,6 +214,11 @@ function SessionPage() {
   const queueing = prefs.followUp === 'queue'
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [removeWorktree, setRemoveWorktree] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const cleanup = sessionWorktree(session)
+  const canCleanup = !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
   const navigate = useNavigate()
   // Forking: the replies it can be done from, and the one being named in the dialog.
   const forkable = useMemo(() => (canSteer && snap.session ? forkPoints(snap.session, snap.items, snap.turns) : new Set<string>()), [canSteer, snap.session, snap.items, snap.turns])
@@ -545,7 +551,7 @@ function SessionPage() {
                       {session.archivedAt ? <RotateCcw /> : <CircleCheck />} {session.archivedAt ? 'Reopen' : 'Mark complete'}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-danger" onSelect={() => setDeleting(true)}>
+                    <DropdownMenuItem className="text-danger" onSelect={() => { setRemoveWorktree(false); setDeleteError(''); setDeleting(true) }}>
                       <Trash2 /> Delete
                     </DropdownMenuItem>
                   </>
@@ -816,14 +822,37 @@ function SessionPage() {
       <ConfirmDialog
         open={deleting}
         title="Delete this session?"
-        description="Its conversation is removed from the machine for good. Files it changed stay as they are."
+        description={removeWorktree ? 'Its conversation and clean worktree folder are removed from the machine. Commits remain on its branch.' : 'Its conversation is removed from the machine for good. Files it changed stay as they are.'}
+        busy={deleteBusy}
+        error={deleteError}
         onCancel={() => setDeleting(false)}
-        onConfirm={() => {
-          setDeleting(false)
-          run('session.delete', {})
-          navigate('/activity')
+        onConfirm={async () => {
+          if (deleteBusy || !conn) return
+          setDeleteBusy(true)
+          setDeleteError('')
+          try {
+            if (removeWorktree) await removeSessionWorktree(conn, sessionId)
+            await command(hostId, 'session.delete', sessionId, {})
+            setDeleting(false)
+            navigate('/activity')
+          } catch (e) {
+            setDeleteError(refusal(e))
+          } finally {
+            setDeleteBusy(false)
+          }
         }}
-      />
+      >
+        {canCleanup && cleanup && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={removeWorktree} disabled={deleteBusy} onChange={(e) => setRemoveWorktree(e.target.checked)} />
+            <span>
+              Remove this session's worktree folder
+              <span className="mt-1 block break-all font-mono text-xs text-muted-foreground">{cleanup.path}</span>
+              <span className="mt-1 block text-xs text-muted-foreground">Only if it is clean and unused by other sessions. The repository clone and branch are kept.</span>
+            </span>
+          </label>
+        )}
+      </ConfirmDialog>
       {!desktop && child}
     </div>
     </AgentNavigation.Provider>

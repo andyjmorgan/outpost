@@ -20,6 +20,27 @@ const RESULTS: Record<string, string> = {
   unavailable: 'GitHub is not set up on this server.',
 }
 
+export function GitHubSignInButton({ reconnect = false, disabled = false }: { reconnect?: boolean; disabled?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const connect = async () => {
+    setBusy(true)
+    try {
+      await connectGitHub()
+    } catch (e) {
+      toast.error((e as Error).message)
+      setBusy(false)
+    }
+  }
+  const label = reconnect ? 'Reconnect GitHub' : 'Connect GitHub'
+  return (
+    <Button type="button" variant="primary" size={reconnect ? 'sm' : 'icon'}
+      disabled={disabled || busy} aria-label={label} title={disabled ? 'Not set up on this server' : label}
+      onClick={() => void connect()}>
+      <Plug />{reconnect && label}
+    </Button>
+  )
+}
+
 export function GitHubConnect() {
   const [status, setStatus] = useState<GitHubStatus | null>(null)
   const [busy, setBusy] = useState(false)
@@ -36,20 +57,11 @@ export function GitHubConnect() {
   }, [params, navigate])
 
   useEffect(() => {
-    githubStatus().then(setStatus, () => setStatus({ available: false, connected: false }))
+    githubStatus(true).then(setStatus, () => setStatus({ available: false, connected: false }))
   }, [])
 
   if (!status) return null
 
-  const connect = async () => {
-    setBusy(true)
-    try {
-      await connectGitHub()
-    } catch (e) {
-      toast.error((e as Error).message)
-      setBusy(false)
-    }
-  }
   const disconnect = async () => {
     setBusy(true)
     try {
@@ -66,19 +78,20 @@ export function GitHubConnect() {
   return (
     <FormSection title="Integrations">
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
-        <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>} hint="Build straight from GitHub repos">
-          <Button
-            variant={status.connected ? 'danger' : 'primary'}
-            size="icon"
-            // Off until the server has an OAuth app.
-            disabled={busy || !status.available}
-            aria-label={status.connected ? 'Disconnect GitHub' : 'Connect GitHub'}
-            title={!status.available ? 'Not set up on this server' : status.connected ? 'Disconnect' : 'Connect'}
-            onClick={() => (status.connected ? setConfirming(true) : void connect())}
-            className="[&_svg]:size-4"
-          >
-            {status.connected ? <Unplug /> : <Plug />}
-          </Button>
+        <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>} hint={
+          status.needsReconnect ? `Sign in again to use @${status.login}.` :
+          status.verificationUnavailable ? 'Couldn’t check the GitHub connection. Try again shortly.' :
+          status.connected ? `Connected as @${status.login}` : 'Build straight from GitHub repos'
+        }>
+          <div className="flex items-center gap-2">
+            {!status.connected && <GitHubSignInButton reconnect={status.needsReconnect} disabled={busy || !status.available} />}
+            {(status.connected || status.needsReconnect) && (
+              <Button variant="danger" size="icon" disabled={busy} aria-label="Disconnect GitHub" title="Disconnect GitHub"
+                onClick={() => setConfirming(true)} className="[&_svg]:size-4">
+                <Unplug />
+              </Button>
+            )}
+          </div>
         </Row>
       </div>
       <ConfirmDialog

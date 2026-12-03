@@ -1421,9 +1421,9 @@ export interface SessionItem {
     turnId:       string;
     /**
      * user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
-     * subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or
-     * unknown (a native message no adapter maps); a client draws a type it does not know as
-     * best it can.
+     * subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
+     * session's CLI opened) or unknown (a native message no adapter maps); a client draws a
+     * type it does not know as best it can.
      */
     type: string;
 }
@@ -2049,6 +2049,14 @@ export interface ShapesListResult {
 }
 
 export interface RecordedShape {
+    /**
+     * The agent version that recorded the outline. Absent on lines recorded before it was kept.
+     */
+    agentVersion?: string;
+    /**
+     * When the outline was recorded. Absent on lines recorded before it was kept.
+     */
+    recordedAt?: string;
     /**
      * The outline: the message with every value replaced by its type name.
      */

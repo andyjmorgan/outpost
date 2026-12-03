@@ -772,13 +772,13 @@
     },
     {
       "name": "agents.saveProfile",
-      "summary": "Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md.",
+      "summary": "Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.",
       "x-direction": "plane",
-      "x-scope": "admin",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentProfile" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/Session" } },
-      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
       "name": "agents.saveDefinition",
@@ -792,9 +792,9 @@
     },
     {
       "name": "agents.readDefinition",
-      "summary": "A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt.",
+      "summary": "A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt. A caller without the admin scope (the Outpost MCP key) reads named agents only.",
       "x-direction": "plane",
-      "x-scope": "admin",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentIdParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentProfile" } },
@@ -2407,7 +2407,7 @@
           "turnId": { "type": "string" },
           "parentItemId": { "type": ["string", "null"] },
           "ordinal": { "type": "integer" },
-          "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can." },
+          "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can." },
           "status": { "$ref": "#/components/schemas/ItemStatus" },
           "startedAt": { "type": "string", "format": "date-time" },
           "endedAt": { "type": ["string", "null"], "format": "date-time" },
@@ -2836,7 +2836,9 @@
         "x-go-ordered": true,
         "properties": {
           "where": { "type": "string" },
-          "shape": { "description": "The outline: the message with every value replaced by its type name." }
+          "shape": { "description": "The outline: the message with every value replaced by its type name." },
+          "agentVersion": { "type": "string", "description": "The agent version that recorded the outline. Absent on lines recorded before it was kept." },
+          "recordedAt": { "type": "string", "format": "date-time", "description": "When the outline was recorded. Absent on lines recorded before it was kept." }
         },
         "required": ["where", "shape"]
       },

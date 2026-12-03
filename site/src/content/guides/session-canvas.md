@@ -1,0 +1,31 @@
+---
+title: Review diagrams and images in a session
+nav: The session canvas
+group: Work with agents
+order: 4.1
+description: Ask your agent to show its work in the web console. Read a diagram, inspect a local image or fork the conversation from a reply.
+---
+
+## Ask for a diagram
+
+Try “Draw the steps from a browser login to the first API call as a Mermaid sequence diagram.” Ask the agent to put the diagram in a fenced `mermaid` block in its reply. The web console renders it in your browser when the block is complete. Select the diagram to enlarge it.
+
+For a custom drawing, ask for a complete SVG inside a fenced `svg` block. The browser displays the drawing inline. These formats work directly in the conversation, including in an Android browser.
+
+## See an image from the machine
+
+Ask the agent to take a screenshot of a page it can open, or to plot test results and save the chart as a PNG. Have it embed the file in its reply using Markdown. For example, a file in the session’s project folder would use the following image reference.
+
+```markdown
+![Checkout screen at phone width](artifacts/checkout-mobile.png)
+```
+
+Outpost reads the file from the connected machine and displays it beside the reply. Tap or click the image to inspect it at a larger size. Relative paths start in the session folder. Absolute paths and paths starting with `~/` also work. A web image URL appears as a link.
+
+## Fork from a reply
+
+Suppose an agent has diagnosed a failing test and you want to explore two fixes. Select **Fork from here** beside an eligible reply, give the new session a name and confirm **Fork**. Send the second assignment there. The **Forked from** link takes you back to the original conversation.
+
+The new session inherits the conversation through that turn, the agent, its settings and its working directory. Both sessions can edit the same files. For separate checkouts, [start sessions in separate Git worktrees](/docs/github/).
+
+Codex can fork from eligible completed turns. Claude Code offers its latest completed turn while the session is idle. The fork control requires steering access.

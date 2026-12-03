@@ -121,6 +121,13 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "bad", "agent_schedule", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "nope"})
 	g.tool(cs, "set", "agent_wake", map[string]any{"machine": r.hostID, "session": agent.SessionID, "at": "2099-01-02T03:04:05+01:00"})
 	g.tool(cs, "cancel", "agent_wake", map[string]any{"machine": r.hostID, "session": agent.SessionID, "cancel": true})
+	got := g.tool(cs, "get", "agent_profile", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "get"})
+	var profile mcpserver.AgentProfileResult
+	raw, _ = json.Marshal(got.StructuredContent)
+	must(t, json.Unmarshal(raw, &profile))
+	g.tool(cs, "set", "agent_profile", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "set", "prompt": "Coordinate releases.", "revision": profile.Revision})
+	g.tool(cs, "stale", "agent_profile", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "set", "prompt": "Stale.", "revision": profile.Revision})
+	g.tool(cs, "bad", "agent_profile", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "set", "prompt": "No revision."})
 
 	// A Claude session that waits on an approval, is answered, and finishes.
 	work := filepath.Join(r.home, "work")

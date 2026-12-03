@@ -22,6 +22,15 @@ type Block = { kind: 'item'; item: Item } | { kind: 'work'; items: Item[] }
 /** A reply with nothing in it (the agent often sends one between two tool calls): not drawn, and it does not split a run. */
 const blank = (i: Item) => i.type === 'assistant_message' && !String(i.body?.text ?? '').trim()
 
+// Older hosts gave repeated compaction progress updates separate rows. Each superseded
+// row stayed open until the turn ended, overlapping the next update in the same turn.
+function repeatedCompaction(previous: Item, next: Item): boolean {
+  if (previous.type !== 'compaction' || next.type !== 'compaction' || previous.body?.before ||
+      !next.turnId || previous.turnId !== next.turnId || previous.parentItemId !== next.parentItemId) return false
+  return previous.status === 'running' ||
+    (previous.status === 'completed' && Date.parse(previous.endedAt ?? '') > Date.parse(next.startedAt ?? ''))
+}
+
 const turnRunning = (turn?: Turn) => turn?.status === 'running' || turn?.status === 'starting'
 
 /**
@@ -193,6 +202,10 @@ export function Conversation({
         continue
       }
       const last = blocks[blocks.length - 1]
+      if (last?.kind === 'item' && repeatedCompaction(last.item, i)) {
+        last.item = i
+        continue
+      }
       const work = isWork(i, requests)
       if (work && last?.kind === 'work' && last.items[0].turnId === i.turnId) last.items.push(i)
       else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })

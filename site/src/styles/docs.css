@@ -1,0 +1,57 @@
+.docs-layout { display: grid; grid-template-columns: 196px minmax(0, 1fr) 165px; gap: clamp(29px, 4vw, 68px); padding-block: 51px 70px }
+.guide-sidebar, .toc { align-self: start; position: sticky; top: 24px }
+.docs-label, .mobile-guides summary { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 500 }
+.guides-nav { margin-top: 21px }
+.guides-nav > div + div { margin-top: 22px }
+.guides-nav p, .toc h2 { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 6px }
+.guides-nav a { display: block; padding: 6px 10px; font-size: 14px; color: var(--muted); border-left: 2px solid var(--line) }
+.guides-nav a:hover, .guides-nav a[aria-current] { color: var(--ink); background: var(--soft) }
+.guides-nav a[aria-current] { border-color: var(--ink); font-weight: 500 }
+.mobile-guides { display: none }
+.guide { max-width: 720px; min-width: 0 }
+.guide-group { color: var(--ink); font: 13px/1.5 var(--mono); margin-bottom: 14px }
+.guide h1 { font-size: clamp(40px, 4.1vw, 62px); font-weight: 500; letter-spacing: -.06em; line-height: 1.05 }
+.guide-intro { margin: 16px 0 29px; font-size: 20px; line-height: 1.5; color: var(--muted) }
+.prose { padding-top: 4px; border-top: 1px solid var(--line); font-size: 16px; line-height: 1.72; overflow-wrap: break-word }
+.prose h2 { margin: 26px 0 12px; font-size: 26px; letter-spacing: -.04em; font-weight: 500; line-height: 1.25; scroll-margin-top: 20px }
+.prose p, .prose ol, .prose blockquote { margin: 10px 0 16px }
+.prose ol { padding-left: 23px }
+.prose li { padding-left: 3px; margin-block: 6px }
+.prose li::marker { color: var(--ink); font-weight: 500 }
+.prose strong { font-weight: 600 }
+.prose a { color: var(--ink); text-decoration: underline; text-underline-offset: .15em }
+.prose blockquote { border-left: 3px solid var(--ink); background: var(--soft); padding: 8px 18px }
+.prose pre { padding: 15px 20px; border-radius: 5px; overflow-x: auto; line-height: 1.7 }
+.prose code { font: .9em var(--mono) }
+.prose :not(pre) > code { background: var(--soft); padding: 1px 5px; border-radius: 3px }
+.toc { border-left: 1px solid var(--line); padding-left: 16px }
+.toc a { display: block; color: var(--muted); font-size: 13px; padding-block: 5px }
+.toc a:hover { color: var(--ink); text-decoration: underline }
+.adjacent { display: flex; justify-content: space-between; gap: 28px; border-top: 1px solid var(--line); padding-top: 18px; margin-top: 34px }
+.adjacent a { font-weight: 500 }
+.adjacent a:hover { color: var(--ink) }
+.adjacent small { display: flex; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--muted); margin-bottom: 5px }
+.adjacent .next { margin-left: auto; text-align: right }
+.adjacent .next small { justify-content: flex-end }
+@media (max-width: 1100px) {
+  .docs-layout { grid-template-columns: 182px minmax(0, 1fr) }
+  .toc { display: none }
+}
+@media (max-width: 760px) {
+  .docs-layout { display: block; padding-block: 16px 44px }
+  .guide-sidebar { position: static }
+  .desktop-guides { display: none }
+  .mobile-guides { display: block; margin-bottom: 28px; border-bottom: 1px solid var(--line); padding-bottom: 12px }
+  .mobile-guides summary { list-style: none; font-size: 14px }
+  .mobile-guides summary::-webkit-details-marker { display: none }
+  .mobile-guides summary svg:last-child { margin-left: auto }
+  .mobile-guides[open] summary svg:last-child { transform: rotate(180deg) }
+  .mobile-guides .guides-nav { margin: 15px 0 5px }
+  .guide-intro { font-size: 18px }
+}
+
+.prose [data-copy-command] { color: var(--ink); background: var(--soft); border: 1px solid var(--line); padding: 5px 12px; border-radius: 5px; font-size: 14px; }
+.prose [data-copy-command]:hover { background: var(--band); }
+
+.prose .astro-code { border: 1px solid var(--line); background: var(--band); }
+.prose .astro-code, .prose .astro-code span { color: light-dark(var(--shiki-light, #24292f), var(--shiki-dark, #e1e4e8)); }

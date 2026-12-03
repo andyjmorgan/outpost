@@ -1,0 +1,60 @@
+---
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
+import socialImage from '../assets/agent-outpost-fleet.png';
+import Brand from '../components/Brand.astro';
+import mark from '../../../web/public/brand/outpost-dark.svg?url';
+import { consoleURL, sourceURL } from '../config';
+import '@fontsource/ibm-plex-sans/latin-400.css';
+import '@fontsource/ibm-plex-sans/latin-500.css';
+import '@fontsource/ibm-plex-sans/latin-600.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '../styles/base.css';
+
+interface Props { title: string; description: string }
+const { title, description } = Astro.props;
+const docs = Astro.url.pathname.startsWith('/docs/');
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href={mark} type="image/svg+xml" />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Agent Outpost" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(socialImage.src, Astro.site)} />
+    <meta property="og:image:alt" content="One Agent Outpost fleet with three connected machines. The native iOS client route, web console and MCP server connect through Outpost Cloud." />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body class:list={[{ landing: !docs }]}>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="masthead">
+      <div class="wrap head-inner">
+        <Brand />
+        <nav class="site-nav" aria-label="Main">
+          <a href="/docs/" aria-current={docs ? 'location' : undefined}>Docs</a>
+        </nav>
+        <a class="console-link" href={consoleURL} aria-label="Open console"><span><span class="open-label">Open </span>console</span> <ArrowUpRight size={16} aria-hidden="true" /></a>
+      </div>
+    </header>
+    <slot />
+    <footer class="footer">
+      <div class="wrap foot-inner">
+        <Brand />
+        <nav aria-label="Footer">
+          <a href="/#why-outpost">Why Outpost</a><a href="/docs/">Documentation</a><a href={sourceURL}>GitHub</a><a href={consoleURL}>Web console</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

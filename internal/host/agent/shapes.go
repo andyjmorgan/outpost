@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -15,10 +16,17 @@ import (
 // <state>/shapes.jsonl. An outline is key paths and value types and never a value, so it holds
 // nothing from a session. This is the local half of the shape flywheel (docs/contract.md,
 // section 13); clients read the file through shapes.list.
+//
+// Each line carries the agent version that recorded it and when, so a report says which build
+// met the shape rather than which build happens to pass it on. A shape is recorded once per agent
+// version: a shape that still turns up after an upgrade gets a fresh line under the new version,
+// and one that was fixed stops gaining lines.
 type shapeLog struct {
-	mu   sync.Mutex
-	path string
-	seen map[string]bool
+	mu      sync.Mutex
+	path    string
+	version string
+	seen    map[string]bool // version, where and outline; nil until the file has been read
+	now     func() time.Time
 }
 
 // outline replaces every value in v with the name of its type.
@@ -52,15 +60,26 @@ func (s *shapeLog) record(where string, raw json.RawMessage) {
 		return
 	}
 	shape, _ := json.Marshal(outline(v)) // map keys are sorted, so equal shapes are equal bytes
-	key := where + "\x00" + string(shape)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.seen == nil {
+		// What earlier runs recorded, so a restart does not write the same line again.
+		s.seen = map[string]bool{}
+		for _, sh := range s.read() {
+			s.seen[shapeKey(sh.AgentVersion, sh.Where, sh.Shape)] = true
+		}
+	}
+	key := shapeKey(s.version, where, shape)
 	if s.seen[key] {
 		return
 	}
 	s.seen[key] = true
 	log.Printf("unknown shape: %s (recorded in %s)", where, s.path)
-	line, _ := json.Marshal(map[string]any{"where": where, "shape": json.RawMessage(shape)})
+	now := time.Now
+	if s.now != nil {
+		now = s.now
+	}
+	line, _ := json.Marshal(Shape{Where: where, Shape: shape, AgentVersion: s.version, RecordedAt: now().UTC().Format(time.RFC3339Nano)})
 	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
@@ -69,10 +88,23 @@ func (s *shapeLog) record(where string, raw json.RawMessage) {
 	_, _ = f.Write(append(line, '\n'))
 }
 
-// Shape is one recorded outline: where it turned up and its structure.
+// shapeKey identifies a recorded outline for one agent version. The outline is compacted first,
+// so a line read back from the file matches the bytes record would write.
+func shapeKey(version, where string, shape json.RawMessage) string {
+	var v any
+	if json.Unmarshal(shape, &v) == nil {
+		shape, _ = json.Marshal(v)
+	}
+	return version + "\x00" + where + "\x00" + string(shape)
+}
+
+// Shape is one recorded outline: where it turned up, its structure, and the agent version that
+// recorded it and when. Lines written before those two were kept have neither.
 type Shape struct {
-	Where string          `json:"where"`
-	Shape json.RawMessage `json:"shape"`
+	Where        string          `json:"where"`
+	Shape        json.RawMessage `json:"shape"`
+	AgentVersion string          `json:"agentVersion,omitempty"`
+	RecordedAt   string          `json:"recordedAt,omitempty"`
 }
 
 const maxShapes = 500
@@ -81,6 +113,15 @@ const maxShapes = 500
 func (s *shapeLog) list() []Shape {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	out := s.read()
+	if len(out) > maxShapes {
+		out = out[len(out)-maxShapes:]
+	}
+	return out
+}
+
+// read returns every line of the file. The caller holds mu.
+func (s *shapeLog) read() []Shape {
 	out := []Shape{}
 	f, err := os.Open(s.path)
 	if err != nil {
@@ -95,9 +136,6 @@ func (s *shapeLog) list() []Shape {
 			out = append(out, sh)
 		}
 	}
-	if len(out) > maxShapes {
-		out = out[len(out)-maxShapes:]
-	}
 	return out
 }
 
@@ -106,7 +144,7 @@ func (s *shapeLog) list() []Shape {
 func (s *shapeLog) register(r *rpc.Router) {
 	r.Handle(wire.MethodShapesList, func(*rpc.Call) (any, error) {
 		return wire.ShapesListResult{Shapes: wire.Each(s.list(), func(sh Shape) wire.RecordedShape {
-			return wire.RecordedShape{Where: sh.Where, Shape: sh.Shape}
+			return wire.RecordedShape{Where: sh.Where, Shape: sh.Shape, AgentVersion: wire.Opt(sh.AgentVersion), RecordedAt: wire.Opt(sh.RecordedAt)}
 		})}, nil
 	}, false)
 }

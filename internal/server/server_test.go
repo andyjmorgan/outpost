@@ -361,7 +361,7 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	if _, err := auth.RelayToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
 		t.Fatal("a host token was accepted as a client with OtherClients")
 	}
-	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}}).Handler())
+	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{}}).Handler())
 	for _, c := range []struct {
 		method, path string
 		want         int
@@ -373,6 +373,12 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		{"PUT", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/mcp-access", 200},
+		// Discovery accepts another client's user token; connection changes remain web-only.
+		{"GET", "/api/v1/github/repos", 409},
+		{"GET", "/api/v1/github/branches?repo=acme/widget", 409},
+		{"GET", "/api/v1/github", 401},
+		{"POST", "/api/v1/github/authorize", 401},
+		{"DELETE", "/api/v1/github", 401},
 	} {
 		req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer "+dcr)
@@ -560,8 +566,8 @@ func TestShapesAreSharedOnlyByChoiceAndOnlyAsOutlines(t *testing.T) {
 	}
 	h.do("POST", "/api/v1/shapes", "web:alice", report)
 	_, body := h.do("GET", "/api/v1/shapes", "web:alice", "")
-	if strings.Count(body, `"where":"item hologram"`) != 1 || !strings.Contains(body, `"count":2`) {
-		t.Fatalf("the same shape twice: %s", body)
+	if strings.Count(body, `"where":"item hologram"`) != 1 || !strings.Contains(body, `"count":1`) {
+		t.Fatalf("the same report twice: %s", body)
 	}
 	// Anything that is not an outline (a value where a type name belongs) is dropped.
 	if _, body := h.do("POST", "/api/v1/shapes", "web:alice", `{"shapes":[{"where":"x","shape":{"text":"the user's secret prompt"}}]}`); !strings.Contains(body, `"recorded":0`) {

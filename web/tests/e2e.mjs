@@ -3,7 +3,7 @@
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
@@ -1251,11 +1251,20 @@ for (const engine of engines) {
     ok('and can be brought back', true)
     await page.locator('main').getByText('Tidy the worktree ' + engine).locator('visible=true').first().click()
     await menu('Delete')
+    const cleanupChoice = page.getByRole('checkbox', { name: /Remove this session's worktree folder/ })
+    ok('worktree cleanup is offered and starts unchecked', await cleanupChoice.isVisible() && !await cleanupChoice.isChecked())
+    writeFileSync(join(tree, 'cleanup-untracked.txt'), 'keep this until explicitly resolved\n')
+    await cleanupChoice.check()
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await page.getByRole('dialog').getByText(/modified or untracked files/).waitFor()
+    ok('dirty worktree refusal keeps the session and its files', existsSync(join(tree, 'cleanup-untracked.txt')) && page.url() === worktreeSession)
+    unlinkSync(join(tree, 'cleanup-untracked.txt'))
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('heading', { name: 'Activity' }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
+    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/claude/e2e-' + engine).length > 0)
 
     // A session can be marked complete straight from the list, and reopened from the Complete group.
     await page.goto(base + '/activity')
@@ -1499,11 +1508,28 @@ for (const engine of engines) {
       unknown: document.querySelectorAll('[data-shape="unknown"]').length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
-    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'link', 'failure', 'turn', 'session-status']
+    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
-    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 23, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 24, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    {
+      // At phone width a divider's words wrap, and its rules still show either side of them.
+      const was = page.viewportSize()
+      await page.setViewportSize({ width: 320, height: was.height })
+      const rules = await page.evaluate(() => [...document.querySelectorAll('[data-shape="compaction"], [data-shape="conversation_reset"]')]
+        .flatMap((d) => [d.firstElementChild, d.lastElementChild].map((r) => r.getBoundingClientRect().width)))
+      await page.setViewportSize(was)
+      ok('a divider keeps its rules at phone width', rules.length > 0 && rules.every((w) => w >= 24), JSON.stringify(rules))
+    }
+    const callbackField = page.getByPlaceholder(/localhost:41999/)
+    const finishSignIn = page.locator('form').filter({ has: callbackField }).getByRole('button', { name: 'Finish' })
+    await callbackField.fill('localhost:42000/callback?code=test')
+    await finishSignIn.click()
+    ok('a pasted callback must match the announced port', await page.getByText('Paste the localhost callback address for port 41999.').isVisible())
+    await callbackField.fill('localhost:41999/callback?code=test')
+    await finishSignIn.click()
+    ok('a Safari callback can be pasted without its scheme', await page.getByText('Signed in on the machine.').isVisible())
     const urlRequest = page.locator('[data-kind="elicitation"][data-status="pending"]').first()
     const urlField = urlRequest.getByRole('textbox', { name: 'Destination URL' })
     const openLink = urlRequest.getByRole('link', { name: 'Open', exact: true })

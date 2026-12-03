@@ -49,13 +49,26 @@ CREATE TABLE IF NOT EXISTS shapes (
 	last_seen     timestamptz NOT NULL DEFAULT now(),
 	PRIMARY KEY (owner, id)
 );
+CREATE TABLE IF NOT EXISTS shape_sightings (
+	owner    text NOT NULL,
+	id       text NOT NULL,
+	recorded text NOT NULL,
+	PRIMARY KEY (owner, id, recorded),
+	FOREIGN KEY (owner, id) REFERENCES shapes (owner, id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS migrations (
+	name       text PRIMARY KEY,
+	applied_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS github_accounts (
 	owner        text PRIMARY KEY,
 	login        text NOT NULL,
 	token        text NOT NULL,
 	scope        text NOT NULL DEFAULT '',
 	connected_at timestamptz NOT NULL DEFAULT now()
-);`
+);
+ALTER TABLE github_accounts ADD COLUMN IF NOT EXISTS refresh_token text NOT NULL DEFAULT '';
+ALTER TABLE github_accounts ADD COLUMN IF NOT EXISTS expires_at timestamptz;`
 
 // OpenPostgres connects and applies the schema (idempotent).
 func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
@@ -67,7 +80,12 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &PostgresStore{pool: pool}, nil
+	p := &PostgresStore{pool: pool}
+	if err := p.collapseShapes(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return p, nil
 }
 
 // Ping checks the database is reachable (readiness).

@@ -7,6 +7,8 @@ export interface GitHubStatus {
   /** The server has an OAuth app set up. */
   available: boolean
   connected: boolean
+  needsReconnect?: boolean
+  verificationUnavailable?: boolean
   login?: string
   connectedAt?: string
 }
@@ -25,12 +27,18 @@ export const GITHUB_CAPABILITY = 'session.github'
 /** The folder a machine clones a repository into, under its home (gitops.GitHubReposDir). */
 export const githubFolder = (home: string, repo: string) => `${home.replace(/\/+$/, '')}/outpost/repos/${repo.toLowerCase()}`
 
+export class GitHubConnectionError extends Error {}
+
 async function json<T>(res: Response): Promise<T> {
-  if (!res.ok) throw new Error((await res.text()).trim() || `GitHub request failed (${res.status})`)
+  if (!res.ok) {
+    const message = (await res.text()).trim() || `GitHub request failed (${res.status})`
+    if (res.status === 409) throw new GitHubConnectionError(message)
+    throw new Error(message)
+  }
   return res.json() as Promise<T>
 }
 
-export const githubStatus = () => api('/api/v1/github', { cache: 'no-store' }).then((r) => json<GitHubStatus>(r))
+export const githubStatus = (verify = false) => api(verify ? '/api/v1/github?verify=1' : '/api/v1/github', { cache: 'no-store' }).then((r) => json<GitHubStatus>(r))
 
 /** Starts a connection: goes to GitHub, which comes back to Preferences → Integrations. */
 export async function connectGitHub(): Promise<void> {

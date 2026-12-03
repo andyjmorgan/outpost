@@ -26,6 +26,7 @@ import {
   LoaderCircle,
   MessageCircleQuestion,
   MoreHorizontal,
+  RotateCcw,
   Scissors,
   ShieldQuestion,
   SquareTerminal,
@@ -688,9 +689,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const before = typeof b.before === 'number' ? b.before : 0
       const after = typeof b.after === 'number' ? b.after : 0
       return (
-        <div data-shape="compaction" data-status={item.status} className="flex items-center gap-3 text-xs text-faint-foreground">
-          <span className="h-px flex-1 bg-border" />
-          <Scissors className="size-3.5" />
+        <Divider shape="compaction" status={item.status} icon={Scissors}>
           {running ? (
             <span className="flex items-center gap-2">
               Compacting the conversation <PulseDots className="bg-faint-foreground" />
@@ -703,14 +702,41 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
               {before > 0 && after > 0 && <span className="whitespace-nowrap font-mono">· {tokens(before)} → {tokens(after)} tokens</span>}
             </span>
           )}
-          <span className="h-px flex-1 bg-border" />
-        </div>
+        </Divider>
+      )
+    }
+    case 'conversation_reset': {
+      // The agent started a new conversation in this session (Claude's /clear). Earlier items stay.
+      const trigger = str(b.trigger)
+      return (
+        <Divider shape="conversation_reset" status={item.status} icon={RotateCcw}>
+          <span className="flex flex-wrap justify-center gap-x-2">
+            <span className="whitespace-nowrap">Conversation cleared</span>
+            {trigger && <span className="whitespace-nowrap font-mono">· {trigger}</span>}
+          </span>
+        </Divider>
       )
     }
     default:
       return <Unknown what={`item type "${item.type}"`} value={item} />
   }
 }, sameRow)
+
+/**
+ * A rule across the conversation with an icon and a few words in the middle: where the
+ * conversation's context changed (a compaction, a reset). The rules keep a minimum width so they
+ * stay visible when the words wrap on a narrow screen.
+ */
+function Divider({ shape, status, icon: Icon, children }: { shape: string; status: ItemStatus; icon: IconComponent; children: ReactNode }) {
+  return (
+    <div data-shape={shape} data-status={status} className="flex items-center gap-3 text-xs text-faint-foreground">
+      <span className="h-px min-w-6 flex-1 bg-border" />
+      <Icon className="size-3.5 shrink-0" />
+      {children}
+      <span className="h-px min-w-6 flex-1 bg-border" />
+    </div>
+  )
+}
 
 /**
  * A sign-in the agent's CLI tried to open on the machine. The page is opened here instead. When
@@ -731,12 +757,15 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
   const finish = async () => {
     let back: URL
     try {
-      back = new URL(pasted.trim())
+      const address = pasted.trim()
+      // Safari can leave the scheme off a copied localhost address.
+      const bareLoopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(address)
+      back = new URL(bareLoopback ? 'http://' + address : address)
     } catch {
       return setState('That is not an address.')
     }
     if (!port || Number(back.port || (back.protocol === 'https:' ? 443 : 80)) !== port || !['localhost', '127.0.0.1', '[::1]'].includes(back.hostname))
-      return setState(`It should start with http://localhost:${port}/`)
+      return setState(`Paste the localhost callback address for port ${port}.`)
     setState('sending')
     try {
       const status = await ctx.loopback!(port, back.pathname + back.search)

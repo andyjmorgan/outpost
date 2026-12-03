@@ -69,7 +69,7 @@ looked at, so we know it works and what it looks like before it turns up in a re
 
 - **One control per shape.** Each item type (`user_message`, `assistant_message`, `reasoning`,
   `command`, `file_change`, `web_search`, `tool`, `plan`, `subagent`, `request`, `notice`,
-  `compaction`), in each status it can have (running, waiting, completed, failed, interrupted,
+  `compaction`, `conversation_reset`), in each status it can have (running, waiting, completed, failed, interrupted,
   declined). Each request kind (`command`, `file_change`, `tool`, `question`, `elicitation`, `plan`),
   pending and resolved. Each session and turn status, including failed with a usage limit.
 - **A gallery page** (`/gallery`, built) in the web client that renders all of them from fixed

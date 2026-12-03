@@ -4,10 +4,11 @@ name: ci
 
 on:
   pull_request:
+    paths-ignore: ['site/**', '.github/workflows/site.yml']
   push:
     branches: [main]
-    # Words alone are not a new version.
-    paths-ignore: ['**.md', 'docs/**']
+    # The public site has its own build and deploy workflow.
+    paths-ignore: ['**.md', 'docs/**', 'site/**', '.github/workflows/site.yml']
 
 permissions:
   contents: read

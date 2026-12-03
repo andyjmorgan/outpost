@@ -1,0 +1,64 @@
+.fleet { --wire: var(--outline); --active: var(--ink); box-sizing: border-box; position: relative; isolation: isolate; max-width: 950px; min-width: 0; width: 100%; margin: 0 auto; padding: 0; text-align: left; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 14px 40px -10px var(--shadow) }
+.fleet-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 26px; border-bottom: 1px solid var(--line) }
+.fleet-heading strong, .fleet-heading span { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 500 }
+.fleet-heading strong svg { color: var(--ink) }
+.fleet-heading span { color: var(--muted); font-size: 12px; font-weight: 400 }
+.fleet-map { position: relative; display: grid; grid-template-columns: minmax(150px,1fr) minmax(25px,.65fr) minmax(138px,.86fr) minmax(25px,.65fr) minmax(155px,1.1fr); align-items: center; padding: 22px clamp(18px,3vw,48px) 25px }
+.client-list, .host-list { display: grid; gap: 10px }
+.client-node, .host-node { height: 58px; display: flex; gap: 10px; align-items: center; min-width: 0; padding: 0 12px }
+.client-node strong, .host-node strong, .cloud-node strong { display: block; font-size: 15px; line-height: 1.3; font-weight: 500; letter-spacing: -.025em }
+.client-node small, .host-node small, .cloud-node small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 2px }
+.node-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--soft); color: var(--ink) }
+.client-node { position: relative; padding-left: 0 }
+@media (min-width: 671px) {
+  .client-node::after { position: absolute; content: ''; right: -2px; top: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: var(--outline) }
+}
+.host-node { border-radius: 12px; background: var(--surface); border: 1px solid var(--line); cursor: pointer }
+.host-node:hover { background: var(--soft) }
+.host-node i { width: 7px; height: 7px; border: 1px solid var(--outline); border-radius: 50%; margin-left: auto }
+.wires { width: 100%; height: 194px; overflow: visible }
+.wires, .mobile-wires { fill: none; stroke: var(--wire); stroke-width: 1.5; stroke-linecap: round }
+.wires path, .mobile-wires path { vector-effect: non-scaling-stroke }
+.mobile-wires { display: none }
+.cloud-node { display: grid; justify-items: center; text-align: center; align-content: center; position: relative; min-height: 120px; border-radius: 18px; border: 1px solid var(--outline); background: var(--band); box-shadow: 0 3px 12px var(--shadow) }
+.cloud-mark { display: grid; place-items: center; margin-bottom: 6px }
+.cloud-mark img { filter: grayscale(1); display: block; height: 42px; width: auto; border-radius: 8px }
+.cloud-node strong { font-size: 17px; color: var(--ink) }
+.cloud-node small { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: var(--muted) }
+.fleet-sessions { background: var(--band); border-top: 1px solid var(--line); border-radius: 0 0 20px 20px }
+.host-session { display: none; align-items: center; gap: 12px; padding: 13px 26px; font-size: 13px; line-height: 1.3; min-height: 50px }
+.host-session strong { font-weight: 500 }
+.host-session img.codex { filter: var(--harness-filter, none) }
+.session-branch, .session-state { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px }
+.session-branch { font-family: var(--mono); font-size: 11px }
+.session-state { margin-left: auto; white-space: nowrap }
+.session-state i { background: currentColor; width: 6px; height: 6px; border-radius: 50% }
+.session-state.waiting { color: light-dark(#87520b, #e6bf82) }
+.session-state.working { color: var(--muted) }
+.session-state.complete { color: var(--positive) }
+#host-studio-mac:checked ~ .fleet-map [for=host-studio-mac], #host-devbox:checked ~ .fleet-map [for=host-devbox], #host-build-01:checked ~ .fleet-map [for=host-build-01] { border-color: var(--ink); background: var(--soft) }
+#host-studio-mac:checked ~ .fleet-map [for=host-studio-mac] i, #host-devbox:checked ~ .fleet-map [for=host-devbox] i, #host-build-01:checked ~ .fleet-map [for=host-build-01] i { border-color: var(--active); background: var(--active) }
+#host-studio-mac:checked ~ .fleet-map .route-1, #host-devbox:checked ~ .fleet-map .route-2, #host-build-01:checked ~ .fleet-map .route-3 { stroke: var(--active); stroke-width: 2.2 }
+#host-studio-mac:checked ~ .fleet-sessions #session-studio-mac, #host-devbox:checked ~ .fleet-sessions #session-devbox, #host-build-01:checked ~ .fleet-sessions #session-build-01 { display: flex }
+.fleet-choice:focus-visible ~ .fleet-map .host-list { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 12px }
+@media (max-width: 670px) {
+  .fleet-heading { padding: 12px 14px }
+  .fleet-heading span { font-size: 11px }
+  .fleet-map { grid-template-columns: 1fr; padding: 14px 10px }
+  .client-list, .host-list { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px }
+  .client-node, .host-node { height: auto; min-height: 61px; padding: 7px 0; flex-direction: column; justify-content: center; gap: 4px; text-align: center }
+  .host-node i { display: none }
+  .client-node strong, .host-node strong { font-size: clamp(12px,3.2vw,14px) }
+  .client-node small, .host-node small { font-size: clamp(10px,2.7vw,12px); line-height: 1.25 }
+  .node-icon { width: 24px; height: 24px; background: transparent }
+  .node-icon svg { width: 18px }
+  .cloud-node { justify-self: center; min-height: 0; grid-template-columns: auto auto; grid-template-rows: auto auto; justify-items: start; column-gap: 9px; padding: 9px 16px; border-radius: 13px }
+  .cloud-mark { grid-row: span 2; margin: 0 }
+  .cloud-mark img { height: 30px }
+  .cloud-node strong { font-size: 15px }
+  .wires { display: none }
+  .mobile-wires { display: block; width: 100%; height: 22px }
+  .host-session { padding: 12px; gap: 6px; min-height: 45px }
+  .session-branch { display: none }
+  .host-session strong, .session-state { font-size: 11px }
+}

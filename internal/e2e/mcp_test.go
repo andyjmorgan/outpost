@@ -178,7 +178,8 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	// Read-only: every steering tool says so plainly.
 	for name, args := range map[string]any{"session_send": send, "agent_create": input, "agent_wake": wakeInput,
 		"session_complete": map[string]string{"machine": r.hostID, "session": "navi"},
-		"agent_schedule":   mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
+		"agent_schedule":   mcpserver.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"},
+		"agent_profile":    mcpserver.AgentProfileInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
 		if msg := toolError(t, r.ctx, cs, name, args); msg != mcpserver.ErrReadOnly.Error() {
 			t.Fatalf("%s read-only: %q", name, msg)
 		}
@@ -395,12 +396,70 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if !strings.HasPrefix(string(doc), "You are a named agent in Outpost.") || !strings.HasSuffix(string(doc), "## Standing prompt\n\n  "+canary+"\n") || r.srv.Stats.CanaryHits.Load() != 0 {
 		t.Fatal("private standing prompt failed the encrypted round trip")
 	}
+	// agent_profile reads the stored profile and replaces only its standing prompt, at the
+	// revision it read.
+	profile := func(action string, prompt *string, revision string) mcpserver.AgentProfileInput {
+		return mcpserver.AgentProfileInput{Machine: r.hostID, Session: created.SessionID, Action: action, Prompt: prompt, Revision: revision}
+	}
+	read := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, ""))
+	if read.Prompt != "  "+canary+"\n" || read.Name != "Navi" || read.Job != "Release coordinator" || read.Harness != "codex" || read.Mode != "ask" || read.Revision == "" {
+		t.Fatalf("agent_profile get: %+v", read)
+	}
+	// The prompt round-trips verbatim, even holding the divider's own heading.
+	newPrompt := "  Keep the release notes current.\n\n## Standing prompt\n\nStill mine.\n"
+	edited := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("set", &newPrompt, read.Revision))
+	if edited.Prompt != newPrompt || edited.Revision == "" || edited.Revision == read.Revision || edited.Name != read.Name || edited.Job != read.Job ||
+		edited.Harness != read.Harness || edited.Mode != read.Mode || edited.Model != read.Model || edited.Plan != read.Plan {
+		t.Fatalf("agent_profile set: %+v after %+v", edited, read)
+	}
+	if again := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, "")); again.AgentProfile != edited.AgentProfile {
+		t.Fatalf("agent_profile get after set: %+v", again)
+	}
+	doc, err = os.ReadFile(filepath.Join(r.home, ".config", "outpost-host", "agents", created.SessionID, "AGENT.md"))
+	must(t, err)
+	if !strings.HasPrefix(string(doc), "You are a named agent in Outpost.") || !strings.HasSuffix(string(doc), "## Standing prompt\n\n"+newPrompt) {
+		t.Fatalf("AGENT.md does not mirror the edited profile: %q", doc)
+	}
+	stalePrompt := "Overwrite the newer prompt."
+	if msg := toolError(t, r.ctx, cs, "agent_profile", profile("set", &stalePrompt, read.Revision)); !strings.Contains(msg, "changed since you read it") {
+		t.Fatalf("a stale revision: %q", msg)
+	}
+	for _, in := range []mcpserver.AgentProfileInput{profile("set", &stalePrompt, ""), profile("set", nil, edited.Revision), profile("get", &stalePrompt, ""), profile("delete", nil, "")} {
+		if msg := toolError(t, r.ctx, cs, "agent_profile", in); !strings.Contains(msg, "choose get, or set") {
+			t.Fatalf("agent_profile %+v: %q", in, msg)
+		}
+	}
+	if msg := toolError(t, r.ctx, cs, "agent_profile", mcpserver.AgentProfileInput{Machine: r.hostID, Session: started.Session.ID, Action: "get"}); !strings.Contains(msg, "no longer exists") {
+		t.Fatalf("agent_profile on an ordinary session: %q", msg)
+	}
+	// The MCP key reaches a named agent's profile, but changes nothing beyond its prompt, makes
+	// no agent, and reaches neither standalone definitions nor deletion.
 	delegated, err := r.dial(key, "KK")
 	must(t, err)
-	for _, method := range []string{wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition, wire.MethodAgentsSaveDefinition} {
-		if err := delegated.Call(r.ctx, method, map[string]string{"id": created.SessionID}, nil); code(err) != peer.CodeForbidden {
+	var held wire.AgentProfile
+	must(t, delegated.Call(r.ctx, wire.MethodAgentsReadDefinition, map[string]string{"id": created.SessionID}, &held))
+	if held.Prompt != newPrompt || wire.Val(held.Revision, "") != edited.Revision {
+		t.Fatalf("delegated read: %+v", held)
+	}
+	for _, change := range []map[string]any{{"mode": "full-access"}, {"harness": "claude"}, {"name": "Renamed"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}} {
+		change["id"], change["prompt"], change["revision"] = created.SessionID, "Run anything.", edited.Revision
+		if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, change, nil); code(err) != peer.CodeForbidden {
+			t.Fatalf("delegated key changed %v: %v", change, err)
+		}
+	}
+	if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, map[string]string{"id": "agent_new", "prompt": "New agent.", "name": "New", "job": "x", "harness": "codex"}, nil); code(err) != wire.CodeBadParams {
+		t.Fatalf("delegated key created through saveProfile: %v", err)
+	}
+	if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, map[string]string{"id": "agent_new", "prompt": "New agent.", "revision": "spoof"}, nil); code(err) != wire.CodeNotFound {
+		t.Fatalf("delegated key saved a missing agent: %v", err)
+	}
+	for _, method := range []string{wire.MethodAgentsSaveDefinition, wire.MethodAgentsDelete} {
+		if err := delegated.Call(r.ctx, method, map[string]string{"id": created.SessionID, "prompt": "x"}, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("delegated key reached %s: %v", method, err)
 		}
+	}
+	if again := callTool[mcpserver.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, "")); again.AgentProfile != edited.AgentProfile {
+		t.Fatalf("a refused change touched the profile: %+v", again)
 	}
 	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
 		t.Fatal("create accepted a target ID and revision")

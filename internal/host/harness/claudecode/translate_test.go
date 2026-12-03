@@ -632,6 +632,9 @@ func TestACompactionShowsWhileItRuns(t *testing.T) {
 	if started == nil || started.Status != session.ItemRunning {
 		t.Fatalf("when it starts: %+v", started)
 	}
+	if got := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"heartbeat"}`))); got != nil {
+		t.Fatalf("repeat progress opened another row: %+v", got)
+	}
 	if got := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":null,"compact_result":"success","uuid":"s2"}`))); got != nil {
 		t.Fatalf("success before the boundary: %+v", got)
 	}
@@ -649,6 +652,53 @@ func TestACompactionShowsWhileItRuns(t *testing.T) {
 	// A boundary with no status before it is still a finished compaction.
 	if lone := item(tr.Line([]byte(`{"type":"system","subtype":"compact_boundary","uuid":"b2"}`))); lone == nil || lone.Key != "compact:b2" || lone.Status != session.ItemCompleted || string(lone.Body) != `{}` {
 		t.Fatalf("a boundary alone: %+v", lone)
+	}
+
+	// A turn can end without a boundary. The next turn gets its own progress row.
+	item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"old"}`)))
+	tr.Line([]byte(`{"type":"result","subtype":"success"}`))
+	if next := item(tr.Line([]byte(`{"type":"system","subtype":"status","status":"compacting","uuid":"next"}`))); next == nil || next.Key != "compact:next" {
+		t.Fatalf("first progress in a new turn: %+v", next)
+	}
+}
+
+// /clear is one divider row. The CLI then writes the new conversation under a fresh session id,
+// which the system/init after the reset reports: that, not new_conversation_id (the reset line's
+// own uuid), is the id resume and fork must follow. Recorded from claude 2.1.335.
+func TestAConversationResetIsADivider(t *testing.T) {
+	const before, after = "5c469bce-d796-408c-ab9e-0fb1dda956b9", "7cc119f2-0f16-4051-894e-4c02506d81bc"
+	tr := NewTranslator()
+	tr.OnUnknown = func(where string, _ json.RawMessage) { t.Fatalf("unexpected report: %s", where) }
+	res := tr.Line([]byte(`{"type":"conversation_reset","new_conversation_id":"00c45d47-c7a9-455b-a0ac-c114959325ad","uuid":"00c45d47-c7a9-455b-a0ac-c114959325ad","trigger":"clear","user_message_uuid":"b99d58a5-2a9b-429e-a972-d98cf49274ae","timestamp":"2026-12-03T04:03:30.102Z","session_id":"` + before + `"}`))
+	if len(res.Events) != 1 || res.Events[0].Kind != session.EventItem {
+		t.Fatalf("reset: %+v", res.Events)
+	}
+	it := res.Events[0].Item
+	if it.Key != "reset:00c45d47-c7a9-455b-a0ac-c114959325ad" || it.Type != "conversation_reset" || it.Status != session.ItemCompleted || string(it.Body) != `{"trigger":"clear"}` {
+		t.Fatalf("reset item: %+v %s", it, it.Body)
+	}
+	// With no trigger, the body is empty and the divider shows no detail.
+	res = tr.Line([]byte(`{"type":"conversation_reset","uuid":"r2","session_id":"` + before + `"}`))
+	if it := res.Events[0].Item; string(it.Body) != `{}` {
+		t.Fatalf("reset without a trigger: %s", it.Body)
+	}
+
+	// Through a whole recording: the session id moves to the new conversation after the reset.
+	r := run(t, "claude_conversation_reset")
+	if resets := r.ofType("conversation_reset"); len(resets) != 1 {
+		t.Fatalf("resets: %+v", resets)
+	}
+	var ids []string
+	for _, e := range r.kinds(session.EventMeta) {
+		if e.NativeSessionID != nil && (len(ids) == 0 || ids[len(ids)-1] != *e.NativeSessionID) {
+			ids = append(ids, *e.NativeSessionID)
+		}
+	}
+	if !reflect.DeepEqual(ids, []string{before, after}) {
+		t.Fatalf("native session ids: %v", ids)
+	}
+	if msgs := r.ofType("assistant_message"); len(msgs) == 0 || !strings.HasPrefix(field(msgs[len(msgs)-1], "text").(string), "NONE") {
+		t.Fatalf("the answer after the reset: %+v", msgs)
 	}
 }
 

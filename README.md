@@ -9,7 +9,7 @@ Run Claude Code or Codex on your own machine and pick up the session from a phon
 
 Start a change in its own Git worktree, close the tab and come back when the agent needs you. You can review its diff, approve a command or finish a tool’s sign-in from the same conversation.
 
-[Open Outpost](https://dash.agentoutpost.app) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client)
+[Open Outpost](https://dash.agentoutpost.app) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client) · [Build the public site and guides](site/README.md)
 
 ## Start your first session
 

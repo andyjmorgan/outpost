@@ -81,7 +81,7 @@ The prompt-only `agents.saveDefinition { id, prompt }` remains available for sta
 permanent chat, profile document and pending wakes commit away in one SQLite transaction; an
 interrupted delete restores the file at startup. It then stops the process and cancels the cloud
 timers. `session.delete` still refuses a named agent.
-All four definition methods require the admin scope. The separate `agents.create` host RPC accepts
+`agents.saveDefinition` and `agents.delete` require the admin scope. `agents.readDefinition` and `agents.saveProfile` need steer, and a caller without admin (the Outpost MCP key) is held to an existing named agent's standing prompt: it reads named agents only, an edit must carry the revision it read, and any name, job, icon, harness, mode, plan or model it sends must match the stored profile (403); those it leaves out keep their stored values. The separate `agents.create` host RPC accepts
 a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` from a
 key with steer access. The host derives the permanent ID from the authenticated caller and the
 creation key. A repeat with identical profile fields returns that session. The method refuses
@@ -180,6 +180,7 @@ type / body:
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
+    | 'conversation_reset' { trigger? }                                       // Claude's /clear started a new conversation; trigger: what cleared it ('clear')
     | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
     | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
 ```
@@ -193,6 +194,10 @@ best it can and never fails on it.
 - A `subagent` carries its delegated `model` when the harness reports it. Claude's `agentType`
   holds the role and its `childSessionId` is null. Codex also stores the model in `agentType` for
   older clients. Its `childSessionId` identifies the native Codex thread.
+- `conversation_reset`: Claude started a new conversation in the same session (`/clear`). It is
+  a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
+  native session id, reported by the `system/init` that follows, and the session's `nativeId`
+  moves to it, so resume and fork continue the conversation after the reset.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
 
@@ -791,9 +796,14 @@ those cover. That is expected, and handled as a flywheel, not by trying to captu
   `{command: string, cwd: string}`.
 - The server stores them in a table that
   is reviewed and turned into fixtures and adapter fixes.
-- The host records each outline once in `<state>/shapes.jsonl` and serves them as `shapes.list`. With
-  the preference on, the web client reads that list and posts it to the server
-  (`POST /api/v1/shapes`), which refuses it for an account that has not turned sharing on.
+- The host records each outline once per agent version in `<state>/shapes.jsonl`, stamped with that
+  version and the time, and serves them as `shapes.list`. With the preference on, the web client
+  reads that list and posts it to the server (`POST /api/v1/shapes`), which refuses it for an
+  account that has not turned sharing on.
+- The server keeps one row per place and canonical outline (compact JSON, keys sorted). It counts
+  each host line once, by its `recordedAt`, so posting the same file again changes nothing: a row's
+  count is the number of recordings, its first and last seen are when they were recorded, and its
+  version is the latest recording's. A line from before the stamp counts once and has no version.
 
 Known open points, to settle as they come up:
 

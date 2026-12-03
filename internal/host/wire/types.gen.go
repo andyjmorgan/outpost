@@ -1084,9 +1084,9 @@ type SessionItem struct {
 	ParentItemID *string `json:"parentItemId"`
 	Ordinal      int64   `json:"ordinal"`
 	// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
-	// subagent, request, notice, compaction, link (a sign-in link the session's CLI opened) or
-	// unknown (a native message no adapter maps); a client draws a type it does not know as
-	// best it can.
+	// subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
+	// session's CLI opened) or unknown (a native message no adapter maps); a client draws a
+	// type it does not know as best it can.
 	Type      string     `json:"type"`
 	Status    ItemStatus `json:"status"`
 	StartedAt string     `json:"startedAt"`
@@ -1548,6 +1548,10 @@ type RecordedShape struct {
 	Where string `json:"where"`
 	// The outline: the message with every value replaced by its type name.
 	Shape interface{} `json:"shape"`
+	// The agent version that recorded the outline. Absent on lines recorded before it was kept.
+	AgentVersion *string `json:"agentVersion,omitempty"`
+	// When the outline was recorded. Absent on lines recorded before it was kept.
+	RecordedAt *string `json:"recordedAt,omitempty"`
 }
 
 type HostMetricsHistoryResult struct {

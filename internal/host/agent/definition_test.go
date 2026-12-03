@@ -41,7 +41,7 @@ func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &rpc.Call{Ctx: context.Background(), Params: data}
+		return &rpc.Call{Ctx: context.Background(), Params: data, Caller: rpc.Caller{Scopes: []string{scopeAdmin}}}
 	}
 	saveText := func(text string) {
 		t.Helper()
@@ -71,6 +71,12 @@ func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
 	result, err := read(request("navi", ""))
 	if err != nil || result.(wire.AgentProfile).Prompt != private {
 		t.Fatal("read did not return the exact editable prompt", err)
+	}
+	// Without admin (the Outpost MCP key), a standalone definition is not there to read.
+	steer := request("navi", "")
+	steer.Caller = rpc.Caller{Scopes: []string{"view", "steer"}, Delegated: true}
+	if _, err := read(steer); err == nil || !strings.Contains(err.Error(), "no longer exists") {
+		t.Fatalf("a caller without admin read a standalone definition: %v", err)
 	}
 	if _, err := save(request("navi", "Unavailable update.")); err == nil || document() != want {
 		t.Fatal("a failed refresh must preserve the previous definition")
