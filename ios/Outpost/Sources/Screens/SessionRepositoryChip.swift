@@ -31,8 +31,8 @@ struct SessionPullRequestChip: View {
         switch pull.state {
         case .merged: (.gitMerge, c.plum)
         case .open: (.gitPullRequestArrow, c.successStrong)
-        case .closed: (.symbol("xmark.circle"), c.dangerStrong)
-        case .draft: (.circleDashed, c.mutedForeground)
+        case .closed: (.gitPullRequestClosed, c.dangerStrong)
+        case .draft: (.gitPullRequestDraft, c.mutedForeground)
         case .unknown, .unrecognized: (.symbol("questionmark.circle"), c.mutedForeground)
         }
     }

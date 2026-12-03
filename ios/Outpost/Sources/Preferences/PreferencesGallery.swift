@@ -74,8 +74,7 @@ private struct GalleryCase: View {
     }
 
     var body: some View {
-        PreferencesContent(preferences: preferences, mcp: mcp, toasts: app.toasts,
-                           loadShapes: selected == .alternate ? { Self.shapes } : nil) { EmptyView() }
+        PreferencesContent(preferences: preferences, mcp: mcp, toasts: app.toasts) { EmptyView() }
     }
 
     private static func preferences(_ selected: PreferencesGallery.Case) -> AccountPreferences {
@@ -134,11 +133,6 @@ private struct GalleryCase: View {
         let json = #"{"hostId":"\#(id)","name":"\#(name)","enrolledAt":"2026-11-01T00:00:00Z","online":\#(online)}"#
         return try! JSONDecoder().decode(RelayHost.self, from: Data(json.utf8))
     }
-
-    private static let shapes = [
-        ReportedShape(id: "1", where: "claude · stream_event", shape: ["type": "string", "event": ["delta": ["kind": "string"]]]),
-        ReportedShape(id: "2", where: "codex · item/reasoning", shape: ["id": "string", "summary": ["string"]]),
-    ]
 }
 
 private struct Refusal: LocalizedError {

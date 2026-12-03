@@ -21,7 +21,6 @@ struct PreferencesScreen: View {
                            machineName: { host in
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
-                           loadShapes: { try await app.transport.relay.reportedShapes() },
                            account: AnyView(AccountSection(app: app)),
                            integrations: AnyView(GitHubSection(github: github, server: app.transport.server, toasts: app.toasts))) {
             #if DEBUG
@@ -62,7 +61,6 @@ struct PreferencesContent<Developer: View>: View {
     let mcp: MCPAccess
     let toasts: ToastCenter
     var machineName: (RelayHost) -> String = { $0.name ?? $0.hostId }
-    var loadShapes: (() async throws -> [ReportedShape])?
     var account: AnyView?
     var integrations: AnyView?
     @ViewBuilder var developer: Developer
@@ -71,8 +69,6 @@ struct PreferencesContent<Developer: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.op) private var c
     @AppStorage("outpost.appearance") private var appearance = "system"
-    @State private var shapes: [ReportedShape] = []
-    @State private var shapesOpen = false
     @State private var refused = 0
 
     var body: some View {
@@ -118,7 +114,6 @@ struct PreferencesContent<Developer: View>: View {
                 OPSettingsCard {
                     SwitchRow(label: "Report messages Outpost cannot show", hint: "Field names and types only, never what was said.",
                               isOn: binding(\.shapeTelemetry, key: "shapeTelemetry") { .bool($0) })
-                    if !shapes.isEmpty { reported }
                 }
             }
             developer
@@ -126,43 +121,10 @@ struct PreferencesContent<Developer: View>: View {
         .sensoryFeedback(.error, trigger: refused)
         .task {
             await mcp.open()
-            if let loadShapes, let list = try? await loadShapes() { shapes = list }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await mcp.open() } }
         }
-    }
-
-    private var reported: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(OPMotion.fast) { shapesOpen.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Text("\(shapes.count) reported").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                    Spacer()
-                    OPIcon.chevronRight.view(size: 10).foregroundStyle(c.faintForeground)
-                        .rotationEffect(.degrees(shapesOpen ? 90 : 0))
-                }
-                .frame(minHeight: 28)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(shapesOpen ? .isSelected : [])
-            if shapesOpen {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(shapes) { shape in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(shape.where).opFont(.mono).foregroundStyle(c.foreground)
-                                if let tree = Self.tree(shape.shape) { OPJsonTree(value: tree) }
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 384)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     private func refuse() {
@@ -178,12 +140,6 @@ struct PreferencesContent<Developer: View>: View {
                 do { try await preferences.save([key: encode(new)]) } catch { refuse() }
             }
         })
-    }
-
-    private static func tree(_ value: JSONValue) -> OrderedJSON? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(value)).flatMap { OrderedJSON.parse(String(decoding: $0, as: UTF8.self)) }
     }
 }
 
