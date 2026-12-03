@@ -79,10 +79,9 @@ looked at, so we know it works and what it looks like before it turns up in a re
 - **Fed by real data.** The gallery's fixtures are items produced by running the recorded transcripts
   through the adapters, so the controls are checked against what the harnesses really send, not
   against invented examples.
-- **Checked in tests.** The browser tests open the gallery and fail if any shape renders as the
-  fallback "unknown" control or throws, so a shape cannot be added to the contract without a control.
-- **Unknown shapes** get a plain fallback control that shows what arrived, and are reported through
-  the shape flywheel (docs/contract.md, section 13).
+- The browser tests check the gallery's controls against the recorded sessions.
+- Conversations omit unknown shapes. Users can turn on “Report messages Outpost cannot show”
+  in Preferences to share field names and types with the shape flywheel (docs/contract.md, section 13).
 
 This is Fabric's shape-stories idea, applied to the new contract.
 
