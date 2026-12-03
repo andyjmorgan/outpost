@@ -533,11 +533,11 @@
     },
     {
       "name": "host.notifyOperator",
-      "summary": "Queue a generic Apple push for the enrolled host's operator, including while a client is connected. Success means queued.",
+      "summary": "Queue an Apple push for the enrolled host's operator. An attributed caller may supply a short lock-screen message. Success means queued.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [{ "name": "params", "required": false, "schema": { "$ref": "#/components/schemas/HostNotifyOperatorParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
@@ -1015,11 +1015,21 @@
         "required": ["at"],
         "additionalProperties": false
       },
+      "HostNotifyOperatorParams": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Explicit lock-screen text." },
+          "sessionId": { "type": "string", "description": "Opaque session ID attributed by the host." },
+          "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." }
+        },
+        "additionalProperties": false
+      },
       "HostLifecycleParams": {
         "type": "object",
         "properties": {
           "v": { "type": "integer", "minimum": 1, "maximum": 1 },
           "sessionId": { "type": "string" },
+          "requestId": { "type": "string", "description": "Opaque Outpost request ID of the pending approval or question." },
           "seq": { "type": "integer", "minimum": 1 },
           "at": { "type": "string", "format": "date-time" },
           "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed"] }
@@ -1031,7 +1041,8 @@
         "type": "object",
         "properties": {
           "at": { "type": "string", "format": "date-time" },
-          "pushEnabled": { "type": "boolean", "description": "True when this account has an Apple push registration on the relay." }
+          "pushEnabled": { "type": "boolean", "description": "True when this account has an Apple push registration on the relay." },
+          "pushRequestLinks": { "type": "boolean", "description": "This relay accepts an opaque requestId in host.lifecycle." }
         },
         "required": ["at"],
         "additionalProperties": false

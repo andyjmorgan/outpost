@@ -4,9 +4,28 @@ export interface HostPingParams {
     at: string;
 }
 
+export interface HostNotifyOperatorParams {
+    /**
+     * Explicit lock-screen text.
+     */
+    message?: string;
+    /**
+     * For a generic ping, the current host-minted pending request ID, when present.
+     */
+    requestId?: string;
+    /**
+     * Opaque session ID attributed by the host.
+     */
+    sessionId?: string;
+}
+
 export interface HostLifecycleParams {
-    at:         string;
-    attention:  Attention;
+    at:        string;
+    attention: Attention;
+    /**
+     * Opaque Outpost request ID of the pending approval or question.
+     */
+    requestId?: string;
     seq:        number;
     sessionId?: string;
     v:          number;
@@ -20,6 +39,10 @@ export interface HostPingResult {
      * True when this account has an Apple push registration on the relay.
      */
     pushEnabled?: boolean;
+    /**
+     * This relay accepts an opaque requestId in host.lifecycle.
+     */
+    pushRequestLinks?: boolean;
 }
 
 export interface HostAuthParams {
@@ -2405,7 +2428,7 @@ export interface HostMethods {
     "host.metrics": { params: HostMetrics; result: void };
     "host.key": { params: HostKeyParams; result: void };
     "host.lifecycle": { params: HostLifecycleParams; result: void };
-    "host.notifyOperator": { params: undefined; result: EmptyResult };
+    "host.notifyOperator": { params: HostNotifyOperatorParams | undefined; result: EmptyResult };
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };

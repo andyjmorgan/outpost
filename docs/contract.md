@@ -28,8 +28,8 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
 - The host agent owns sessions. It speaks each harness's native protocol, keeps the record in SQLite,
   and serves one harness-neutral contract to every client.
 - A client never sees a harness's native protocol. It gets sessions, turns, items and requests.
-- The server relays ciphertext. It holds no session content. A host can send a separate, content-free
-  attention signal for Apple push (section 9).
+- The server relays ciphertext. Hosts can also send automatic attention signals or an explicit
+  lock-screen message for Apple push (section 9).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -675,9 +675,9 @@ resumed (`thread/resume`).
 
 ## 9. What the server can see
 
-Content is encrypted, and the server sees none of it. What it does see is what a relay always sees
-(which machine a client talks to, frame sizes and timing, but not message types inside the
-channel), the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
+Session content is encrypted. An explicit `notify_operator` call can supply a separate
+lock-screen message that the relay forwards to Apple. The server also sees which machine a client
+talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
 name or user), named agents' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
@@ -687,7 +687,7 @@ attention events from that point. An absent or false value stops the watch. Each
 is a `host.lifecycle` notification on the authenticated host control socket.
 
 ```ts
-{ v: 1, sessionId?: string, seq: number, at: string,
+{ v: 1, sessionId?: string, requestId?: string, seq: number, at: string,
   attention: 'approval' | 'question' | 'failed' | 'completed' }
 ```
 
@@ -695,6 +695,11 @@ The relay derives the owner and machine from the socket. It discards repeated or
 out-of-order sequence numbers on that socket. A custom session ID can contain private text,
 so the host includes only IDs in the opaque formats minted by Outpost. The signal carries
 no request body, title, folder, command, error text or answer.
+
+For approval and question alerts, a relay with `pushRequestLinks: true` in its heartbeat
+can also receive the host-minted request ID. Linked pushes carry `hostId` and `sessionId`.
+Tapping a request link opens its live prompt over the authenticated session channel.
+If the request has already been handled, the app opens the conversation.
 
 If the account has no connected browser or iOS channel, the relay sends matching registered
 installations a generic alert such as “A session has a question for you”. The app must

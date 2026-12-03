@@ -129,11 +129,18 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 		alertText[p.Attention] == "" || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) {
 		return
 	}
+	if p.RequestID != nil && (p.SessionID == nil || !wire.IsOpaqueRequestID(*p.RequestID) ||
+		(p.Attention != wire.AttentionApproval && p.Attention != wire.AttentionQuestion)) {
+		return
+	}
 	if _, err := time.Parse(time.RFC3339Nano, p.At); err != nil {
 		return
 	}
 	h.lastPushSeq = p.Seq
-	alert := pushAlert{text: alertText[p.Attention], attention: p.Attention, sessionID: p.SessionID}
+	alert := pushAlert{text: alertText[p.Attention], attention: p.Attention, sessionID: p.SessionID, requestID: p.RequestID}
+	if p.SessionID != nil {
+		alert.hostID = h.id
+	}
 	if !s.needsPush(h, alert) {
 		return
 	}
@@ -148,11 +155,18 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	if !msg.IsRequest() {
 		return
 	}
+	var p wire.HostNotifyOperatorParams
 	if len(msg.Params) != 0 {
 		dec := json.NewDecoder(bytes.NewReader(msg.Params))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&struct{}{}); err != nil {
-			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "notify_operator takes no arguments")))
+		if len(msg.Params) > 4096 || dec.Decode(&p) != nil || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) ||
+			(p.Message != nil && p.SessionID == nil) || (p.RequestID != nil &&
+			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) {
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid operator notification")))
+			return
+		}
+		if err := wire.ValidatePushMessage(p.Message); err != nil {
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "%s", err)))
 			return
 		}
 	}
@@ -160,7 +174,10 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "operator notifications are disabled on this relay")))
 		return
 	}
-	alert := pushAlert{text: "Your Outpost agent needs your attention."}
+	alert := pushAlert{text: wire.Val(p.Message, "Your Outpost agent needs your attention."), sessionID: p.SessionID, requestID: p.RequestID}
+	if p.SessionID != nil {
+		alert.hostID = h.id
+	}
 	if !s.needsPush(h, alert) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "host connection is no longer current")))
 		return

@@ -38,16 +38,26 @@ func TestCommittedQuestionSignals(t *testing.T) {
 			if p.Attention != kind || p.SessionID == nil || *p.SessionID != id || strings.Contains(string(b), "PRIVATE") || p.Seq <= lastSeq {
 				t.Fatalf("signal %s", b)
 			}
+			if kind == wire.AttentionQuestion && wire.Val(p.RequestID, "") != sess.PendingRequest.ID ||
+				kind == wire.AttentionCompleted && p.RequestID != nil {
+				t.Fatalf("wrong request link: %s", b)
+			}
 			lastSeq = p.Seq
 		case <-r.ctx.Done():
 			t.Fatalf("no %s alert", kind)
 		}
 	}
 	want(wire.AttentionQuestion)
+	if wire.Val(r.svc.PendingPushRequest(ctx, id), "") != sess.PendingRequest.ID {
+		t.Fatal("generic ping did not link the current request")
+	}
 	// A repeated session.updated while the request is pending must not re-alert.
 	r.must(r.cmd(id, "session.rename", map[string]any{"title": "PRIVATE renamed"}))
 	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": sess.PendingRequest.ID, "answers": map[string][]string{"q": {"PRIVATE answer"}}}))
 	r.untilCalls(2)
 	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
 	want(wire.AttentionCompleted)
+	if r.svc.PendingPushRequest(ctx, id) != nil {
+		t.Fatal("generic ping still links an answered request")
+	}
 }

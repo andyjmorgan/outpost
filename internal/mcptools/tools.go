@@ -104,7 +104,7 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		extend(srv)
 	}
 	tool(srv, place, &mcp.Tool{Name: "notify_operator", Title: "Notify the operator", Annotations: acts(false),
-		Description: "Send the operator a one-way push on their registered Outpost devices. Takes no arguments and returns when the relay queues the alert. Continue working without waiting for a reply."}, s.notifyOperator)
+		Description: "Send a one-way push that opens this agent's conversation. Supply a short lock-screen-safe status update, such as a job result, or omit message for the generic alert. The relay and Apple receive the text. Leave out secrets, private data and command output. Returns when queued."}, s.notifyOperator)
 	tool(srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP, steering and full-access sessions."}, s.whoami)
 	tool(srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
@@ -161,11 +161,18 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	return srv
 }
 
-func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+type notifyOperatorInput struct {
+	Message *string `json:"message,omitempty" jsonschema:"optional lock-screen message of 1 to 200 Unicode characters"`
+}
+
+func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in notifyOperatorInput) (*mcp.CallToolResult, any, error) {
 	if s.NotifyOperator == nil {
 		return nil, nil, errUnsupported
 	}
-	if err := s.NotifyOperator(ctx); err != nil {
+	if err := wire.ValidatePushMessage(in.Message); err != nil {
+		return nil, nil, err
+	}
+	if err := s.NotifyOperator(ctx, in.Message); err != nil {
 		return nil, nil, err
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued."}}}, nil, nil

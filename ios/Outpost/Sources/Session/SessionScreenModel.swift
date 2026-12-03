@@ -111,8 +111,18 @@ final class SessionScreenModel {
         return session?.harness == "codex" ? "Message Codex…" : "Message Claude…"
     }
 
-    /// Only with steer scope: a view-only client sees requests in the conversation instead.
-    var pinnedRequest: SessionRequest? { canSteer ? view.state.pendingRequests.first : nil }
+    var linkedRequestId: String?
+
+    var linkedRequestEnded: Bool {
+        guard let id = linkedRequestId, view.state.phase == .live else { return false }
+        return view.state.pinnedRequest(linkedTo: id) == nil
+    }
+
+    /// A notification focuses exactly its pending request. All actions still require steer scope.
+    var pinnedRequest: SessionRequest? {
+        guard canSteer || linkedRequestId != nil else { return nil }
+        return view.state.pinnedRequest(linkedTo: linkedRequestId)
+    }
 
     func start() {
         guard tasks.isEmpty else { return }

@@ -60,6 +60,10 @@ struct RouteScreen: View {
             switch route {
             case .session(let hostId, let sessionId), .agentChat(let hostId, let sessionId):
                 SessionScreen(app: app, hostId: hostId, sessionId: sessionId)
+                    .id(route)
+            case .request(let hostId, let sessionId, let requestId):
+                SessionScreen(app: app, hostId: hostId, sessionId: sessionId, requestId: requestId)
+                    .id(route)
             case .machine(let hostId):
                 MachineScreen(app: app, navigation: navigation, hostId: hostId)
             case .terminal(let hostId):
