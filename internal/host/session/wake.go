@@ -315,12 +315,9 @@ func (s *Service) registerWake(r *rpc.Router) {
 		if (at == nil) != cancel || (cancel && message != "") || (!cancel && wakeID != "") {
 			return nil, wire.Errorf(wire.CodeBadParams, "pass a wake time (and optional message), or cancel (and optional id)")
 		}
-		caller := ""
-		if c.Caller.Delegated {
-			caller = c.Caller.ClientID
-			if caller == "" {
-				return nil, wire.Errorf(403, "a wake needs the Outpost MCP key")
-			}
+		caller, ok := c.Caller.Stored()
+		if !ok {
+			return nil, wire.Errorf(403, "a wake needs the Outpost MCP key")
 		}
 		if cancel {
 			n, err := s.CancelWakes(c.Ctx, p.SessionID, wakeID)

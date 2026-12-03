@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 const notice = "<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\n"
@@ -333,5 +337,57 @@ func TestDeletingANamedAgentTakesItsProfileAndWakes(t *testing.T) {
 	}
 	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Again", Harness: "fake"}, "instructions"); err != nil {
 		t.Fatal("could not reuse the identity", err)
+	}
+}
+
+// A named agent on this machine sets a wake through outpost-local: it is stored as the local
+// caller, so it fires after the machine is re-keyed and with the outside-app MCP off (no grant
+// at all), while a grant id stored the old way is still checked as a grant.
+func TestALocalWakeFiresWithNoGrant(t *testing.T) {
+	r := newRig(t, true)
+	const id = "navi"
+	newAgent(t, r, id)
+	tm := timers{}
+	r.svc.ChangeWake = tm.change
+	// No grants at all: the outside-app MCP is off.
+	r.svc.CanWake = peer.CanWake(&peer.Store{Dir: t.TempDir()}, nil)
+	router := rpc.NewRouter()
+	r.svc.Register(router)
+	h, _, _ := router.Lookup(wire.MethodAgentsSetWake)
+	set := func(caller rpc.Caller, msg string) string {
+		at := time.Now().Add(time.Hour).Format(time.RFC3339)
+		raw, _ := json.Marshal(wire.AgentsSetWakeParams{SessionID: id, At: &at, Message: &msg})
+		res, err := h(&rpc.Call{Ctx: r.ctx, Method: wire.MethodAgentsSetWake, Params: raw, Caller: caller})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *res.(wire.AgentsSetWakeResult).ID
+	}
+	local := set(rpc.LocalCaller("box1", []string{peer.ScopeView, peer.ScopeSteer}), "from outpost-local")
+	grant := set(rpc.Caller{ClientID: "old-grant", Scopes: []string{peer.ScopeSteer}, Delegated: true}, "from a dropped grant")
+	var stored []string
+	rows, _ := r.store.db.Query("SELECT caller FROM agent_pending_wakes ORDER BY caller")
+	for rows.Next() {
+		var c string
+		rows.Scan(&c)
+		stored = append(stored, c)
+	}
+	rows.Close()
+	if strings.Join(stored, ",") != "local:box1,old-grant" {
+		t.Fatalf("stored callers: %q", stored)
+	}
+	r.restart()
+	r.svc.ChangeWake = tm.change
+	r.svc.CanWake = peer.CanWake(&peer.Store{Dir: t.TempDir()}, nil)
+	for _, w := range []string{local, grant} {
+		tok := r.tokenOf(w)
+		r.makeDue(tok)
+		if err := r.svc.DeliverWake(r.ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := r.texts(id)
+	if len(got) != 1 || got[0] != notice+"from outpost-local" {
+		t.Fatalf("delivered %q", got)
 	}
 }

@@ -287,12 +287,9 @@ func (s *Service) registerSchedules(r *rpc.Router) {
 		if (edit.Schedule == nil) != edit.Cancel {
 			return nil, wire.Errorf(wire.CodeBadParams, "pass a schedule or cancel")
 		}
-		caller := ""
-		if c.Caller.Delegated {
-			caller = c.Caller.ClientID
-			if caller == "" {
-				return nil, wire.Errorf(403, "a schedule needs the Outpost MCP key")
-			}
+		caller, ok := c.Caller.Stored()
+		if !ok {
+			return nil, wire.Errorf(403, "a schedule needs the Outpost MCP key")
 		}
 		state, err := s.schedule(c.Ctx, p.SessionID, &edit, caller)
 		if err != nil {

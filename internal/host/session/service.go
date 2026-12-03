@@ -40,10 +40,13 @@ type Service struct {
 	wakeMu      sync.Mutex
 	ChangeWake  func(context.Context, string, *time.Time) error
 	CanWake     func(string) bool
-	store       *Store
-	hub         *Hub
-	adapters    map[string]Adapter
-	Logf        func(format string, args ...any)
+	// LocalMCP is the command line that serves the on-device Outpost MCP server to a named
+	// agent, or nil while it is off (the server's switch, or no socket).
+	LocalMCP func() []string
+	store    *Store
+	hub      *Hub
+	adapters map[string]Adapter
+	Logf     func(format string, args ...any)
 	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
 	// its localhost callback be replayed from another device. Nil: the item alone.
 	OpenLink func(sessionID string, link map[string]any) error
@@ -1079,6 +1082,9 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 			return nil, err
 		}
 		sess.MCPURL = s.MCPURL
+		if s.LocalMCP != nil {
+			sess.LocalMCP = s.LocalMCP()
+		}
 		sess.Instructions = fmt.Sprintf("%s\n\nOutpost home machine ID: %q\nPermanent session ID: %q\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, s.HomeMachine, sess.ID, *sess.Title, sess.Agent.Job, doc)
 	}
 	rt, err := adapter.Open(ctx, *sess)

@@ -83,10 +83,7 @@ func start(t *testing.T, configure ...func(*agent.Agent, *conn.Client, *server.S
 		f(a, c, srv)
 	}
 	a.Sessions2.ChangeWake = c.ChangeWake
-	a.Sessions2.CanWake = func(id string) bool {
-		rec := store.Lookup(id)
-		return rec != nil && rec.Has(peer.ScopeSteer) && rec.Active(time.Now())
-	}
+	a.Sessions2.CanWake = peer.CanWake(store, nil)
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
 	t.Cleanup(func() {

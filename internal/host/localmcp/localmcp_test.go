@@ -1,0 +1,327 @@
+package localmcp_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/andyjmorgan/outpost/internal/host/localmcp"
+	"github.com/andyjmorgan/outpost/internal/host/openurl"
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/mcptools"
+)
+
+// tree is a fake process table: pid -> parent, each with a start time.
+type tree struct {
+	mu     sync.Mutex
+	parent map[int]int
+	start  map[int]uint64
+}
+
+func (t *tree) Parent(pid int) (int, uint64, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	p, ok := t.parent[pid]
+	if !ok {
+		return 0, 0, errors.New("no such process")
+	}
+	return p, t.start[pid], nil
+}
+
+func (t *tree) set(pid, parent int, start uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.parent[pid], t.start[pid] = parent, start
+}
+
+// spawns tracks a claude session (pid 100, its MCP bridge 101 under it) and a terminal (200,
+// a shell 201 under it); the connecting pid is whatever peer holds.
+func spawns(peer *int) (*openurl.Service, *tree) {
+	tr := &tree{parent: map[int]int{}, start: map[int]uint64{}}
+	for pid, parent := range map[int]int{100: 10, 101: 100, 200: 10, 201: 200, 300: 10, 10: 1} {
+		tr.set(pid, parent, uint64(pid))
+	}
+	s := &openurl.Service{Parent: tr.Parent, Peer: func(net.Conn) (int, error) { return *peer, nil }}
+	s.Bind(s.Mint(localmcp.SessionHint+"abc"), 100)
+	s.Bind(s.Mint("terminal:t1"), 200)
+	return s, tr
+}
+
+func TestTheGuardAdmitsSessionsAndRefusesEverythingElse(t *testing.T) {
+	var peer int
+	sp, tr := spawns(&peer)
+	var logs []string
+	var lmu sync.Mutex
+	srv := &localmcp.Server{Spawns: sp, Logf: func(f string, a ...any) {
+		lmu.Lock()
+		defer lmu.Unlock()
+		logs = append(logs, f)
+	}}
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+
+	// The session's own MCP bridge, a child of the session process.
+	peer = 101
+	if who, err := srv.Check(a); err != nil || who != localmcp.SessionHint+"abc" {
+		t.Fatalf("a session's bridge: %q %v", who, err)
+	}
+	// A shell in an Outpost terminal, and a process the agent never started.
+	for _, pid := range []int{201, 300} {
+		peer = pid
+		if _, err := srv.Check(a); !errors.Is(err, openurl.ErrRefused) {
+			t.Fatalf("pid %d was let in: %v", pid, err)
+		}
+	}
+	if srv.Refusals() != 2 || len(logs) != 2 || !strings.Contains(logs[0], "refused a caller") {
+		t.Fatalf("refusals %d, logs %q", srv.Refusals(), logs)
+	}
+	// A pid reused by another process (a new start time) no longer counts as the session.
+	tr.set(100, 10, 999)
+	peer = 101
+	if _, err := srv.Check(a); err == nil {
+		t.Fatal("a reused pid was let in")
+	}
+}
+
+// After the agent restarts it tracks the new session processes it starts; the session's
+// harness restarting gets a new process under a new spawn, and is let in again.
+func TestTheGuardFollowsRestarts(t *testing.T) {
+	var peer int
+	sp, tr := spawns(&peer)
+	srv := &localmcp.Server{Spawns: sp}
+	a, _ := net.Pipe()
+	defer a.Close()
+	// The harness restarts: pid 100 exits, 400 replaces it with a bridge 401.
+	sp.RevokePID(100)
+	tr.set(400, 10, 400)
+	tr.set(401, 400, 401)
+	sp.Bind(sp.Mint(localmcp.SessionHint+"abc"), 400)
+	peer = 401
+	if _, err := srv.Check(a); err != nil {
+		t.Fatalf("after the harness restarted: %v", err)
+	}
+	peer = 101
+	if _, err := srv.Check(a); err == nil {
+		t.Fatal("the old process is still let in")
+	}
+	// A new agent process starts with nothing tracked: everything is refused until it spawns.
+	fresh := &localmcp.Server{Spawns: &openurl.Service{Parent: tr.Parent, Peer: func(net.Conn) (int, error) { return 401, nil }}}
+	if _, err := fresh.Check(a); err == nil {
+		t.Fatal("a fresh agent let in a session it did not start")
+	}
+}
+
+func TestTheGuardIsOffWithTheSwitch(t *testing.T) {
+	var peer = 101
+	sp, _ := spawns(&peer)
+	on := false
+	srv := &localmcp.Server{Spawns: sp, Enabled: func() bool { return on }}
+	a, _ := net.Pipe()
+	defer a.Close()
+	if _, err := srv.Check(a); !errors.Is(err, localmcp.ErrOff) {
+		t.Fatalf("with localMcp off: %v", err)
+	}
+	if srv.Launch("/bin/outpost-host") != nil {
+		t.Fatal("named agents are given outpost-local before it listens")
+	}
+	_, path := listen(t, srv)
+	if srv.Launch("/bin/outpost-host") != nil {
+		t.Fatal("named agents are given outpost-local with localMcp off")
+	}
+	on = true
+	if _, err := srv.Check(a); err != nil {
+		t.Fatalf("with localMcp on: %v", err)
+	}
+	if got := srv.Launch("/bin/outpost-host"); !slices.Equal(got, localmcp.Command("/bin/outpost-host", path)) {
+		t.Fatalf("launch: %v", got)
+	}
+}
+
+// The real kernel lookup: this test process connects to itself, and is let in while it runs
+// under a tracked session spawn (here, itself), and refused otherwise.
+func TestTheGuardReadsTheKernel(t *testing.T) {
+	sp := &openurl.Service{}
+	srv, path := listen(t, &localmcp.Server{Spawns: sp, Router: rpc.NewRouter()})
+	_ = srv
+	c, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	refused := readLine(t, c)
+	if !strings.Contains(refused, "refused this caller") {
+		t.Fatalf("an untracked process: %s", refused)
+	}
+	sp.Bind(sp.Mint(localmcp.SessionHint+"me"), os.Getpid())
+	cs := connect(t, path)
+	if _, err := cs.ListTools(context.Background(), nil); err != nil {
+		t.Fatalf("a tracked session: %v", err)
+	}
+}
+
+func readLine(t *testing.T, c net.Conn) string {
+	t.Helper()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	b, _ := io.ReadAll(c)
+	return string(b)
+}
+
+func listen(t *testing.T, s *localmcp.Server) (*localmcp.Server, string) {
+	t.Helper()
+	// Unix socket paths are short; t.TempDir can be too long.
+	dir, err := os.MkdirTemp("", "lmcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "run", "mcp.sock")
+	if err := s.Listen(path); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go s.Serve(ctx)
+	return s, path
+}
+
+// connect is a named agent's harness: it runs the bridge, and talks MCP over its stdio.
+func connect(t *testing.T, path string) *mcp.ClientSession {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go func() {
+		_ = localmcp.Bridge(path, inR, outW)
+		outW.Close()
+	}()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "harness"}, nil).Connect(context.Background(), &mcp.IOTransport{Reader: outR, Writer: inW}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+// A named agent reaches this machine's tools with no sign-in, acting as the local caller.
+func TestANamedAgentUsesTheToolsWithNoSignIn(t *testing.T) {
+	router := rpc.NewRouter()
+	var seen rpc.Caller
+	var mu sync.Mutex
+	router.Handle(wire.MethodCommand, func(c *rpc.Call) (any, error) {
+		mu.Lock()
+		seen = c.Caller
+		mu.Unlock()
+		return map[string]any{}, nil
+	}, true)
+	// An admin-scoped method, as the account's settings are.
+	router.Handle(wire.MethodGrantsList, func(*rpc.Call) (any, error) { return map[string]any{}, nil }, true)
+	srv := &localmcp.Server{Router: router, DeviceID: "box1", Version: "test",
+		Hello: func() wire.HostHelloParams {
+			return wire.HostHelloParams{Hostname: "studio", OS: "linux", Arch: "amd64"}
+		}}
+	_, path := listen(t, srv)
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("socket mode: %v %v", fi.Mode(), err)
+	}
+	if fi, err := os.Stat(filepath.Dir(path)); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("socket dir mode: %v %v", fi.Mode(), err)
+	}
+	cs := connect(t, path)
+	ctx := context.Background()
+	if name := cs.InitializeResult().ServerInfo.Name; name != mcptools.LocalName {
+		t.Fatalf("server name %q", name)
+	}
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range tools.Tools {
+		names = append(names, tl.Name)
+	}
+	for _, public := range []string{"whoami", "github_repos_list"} {
+		if slices.Contains(names, public) {
+			t.Errorf("the device server lists %s", public)
+		}
+	}
+	if !slices.Contains(names, "machines_list") || !slices.Contains(names, "agent_wake") {
+		t.Fatalf("device tools: %v", names)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
+	if err != nil || res.IsError {
+		t.Fatalf("machines_list: %v %+v", err, res)
+	}
+	var out mcptools.Machines
+	raw, _ := json.Marshal(res.StructuredContent)
+	json.Unmarshal(raw, &out)
+	if len(out.Machines) != 1 || out.Machines[0].ID != "box1" || out.Machines[0].Name != "studio" || out.Machines[0].Error != "" {
+		t.Fatalf("machines: %+v", out)
+	}
+	if out.Machines[0].Access != mcptools.AccessGranted || !slices.Contains(out.Machines[0].Scopes, "terminal") {
+		t.Fatalf("machine access: %+v", out.Machines[0])
+	}
+	// Routed methods run as the local caller.
+	c := srv.Dial()
+	defer c.Close()
+	if err := c.Call(ctx, wire.MethodCommand, map[string]any{"kind": "noop"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if seen.Kind != rpc.CallerLocal || seen.Device != "box1" || seen.Has("admin") || !seen.Has("steer") {
+		t.Fatalf("the call ran as %+v", seen)
+	}
+	// Admin methods are refused to the local caller.
+	if err := c.Call(ctx, wire.MethodGrantsList, nil, nil); err == nil || !strings.Contains(err.Error(), "admin") {
+		t.Fatalf("an admin method: %v", err)
+	}
+}
+
+func TestASecondAgentDoesNotStealTheSocket(t *testing.T) {
+	_, path := listen(t, &localmcp.Server{Router: rpc.NewRouter()})
+	if err := (&localmcp.Server{}).Listen(path); err == nil {
+		t.Fatal("a second agent took over a live socket")
+	}
+	// A stale socket (nobody serving) is replaced.
+	dir, _ := os.MkdirTemp("", "lmcp")
+	defer os.RemoveAll(dir)
+	stale := filepath.Join(dir, "mcp.sock")
+	ln, _ := net.Listen("unix", stale)
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close()
+	s := &localmcp.Server{}
+	if err := s.Listen(stale); err != nil {
+		t.Fatalf("a stale socket: %v", err)
+	}
+}
+
+func TestTheBridgeSaysWhenNothingIsServing(t *testing.T) {
+	err := localmcp.Bridge(filepath.Join(t.TempDir(), "none.sock"), bytes.NewReader(nil), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "not running") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestTheSocketIsPerStateDirectory(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	a, b := localmcp.SocketPath("/home/u/.config/outpost-host"), localmcp.SocketPath("/tmp/test-agent")
+	if a == b {
+		t.Fatalf("two agents share %s", a)
+	}
+	if cmd := localmcp.Command("/bin/outpost-host", a); !slices.Equal(cmd, []string{"/bin/outpost-host", "mcp", "--socket", a}) {
+		t.Fatalf("command: %v", cmd)
+	}
+}

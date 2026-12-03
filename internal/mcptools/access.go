@@ -28,7 +28,9 @@ var (
 
 // gate refuses a tool the account's setting does not allow, in words a person can act on, and
 // otherwise answers the setting.
-func (s *Tools) gate(ctx context.Context, u Caller, steer bool) (Access, error) { return s.Gate(ctx, u, steer) }
+func (s *Tools) gate(ctx context.Context, u Caller, steer bool) (Access, error) {
+	return s.Gate(ctx, u, steer)
+}
 
 // Gate is gate, for a backend's own checks and tests.
 func (s *Tools) Gate(ctx context.Context, u Caller, steer bool) (Access, error) {
