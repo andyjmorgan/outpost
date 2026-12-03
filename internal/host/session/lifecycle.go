@@ -59,6 +59,9 @@ func (s *Service) followLifecycle(ctx context.Context, sub *Subscriber, head int
 			p := wire.HostLifecycleParams{V: 1, Seq: e.Seq, At: wire.Time(e.At), Attention: kind}
 			if wire.IsOpaqueSessionID(e.SessionID) {
 				p.SessionID = &e.SessionID
+				if req := next.PendingRequest; req != nil && wire.IsOpaqueRequestID(req.ID) {
+					p.RequestID = &req.ID
+				}
 			}
 			send(p)
 		}

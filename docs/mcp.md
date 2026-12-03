@@ -245,12 +245,16 @@ other caller is refused and logged (`outpost-local: refused a caller`). Calls on
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
 The user's own MCP servers are left as they are.
 
-A named agent can call `notify_operator {}` over stdio to send a one-way Apple push.
-The relay needs `OUTPOST_FEATURE_APNS=true` and a registered iOS installation.
-Each registered installation on the host owner's account gets the fixed alert “Your Outpost
-agent needs your attention.” This applies even with a browser open. The installation's
-`kinds` filter applies to automatic session alerts. The tool returns when the relay queues
-the push, and reports an error if no device is registered. It leaves the session untouched.
+A named agent can call `notify_operator {"message":"Nightly backup finished. All checks passed."}`
+over stdio. The optional message is a single line of up to 200 Unicode code points. Choose
+text suitable for a lock screen. The relay and Apple receive exactly that text. Omit it for
+“Your Outpost agent needs your attention.” The host identifies the calling session and the
+relay adds the enrolled machine ID, so tapping opens the sending conversation.
+
+The relay needs `OUTPOST_FEATURE_APNS=true` and a registered iOS installation. Each registered
+installation on the host owner's account receives explicit alerts even with a browser open.
+The installation's `kinds` filter applies to automatic session alerts. The tool returns when
+the relay queues the push and reports an error if no device is registered.
 
 Calls about the account's other machines go machine to machine: an encrypted channel (Noise IK,
 bound to both device ids) through the relay, which checks both machines are proven and the

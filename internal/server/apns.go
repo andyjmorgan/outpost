@@ -85,11 +85,13 @@ var alertText = map[wire.Attention]string{
 	wire.AttentionCompleted: "A session finished",
 }
 
-// An explicit operator alert has no lifecycle attention kind or session payload.
+// Only an explicit operator alert carries caller-supplied lock-screen text.
 type pushAlert struct {
 	text      string
 	attention wire.Attention
+	hostID    string
 	sessionID *string
+	requestID *string
 }
 
 // send reports whether Apple permanently rejected this registration. Never return
@@ -101,9 +103,12 @@ func (a *APNS) send(ctx context.Context, r pushRegistration, alert pushAlert) (i
 	}
 	payload := struct {
 		APS       map[string]string `json:"aps"`
+		HostID    string            `json:"hostId,omitempty"`
 		SessionID *string           `json:"sessionId,omitempty"`
+		RequestID *string           `json:"requestId,omitempty"`
 		Attention wire.Attention    `json:"attention,omitempty"`
-	}{map[string]string{"alert": alert.text, "sound": "default"}, alert.sessionID, alert.attention}
+	}{APS: map[string]string{"alert": alert.text, "sound": "default"}, HostID: alert.hostID,
+		SessionID: alert.sessionID, RequestID: alert.requestID, Attention: alert.attention}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return false, err

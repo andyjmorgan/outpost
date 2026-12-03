@@ -115,7 +115,7 @@ const (
 	MethodHostKey = "host.key"
 	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
 	MethodHostLifecycle = "host.lifecycle"
-	// MethodHostNotifyOperator: Queue a generic Apple push for the enrolled host's operator, including while a client is connected. Success means queued.
+	// MethodHostNotifyOperator: Queue an Apple push for the enrolled host's operator. An attributed caller may supply a short lock-screen message. Success means queued.
 	MethodHostNotifyOperator = "host.notifyOperator"
 	// MethodHostWakeReady: Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
 	MethodHostWakeReady = "host.wake.ready"

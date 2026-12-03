@@ -70,7 +70,7 @@ type Server struct {
 	// GitHub lists the account's GitHub repositories or a repository's branches through the
 	// control plane (github.list; nil: not here).
 	GitHub         func(ctx context.Context, p wire.GithubListParams) (json.RawMessage, error)
-	NotifyOperator func(context.Context) error
+	NotifyOperator func(context.Context, wire.HostNotifyOperatorParams) error
 	// WebURL is the web app's origin, for links to chats.
 	WebURL  string
 	Version string
@@ -219,7 +219,7 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 		_, _ = c.Write(append(msg, '\n'))
 		return
 	}
-	srv := s.Tools().Server(mcptools.Device, nil)
+	srv := s.tools(who).Server(mcptools.Device, nil)
 	// The switch is checked on every call too: turning it off stops connections already open.
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -240,10 +240,21 @@ type nopClose struct{ io.Writer }
 
 func (nopClose) Close() error { return nil }
 
-// Tools is the registry as this machine serves it.
-func (s *Server) Tools() *mcptools.Tools {
+// Bind the return address to the process which opened this stdio connection.
+func (s *Server) tools(who string) *mcptools.Tools {
 	t := mcptools.New(backend{s}, s.WebURL, s.Version, mcptools.LocalName)
-	t.NotifyOperator = s.NotifyOperator
+	if s.NotifyOperator != nil {
+		id, attributed := strings.CutPrefix(who, SessionHint)
+		t.NotifyOperator = func(ctx context.Context, message *string) error {
+			p := wire.HostNotifyOperatorParams{Message: message}
+			if attributed && wire.IsOpaqueSessionID(id) {
+				p.SessionID = &id
+			} else if message != nil {
+				return errors.New("cannot link this notification to an identified Outpost session")
+			}
+			return s.NotifyOperator(ctx, p)
+		}
+	}
 	return t
 }
 

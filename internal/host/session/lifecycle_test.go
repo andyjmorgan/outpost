@@ -38,6 +38,10 @@ func TestCommittedQuestionSignals(t *testing.T) {
 			if p.Attention != kind || p.SessionID == nil || *p.SessionID != id || strings.Contains(string(b), "PRIVATE") || p.Seq <= lastSeq {
 				t.Fatalf("signal %s", b)
 			}
+			if kind == wire.AttentionQuestion && wire.Val(p.RequestID, "") != sess.PendingRequest.ID ||
+				kind == wire.AttentionCompleted && p.RequestID != nil {
+				t.Fatalf("wrong request link: %s", b)
+			}
 			lastSeq = p.Seq
 		case <-r.ctx.Done():
 			t.Fatalf("no %s alert", kind)

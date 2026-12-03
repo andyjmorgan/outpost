@@ -441,6 +441,7 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 			h.pushEnabled = s.pushEnabled(h)
 			if h.pushEnabled {
 				pong.PushEnabled = &h.pushEnabled
+				pong.PushRequestLinks = wire.Ptr(true)
 			}
 			res, _ := wire.NewResult(msg.ID, pong)
 			h.reply(res)

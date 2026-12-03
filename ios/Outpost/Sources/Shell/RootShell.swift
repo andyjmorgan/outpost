@@ -10,6 +10,7 @@ struct RootShell: View {
     @SceneStorage("outpost.navigation") private var savedNavigation = Data()
     @SceneStorage("outpost.sidebarVisible") private var sidebarVisible = true
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var notifications: NotificationTapDelegate
 
     var body: some View {
         GeometryReader { geometry in
@@ -38,15 +39,32 @@ struct RootShell: View {
                     .ignoresSafeArea()
             }
         }
-        .onAppear { if !savedNavigation.isEmpty { navigation.saved = savedNavigation } }
+        .onAppear {
+            if !savedNavigation.isEmpty { navigation.saved = savedNavigation }
+            openNotification()
+        }
+        .onChange(of: notifications.pending) { openNotification() }
         .onAppear { _ = HardwareKeyboard.shared }
         .onChange(of: navigation.saved) { _, data in savedNavigation = data }
         .onChange(of: app.activity.rows) { _, _ in
             app.noticeTransitions(open: navigation.openSession, navigation: navigation)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { app.resume() } else if phase == .background { app.pause() }
+            if phase == .active {
+                app.resume()
+                openNotification()
+            } else if phase == .background { app.pause() }
         }
+    }
+
+    private func openNotification() {
+        guard scenePhase == .active, let tap = notifications.pending else { return }
+        notifications.pending = nil
+        let row = app.activity.rows.first { $0.hostId == tap.hostId && $0.session.id == tap.sessionId }
+        navigation.newSession = nil
+        navigation.usageOpen = false
+        navigation.open(hostId: tap.hostId, session: tap.sessionId,
+                        agent: row.map { $0.session.agent != nil } ?? tap.fromAgent, requestId: tap.requestId)
     }
 }
 

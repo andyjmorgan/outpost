@@ -232,11 +232,14 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	notify(1, "question", "private-session-title")
 	notify(2, "unknown", id)
 	notify(3, "completed", id)
-	notify(4, "question", id)
+	const requestID = "req_0123456789abcdef0123456789abcdef"
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","method":"host.lifecycle","params":{"v":1,"seq":4,"at":%q,"attention":"approval","sessionId":%q,"requestId":"PRIVATE command"}}`, wire.Time(time.Now()), id))
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","method":"host.lifecycle","params":{"v":1,"seq":4,"at":%q,"attention":"approval","sessionId":%q,"requestId":%q}}`, wire.Time(time.Now()), id, requestID))
 	notify(4, "question", id)
 	select {
 	case got := <-sent:
-		if !strings.HasPrefix(got, "/3/device/aa ") || strings.Contains(got, "PRIVATE") || !strings.Contains(got, id) {
+		if !strings.HasPrefix(got, "/3/device/aa ") || strings.Contains(got, "PRIVATE") || !strings.Contains(got, id) ||
+			!strings.Contains(got, `"hostId":"machine"`) || !strings.Contains(got, requestID) {
 			t.Fatal(got)
 		}
 	case <-ctx.Done():
@@ -250,7 +253,7 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	notify(5, "question", id)
 	ping() // the host read loop has now processed the suppressed signal
 	write(`{"jsonrpc":"2.0","id":7,"method":"host.notifyOperator","params":{"owner":"bob","message":"private"}}`)
-	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), "takes no arguments") {
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), "invalid operator notification") {
 		t.Fatalf("unexpected operator arguments: %s %v", b, err)
 	}
 	write(`{"jsonrpc":"2.0","id":8,"method":"host.notifyOperator"}`)
@@ -264,6 +267,18 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("missing explicit push while browser connected")
+	}
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":9,"method":"host.notifyOperator","params":{"message":"Nightly job finished.","sessionId":%q}}`, id))
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
+		t.Fatalf("linked operator alert: %s %v", b, err)
+	}
+	select {
+	case got := <-sent:
+		if got != `/3/device/aa {"aps":{"alert":"Nightly job finished.","sound":"default"},"hostId":"machine","sessionId":"`+id+`"}` {
+			t.Fatal(got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing linked operator push")
 	}
 	s.mu.Lock()
 	delete(s.hosts, "second")
@@ -322,7 +337,7 @@ func TestHostWatchesOnlyWithRegisteredInstallation(t *testing.T) {
 		t.Fatal(code)
 	}
 	expect(false)
-	if err := c.NotifyOperator(ctx); err == nil || !strings.Contains(err.Error(), "no Outpost device registered") {
+	if err := c.NotifyOperator(ctx, wire.HostNotifyOperatorParams{}); err == nil || !strings.Contains(err.Error(), "no Outpost device registered") {
 		t.Fatalf("notify_operator after unregister: %v", err)
 	}
 }

@@ -1,0 +1,22 @@
+import Testing
+@testable import OutpostModel
+import OutpostWire
+
+@Test func operatorAndPermissionNotificationTargets() throws {
+    let operatorTap = try #require(NotificationTap(["hostId": "h", "sessionId": "s"]))
+    #expect(operatorTap.fromAgent && operatorTap.hostId == "h" && operatorTap.sessionId == "s")
+    #expect(operatorTap.requestId == nil)
+    #expect(NotificationTap(["sessionId": "s"]) == nil)
+
+    let tap = try #require(NotificationTap(["hostId": "h", "sessionId": "s", "attention": "approval", "requestId": "r2"]))
+    var state = SessionState()
+    func request(_ id: String) -> SessionRequest {
+        SessionRequest(id: id, sessionId: "s", turnId: "t", itemId: "i", kind: .command, status: .pending,
+                       title: "Test", detail: .null, options: [], questions: [], answer: .live, createdAt: id)
+    }
+    state.requests = ["r1": request("r1"), "r2": request("r2")]
+    #expect(state.pinnedRequest(linkedTo: tap.requestId)?.id == "r2")
+    state.requests["r2"]?.status = .resolved
+    #expect(state.pinnedRequest(linkedTo: tap.requestId) == nil)
+    #expect(state.pinnedRequest(linkedTo: nil)?.id == "r1")
+}
