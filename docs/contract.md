@@ -180,6 +180,7 @@ type / body:
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
+    | 'conversation_reset' { trigger? }                                       // Claude's /clear started a new conversation; trigger: what cleared it ('clear')
     | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
     | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
 ```
@@ -193,6 +194,10 @@ best it can and never fails on it.
 - A `subagent` carries its delegated `model` when the harness reports it. Claude's `agentType`
   holds the role and its `childSessionId` is null. Codex also stores the model in `agentType` for
   older clients. Its `childSessionId` identifies the native Codex thread.
+- `conversation_reset`: Claude started a new conversation in the same session (`/clear`). It is
+  a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
+  native session id, reported by the `system/init` that follows, and the session's `nativeId`
+  moves to it, so resume and fork continue the conversation after the reset.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
 

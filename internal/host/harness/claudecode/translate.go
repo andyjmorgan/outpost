@@ -255,6 +255,7 @@ type line struct {
 	ToolUseID       string          `json:"tool_use_id"`
 	Status          string          `json:"status"`
 	CompactResult   string          `json:"compact_result"`
+	Trigger         string          `json:"trigger"`
 	CompactMetadata *struct {
 		PreTokens  int64 `json:"pre_tokens"`
 		PostTokens int64 `json:"post_tokens"`
@@ -768,6 +769,13 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		}
 		t.ended++
 		emit(e)
+
+	case "conversation_reset":
+		// /clear (trigger "clear") started a new conversation. Its new_conversation_id is this
+		// line's own uuid, not a session id: the CLI writes the new conversation under a fresh
+		// session id, which the system/init straight after this line reports (and so becomes
+		// the one resume and fork use).
+		emit(reset("reset:"+l.UUID, l.Trigger))
 
 	default:
 		if l.Type == "rate_limit_event" && t.OnRateLimit != nil {
@@ -1328,6 +1336,17 @@ func compaction(key, status string, before, after int64) session.AdapterEvent {
 	}
 	raw, _ := json.Marshal(body)
 	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: "compaction", Status: status, Body: raw}}
+}
+
+// reset is the row for a conversation cleared on the agent's side; trigger is what cleared it
+// ("clear" for /clear), when the CLI said.
+func reset(key, trigger string) session.AdapterEvent {
+	body := map[string]any{}
+	if trigger != "" {
+		body["trigger"] = trigger
+	}
+	raw, _ := json.Marshal(body)
+	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: "conversation_reset", Status: session.ItemCompleted, Body: raw}}
 }
 
 // reicon puts the server's icon on a tool step whose output has just come in: learnt from the
