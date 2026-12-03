@@ -246,7 +246,7 @@ private struct SidebarSessionRow: View {
             }
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
             .padding(.horizontal, rail ? 0 : 8)
-            .frame(maxWidth: .infinity, minHeight: rail ? OPSize.hitTarget : 34, alignment: rail ? .center : .leading)
+            .frame(maxWidth: .infinity, minHeight: rail ? OPSize.hitTarget : 30, alignment: rail ? .center : .leading)
             .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             .contentShape(Rectangle())
         }

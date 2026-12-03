@@ -198,7 +198,14 @@ public final class ActivityStore {
         .sorted { $0.hostId < $1.hostId }
     }
 
+    /// Live sessions keep their places: last-update order would reshuffle them as they work.
     static func order(_ a: ActivityRow, _ b: ActivityRow) -> Bool {
+        let live = { (row: ActivityRow) in row.session.activityRank <= 1 }
+        if live(a), live(b) {
+            let ca = Timestamp.parse(a.session.createdAt), cb = Timestamp.parse(b.session.createdAt)
+            if ca != cb { return (ca ?? .distantPast) > (cb ?? .distantPast) }
+            return a.id < b.id
+        }
         if a.session.activityRank != b.session.activityRank { return a.session.activityRank < b.session.activityRank }
         let da = Timestamp.parse(a.session.updatedAt), db = Timestamp.parse(b.session.updatedAt)
         if da != db { return (da ?? .distantPast) > (db ?? .distantPast) }

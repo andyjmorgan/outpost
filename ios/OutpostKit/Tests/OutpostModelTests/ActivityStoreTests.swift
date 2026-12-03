@@ -96,11 +96,11 @@ final class FakeBackend: ActivityBackend, @unchecked Sendable {
 }
 
 func session(_ id: String, status: String, updated: String, title: String? = nil, cwd: String = "/Users/dev/work",
-             preparing: Bool = false) -> Session {
+             preparing: Bool = false, created: String = "2026-12-01T00:00:00Z") -> Session {
     var json: [String: JSONValue] = [
         "id": .string(id), "harness": .string("claude"), "cwd": .string(cwd), "mode": .string("ask"),
         "plan": .bool(false), "status": .string(status), "backgroundTasks": .array([]), "external": .bool(false),
-        "createdAt": .string("2026-12-01T00:00:00Z"), "updatedAt": .string(updated),
+        "createdAt": .string(created), "updatedAt": .string(updated),
     ]
     if let title { json["title"] = .string(title) }
     if preparing {
@@ -113,6 +113,18 @@ func session(_ id: String, status: String, updated: String, title: String? = nil
 
 @MainActor
 struct ActivityStoreTests {
+    @Test func liveRowsKeepTheirPlacesAsTheyWork() async {
+        let a = FakeMachine(hostId: "a", sessions: [
+            session("old", status: "running", updated: "2026-12-01T12:00:00Z", created: "2026-12-01T01:00:00Z"),
+            session("new", status: "waiting", updated: "2026-12-01T09:00:00Z", created: "2026-12-01T02:00:00Z"),
+            session("mid", status: "running", updated: "2026-12-01T13:00:00Z", created: "2026-12-01T01:30:00Z"),
+        ])
+        let store = ActivityStore(backend: FakeBackend([a]))
+        await store.load()
+        await until { store.rows.count == 3 }
+        #expect(store.rows.map(\.id) == ["a/new", "a/mid", "a/old"])
+    }
+
     @Test func rowsSortByStatusThenNewestFirst() async {
         let a = FakeMachine(hostId: "a", sessions: [
             session("1", status: "idle", updated: "2026-12-01T10:00:00.123456789Z", title: "old idle"),
