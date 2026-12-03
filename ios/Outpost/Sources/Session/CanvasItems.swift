@@ -1243,7 +1243,7 @@ struct RequestCard: View {
                 }
             }
             .accessibilityElement(children: .contain)
-        } else if request.answer == "message" {
+        } else if request.answer == "message" && (request.kind != "question" || request.questions.isEmpty) {
             Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else if request.answer == "none" {
             Text("This can only be answered on the machine.").opFont(.footnote).foregroundStyle(c.mutedForeground)
@@ -1251,6 +1251,8 @@ struct RequestCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 if !canAct {
                     Text("This device can only view this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                } else if pinned && request.answer == "message" {
+                    Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {

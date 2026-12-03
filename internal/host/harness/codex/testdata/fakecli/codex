@@ -132,6 +132,29 @@ for line in sys.stdin:
             note('something/new', threadId=thread, secret='do-not-leak', depth=3)
         note('item/started', threadId=thread, turnId=turn, item={'type': 'userMessage', 'id': 'u' + key, 'content': m['params']['input']})
         note('item/started', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'a' + key, 'text': ''})
+        if text == 'ask from a child':
+            child = 'child-counts'
+            note('thread/started', thread={'id': child, 'parentThreadId': thread, 'canAcceptDirectInput': True})
+            note('turn/started', threadId=child, turn={'id': 'child-1'})
+            note('item/completed', threadId=child, turnId='child-1', item={'type': 'agentMessage', 'id': 'child-question',
+                 'text': 'Which file?', 'delivery': 'async', 'questions': [{'title': 'Which file?'}]})
+            note('turn/completed', threadId=child, turn={'id': 'child-1', 'status': 'completed'})
+            note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed'})
+            turn = None
+            continue
+        if text in ('ask asynchronously', 'ask and keep working'):
+            title = 'What would you most like to try first with Agent Outpost?'
+            options = ['Hand a coding task to an agent on another machine', 'Review an agent’s work from my phone', 'Schedule an agent to run a daily code review']
+            item = {'type': 'agentMessage', 'id': 'a' + key, 'phase': 'final_answer', 'delivery': 'async',
+                    'text': title + '\n- ' + '\n- '.join(options), 'questions': [{'title': title, 'options': options}]}
+            if text == 'ask and keep working':
+                note('item/agentMessage/delta', threadId=thread, turnId=turn, itemId=item['id'], delta=title)
+            note('item/completed', threadId=thread, turnId=turn, item=item)
+            if text == 'ask asynchronously':
+                note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed'})
+                note('item/completed', threadId=thread, turnId=turn, item=item)  # repeated notification
+                turn = None
+            continue
         words = ('I’ll trace the live counters ', 'and check what the completed card keeps.') if text == 'Review the agent cards' else ('Looking ', 'at ', text)
         for word in words:
             note('item/agentMessage/delta', threadId=thread, turnId=turn, itemId='a' + key, delta=word)

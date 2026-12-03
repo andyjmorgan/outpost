@@ -119,7 +119,7 @@ Session {
   model: string | null, effort: string | null
   mode: 'ask' | 'accept-edits' | 'auto' | 'full-access'      // section 7
   plan: boolean                                              // plan-only interaction
-  status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // of the latest turn; waiting with no turn for a question a restart left open
+  status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // can also wait between turns for a question answered by message
   activeTurnId: string | null
   pendingRequest: { id, kind, createdAt } | null             // what "needs you" is
   backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output? }[]   // output: a command's latest line
@@ -242,6 +242,9 @@ Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
 - A `detail` bigger than 256 KiB is stored as `{ omitted: true, bytes }`.
 - `answer` (T3's `responseCapability`) makes restart behaviour explicit. `live`: an in-memory callback
   in the running process. `message`: reply by sending a normal message. `none`: cannot be answered.
+  Codex can include questions in a completed agent message. These take a `message` answer.
+  The turn can keep working while the question is open. An answer from the card goes to the
+  thread that asked it, during the current turn or in a new turn if it has finished.
 - First answer wins. A second answer gets `conflict` with the recorded resolution in the error's
   `data.resolution`.
 - No automatic timeout. Fabric auto-declined Claude approvals after ten minutes and Codex never; a
