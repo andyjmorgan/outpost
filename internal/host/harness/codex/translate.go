@@ -257,7 +257,7 @@ func (t *Translator) Frame(raw []byte) (res Result) {
 			emit(ev)
 		} else {
 			// Something this client cannot do for it. Saying so beats leaving it waiting.
-			t.unknown("request "+f.Method, raw)
+			t.unknownUnder(t.requestParent(f), "request "+f.Method, raw)
 			res.Replies = append(res.Replies, map[string]any{"id": f.ID, "error": map[string]any{"code": -32601, "message": "not supported by this client"}})
 		}
 	default:
@@ -1138,16 +1138,21 @@ func questionActions() []session.Option {
 
 // request turns a server request into a request for the user. False means this client has no
 // way to satisfy it.
-func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
-	key := "req:" + strings.Trim(string(f.ID), `"`)
-	p := &pending{id: append(json.RawMessage(nil), f.ID...), method: f.Method}
-	open := &session.RequestOpen{Key: key, Answer: session.AnswerLive}
+// requestParent is the sub-agent's item key when a request came from its thread, or "".
+func (t *Translator) requestParent(f frame) string {
 	var source struct{ ThreadID string }
 	if json.Unmarshal(f.Params, &source) == nil {
 		if ag := t.agents[source.ThreadID]; ag != nil {
-			open.ParentKey = ag.key
+			return ag.key
 		}
 	}
+	return ""
+}
+
+func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
+	key := "req:" + strings.Trim(string(f.ID), `"`)
+	p := &pending{id: append(json.RawMessage(nil), f.ID...), method: f.Method}
+	open := &session.RequestOpen{Key: key, Answer: session.AnswerLive, ParentKey: t.requestParent(f)}
 	detail := map[string]any{}
 	deny := []session.Option{{Decision: "decline", Label: "Deny"}, {Decision: "cancel", Label: "Deny and stop"}}
 	switch f.Method {

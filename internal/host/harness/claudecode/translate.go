@@ -698,6 +698,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		_ = json.Unmarshal(l.Request, &req)
 		if agent := t.agentTasks[req.AgentID]; parent == "" && agent != nil {
 			parent = "tool:" + agent.id
+			t.parent = parent // so an unsupported request's card goes under that agent too
 		}
 		if t.draining() {
 			response := map[string]any{"behavior": "deny", "message": "The user stopped this turn.", "interrupt": true}

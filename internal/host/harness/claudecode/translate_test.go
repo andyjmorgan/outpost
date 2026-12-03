@@ -536,6 +536,18 @@ func TestAnUnknownLineIsShown(t *testing.T) {
 	if b["count"] != float64(1) {
 		t.Fatalf("the sub-agent's card: %v", b)
 	}
+	// A request a sub-agent names only by its agent id, of a kind not handled, goes under it too.
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"Look","prompt":"Look"}}]}}`))
+	tr.Line([]byte(`{"type":"system","subtype":"task_started","task_id":"t9","tool_use_id":"toolu_a","task_type":"local_agent"}`))
+	var under string
+	for _, e := range tr.Line([]byte(`{"type":"control_request","request_id":"r1","request":{"subtype":"hologram","agent_id":"t9"}}`)).Events {
+		if e.Item != nil && e.Item.Type == "unknown" {
+			under = e.Item.ParentKey
+		}
+	}
+	if under != "tool:toolu_a" {
+		t.Fatalf("a sub-agent's unsupported request went under %q", under)
+	}
 }
 
 // A command sent to the background keeps saying it runs until its task ends, the way a

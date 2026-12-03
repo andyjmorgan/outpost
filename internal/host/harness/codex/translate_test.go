@@ -634,11 +634,16 @@ func TestUnknownShapesAreNeverDropped(t *testing.T) {
 	if len(top.Events) != 1 || top.Events[0].Item.ParentKey != "" || top.Events[0].Item.Key == res.Events[0].Item.Key || body(t, top.Events[0].Item.Body)["count"] != float64(1) {
 		t.Fatalf("the main thread's same notification: %+v", top.Events)
 	}
+	// So does a request from the child that this client cannot answer.
+	req := tr.Frame([]byte(`{"id":7,"method":"child/ask","params":{"threadId":"child"}}`))
+	if len(req.Events) != 1 || req.Events[0].Item.Type != "unknown" || req.Events[0].Item.ParentKey != card || len(req.Replies) != 1 {
+		t.Fatalf("a child's unsupported request: %+v", req)
+	}
 	res = tr.Frame([]byte(`{"method":"turn/compl`))
 	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
 		t.Fatalf("a malformed line: %+v", res.Events)
 	}
-	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,notification child/novelty,not json" {
+	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,notification child/novelty,request child/ask,not json" {
 		t.Fatalf("reported: %v", seen)
 	}
 }
