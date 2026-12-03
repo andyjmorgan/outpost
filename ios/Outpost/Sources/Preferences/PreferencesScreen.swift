@@ -22,7 +22,10 @@ struct PreferencesScreen: View {
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
                            account: AnyView(AccountSection(app: app)),
-                           integrations: AnyView(GitHubSection(github: github, server: app.transport.server, toasts: app.toasts))) {
+                           integrations: AnyView(Group {
+                               GitHubSection(github: github, server: app.transport.server, toasts: app.toasts)
+                               NotificationsSection(relay: app.transport.relay)
+                           })) {
             #if DEBUG
             OPFormSection(title: "Developer") {
                 OPSettingsCard {

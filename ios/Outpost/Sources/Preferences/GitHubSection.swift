@@ -91,3 +91,55 @@ struct GitHubSection: View {
         }
     }
 }
+
+/// Whether this device gets pushes, and the one step that would change it.
+struct NotificationsSection: View {
+    let relay: RelayAPI
+    let push = PushNotifications.shared
+    @Environment(\.openURL) private var openURL
+    @Environment(\.op) private var c
+
+    var body: some View {
+        if push.status != .unknown, push.status != .offOnServer {
+            OPFormSection(title: "Notifications") {
+                OPSettingsCard {
+                    HStack(spacing: 10) {
+                        OPIcon.symbol("bell").view(size: 16).foregroundStyle(c.foreground)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Needs you").opFont(.callout).foregroundStyle(c.foreground)
+                            Text(hint).opFont(.caption).foregroundStyle(failed ? c.danger : c.faintForeground).lineLimit(2)
+                        }
+                        Spacer(minLength: 8)
+                        switch push.status {
+                        case .notAsked:
+                            Button { Task { await push.askIfNeeded() } } label: { OPIcon.symbol("bell.badge").view(size: 14) }
+                                .opStyle(.accentOutline, size: .iconSmall).accessibilityLabel("Turn on notifications")
+                        case .denied:
+                            Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: { OPIcon.symbol("gear").view(size: 14) }
+                                .opStyle(.outline, size: .iconSmall).accessibilityLabel("Open Settings")
+                        case .failed:
+                            Button { Task { await push.start(relay: relay) } } label: { OPIcon.symbol("arrow.clockwise").view(size: 14) }
+                                .opStyle(.outline, size: .iconSmall).accessibilityLabel("Try again")
+                        default: EmptyView()
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .frame(minHeight: 52)
+                }
+            }
+        }
+    }
+
+    private var failed: Bool { if case .failed = push.status { true } else { false } }
+
+    private var hint: String {
+        switch push.status {
+        case .notAsked: "Alerts when a session needs you."
+        case .denied: "Turned off for Outpost in Settings."
+        case .waitingForToken: "Registering this device…"
+        case .registered: "On for this device."
+        case .failed(let reason): reason
+        case .unknown, .offOnServer: ""
+        }
+    }
+}

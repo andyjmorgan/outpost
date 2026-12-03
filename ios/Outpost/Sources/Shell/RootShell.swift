@@ -28,7 +28,7 @@ struct RootShell: View {
             .sheet(item: $navigation.newSession) { model in
                 NewSessionSheet(model: model) { hostId, sessionId in
                     navigation.open(hostId: hostId, session: sessionId, agent: false)
-                    PushNotifications.shared.askIfNeeded()
+                    Task { await PushNotifications.shared.askIfNeeded() }
                 }
             }
             .focusedSceneValue(\.shellKeys, keys)
@@ -55,7 +55,10 @@ struct RootShell: View {
             if let sessionId { PushNotifications.shared.clear(sessionId: sessionId) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { app.resume() } else if phase == .background { app.pause() }
+            if phase == .active {
+                app.resume()
+                Task { await PushNotifications.shared.start(relay: app.transport.relay) }
+            } else if phase == .background { app.pause() }
         }
     }
 }

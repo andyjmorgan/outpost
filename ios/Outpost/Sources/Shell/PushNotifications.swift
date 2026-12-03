@@ -14,8 +14,13 @@ final class PushNotifications: NSObject {
         let hostId: String?
     }
 
+    enum Status: Equatable {
+        case unknown, offOnServer, notAsked, denied, waitingForToken, registered, failed(String)
+    }
+
     /// Set when a notification is tapped; the shell routes it and clears it.
     var tapped: Target?
+    private(set) var status: Status = .unknown
 
     @ObservationIgnored private var relay: RelayAPI?
     @ObservationIgnored private var enabled = false
@@ -40,26 +45,36 @@ final class PushNotifications: NSObject {
         UNUserNotificationCenter.current().delegate = self
     }
 
-    /// Signed in: registers if the server sends pushes and the user already allowed notifications.
+    /// Signed in, and each time the app comes forward: asks once, then registers while allowed.
     func start(relay: RelayAPI) async {
         self.relay = relay
-        enabled = (try? await relay.features())?["apns"] == true
-        guard enabled else { return }
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        if [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) {
-            UIApplication.shared.registerForRemoteNotifications()
-        }
+        guard let features = try? await relay.features() else { return }
+        enabled = features["apns"] == true
+        guard enabled else { status = .offOnServer; return }
+        await askIfNeeded()
     }
 
-    /// The first moment a notification would help: a session started, or one waiting on you.
-    func askIfNeeded() {
+    func askIfNeeded() async {
         guard enabled else { return }
-        Task {
-            let center = UNUserNotificationCenter.current()
-            guard await center.notificationSettings().authorizationStatus == .notDetermined,
-                  (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) == true else { return }
-            UIApplication.shared.registerForRemoteNotifications()
+        let center = UNUserNotificationCenter.current()
+        switch await center.notificationSettings().authorizationStatus {
+        case .notDetermined:
+            status = .notAsked
+            guard (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) == true else {
+                status = .denied
+                return
+            }
+        case .denied:
+            status = .denied
+            return
+        default: break
         }
+        if registered == nil { status = .waitingForToken }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    func didFail(_ error: Error) {
+        status = .failed(error.localizedDescription)
     }
 
     func didRegister(_ deviceToken: Data) {
@@ -72,12 +87,15 @@ final class PushNotifications: NSObject {
         do {
             try await relay.registerPush(installation: Self.installation, token: token, environment: Self.environment)
             registered = token
-        } catch {}
+            status = .registered
+        } catch {
+            status = .failed(MCPAccess.refusal(error))
+        }
     }
 
     /// Before sign-out, while the account's token still works.
     func signOut() async {
-        defer { registered = nil; relay = nil; enabled = false }
+        defer { registered = nil; relay = nil; enabled = false; status = .unknown }
         guard let relay, registered != nil else { return }
         try? await relay.unregisterPush(installation: Self.installation)
     }
@@ -117,5 +135,9 @@ final class OutpostAppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         MainActor.assumeIsolated { PushNotifications.shared.didRegister(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        MainActor.assumeIsolated { PushNotifications.shared.didFail(error) }
     }
 }

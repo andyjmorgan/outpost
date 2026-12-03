@@ -126,7 +126,7 @@ final class AppModel {
                                 actionLabel: "Open", action: { navigation.open(hostId: hostId, session: sessionId, agent: agent) },
                                 duration: .seconds(8)))
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            PushNotifications.shared.askIfNeeded()
+            Task { await PushNotifications.shared.askIfNeeded() }
         }
         seenStates = next
     }
