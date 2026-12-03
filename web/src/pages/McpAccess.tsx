@@ -112,7 +112,7 @@ export function McpAccess() {
 
   return (
     <>
-      <FormSection title="Outpost MCP">
+      <FormSection id="outpost-mcp" title="Outpost MCP">
         <div className="divide-y divide-border rounded-xl border border-border bg-card">
           <Row label="Allow MCP" hint="claude.ai, Claude Code, Codex and named agents you sign in to Outpost MCP with can reach your machines. No approval each time.">
             <Switch label="Allow MCP" on={setting.enabled} disabled={busy} onChange={(on) => void change({ enabled: on, steer: on && setting.steer, fullAccess: on && setting.fullAccess })} />
@@ -153,7 +153,7 @@ export function McpAccess() {
           </>
         )}
       </FormSection>
-      <section data-testid="danger-zone" aria-labelledby="danger-zone-heading" className="space-y-2">
+      <section id="full-access" data-testid="danger-zone" aria-labelledby="danger-zone-heading" className="scroll-mt-4 space-y-2">
         <h3 id="danger-zone-heading" className="text-xs font-semibold text-danger">Danger zone</h3>
         <div className="divide-y divide-border rounded-xl border border-danger/60 bg-card">
           <Row
@@ -184,7 +184,7 @@ export function McpAccess() {
       />
       {outside && (
         // What your machines may do to each other: one level per machine, and what they did.
-        <FormSection title="Device security">
+        <FormSection id="device-security" title="Device security">
           <div data-testid="mcp-machines" className="divide-y divide-border rounded-xl border border-border bg-card">
             {loadError && <p className="px-4 py-3 text-sm text-danger">Your machines could not be loaded: {loadError}</p>}
             {!hosts && !loadError && <p className="px-4 py-3 text-sm text-muted-foreground">Loading machines…</p>}

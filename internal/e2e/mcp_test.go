@@ -127,7 +127,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("whoami: %+v", who)
 	}
 	// Off by default: a plain error, not a link to approve.
-	if msg := toolError(t, r.ctx, cs, "machines_list", map[string]any{}); msg != mcptools.ErrMCPOff.Error() {
+	if msg := toolError(t, r.ctx, cs, "machines_list", map[string]any{}); msg != linked(mcptools.ErrMCPOff, mcptools.AnchorMCP) {
 		t.Fatalf("machines_list with MCP off: %q", msg)
 	}
 
@@ -181,7 +181,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		"session_complete": map[string]string{"machine": r.hostID, "session": "navi"},
 		"agent_schedule":   mcptools.AgentScheduleInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"},
 		"agent_profile":    mcptools.AgentProfileInput{Machine: r.hostID, Session: wakeInput.Session, Action: "get"}} {
-		if msg := toolError(t, r.ctx, cs, name, args); msg != mcptools.ErrReadOnly.Error() {
+		if msg := toolError(t, r.ctx, cs, name, args); msg != linked(mcptools.ErrReadOnly, mcptools.AnchorMCP) {
 			t.Fatalf("%s read-only: %q", name, msg)
 		}
 	}
@@ -248,7 +248,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	// Full access is a third, opt-in grant. Off, session_start says where to turn it on.
 	fullStart := mcptools.SessionStartInput{Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "ship it", Permissions: "full-access"}
-	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcptools.ErrNoFullAccess.Error() || !strings.Contains(msg, "Danger zone") {
+	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != linked(mcptools.ErrNoFullAccess, mcptools.AnchorFullAccess) || !strings.Contains(msg, "Danger zone") {
 		t.Fatalf("full access while not allowed: %q", msg)
 	}
 	// Allowed in Preferences, but the machine has not taken it: the machine refuses, and the tool says so.
@@ -280,7 +280,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	// Turning it off takes the scope away again.
 	prefs(`{"mcpFullAccess":false}`)
 	apply(true, true)
-	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != mcptools.ErrNoFullAccess.Error() {
+	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != linked(mcptools.ErrNoFullAccess, mcptools.AnchorFullAccess) {
 		t.Fatalf("full access after turning it off: %q", msg)
 	}
 	manage := func(action string, definition *mcptools.Schedule, revision *string) mcptools.AgentScheduleResult {
@@ -491,13 +491,13 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("read-only account read in full: %+v", got)
 	}
 	apply(true, false)
-	if msg := toolError(t, r.ctx, other, "session_stop", map[string]string{"machine": r.hostID, "session": created.SessionID}); msg != mcptools.ErrReadOnly.Error() {
+	if msg := toolError(t, r.ctx, other, "session_stop", map[string]string{"machine": r.hostID, "session": created.SessionID}); msg != linked(mcptools.ErrReadOnly, mcptools.AnchorMCP) {
 		t.Fatalf("stop after steering was turned off: %q", msg)
 	}
 	callTool[mcptools.SessionRead](t, r.ctx, other, "session_read", map[string]string{"machine": r.hostID, "session": created.SessionID})
 	prefs(`{"mcp":false}`)
 	apply(false, false)
-	if msg := toolError(t, r.ctx, cs, "sessions_list", map[string]any{}); msg != mcptools.ErrMCPOff.Error() {
+	if msg := toolError(t, r.ctx, cs, "sessions_list", map[string]any{}); msg != linked(mcptools.ErrMCPOff, mcptools.AnchorMCP) {
 		t.Fatalf("sessions_list with MCP off: %q", msg)
 	}
 	if _, err := r.dial(key, "KK"); reason(err) != sc.ReasonUnknownClient {
@@ -513,4 +513,10 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if pub.PublicKey != hex.EncodeToString(key.Public) {
 		t.Fatalf("key endpoint: %+v", pub)
 	}
+}
+
+// linked is a refusal as a tool gives it: the plain answer, then a link to the setting that
+// lifts it.
+func linked(err error, anchor string) string {
+	return err.Error() + " Change it here: https://outpost.test/preferences#" + anchor
 }

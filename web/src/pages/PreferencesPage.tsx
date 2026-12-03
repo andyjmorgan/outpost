@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { LogOut } from 'lucide-react'
 import { isDev, logout, me } from '../auth'
@@ -44,6 +46,32 @@ export function PreferencesPage() {
   const prefs = usePreferences()
   const mode = useTheme()
   const save = (patch: Partial<Preferences>) => savePreferences(patch).catch(() => toast.error('That could not be saved.'))
+  // A link from a refusal (/preferences#device-security) opens at that setting, once its
+  // section has rendered.
+  const { hash } = useLocation()
+  useEffect(() => {
+    const id = decodeURIComponent(hash.slice(1))
+    if (!id) return
+    // Sections above it fill in as they load and push it down: keep it in view for a moment.
+    let tries = 0
+    let found = 0
+    const timer = setInterval(() => {
+      const el = document.getElementById(id)
+      if (el) {
+        el.scrollIntoView({ block: 'start' })
+        found++
+      }
+      if (found >= 15 || ++tries > 60) clearInterval(timer)
+    }, 100)
+    const stop = () => clearInterval(timer) // the person scrolls: leave the page where they put it
+    window.addEventListener('wheel', stop, { once: true })
+    window.addEventListener('touchmove', stop, { once: true })
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('wheel', stop)
+      window.removeEventListener('touchmove', stop)
+    }
+  }, [hash])
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
