@@ -57,17 +57,21 @@ struct NavigationContent: View {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
                     destinationRow(.activity, badge: app.badge(agents: false))
                     VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
-                    if rail, !sessions.isEmpty {
-                        Rectangle().fill(c.border).frame(width: 31, height: 1).padding(.vertical, 12)
-                    }
-                    destinationRow(.agents, badge: app.badge(agents: true))
-                    VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
                 }
                 .padding(.vertical, 8)
                 .padding(.horizontal, rail ? 8 : 16)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
             .accessibilityLabel("Main")
+
+            VStack(alignment: rail ? .center : .leading, spacing: 4) {
+                destinationRow(.agents, badge: app.badge(agents: true))
+                VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, rail ? 8 : 16)
+            .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+            .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
 
             if !inDrawer {
                 SidebarTerminals(app: app, navigation: navigation, rail: rail)
