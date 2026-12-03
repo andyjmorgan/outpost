@@ -1101,6 +1101,45 @@ export interface DirectorySibling {
  */
 export type MachineLevel = "view" | "steer" | "terminal";
 
+export interface HostAccessParams {
+    events: AccessEvent[];
+}
+
+export interface AccessEvent {
+    /**
+     * The start of the minute.
+     */
+    at:    string;
+    class: MachineLevel;
+    count: number;
+    /**
+     * The method, or command:<op> for a session command.
+     */
+    method: string;
+    /**
+     * allowed, or refused:<reason>.
+     */
+    outcome: string;
+    /**
+     * The calling machine's device id.
+     */
+    source: string;
+}
+
+export interface GithubListParams {
+    kind: Kind;
+    /**
+     * With repos: a substring of owner/name, at most 100 bytes.
+     */
+    query?: string;
+    /**
+     * With branches: owner/name.
+     */
+    repo?: string;
+}
+
+export type Kind = "repos" | "branches";
+
 export interface AuthTokenParams {
     /**
      * An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
@@ -2227,6 +2266,11 @@ export interface RpcError {
 export type EmptyResult = Record<string, never>;
 
 /**
+ * The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.
+ */
+export type GithubListResult = Record<string, never>;
+
+/**
  * Every method by name. params is undefined for a method without any and may be left out
  * when not required; result is void for a notification.
  */
@@ -2288,9 +2332,11 @@ export interface HostMethods {
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
     "github.token": { params: GithubTokenParams; result: GithubTokenResult };
+    "github.list": { params: GithubListParams; result: GithubListResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
     "host.prove": { params: HostProveParams; result: HostProveResult };
     "directory.snapshot": { params: DirectorySnapshotParams; result: void };
+    "host.access": { params: HostAccessParams; result: void };
     "auth.token": { params: AuthTokenParams; result: AuthTokenResult };
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };

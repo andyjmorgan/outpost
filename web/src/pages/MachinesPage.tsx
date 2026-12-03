@@ -11,31 +11,14 @@ import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { listRelayHosts, machineLabel, removeMachine, renameMachine, type MachineLevel, type RelayHost } from '../outpost/hosts'
+import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
+import { AccessActivity, LevelControl, accessNotes, levels } from './MachineAccess'
 import { useFeature } from '../features'
 import { pinnedHosts } from '../outpost/keystore'
 import { cn, relativeTime, absoluteTime } from '../lib'
 
 const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px 72px'
 const LEVEL_COLS = 'minmax(0,1.6fr) 130px 150px minmax(0,1fr) 150px 72px'
-
-const levels: Record<MachineLevel, string> = { view: 'View', steer: 'Steer', terminal: 'Terminal' }
-const accessNotes: Record<string, string> = {
-  waiting: 'Waiting for machine',
-  update: 'Update Outpost here',
-  changed: 'Key changed: reset to View',
-}
-
-/** A machine's level, read-only for now, with what stops it applying. */
-function Access({ row }: { row: RelayHost }) {
-  const note = row.access ? accessNotes[row.access] : undefined
-  return (
-    <span className="flex min-w-0 flex-col">
-      <span className="text-sm">{levels[row.level ?? 'view']}</span>
-      {note && <span className={cn('truncate text-xs', row.access === 'changed' ? 'text-warning' : 'text-muted-foreground')}>{note}</span>}
-    </span>
-  )
-}
 
 interface Row extends RelayHost {
   label: string
@@ -58,6 +41,7 @@ export function MachinesPage() {
   const navigate = useNavigate()
   const showLevels = useFeature('machine_levels')
   const cols = showLevels ? LEVEL_COLS : COLS
+  const [tab, setTab] = useState<'Machines' | 'Activity'>('Machines')
 
   useEffect(() => {
     let live = true
@@ -146,6 +130,20 @@ export function MachinesPage() {
         }
       />
       {error && <Callout tone="danger">Your machines could not be loaded. Trying again.</Callout>}
+      {showLevels && (
+        <div role="tablist" aria-label="Machines" className="mb-3 flex gap-4 border-b border-border">
+          {(['Machines', 'Activity'] as const).map((name) => (
+            <button key={name} type="button" role="tab" aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)}
+              className={cn('relative cursor-pointer py-2 text-[13px] font-medium', tab === name ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+              {name}
+              {tab === name && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent" />}
+            </button>
+          ))}
+        </div>
+      )}
+      {showLevels && tab === 'Activity' ? (
+        <AccessActivity names={new Map((rows ?? []).map((r) => [r.hostId, r.label]))} />
+      ) : (
       <ListCard>
         <ListBar>
           <span>{rows ? (rows.length === 0 ? 'No machines' : `${online} of ${rows.length} online`) : 'Loading…'}</span>
@@ -205,7 +203,7 @@ export function MachinesPage() {
                   </Cell>
                   {showLevels && (
                     <Cell label="Access">
-                      <Access row={row} />
+                      <LevelControl row={row} label={row.label} onChanged={(level) => setRows((all) => all?.map((r) => (r.hostId === row.hostId ? { ...r, level, access: r.access === 'changed' ? 'applied' : r.access } : r)) ?? null)} />
                     </Cell>
                   )}
                   <Cell label="System">
@@ -223,6 +221,7 @@ export function MachinesPage() {
           })}
         </ListRows>
       </ListCard>
+      )}
       {adding && <AddMachineDialog onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}

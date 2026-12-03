@@ -4,6 +4,8 @@ package wire
 
 import "encoding/json"
 
+type GithubListResult map[string]interface{}
+
 type EmptyResult map[string]interface{}
 
 type HostPingParams struct {
@@ -855,6 +857,31 @@ type DirectorySibling struct {
 	Level    MachineLevel `json:"level"`
 }
 
+type HostAccessParams struct {
+	Events []AccessEvent `json:"events"`
+}
+
+type AccessEvent struct {
+	// The start of the minute.
+	At string `json:"at"`
+	// The calling machine's device id.
+	Source string       `json:"source"`
+	Class  MachineLevel `json:"class"`
+	// The method, or command:<op> for a session command.
+	Method string `json:"method"`
+	// allowed, or refused:<reason>.
+	Outcome string `json:"outcome"`
+	Count   int64  `json:"count"`
+}
+
+type GithubListParams struct {
+	Kind Kind `json:"kind"`
+	// With repos: a substring of owner/name, at most 100 bytes.
+	Query *string `json:"query,omitempty"`
+	// With branches: owner/name.
+	Repo *string `json:"repo,omitempty"`
+}
+
 type AuthTokenParams struct {
 	// An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
 	// key.
@@ -1674,6 +1701,13 @@ const (
 	MachineLevelSteer    MachineLevel = "steer"
 	MachineLevelTerminal MachineLevel = "terminal"
 	MachineLevelView     MachineLevel = "view"
+)
+
+type Kind string
+
+const (
+	KindBranches Kind = "branches"
+	KindRepos    Kind = "repos"
 )
 
 // The coding agent a session runs.

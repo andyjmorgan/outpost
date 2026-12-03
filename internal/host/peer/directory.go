@@ -104,7 +104,8 @@ func (d *Directory) Apply(p wire.DirectorySnapshotParams) error {
 
 // Update replaces the cache with a snapshot, whatever its revision: a lower one comes from a
 // restored database and is still the current truth. It returns the siblings whose level or key
-// changed or that are gone, for whoever needs to close their channels.
+// changed or that are gone (all of them when machine-to-machine access was turned off), for
+// whoever needs to close their channels.
 func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, err error) {
 	if p.Owner != d.Owner {
 		return nil, ErrDirectoryOwner
@@ -123,9 +124,11 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.st != nil {
+		// Turning machine-to-machine access off closes every sibling's channels.
+		off := d.st.SiblingAccess && !st.SiblingAccess
 		for _, old := range d.st.Siblings {
 			i := slices.IndexFunc(st.Siblings, func(s Sibling) bool { return s.DeviceID == old.DeviceID })
-			if i < 0 || st.Siblings[i].NoisePub != old.NoisePub || st.Siblings[i].Level != old.Level {
+			if off || i < 0 || st.Siblings[i].NoisePub != old.NoisePub || st.Siblings[i].Level != old.Level {
 				changed = append(changed, old.DeviceID)
 			}
 		}

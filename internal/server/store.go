@@ -77,6 +77,9 @@ type DeviceStore interface {
 	ProveKey(ctx context.Context, owner, id string, pub []byte) (KeyOutcome, error)
 	// Directory is the owner's directory revision and every device of theirs, read together.
 	Directory(ctx context.Context, owner string) (int64, []Device, error)
+	// SetLevel sets owner's device's level, clears a key change it showed, and bumps the
+	// owner's directory revision in the same transaction. It reports whether there was one.
+	SetLevel(ctx context.Context, owner, id, level string) (bool, error)
 }
 
 // ErrNotEnrolled: the device is not (or no longer) enrolled to the account.
@@ -93,6 +96,7 @@ type MemoryStore struct {
 	shapes    map[string]map[string]ReportedShape
 	sighted   map[string]map[string]map[string]bool // owner, shape id, host line (see ReportedShape.Sighting)
 	github    memoryGitHub
+	access    map[string][]AccessEvent
 }
 
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {

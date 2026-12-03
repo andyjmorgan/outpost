@@ -38,6 +38,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/update"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
 
 // version is set at build time: -ldflags "-X main.version=v0.1.42". A release build carries a
@@ -473,7 +474,7 @@ func cmdRun(args []string) error {
 	// outpost-local listens before the agent starts, so named agents it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
-		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin)})
+		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
 	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The
@@ -486,6 +487,10 @@ func cmdRun(args []string) error {
 	peers := &peer.Table{MCPURL: mcpURL, HostID: dev.DeviceID, Static: static, Store: store, Router: a.Router,
 		Info: a.Hello, Logf: log.Printf}
 	peers.Owner, peers.Verifier = owner, verifier
+	// Machine-to-machine channels: siblings from the directory, and their channels closed when
+	// their level or key changes.
+	peers.Directory = directory
+	directory.Changed = peers.SiblingsChanged
 	var wake func(context.Context, string) error
 	if a.Sessions2 != nil {
 		wake = a.Sessions2.DeliverWake
@@ -522,7 +527,8 @@ func cmdRun(args []string) error {
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
-	local.serve(ctx, a)
+	peers.Report = client.Notify
+	local.serve(ctx, a, peers, owner, client.GitHubList)
 	a.SetGitHubToken(client.GitHubToken)
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
@@ -592,11 +598,31 @@ func (l *localMCP) launcher(bin string) func() []string {
 	return func() []string { return l.srv.Launch(bin) }
 }
 
-func (l *localMCP) serve(ctx context.Context, a *agent.Agent) {
+// publicMCP: named agents keep the public Outpost entry unless outpost-local serves and
+// reaches the account's other machines (both server switches on); then outpost-local alone.
+func (l *localMCP) publicMCP(directory *peer.Directory) func() bool {
+	return func() bool {
+		if l == nil {
+			return true
+		}
+		local, siblings := directory.Switches()
+		return !local || !siblings
+	}
+}
+
+func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table, owner string, github func(context.Context, wire.GithubListParams) (json.RawMessage, error)) {
 	if l == nil {
 		return
 	}
 	l.srv.Router, l.srv.Hello, l.srv.Spawns = a.Router, a.Hello, a.OpenURL
+	l.srv.Directory, l.srv.Owner, l.srv.GitHub = peers.Directory, owner, github
+	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
+		c, err := peers.DialSibling(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
 	go l.srv.Serve(ctx)
 	log.Printf("outpost-local listening on %s", l.srv.Path())
 }
