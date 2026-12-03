@@ -532,3 +532,34 @@ func TestNamedAgentLoadsLargePromptAndResumesAfterEdit(t *testing.T) {
 		t.Fatal("second process did not resume the native conversation")
 	}
 }
+
+func TestReloadWithMissingTranscriptCanBeRetried(t *testing.T) {
+	r := newCLIRig(t)
+	defer r.svc.Close()
+	dir := filepath.Dir(r.log)
+	id := "reload-missing"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": filepath.Join(dir, "work"), "prompt": "hello"})
+	s := r.until(id, "approval", func(s *session.Session) bool { return s.PendingRequest != nil })
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	s = r.until(id, "idle", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	path := filepath.Join(dir, ".claude", "projects", "fake", *s.NativeID+".jsonl")
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	cmd := session.Command{ID: "reload", Op: "session.reload", SessionID: id}
+	if _, err := r.svc.Execute(r.ctx, cmd); err == nil || !strings.Contains(err.Error(), "transcript") {
+		t.Fatalf("reload with missing transcript: %v", err)
+	}
+	if len(r.launches()) != 1 {
+		t.Fatal("started an empty conversation after losing the transcript")
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.Execute(r.ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	if launches := r.launches(); len(launches) != 2 || !strings.Contains(strings.Join(toStrings(launches[1]["argv"]), " "), "--resume "+*s.NativeID) {
+		t.Fatal("retry did not resume the restored conversation")
+	}
+}

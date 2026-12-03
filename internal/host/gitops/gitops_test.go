@@ -320,3 +320,27 @@ func TestViewCallsRunNoRepositoryPrograms(t *testing.T) {
 		t.Fatalf("a view call ran the repository's programs: %v", names)
 	}
 }
+
+func TestRepositoryResolvesLinkedCheckoutAndGitHubOrigin(t *testing.T) {
+	r := newRepo(t)
+	r.write("file", "first")
+	r.commit("seed")
+	linked := filepath.Join(r.home, "linked")
+	r.run("worktree", "add", "-qb", "topic", linked)
+	r.run("remote", "add", "origin", "git@github.com:Owner/project.git")
+	result := r.svc.Repository(r.call.Ctx, linked)
+	if result == nil || wire.Val(result.Root, "") != r.dir || wire.Val(result.Github, "") != "Owner/project" {
+		t.Fatalf("linked repository: %+v", result)
+	}
+	for remote, want := range map[string]string{
+		"https://github.com/acme/widget.git":     "acme/widget",
+		"ssh://git@github.com/acme/widget":       "acme/widget",
+		"https://github.com.example/acme/widget": "",
+		"git@example.com:acme/widget":            "",
+		"/src/acme/widget":                       "",
+	} {
+		if got := githubSlug(remote); got != want {
+			t.Errorf("%s: got %q, want %q", remote, got, want)
+		}
+	}
+}

@@ -52,7 +52,7 @@ func (s *Service) EachAgentDocument(ctx context.Context, visit func(id, document
 // SaveAgent creates or edits the permanent session. A matching revision guards edits
 // from another browser. Replaying a save with the same content is harmless.
 func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentSettings, document string) (*Session, error) {
-	adapter := s.adapters[settings.Harness]
+	adapter := s.adapter(settings.Harness, "")
 	if adapter == nil {
 		return nil, errf("invalid", "unknown agent harness")
 	}
@@ -69,6 +69,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 			return nil, errf("not_found", "this agent no longer exists")
 		}
 		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: ModeAsk, Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
+		s.seedRepositories(ctx, sess, "")
 		w.Creates = []string{id}
 	} else {
 		if sess.Agent == nil || sess.Harness != settings.Harness {

@@ -11,7 +11,7 @@ final class UsageStore {
     struct Account: Identifiable, Equatable {
         let id: String
         let harness: Harness
-        let usage: UsageReadResult
+        var usage: UsageReadResult
         var machines: [String]
     }
 
@@ -66,12 +66,16 @@ final class UsageStore {
         }
         var merged: [Account] = []
         for answer in answers {
-            let machine = answer.machine
-            for (harness, usage) in answer.found {
-                if let i = merged.firstIndex(where: { Self.sameAccount(harness, usage, $0) }) {
+            for (harness, profile, usage) in answer.found {
+                let machine = profile.map { "\(answer.machine) · \($0)" } ?? answer.machine
+                let key = Self.key(harness, usage, hostId: answer.hostId, profile: profile)
+                if let i = merged.firstIndex(where: { $0.id == key }) {
+                    if (Timestamp.parse(usage.fetchedAt) ?? .distantPast) > (Timestamp.parse(merged[i].usage.fetchedAt) ?? .distantPast) {
+                        merged[i].usage = usage
+                    }
                     merged[i].machines.append(machine)
                 } else {
-                    merged.append(Account(id: Self.fingerprint(harness, usage), harness: harness, usage: usage, machines: [machine]))
+                    merged.append(Account(id: key, harness: harness, usage: usage, machines: [machine]))
                 }
             }
         }
@@ -83,46 +87,34 @@ final class UsageStore {
 
     private struct Answer: Sendable {
         let index: Int
+        let hostId: String
         let machine: String
-        let found: [(Harness, UsageReadResult)]
+        let found: [(Harness, String?, UsageReadResult)]
     }
 
     private func read(_ host: RelayHost, index: Int) async -> Answer? {
         guard let conn = try? await transport.manager.connect(host.hostId),
               let info = try? await conn.call(HostMethods.hostInfo, NoParams()) else { return nil }
         let machine = names[host.hostId] ?? host.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? info.host?.hostname ?? host.name ?? "Unnamed machine"
-        var found: [(Harness, UsageReadResult)] = []
+        var found: [(Harness, String?, UsageReadResult)] = []
         for harness in [Harness.claude, .codex] {
-            guard let tool = harness == .claude ? info.host?.claude : info.host?.codex, !tool.version.isEmpty,
-                  let usage = try? await conn.call(HostMethods.usageRead,
-                                                   HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue)),
-                                                   timeout: .seconds(60)),
-                  !usage.limits.isEmpty else { continue }
-            found.append((harness, usage))
-        }
-        return Answer(index: index, machine: machine, found: found)
-    }
-
-    nonisolated static func fingerprint(_ harness: Harness, _ usage: UsageReadResult) -> String {
-        ([harness.rawValue, usage.plan ?? ""] + usage.limits.map { "\($0.id)@\($0.resetsAt ?? "")" }).joined(separator: "|")
-    }
-
-    /// The provider works a reset out afresh on each ask, so two machines can be a second or so apart on the same window.
-    nonisolated static let sameReset: TimeInterval = 5 * 60
-
-    nonisolated static func sameAccount(_ harness: Harness, _ usage: UsageReadResult, _ account: Account) -> Bool {
-        let a = account.usage.plan ?? "", b = usage.plan ?? ""
-        guard account.harness == harness, a.isEmpty || b.isEmpty || a == b,
-              account.usage.limits.count == usage.limits.count else { return false }
-        return zip(usage.limits, account.usage.limits).allSatisfy { l, o in
-            guard l.id == o.id else { return false }
-            switch (l.resetsAt.flatMap(Timestamp.parse), o.resetsAt.flatMap(Timestamp.parse)) {
-            case (nil, nil): return true
-            case let (x?, y?): return abs(x.timeIntervalSince(y)) < sameReset
-            default: return false
+            guard let tool = harness == .claude ? info.host?.claude : info.host?.codex, !tool.version.isEmpty else { continue }
+            let profiles: [String?] = [nil] + (tool.profiles ?? []).map { Optional($0) }
+            for profile in profiles {
+                guard let usage = try? await conn.call(HostMethods.usageRead,
+                    HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue), profile: profile),
+                    timeout: .seconds(60)), !usage.limits.isEmpty else { continue }
+                found.append((harness, profile, usage))
             }
         }
+        return Answer(index: index, hostId: host.hostId, machine: machine, found: found)
     }
+
+    nonisolated static func key(_ harness: Harness, _ usage: UsageReadResult, hostId: String, profile: String? = nil) -> String {
+        if let key = usage.accountKey, !key.isEmpty { return "\(harness.rawValue)/seat/\(key)" }
+        return "\(harness.rawValue)/host/\(hostId)/\(profile ?? "")"
+    }
+
 }
 
 /// The web's wording and thresholds for a limit.

@@ -4,8 +4,22 @@ export interface HostPingParams {
     at: string;
 }
 
+export interface HostLifecycleParams {
+    at:         string;
+    attention:  Attention;
+    seq:        number;
+    sessionId?: string;
+    v:          number;
+}
+
+export type Attention = "approval" | "question" | "failed" | "completed";
+
 export interface HostPingResult {
     at: string;
+    /**
+     * True when this account has an Apple push registration on the relay.
+     */
+    pushEnabled?: boolean;
 }
 
 export interface HostAuthParams {
@@ -1016,9 +1030,9 @@ export interface HostWakeClearParams {
 
 export interface GithubTokenParams {
     /**
-     * owner/name of the repository the token is for.
+     * Owner/name when cloning. Omitted for reading linked pull requests.
      */
-    repo: string;
+    repo?: string;
 }
 
 export interface GithubTokenResult {
@@ -1206,7 +1220,11 @@ export interface HostHelloParams {
 }
 
 export interface ToolVersion {
-    version: string;
+    /**
+     * Additional named subscription profiles on this host.
+     */
+    profiles?: string[];
+    version:   string;
 }
 
 export interface McpSetting {
@@ -1326,8 +1344,24 @@ export interface Session {
     pendingRequest: null | PendingRequest;
     plan:           boolean;
     preparation?:   SessionPreparation;
-    status:         SessionStatus;
-    title:          null | string;
+    /**
+     * Named local subscription profile, absent for the default sign-in.
+     */
+    profile?: string;
+    /**
+     * Linked PRs in attachment order, newest last. Status updates preserve this order.
+     */
+    pullRequests?: SessionPullRequest[];
+    /**
+     * When an explicit harness reload last succeeded.
+     */
+    reloadedAt?: string;
+    /**
+     * Confirmed repositories in first-touch order. The first is primary.
+     */
+    repositories?: SessionRepository[];
+    status:        SessionStatus;
+    title:         null | string;
     /**
      * prompt, harness or user.
      */
@@ -1439,6 +1473,35 @@ export interface SessionPreparation {
  */
 export type PreparationPhase = "preparing" | "clone" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
 
+export interface SessionPullRequest {
+    number: number;
+    /**
+     * GitHub owner/name of the base repository.
+     */
+    repo:  string;
+    state: PullRequestState;
+    /**
+     * Empty until the title is known.
+     */
+    title: string;
+}
+
+/**
+ * Last observed state of a GitHub pull request.
+ */
+export type PullRequestState = "draft" | "open" | "closed" | "merged" | "unknown";
+
+export interface SessionRepository {
+    /**
+     * Owner/name from the GitHub picker, a github.com origin or a native GitHub publication.
+     */
+    github?: string;
+    /**
+     * Path of the main checkout when the host has identified one.
+     */
+    root?: string;
+}
+
 /**
  * The status of the latest turn. A session can also be waiting between turns for a question
  * answered by message.
@@ -1474,8 +1537,9 @@ export interface SessionEvent {
     seq:       number;
     sessionId: string;
     /**
-     * session.updated | session.removed | turn.updated | turn.removed | item.updated |
-     * request.updated; an unknown type still advances the cursor.
+     * session.updated | session.removed | session.tags.changed (entity contains the complete
+     * githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated
+     * | request.updated; an unknown type still advances the cursor.
      */
     type: string;
 }
@@ -1725,18 +1789,19 @@ export interface Command {
      * git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } }
      * (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is
      * then ignored; needs background and the session.github capability). session.rename { title
-     * }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? }
-     * (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }.
-     * worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send
-     * { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}.
-     * message.send_now { messageId }. message.remove { messageId }. request.answer { requestId,
-     * decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already
-     * answered, with data.resolution). subagent.send { itemId, text, images? } and
-     * subagent.stop { itemId } target a Codex child card belonging to this session. A send
-     * steers its active turn or starts another in the same child. task.stop { taskId } stops a
-     * Claude task. A named agent's session refuses rename, archive and delete; one preparing a
-     * worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once
-     * setup has stopped.
+     * }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
+     * same conversation in a fresh harness once idle (session.reload capability).
+     * session.archive { archived? } (false unarchives). session.delete {}. session.fork {
+     * sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
+     * branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
+     * queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
+     * request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
+     * via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
+     * images? } and subagent.stop { itemId } target a Codex child card belonging to this
+     * session. A send steers its active turn or starts another in the same child. task.stop {
+     * taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
+     * one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
+     * archive or delete once setup has stopped.
      */
     args?: { [key: string]: unknown };
     /**
@@ -1744,8 +1809,8 @@ export interface Command {
      */
     id: string;
     /**
-     * session.start, session.rename, session.configure, session.archive, session.delete,
-     * session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
+     * session.start, session.rename, session.configure, session.reload, session.archive,
+     * session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
      * message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
      * task.stop. Anything else is 422.
      */
@@ -2073,7 +2138,8 @@ export interface AgentWake {
 }
 
 export interface HarnessParams {
-    harness: Harness;
+    harness:  Harness;
+    profile?: string;
 }
 
 export interface ModelsListResult {
@@ -2094,9 +2160,13 @@ export interface CatalogModel {
 }
 
 export interface UsageReadResult {
-    fetchedAt: string;
-    limits:    CatalogLimit[];
-    plan?:     string;
+    /**
+     * Opaque identity of the provider seat in its workspace, when known.
+     */
+    accountKey?: string;
+    fetchedAt:   string;
+    limits:      CatalogLimit[];
+    plan?:       string;
     /**
      * Why limits is empty.
      */
@@ -2334,6 +2404,7 @@ export interface HostMethods {
     "host.metrics.snapshot": { params: undefined; result: HostMetrics };
     "host.metrics": { params: HostMetrics; result: void };
     "host.key": { params: HostKeyParams; result: void };
+    "host.lifecycle": { params: HostLifecycleParams; result: void };
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };

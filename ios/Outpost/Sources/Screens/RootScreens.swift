@@ -85,9 +85,7 @@ struct SessionRowView: View {
                           working: state.live, count: row.session.backgroundTasks.count)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
-                Text([row.stale ? "Reconnecting…" : row.machine, row.session.preparation?.branch ?? row.folder]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+                ActivityLocation(row: row)
             }
             Spacer(minLength: 8)
             OPStatusPill(tone: OutpostTone(state.tone), label: state.label, live: state.live, medium: state.tone == .muted)

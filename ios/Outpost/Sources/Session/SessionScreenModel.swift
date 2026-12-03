@@ -23,6 +23,7 @@ final class SessionScreenModel {
         didSet { Self.drafts[key] = draft }
     }
     private(set) var sending = false
+    private(set) var reloading = false
     private(set) var attachments: [Attachment] = []
     private(set) var models: [CatalogModel] = []
     private(set) var home: String?
@@ -44,6 +45,7 @@ final class SessionScreenModel {
     @ObservationIgnored private let manager: ConnectionManager
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var commands: SessionCommands
+    @ObservationIgnored private var reloadCommandId: String?
     /// The last failed send: resending the same content reuses its ids, so the machine does it once.
     @ObservationIgnored private var failedSend: (key: String, commandId: String, messageId: String)?
     @ObservationIgnored private var lastTasks: [SessionBackgroundTask]?
@@ -244,7 +246,7 @@ final class SessionScreenModel {
         guard let harness = session?.harness, models.isEmpty else { return }
         do {
             let conn = try await manager.connect(hostId)
-            models = try await conn.call(HostMethods.modelsList, HarnessParams(harness: harness), timeout: .seconds(60)).models
+            models = try await conn.call(HostMethods.modelsList, HarnessParams(harness: harness, profile: session?.profile), timeout: .seconds(60)).models
         } catch {
             models = []
         }
@@ -252,6 +254,22 @@ final class SessionScreenModel {
 
     func configure(_ args: [String: JSONValue]) async {
         do { _ = try await commands.configure(args) } catch { self.error = Self.describe(error) }
+    }
+
+    func reloadHarness() async -> Bool {
+        guard !reloading else { return false }
+        reloading = true
+        defer { reloading = false }
+        let id = reloadCommandId ?? UUID().uuidString.lowercased()
+        reloadCommandId = id
+        do {
+            _ = try await commands.reload(commandId: id)
+            reloadCommandId = nil
+            return true
+        } catch {
+            self.error = Self.describe(error)
+            return false
+        }
     }
 
     func interrupt() async {

@@ -17,6 +17,8 @@ func TestReadOfTakesWhatTheMachineSent(t *testing.T) {
 		"session": {"preparation": {"phase": "fetch", "operation": "x", "done": 1, "key": "k", "attempt": "a", "branch": "feature", "from": "main",
 			"startedAt": "2026-12-02T10:00:00Z", "reportedAt": "2026-12-02T10:00:01Z", "error": "slow"},
 			"id": "ses_1", "agent": {"job": "j", "iconUrl": "", "revision": "r"}, "harness": "claude", "nativeId": "n", "title": "T", "titleBy": "user",
+			"repositories": [{"root":"/w","github":"acme/widget"},{"root":"/elsewhere"}],
+			"pullRequests":[{"repo":"acme/widget","number":8,"state":"merged","title":"README"}],
 			"cwd": "/w", "git": {"repo": "/w", "branch": "main", "worktree": null}, "model": "m", "effort": null, "mode": "ask", "plan": false,
 			"status": "waiting", "activeTurnId": "trn", "pendingRequest": {"id": "req", "kind": "plan", "createdAt": "2026-12-02T10:00:02Z"},
 			"backgroundTasks": [{"id": "t1", "kind": "agent", "title": "x"}, {"id": "t2", "kind": "command", "title": "y", "tools": 2}],
@@ -39,7 +41,7 @@ func TestReadOfTakesWhatTheMachineSent(t *testing.T) {
 	raw, _ := json.Marshal(got)
 	want := `{"session":{"setupPhase":"fetch","machine":"box","machineId":"h1","id":"ses_1","harness":"claude","title":"T","cwd":"/w","branch":"feature",` +
 		`"model":"m","status":"waiting","needsYou":"plan","lastError":"overloaded","updatedAt":"2026-12-02T10:00:03.5+01:00",` +
-		`"archivedAt":"2026-12-02T11:00:00-05:00","backgroundTasks":2},` +
+		`"archivedAt":"2026-12-02T11:00:00-05:00","backgroundTasks":2,"pullRequests":[{"repo":"acme/widget","number":8,"state":"merged","title":"README"}],"githubRepositories":["acme/widget"]},` +
 		`"waitingOn":{"id":"req","kind":"plan","title":"Approve","paths":["a"],"plan":"do it","answerBy":"live",` +
 		`"options":[{"decision":"accept","label":"Yes","warning":"w"}],"questions":[{"id":"q","text":"?","options":null,"multi":false,"freeText":true,"default":[]}],` +
 		`"createdAt":"2026-12-02T10:00:02Z"},` +

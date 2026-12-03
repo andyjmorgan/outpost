@@ -54,7 +54,7 @@ func (f *fake) Capabilities() Capabilities {
 	return Capabilities{Steer: f.steer, QueueFirst: f.queueFirst, Fork: f.fork, EffortAtStart: f.effortAtStart}
 }
 func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
-	rt := &fakeRuntime{events: make(chan AdapterEvent, 64), session: s, owner: f}
+	rt := &fakeRuntime{done: make(chan struct{}), events: make(chan AdapterEvent, 64), session: s, owner: f}
 	f.mu.Lock()
 	f.rts = append(f.rts, rt)
 	f.mu.Unlock()
@@ -71,12 +71,14 @@ func (f *fake) last() *fakeRuntime {
 }
 
 type fakeRuntime struct {
-	events  chan AdapterEvent
-	session Session
-	owner   *fake
-	mu      sync.Mutex
-	calls   []string
-	answers []Answer
+	done      chan struct{}
+	closeOnce sync.Once
+	events    chan AdapterEvent
+	session   Session
+	owner     *fake
+	mu        sync.Mutex
+	calls     []string
+	answers   []Answer
 }
 
 func (r *fakeRuntime) record(call string) {
@@ -113,7 +115,14 @@ func (r *fakeRuntime) Answer(id string, a Answer) error {
 }
 func (r *fakeRuntime) Configure(c Config) error { r.record("configure:" + c.Mode); return nil }
 func (r *fakeRuntime) StopTask(id string) error { r.record("stop:" + id); return nil }
-func (r *fakeRuntime) Close() error             { r.record("close"); return nil }
+func (r *fakeRuntime) Done() <-chan struct{}    { return r.done }
+func (r *fakeRuntime) Close() error {
+	r.closeOnce.Do(func() {
+		r.record("close")
+		go func() { r.owner.wait("exit"); close(r.done) }()
+	})
+	return nil
+}
 
 type rig struct {
 	t     *testing.T
@@ -1269,5 +1278,43 @@ func TestChildCommandRejectsCardsOutsideTheSession(t *testing.T) {
 		if _, err := r.cmd(id, op, map[string]string{"itemId": items[0].ID, "text": "hello"}); code(err) != "not_found" {
 			t.Fatalf("%s accepted a foreign item: %v", op, err)
 		}
+	}
+}
+
+func TestNamedProfileSurvivesRestart(t *testing.T) {
+	r := newRig(t, false)
+	personal := r.fake
+	work := &fake{fork: ForkLatest}
+	r.svc.AddProfile("Work", &fake{})
+	args := map[string]any{"sessionId": "profile-session", "cwd": "/work", "harness": "fake", "profile": "../missing"}
+	if _, err := r.cmd("", "session.start", args); code(err) != "unavailable" {
+		t.Fatalf("unknown profile: %v", err)
+	}
+	args["profile"] = "Work"
+	r.must(r.cmd("", "session.start", args))
+	// A fresh service resumes the persisted session when its first message arrives.
+	fresh := New(r.store, r.fake)
+	fresh.AddProfile("Work", work)
+	if err := fresh.Recover(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.svc = fresh
+	r.must(r.cmd("profile-session", "turn.send", map[string]string{"messageId": "m", "text": "hello"}))
+	r.fake = work
+	if got := r.untilCalls(1).session.Profile; got != "Work" || personal.last() != nil {
+		t.Fatalf("resumed with profile %q", got)
+	}
+	rt := work.last()
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-work")}
+	r.reply("profile-session", rt, "native-turn", "done")
+	r.must(r.cmd("profile-session", ReloadCapability, nil))
+	replacement := work.last()
+	if replacement == rt || personal.last() != nil || replacement.session.NativeID == nil || *replacement.session.NativeID != "native-work" {
+		t.Fatal("reload did not resume the same conversation on the Work subscription")
+	}
+	r.must(r.cmd("profile-session", "session.fork", map[string]string{"sessionId": "profile-fork"}))
+	fork, err := r.store.Session(r.ctx, "profile-fork")
+	if err != nil || fork == nil || fork.Profile != "Work" {
+		t.Fatalf("fork = %+v, %v", fork, err)
 	}
 }

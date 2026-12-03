@@ -47,7 +47,8 @@ struct DetailsSheet: View {
 
     private var panel: some View {
         ScrollView {
-            DetailsBody(details: details, phase: phase, workspace: workspace,
+            DetailsBody(details: details, phase: phase, workspace: workspace, repositories: model.session?.repositories ?? [],
+                        pullRequests: model.session?.pullRequests ?? [],
                         canSignIn: model.canSteer && model.session?.harness == "claude",
                         signIns: signIns, wake: { Task { await ask(ifRunning: false) } },
                         signIn: { name in Task { await signIn(name) } },
@@ -153,6 +154,8 @@ struct DetailsBody: View {
     let details: SessionDetails?
     let phase: Phase
     let workspace: [(String, String)]
+    var repositories: [SessionRepository] = []
+    var pullRequests: [SessionPullRequest] = []
     var canSignIn = false
     var signIns: [String: ToolServerSignIn] = [:]
     var wake: () -> Void = {}
@@ -165,6 +168,28 @@ struct DetailsBody: View {
         VStack(alignment: .leading, spacing: 0) {
             if !workspace.isEmpty {
                 DetailsSection(title: "Workspace") { workspaceRows }
+            }
+            if !repositories.isEmpty {
+                DetailsSection(title: "Repositories") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(repositories, id: \.self) { repo in
+                            VStack(alignment: .leading, spacing: 4) {
+                                SessionRepositoryChip(repository: repo, full: true)
+                                ForEach(pullRequests.filter { $0.repo.lowercased() == repo.github?.lowercased() }, id: \.number) { pull in
+                                    if let url = URL(string: "https://github.com/\(pull.repo)/pull/\(pull.number)") {
+                                        Link(destination: url) {
+                                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                                SessionPullRequestChip(pull: pull)
+                                                Text(verbatim: pull.title).opFont(.footnote).foregroundStyle(c.foreground)
+                                            }
+                                        }
+                                        .padding(.leading, 12)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             switch phase {
             case .asking: status("Asking the machine…")

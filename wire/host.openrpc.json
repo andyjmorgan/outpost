@@ -523,6 +523,15 @@
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostKeyParams" } }]
     },
     {
+      "name": "host.lifecycle",
+      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostLifecycleParams" } }]
+    },
+    {
       "name": "host.wake.ready",
       "summary": "Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.",
       "x-direction": "agent",
@@ -553,7 +562,7 @@
     },
     {
       "name": "github.token",
-      "summary": "The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine asks for it only to clone or fetch a repository a session was started from on GitHub, passes it to Git in its environment and never stores it. 404 when the account has not connected GitHub.",
+      "summary": "The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine uses it to clone or fetch a selected repository or read linked pull requests from GitHub. It keeps the token in memory. 404 when the account has not connected GitHub.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
@@ -647,7 +656,7 @@
     },
     {
       "name": "sessions.watch",
-      "summary": "Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.",
+      "summary": "Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.",
       "x-direction": "plane",
       "x-scope": "view",
       "paramStructure": "by-name",
@@ -965,7 +974,7 @@
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
         "type": "object",
-        "properties": { "version": { "type": "string" } },
+        "properties": { "version": { "type": "string" }, "profiles": { "type": "array", "items": { "type": "string" }, "description": "Additional named subscription profiles on this host." } },
         "required": ["version"],
         "additionalProperties": false
       },
@@ -996,9 +1005,24 @@
         "required": ["at"],
         "additionalProperties": false
       },
+      "HostLifecycleParams": {
+        "type": "object",
+        "properties": {
+          "v": { "type": "integer", "minimum": 1, "maximum": 1 },
+          "sessionId": { "type": "string" },
+          "seq": { "type": "integer", "minimum": 1 },
+          "at": { "type": "string", "format": "date-time" },
+          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed"] }
+        },
+        "required": ["v", "seq", "at", "attention"],
+        "additionalProperties": false
+      },
       "HostPingResult": {
         "type": "object",
-        "properties": { "at": { "type": "string", "format": "date-time" } },
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "pushEnabled": { "type": "boolean", "description": "True when this account has an Apple push registration on the relay." }
+        },
         "required": ["at"],
         "additionalProperties": false
       },
@@ -2096,8 +2120,7 @@
       },
       "GithubTokenParams": {
         "type": "object",
-        "properties": { "repo": { "type": "string", "description": "owner/name of the repository the token is for." } },
-        "required": ["repo"]
+        "properties": { "repo": { "type": "string", "description": "Owner/name when cloning. Omitted for reading linked pull requests." } }
       },
       "GithubTokenResult": {
         "type": "object",
@@ -2363,10 +2386,30 @@
         "properties": {
           "id": { "type": "string", "description": "The client's id for the command (a UUID): its idempotency key." },
           "sessionId": { "type": "string", "description": "The session acted on; absent only for session.start, which names its session in args." },
-          "op": { "type": "string", "description": "session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422." },
-          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
+          "op": { "type": "string", "description": "session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422." },
+          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
         },
         "required": ["id", "op"]
+      },
+      "PullRequestState": { "type": "string", "enum": ["draft", "open", "closed", "merged", "unknown"], "description": "Last observed state of a GitHub pull request." },
+      "SessionPullRequest": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "repo": { "type": "string", "description": "GitHub owner/name of the base repository." },
+          "number": { "type": "integer" },
+          "state": { "$ref": "#/components/schemas/PullRequestState" },
+          "title": { "type": "string", "description": "Empty until the title is known." }
+        },
+        "required": ["repo", "number", "state", "title"]
+      },
+      "SessionRepository": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "root": { "type": "string", "description": "Path of the main checkout when the host has identified one." },
+          "github": { "type": "string", "description": "Owner/name from the GitHub picker, a github.com origin or a native GitHub publication." }
+        }
       },
       "SessionGit": {
         "type": "object",
@@ -2473,11 +2516,14 @@
           "id": { "type": "string" },
           "agent": { "$ref": "#/components/schemas/SessionAgent" },
           "harness": { "$ref": "#/components/schemas/Harness" },
+          "profile": { "type": "string", "description": "Named local subscription profile, absent for the default sign-in." },
           "nativeId": { "type": ["string", "null"] },
           "title": { "type": ["string", "null"] },
           "titleBy": { "type": "string", "description": "prompt, harness or user." },
           "cwd": { "type": "string" },
           "git": { "oneOf": [{ "$ref": "#/components/schemas/SessionGit" }, { "type": "null" }] },
+          "repositories": { "x-go-omitzero": true, "type": "array", "items": { "$ref": "#/components/schemas/SessionRepository" }, "description": "Confirmed repositories in first-touch order. The first is primary." },
+          "pullRequests": { "type": "array", "items": { "$ref": "#/components/schemas/SessionPullRequest" }, "description": "Linked PRs in attachment order, newest last. Status updates preserve this order." },
           "model": { "type": ["string", "null"] },
           "effort": { "type": ["string", "null"] },
           "mode": { "$ref": "#/components/schemas/SessionMode" },
@@ -2492,6 +2538,7 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "archivedAt": { "type": ["string", "null"], "format": "date-time" },
+          "reloadedAt": { "type": "string", "format": "date-time", "description": "When an explicit harness reload last succeeded." },
           "forkedFrom": { "$ref": "#/components/schemas/SessionForkedFrom" }
         },
         "required": ["id", "harness", "nativeId", "title", "cwd", "git", "model", "effort", "mode", "plan", "status", "activeTurnId", "pendingRequest", "backgroundTasks", "lastError", "contextUsage", "external", "createdAt", "updatedAt", "archivedAt"]
@@ -2600,7 +2647,7 @@
           "seq": { "type": "integer" },
           "at": { "type": "string", "format": "date-time" },
           "commandId": { "type": ["string", "null"] },
-          "type": { "type": "string", "description": "session.updated | session.removed | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor." },
+          "type": { "type": "string", "description": "session.updated | session.removed | session.tags.changed (entity contains the complete githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor." },
           "sessionId": { "type": "string" },
           "entity": { "type": "object", "description": "The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest. session.removed carries { id }, turn.removed { id, sessionId }." }
         },
@@ -2867,7 +2914,7 @@
       },
       "HarnessParams": {
         "type": "object",
-        "properties": { "harness": { "$ref": "#/components/schemas/Harness" } },
+        "properties": { "harness": { "$ref": "#/components/schemas/Harness" }, "profile": { "type": "string" } },
         "required": ["harness"]
       },
       "CatalogModel": {
@@ -2909,6 +2956,7 @@
         "x-go-ordered": true,
         "properties": {
           "limits": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogLimit" } },
+          "accountKey": { "type": "string", "description": "Opaque identity of the provider seat in its workspace, when known." },
           "plan": { "type": "string" },
           "reason": { "type": "string", "description": "Why limits is empty." },
           "fetchedAt": { "type": "string", "format": "date-time" }

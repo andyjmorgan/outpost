@@ -382,23 +382,29 @@ public typealias Offset = Int
 
 public struct ToolVersion: Codable, Hashable, Sendable {
     public var version: String
+    /// Additional named subscription profiles on this host.
+    public var profiles: [String]?
 
     enum CodingKeys: String, CodingKey {
         case version
+        case profiles
     }
 
-    public init(version: String) {
+    public init(version: String, profiles: [String]? = nil) {
         self.version = version
+        self.profiles = profiles
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.version = try c.decode(String.self, forKey: .version)
+        self.profiles = try c.decodeLossyArray(String.self, forKey: .profiles)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(version, forKey: .version)
+        try c.encodeIfPresent(profiles, forKey: .profiles)
     }
 }
 
@@ -517,25 +523,110 @@ public struct HostPingParams: Codable, Hashable, Sendable {
     }
 }
 
+public enum HostLifecycleParamsAttention: Codable, Hashable, Sendable {
+    case approval
+    case question
+    case failed
+    case completed
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "approval": self = .approval
+        case "question": self = .question
+        case "failed": self = .failed
+        case "completed": self = .completed
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .approval: "approval"
+        case .question: "question"
+        case .failed: "failed"
+        case .completed: "completed"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct HostLifecycleParams: Codable, Hashable, Sendable {
+    public var v: Int
+    public var sessionId: String?
+    public var seq: Int
+    public var at: String
+    public var attention: HostLifecycleParamsAttention
+
+    enum CodingKeys: String, CodingKey {
+        case v
+        case sessionId
+        case seq
+        case at
+        case attention
+    }
+
+    public init(v: Int, sessionId: String? = nil, seq: Int, at: String, attention: HostLifecycleParamsAttention) {
+        self.v = v
+        self.sessionId = sessionId
+        self.seq = seq
+        self.at = at
+        self.attention = attention
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.v = try c.decode(Int.self, forKey: .v)
+        self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.seq = try c.decode(Int.self, forKey: .seq)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.attention = try c.decode(HostLifecycleParamsAttention.self, forKey: .attention)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(v, forKey: .v)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encode(seq, forKey: .seq)
+        try c.encode(at, forKey: .at)
+        try c.encode(attention, forKey: .attention)
+    }
+}
+
 public struct HostPingResult: Codable, Hashable, Sendable {
     public var at: String
+    /// True when this account has an Apple push registration on the relay.
+    public var pushEnabled: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
+        case pushEnabled
     }
 
-    public init(at: String) {
+    public init(at: String, pushEnabled: Bool? = nil) {
         self.at = at
+        self.pushEnabled = pushEnabled
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.at = try c.decode(String.self, forKey: .at)
+        self.pushEnabled = try c.decodeIfPresent(Bool.self, forKey: .pushEnabled)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(at, forKey: .at)
+        try c.encodeIfPresent(pushEnabled, forKey: .pushEnabled)
     }
 }
 
@@ -4397,25 +4488,25 @@ public struct HostWakeClearParams: Codable, Hashable, Sendable {
 }
 
 public struct GithubTokenParams: Codable, Hashable, Sendable {
-    /// owner/name of the repository the token is for.
-    public var repo: String
+    /// Owner/name when cloning. Omitted for reading linked pull requests.
+    public var repo: String?
 
     enum CodingKeys: String, CodingKey {
         case repo
     }
 
-    public init(repo: String) {
+    public init(repo: String? = nil) {
         self.repo = repo
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.repo = try c.decode(String.self, forKey: .repo)
+        self.repo = try c.decodeIfPresent(String.self, forKey: .repo)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(repo, forKey: .repo)
+        try c.encodeIfPresent(repo, forKey: .repo)
     }
 }
 
@@ -5460,9 +5551,9 @@ public struct Command: Codable, Hashable, Sendable {
     public var id: String
     /// The session acted on; absent only for session.start, which names its session in args.
     public var sessionId: String?
-    /// session.start, session.rename, session.configure, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
+    /// session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
@@ -5493,6 +5584,115 @@ public struct Command: Codable, Hashable, Sendable {
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
         try c.encode(op, forKey: .op)
         try c.encodeIfPresent(args, forKey: .args)
+    }
+}
+
+/// Last observed state of a GitHub pull request.
+public enum PullRequestState: Codable, Hashable, Sendable {
+    case draft
+    case `open`
+    case closed
+    case merged
+    case unknown
+    case unrecognized(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "draft": self = .draft
+        case "open": self = .`open`
+        case "closed": self = .closed
+        case "merged": self = .merged
+        case "unknown": self = .unknown
+        default: self = .unrecognized(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .draft: "draft"
+        case .`open`: "open"
+        case .closed: "closed"
+        case .merged: "merged"
+        case .unknown: "unknown"
+        case .unrecognized(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct SessionPullRequest: Codable, Hashable, Sendable {
+    /// GitHub owner/name of the base repository.
+    public var repo: String
+    public var number: Int
+    public var state: PullRequestState
+    /// Empty until the title is known.
+    public var title: String
+
+    enum CodingKeys: String, CodingKey {
+        case repo
+        case number
+        case state
+        case title
+    }
+
+    public init(repo: String, number: Int, state: PullRequestState, title: String) {
+        self.repo = repo
+        self.number = number
+        self.state = state
+        self.title = title
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.repo = try c.decode(String.self, forKey: .repo)
+        self.number = try c.decode(Int.self, forKey: .number)
+        self.state = try c.decode(PullRequestState.self, forKey: .state)
+        self.title = try c.decode(String.self, forKey: .title)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(repo, forKey: .repo)
+        try c.encode(number, forKey: .number)
+        try c.encode(state, forKey: .state)
+        try c.encode(title, forKey: .title)
+    }
+}
+
+public struct SessionRepository: Codable, Hashable, Sendable {
+    /// Path of the main checkout when the host has identified one.
+    public var root: String?
+    /// Owner/name from the GitHub picker, a github.com origin or a native GitHub publication.
+    public var github: String?
+
+    enum CodingKeys: String, CodingKey {
+        case root
+        case github
+    }
+
+    public init(root: String? = nil, github: String? = nil) {
+        self.root = root
+        self.github = github
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.root = try c.decodeIfPresent(String.self, forKey: .root)
+        self.github = try c.decodeIfPresent(String.self, forKey: .github)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(root, forKey: .root)
+        try c.encodeIfPresent(github, forKey: .github)
     }
 }
 
@@ -5906,12 +6106,18 @@ public struct Session: Codable, Hashable, Sendable {
     public var id: String
     public var agent: SessionAgent?
     public var harness: Harness
+    /// Named local subscription profile, absent for the default sign-in.
+    public var profile: String?
     public var nativeId: String?
     public var title: String?
     /// prompt, harness or user.
     public var titleBy: String?
     public var cwd: String
     public var git: SessionGit?
+    /// Confirmed repositories in first-touch order. The first is primary.
+    public var repositories: [SessionRepository]?
+    /// Linked PRs in attachment order, newest last. Status updates preserve this order.
+    public var pullRequests: [SessionPullRequest]?
     public var model: String?
     public var effort: String?
     public var mode: SessionMode
@@ -5928,6 +6134,8 @@ public struct Session: Codable, Hashable, Sendable {
     public var createdAt: String
     public var updatedAt: String
     public var archivedAt: String?
+    /// When an explicit harness reload last succeeded.
+    public var reloadedAt: String?
     public var forkedFrom: SessionForkedFrom?
 
     enum CodingKeys: String, CodingKey {
@@ -5935,11 +6143,14 @@ public struct Session: Codable, Hashable, Sendable {
         case id
         case agent
         case harness
+        case profile
         case nativeId
         case title
         case titleBy
         case cwd
         case git
+        case repositories
+        case pullRequests
         case model
         case effort
         case mode
@@ -5954,19 +6165,23 @@ public struct Session: Codable, Hashable, Sendable {
         case createdAt
         case updatedAt
         case archivedAt
+        case reloadedAt
         case forkedFrom
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
         self.harness = harness
+        self.profile = profile
         self.nativeId = nativeId
         self.title = title
         self.titleBy = titleBy
         self.cwd = cwd
         self.git = git
+        self.repositories = repositories
+        self.pullRequests = pullRequests
         self.model = model
         self.effort = effort
         self.mode = mode
@@ -5981,6 +6196,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.archivedAt = archivedAt
+        self.reloadedAt = reloadedAt
         self.forkedFrom = forkedFrom
     }
 
@@ -5990,11 +6206,14 @@ public struct Session: Codable, Hashable, Sendable {
         self.id = try c.decode(String.self, forKey: .id)
         self.agent = try c.decodeIfPresent(SessionAgent.self, forKey: .agent)
         self.harness = try c.decode(Harness.self, forKey: .harness)
+        self.profile = try c.decodeIfPresent(String.self, forKey: .profile)
         self.nativeId = try c.decodeIfPresent(String.self, forKey: .nativeId)
         self.title = try c.decodeIfPresent(String.self, forKey: .title)
         self.titleBy = try c.decodeIfPresent(String.self, forKey: .titleBy)
         self.cwd = try c.decode(String.self, forKey: .cwd)
         self.git = try c.decodeIfPresent(SessionGit.self, forKey: .git)
+        self.repositories = try c.decodeLossyArray(SessionRepository.self, forKey: .repositories)
+        self.pullRequests = try c.decodeLossyArray(SessionPullRequest.self, forKey: .pullRequests)
         self.model = try c.decodeIfPresent(String.self, forKey: .model)
         self.effort = try c.decodeIfPresent(String.self, forKey: .effort)
         self.mode = try c.decode(SessionMode.self, forKey: .mode)
@@ -6009,6 +6228,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.createdAt = try c.decode(String.self, forKey: .createdAt)
         self.updatedAt = try c.decode(String.self, forKey: .updatedAt)
         self.archivedAt = try c.decodeIfPresent(String.self, forKey: .archivedAt)
+        self.reloadedAt = try c.decodeIfPresent(String.self, forKey: .reloadedAt)
         self.forkedFrom = try c.decodeIfPresent(SessionForkedFrom.self, forKey: .forkedFrom)
     }
 
@@ -6018,11 +6238,14 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encode(id, forKey: .id)
         try c.encodeIfPresent(agent, forKey: .agent)
         try c.encode(harness, forKey: .harness)
+        try c.encodeIfPresent(profile, forKey: .profile)
         try c.encodeIfPresent(nativeId, forKey: .nativeId)
         try c.encodeIfPresent(title, forKey: .title)
         try c.encodeIfPresent(titleBy, forKey: .titleBy)
         try c.encode(cwd, forKey: .cwd)
         try c.encodeIfPresent(git, forKey: .git)
+        try c.encodeIfPresent(repositories, forKey: .repositories)
+        try c.encodeIfPresent(pullRequests, forKey: .pullRequests)
         try c.encodeIfPresent(model, forKey: .model)
         try c.encodeIfPresent(effort, forKey: .effort)
         try c.encode(mode, forKey: .mode)
@@ -6037,6 +6260,7 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encodeIfPresent(archivedAt, forKey: .archivedAt)
+        try c.encodeIfPresent(reloadedAt, forKey: .reloadedAt)
         try c.encodeIfPresent(forkedFrom, forKey: .forkedFrom)
     }
 }
@@ -6484,7 +6708,7 @@ public struct SessionEvent: Codable, Hashable, Sendable {
     public var seq: Int
     public var at: String
     public var commandId: String?
-    /// session.updated | session.removed | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor.
+    /// session.updated | session.removed | session.tags.changed (entity contains the complete githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated | request.updated; an unknown type still advances the cursor.
     public var type: String
     public var sessionId: String
     /// The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest. session.removed carries { id }, turn.removed { id, sessionId }.
@@ -7625,23 +7849,28 @@ public struct AgentScheduleState: Codable, Hashable, Sendable {
 
 public struct HarnessParams: Codable, Hashable, Sendable {
     public var harness: Harness
+    public var profile: String?
 
     enum CodingKeys: String, CodingKey {
         case harness
+        case profile
     }
 
-    public init(harness: Harness) {
+    public init(harness: Harness, profile: String? = nil) {
         self.harness = harness
+        self.profile = profile
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.harness = try c.decode(Harness.self, forKey: .harness)
+        self.profile = try c.decodeIfPresent(String.self, forKey: .profile)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(harness, forKey: .harness)
+        try c.encodeIfPresent(profile, forKey: .profile)
     }
 }
 
@@ -7765,6 +7994,8 @@ public struct CatalogLimit: Codable, Hashable, Sendable {
 
 public struct UsageReadResult: Codable, Hashable, Sendable {
     public var limits: [CatalogLimit]
+    /// Opaque identity of the provider seat in its workspace, when known.
+    public var accountKey: String?
     public var plan: String?
     /// Why limits is empty.
     public var reason: String?
@@ -7772,13 +8003,15 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case limits
+        case accountKey
         case plan
         case reason
         case fetchedAt
     }
 
-    public init(limits: [CatalogLimit], plan: String? = nil, reason: String? = nil, fetchedAt: String) {
+    public init(limits: [CatalogLimit], accountKey: String? = nil, plan: String? = nil, reason: String? = nil, fetchedAt: String) {
         self.limits = limits
+        self.accountKey = accountKey
         self.plan = plan
         self.reason = reason
         self.fetchedAt = fetchedAt
@@ -7787,6 +8020,7 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.limits = try c.decodeLossyArray(CatalogLimit.self, forKey: .limits) ?? []
+        self.accountKey = try c.decodeIfPresent(String.self, forKey: .accountKey)
         self.plan = try c.decodeIfPresent(String.self, forKey: .plan)
         self.reason = try c.decodeIfPresent(String.self, forKey: .reason)
         self.fetchedAt = try c.decode(String.self, forKey: .fetchedAt)
@@ -7795,6 +8029,7 @@ public struct UsageReadResult: Codable, Hashable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(limits, forKey: .limits)
+        try c.encodeIfPresent(accountKey, forKey: .accountKey)
         try c.encodeIfPresent(plan, forKey: .plan)
         try c.encodeIfPresent(reason, forKey: .reason)
         try c.encode(fetchedAt, forKey: .fetchedAt)

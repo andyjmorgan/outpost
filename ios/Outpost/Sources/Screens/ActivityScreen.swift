@@ -225,7 +225,8 @@ struct ActivityRowView: View {
         let harness = Harness(row.session.harness.rawValue).displayName
         let count = row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0
         return [harness, row.title, state.label, row.stale ? "Reconnecting…" : row.machine,
-                row.session.preparation?.branch ?? row.folder, RelativeTime.long(time, now: now),
+                row.session.repositories?.first.flatMap { $0.github ?? $0.root } ?? row.shortFolder,
+                row.session.pullRequests?.last.map { "Pull request \($0.number), \($0.state.rawValue), \($0.repo)" }, RelativeTime.long(time, now: now),
                 count > 0 ? "\(count) in background" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
@@ -257,7 +258,7 @@ struct ActivityRowView: View {
                             }
                         }
                         HStack(spacing: 8) {
-                            Text(detail).opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
+                            ActivityLocation(row: row)
                             Spacer(minLength: 0)
                             Text((row.stale ? "Last report " : "") + RelativeTime.short(time, now: now))
                                 .opFont(.monoSmall).foregroundStyle(c.faintForeground).fixedSize()
@@ -284,14 +285,20 @@ struct ActivityRowView: View {
                                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
-                            Text(row.session.preparation != nil ? detail : row.machine)
+                            Text([row.stale ? "Reconnecting…" : row.machine, row.session.preparation?.branch].compactMap { $0 }.joined(separator: " · "))
                                 .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
                         }
                     }
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    Text(row.folder.isEmpty ? "—" : row.folder).opFont(.mono).foregroundStyle(c.mutedForeground)
-                        .lineLimit(1).truncationMode(.middle)
-                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    Group {
+                        if row.session.repositories?.first != nil || row.session.pullRequests?.last != nil {
+                            ActivityRepositoryChips(row: row)
+                        } else {
+                            Text(row.shortFolder.isEmpty ? "—" : row.shortFolder).opFont(.mono)
+                                .foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     OPStatusPill(tone: OutpostTone(state.tone), label: state.label, live: state.live, medium: state.tone == .muted)
                         .frame(minWidth: 120, alignment: .leading)
                     Text((row.stale ? "Last report " : "") + RelativeTime.long(time, now: now))
@@ -304,11 +311,6 @@ struct ActivityRowView: View {
             }
             .buttonStyle(OPRowButtonStyle())
         }
-    }
-
-    private var detail: String {
-        [row.stale ? "Reconnecting…" : row.machine, row.session.preparation?.branch ?? row.folder]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var archived: Bool { row.session.archivedAt != nil }

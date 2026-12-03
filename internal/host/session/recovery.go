@@ -25,11 +25,27 @@ func (s *Service) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var version int
+	if err := s.store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
 	for _, sess := range sessions {
+		repos := s.Repository != nil && sess.Repositories == nil
+		pulls := version == 0 && len(sess.PullRequests) == 0
+		if repos || pulls {
+			if err := s.restoreTags(ctx, sess, repos, pulls); err != nil {
+				return err
+			}
+		}
 		if err := s.recoverSession(ctx, sess, bySession[sess.ID]); err != nil {
 			return err
 		}
 		delete(bySession, sess.ID)
+	}
+	if version == 0 {
+		if _, err := s.store.db.ExecContext(ctx, "PRAGMA user_version=1"); err != nil {
+			return err
+		}
 	}
 	var orphans Write // effects of sessions that are gone
 	for _, list := range bySession {

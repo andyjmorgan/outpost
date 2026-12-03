@@ -28,7 +28,7 @@ import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { useActivity } from "../session/activity";
-import { listModels, lowestUsageHarness, type HarnessUsage, type Model } from "../outpost/catalog";
+import { listModels, lowestUsageHarness, profileChoices, type HarnessChoice, type HarnessUsage, type Model } from "../outpost/catalog";
 import {
   connect,
   explain,
@@ -192,7 +192,8 @@ export function NewSessionDialog({
     error?: string;
   }>();
   const [pickedHarness, setPickedHarness] = useState<Harness["id"]>();
-  const [usage, setUsage] = useState<HarnessUsage & { candidates: Harness["id"][] }>();
+  const [pickedProfile, setPickedProfile] = useState("");
+  const [usage, setUsage] = useState<HarnessUsage & { candidates: HarnessChoice[] }>();
   const { defaultMode, defaultHarness } = usePreferences();
   const [preferencesReady, setPreferencesReady] = useState(false);
   useEffect(() => {
@@ -345,7 +346,9 @@ export function NewSessionDialog({
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
     .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
-    .map((h) => h.id), [harnesses, preferred]);
+    .flatMap((h) => preferred === "lowest-usage"
+      ? profileChoices(h.id, info?.host[h.id]?.profiles)
+      : [{ id: h.id, profile: pickedProfile || undefined }]), [harnesses, info, preferred, pickedProfile]);
   useEffect(() => {
     if (!hostId || !candidates.length) return;
     let live = true;
@@ -359,7 +362,7 @@ export function NewSessionDialog({
 
   const measured = usage?.candidates === candidates ? usage : undefined;
   const harnessId = preferred === "lowest-usage"
-    ? (candidates.length === 1 ? candidates[0] : measured?.id)
+    ? (candidates.length === 1 ? candidates[0].id : measured?.id)
     : preferred;
   const checkingUsage = !measured && (candidates.length > 0 || !preferencesReady || (hostId && !here?.error && !info));
   const noneInstalled = !!info && !harnesses.some((h) => h.installed);
@@ -369,21 +372,23 @@ export function NewSessionDialog({
       ? "No agent installed"
       : "Usage unavailable";
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
-  const usable = !!harnessId && harness.installed && harness.supported;
+  const profiles = info?.host[harness.id]?.profiles ?? [];
+  const profile = preferred === "lowest-usage" ? measured?.profile : pickedProfile || undefined;
+  const usable = !!harnessId && harness.installed && harness.supported && (!profile || profiles.includes(profile));
   // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
   const requestedMode = MODES.find((m) => m.id === modeId);
   const mode = harness.modes.find((m) => m.id === modeId)
     ?? harness.modes.find((m) => m.id === requestedMode?.mode)
     ?? harness.modes[0];
   const folder = path.trim();
-  const modelsKey = `${hostId}/${harness.id}`;
+  const modelsKey = JSON.stringify([hostId, harness.id, profile]);
   const modelList = models?.key === modelsKey ? models.list : undefined;
 
   useEffect(() => {
     if (!conn || !hostId || !usable) return;
     let live = true;
     setModel("");
-    listModels(hostId, harness.id).then(
+    listModels(hostId, harness.id, profile).then(
       (res) => {
         if (!live) return;
         setModels({ key: modelsKey, list: res.models });
@@ -396,7 +401,7 @@ export function NewSessionDialog({
     return () => {
       live = false;
     };
-  }, [conn, hostId, harness.id, usable, modelsKey]);
+  }, [conn, hostId, harness.id, profile, usable, modelsKey]);
 
   // The folders inside the chosen one, and whether it is a git repository.
   useEffect(() => {
@@ -528,6 +533,7 @@ export function NewSessionDialog({
       const args = {
         sessionId,
         harness: harness.id,
+        profile,
         cwd: fromGitHub ? ghFolder : background ? folder : cwd,
         worktree: fromGitHub
           ? { branch, from: ghChoice.base, background: true, github: ghChoice.repo }
@@ -634,6 +640,7 @@ export function NewSessionDialog({
                       value={hostId ?? ""}
                       onChange={(id) => {
                         if (defaultHarness === "lowest-usage") setPickedHarness(undefined);
+                        setPickedProfile("");
                         setHostId(id);
                       }}
                       options={machines
@@ -685,6 +692,7 @@ export function NewSessionDialog({
                         }
                         onClick={() => {
                           setPickedHarness(h.id);
+                          setPickedProfile("");
                           // Keep the chosen mode where the other agent has it.
                           if (!h.modes.some((m) => m.id === modeId))
                             setModeId(getPreferences().defaultMode);
@@ -709,6 +717,14 @@ export function NewSessionDialog({
                     ))}
                   </div>
                 </Row>
+                {profiles.length > 0 && (
+                  <Row label="Subscription">
+                    <Pick label="Subscription" value={profile ?? ""} onChange={(name) => {
+                      setPickedHarness(harness.id);
+                      setPickedProfile(name);
+                    }} options={[["", "Default sign-in"], ...profiles.map((name): [string, string] => [name, name])]} />
+                  </Row>
+                )}
                 <Row label="Permissions" hint={mode?.hint}>
                   <Pick
                     label="Permissions"

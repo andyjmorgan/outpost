@@ -227,14 +227,14 @@ func TestGitHubConnection(t *testing.T) {
 	}
 
 	// Alice's machine gets the token over its control socket; Bob's does not get hers.
-	ask := func(hostToken, device string) (string, int) {
+	ask := func(hostToken, device, params string) (string, int) {
 		if code, _ := h.do("POST", "/api/v1/devices/enrol", hostToken, `{"deviceId":"`+device+`"}`); code != 200 {
 			t.Fatalf("enrol: %d", code)
 		}
 		ws, _ := h.host(hostToken, device)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":1,"method":"github.token","params":{"repo":"acme/widget"}}`))
+		ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":1,"method":"github.token","params":`+params+`}`))
 		_, data, err := readHost(ctx, ws)
 		if err != nil {
 			t.Fatal(err)
@@ -249,10 +249,13 @@ func TestGitHubConnection(t *testing.T) {
 		}
 		return msg.Result.Token, 0
 	}
-	if tok, code := ask("host:alice", "alice-box"); tok != "gho_octo" {
+	if tok, code := ask("host:alice", "alice-box", `{"repo":"acme/widget"}`); tok != "gho_octo" {
 		t.Fatalf("alice's machine: %q %d", tok, code)
 	}
-	if tok, code := ask("host:bob", "bob-box"); tok != "" || code != 404 {
+	if tok, code := ask("host:alice", "alice-refresh", `{}`); tok != "gho_octo" || code != 0 {
+		t.Fatalf("PR status refresh: %q %d", tok, code)
+	}
+	if tok, code := ask("host:bob", "bob-box", `{}`); tok != "" || code != 404 {
 		t.Fatalf("bob's machine: %q %d", tok, code)
 	}
 

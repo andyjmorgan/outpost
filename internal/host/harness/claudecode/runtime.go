@@ -43,7 +43,7 @@ type Adapter struct {
 	OnUnknown func(where string, raw json.RawMessage)
 	OnWire    func(sessionID, direction string, line []byte)
 	// OnRateLimit is given each rate_limit_event line a session's CLI writes (Catalog.RateLimitEvent).
-	OnRateLimit func(raw json.RawMessage)
+	OnRateLimit func(key string, raw json.RawMessage)
 	// InterruptGrace is how long to wait for the CLI to end a turn after an interrupt before
 	// ending it ourselves (default 5 s).
 	InterruptGrace time.Duration
@@ -213,12 +213,17 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	nativeID, resume, fork := newUUID(), false, false
 	if s.NativeID != nil && *s.NativeID != "" {
 		nativeID, resume = *s.NativeID, a.hasTranscript(env, *s.NativeID)
+		if !resume && s.RequireResume {
+			return nil, errors.New("the Claude Code transcript for this conversation is missing")
+		}
 	} else if f := s.ForkedFrom; f != nil && f.NativeID != "" {
 		// A fork not yet made. The CLI names the new conversation itself, on its first turn.
 		if !a.hasTranscript(env, f.NativeID) {
 			return nil, errors.New("the conversation this was forked from is no longer on this machine")
 		}
 		nativeID, fork = f.NativeID, true
+	} else if s.RequireResume {
+		return nil, errors.New("the Claude Code conversation ID is missing")
 	}
 	binary := cmp.Or(a.Binary, "claude")
 	if !strings.Contains(binary, "/") {
@@ -265,7 +270,6 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	rt := &runtime{a: a, cmd: cmd, stdin: stdin, sessionID: s.ID, nativeID: nativeID, env: env, tr: NewTranslator(),
 		out: feed.New(), waiters: map[string]chan *ControlResponse{}, done: make(chan struct{})}
 	rt.tr.OnUnknown = a.OnUnknown
-	rt.tr.OnRateLimit = a.OnRateLimit
 	rt.tr.Icons.Fetch = mcpicon.Fetch
 	cmd.Stderr = &rt.stderr
 	started := func(int) {}
@@ -288,10 +292,19 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	go rt.read(stdout)
 	go rt.followOutput()
 	// Until this is answered the CLI is not ready; if it dies first, say why.
-	if _, err := rt.control(map[string]any{"subtype": "initialize", "hooks": nil}, 60*time.Second); err != nil {
+	init, err := rt.control(map[string]any{"subtype": "initialize", "hooks": nil}, 60*time.Second)
+	if err != nil {
 		rt.out.Stop() // nobody will read this runtime's events
 		_ = rt.Close()
 		return nil, fmt.Errorf("Claude Code did not start: %w", err)
+	}
+	if a.OnRateLimit != nil {
+		var info initBody
+		_ = json.Unmarshal(init.Body, &info)
+		key, _ := info.Account.identity(env)
+		rt.mu.Lock()
+		rt.tr.OnRateLimit = func(raw json.RawMessage) { a.OnRateLimit(key, raw) }
+		rt.mu.Unlock()
 	}
 	return rt, nil
 }
@@ -340,6 +353,8 @@ type runtime struct {
 	closed  bool
 	exited  bool // the reader has seen the process end; no answer will come to a new request
 }
+
+func (rt *runtime) Done() <-chan struct{} { return rt.done }
 
 func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.out.Events() }
 

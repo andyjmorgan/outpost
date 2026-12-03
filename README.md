@@ -18,6 +18,8 @@ Start a change in its own Git worktree, close the tab and come back when the age
 3. Follow the installer’s sign-in link using the same account. The host agent runs as your user and connects outward to the relay.
 4. Under **Activity**, choose **New session**. Pick your machine, agent and project folder, then send your first prompt.
 
+After adding an MCP server, skill, or plugin on the machine, choose **Reload harness** from the session menu. Once the session is idle, Outpost restarts Claude Code or Codex with the current settings and resumes the same conversation.
+
 ## Start a session from GitHub
 
 Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → Integrations**. Then in **New session**, set **Work in** to **A GitHub repository**, pick the repository and branch, and name the new branch. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.
@@ -90,6 +92,50 @@ OUTPOST_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/outpost-host-dev" \
 ```
 
 Open [the local Outpost app](http://127.0.0.1:8080). This loopback setup skips Outpost sign-in. To run a coding session, use a CLI you’ve signed in to on this machine.
+
+## Configure Apple push on the relay
+
+Apple push is off by default. To enable it, enable Push Notifications for the Apple App ID,
+mount an APNs token-signing key as a read-only secret file, and set these relay environment
+variables before restarting the relay.
+
+| Variable | Value |
+| --- | --- |
+| `OUTPOST_FEATURE_APNS` | `true` |
+| `OUTPOST_APNS_TEAM_ID` | Apple Developer Team ID. The iOS project uses `NYG9V7955H`. |
+| `OUTPOST_APNS_KEY_ID` | Key ID shown for the APNs signing key in Apple Developer. |
+| `OUTPOST_APNS_KEY_FILE` | Path to the mounted `.p8` private key, readable by the relay. |
+| `OUTPOST_APNS_TOPIC` | App bundle ID. Defaults to `com.andyjmorgan.outpost`. |
+
+Use a key authorized for the topic and the environment you want to test. The relay uses
+HTTP/2 over port 443 to `api.sandbox.push.apple.com` for sandbox tokens and
+`api.push.apple.com` for production tokens, including TestFlight.
+
+### iOS registration contract
+
+When `GET /api/v1/features` reports `"apns": true`, the signed-in app can register after
+notification permission is granted. Generate a random installation UUID once and keep it across
+launches. On each APNs registration callback, send the full current token as hexadecimal.
+
+```http
+PUT /api/v1/push/installations/{installation-uuid}
+Authorization: Bearer <app access token>
+Content-Type: application/json
+
+{"environment":"sandbox","token":"<hex APNs token>","kinds":["approval","question","failed"]}
+```
+
+Use `sandbox` for a development entitlement and `production` for a production entitlement.
+Omitting `kinds` selects approval, question and failure alerts. Include `completed` to opt
+into completion alerts. Repeat the PUT to replace this installation's token or choices.
+Before sign-out, or when notifications are disabled, send an authenticated
+`DELETE /api/v1/push/installations/{installation-uuid}`. Both operations return 204. Unregistration also works while the feature flag is off.
+
+A question push carries a generic `aps.alert`, `attention: "question"`, and an optional opaque
+`sessionId`. Open the session or Activity and read the pending question over the encrypted channel.
+The future `ask_operator` tool can use the existing session request of kind `question` to trigger
+this alert. The native permission prompt, registration call and notification tap handler are
+follow-up app work.
 
 ## Capture CLI messages on your machine
 

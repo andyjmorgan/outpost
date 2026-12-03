@@ -609,7 +609,7 @@ func (s *Server) githubToken(h *hostConn, msg *wire.Message) {
 		return
 	}
 	var p wire.GithubTokenParams
-	if json.Unmarshal(msg.Params, &p) != nil || !ValidGitHubRepo(p.Repo) {
+	if json.Unmarshal(msg.Params, &p) != nil || (p.Repo != nil && !ValidGitHubRepo(*p.Repo)) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "repo must be owner/name")))
 		return
 	}

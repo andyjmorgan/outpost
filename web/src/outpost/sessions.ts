@@ -65,6 +65,7 @@ export type MCPSignIn = wire.SessionMcpSignInResult
 /** What each event type carries: the entity as it now stands, or for a removal its ids. */
 interface EventEntity {
   'session.updated': Session
+  'session.tags.changed': { githubRepositories: string[]; pullRequests?: wire.SessionPullRequest[] }
   'session.removed': { id: string }
   'turn.updated': Turn
   'turn.removed': { id: string; sessionId: string }
@@ -104,7 +105,7 @@ export async function command(hostId: string, op: string, sessionId: string | un
         const target = (args as { sessionId?: string } | undefined)?.sessionId
         if (target) await conn.call('session.debug', { sessionId: target, action: 'prime' }, 3000).catch(() => {})
       }
-      await conn.call('command', cmd)
+      await conn.call('command', cmd, op === 'session.reload' ? 300_000 : undefined)
       return
     } catch (e) {
       if (!(e instanceof ChannelClosed) || attempt >= 2) throw e

@@ -10,6 +10,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // Harnesses.
@@ -70,12 +72,13 @@ const (
 
 // Event types. Every event carries the whole entity as it now stands.
 const (
-	EventSessionUpdated = "session.updated"
-	EventSessionRemoved = "session.removed"
-	EventTurnUpdated    = "turn.updated"
-	EventTurnRemoved    = "turn.removed"
-	EventItemUpdated    = "item.updated"
-	EventRequestUpdated = "request.updated"
+	EventSessionUpdated     = "session.updated"
+	EventSessionTagsChanged = "session.tags.changed"
+	EventSessionRemoved     = "session.removed"
+	EventTurnUpdated        = "turn.updated"
+	EventTurnRemoved        = "turn.removed"
+	EventItemUpdated        = "item.updated"
+	EventRequestUpdated     = "request.updated"
 )
 
 type Git struct {
@@ -145,30 +148,35 @@ type Session struct {
 	MCPURL      string        `json:"-"` // filled only when opening a named agent
 	// LocalMCP is the command line of the on-device Outpost MCP server (outpost-local), filled
 	// only when opening a named agent while it is on.
-	LocalMCP     []string `json:"-"`
-	Instructions string   `json:"-"` // filled only when opening a named agent
-	Harness      string   `json:"harness"`
-	NativeID     *string  `json:"nativeId"`
-	Title        *string  `json:"title"`
+	LocalMCP      []string `json:"-"`
+	RequireResume bool     `json:"-"` // a missing transcript would lose an established conversation
+	Instructions  string   `json:"-"` // filled only when opening a named agent
+	Harness       string   `json:"harness"`
+	Profile       string   `json:"profile,omitempty"`
+	NativeID      *string  `json:"nativeId"`
+	Title         *string  `json:"title"`
 	// TitleBy says where the title came from: "prompt" (the first thing asked), "harness" (the
 	// agent named the conversation) or "user" (renamed by hand, which nothing overrides).
-	TitleBy         string           `json:"titleBy,omitempty"`
-	Cwd             string           `json:"cwd"`
-	Git             *Git             `json:"git"`
-	Model           *string          `json:"model"`
-	Effort          *string          `json:"effort"`
-	Mode            string           `json:"mode"`
-	Plan            bool             `json:"plan"`
-	Status          string           `json:"status"`
-	ActiveTurnID    *string          `json:"activeTurnId"`
-	PendingRequest  *PendingRef      `json:"pendingRequest"`
-	BackgroundTasks []BackgroundTask `json:"backgroundTasks"`
-	LastError       *Failure         `json:"lastError"`
-	ContextUsage    *ContextUsage    `json:"contextUsage"`
-	External        bool             `json:"external"`
-	CreatedAt       time.Time        `json:"createdAt"`
-	UpdatedAt       time.Time        `json:"updatedAt"`
-	ArchivedAt      *time.Time       `json:"archivedAt"`
+	TitleBy         string                    `json:"titleBy,omitempty"`
+	Cwd             string                    `json:"cwd"`
+	Git             *Git                      `json:"git"`
+	Repositories    []wire.SessionRepository  `json:"repositories,omitzero"`
+	PullRequests    []wire.SessionPullRequest `json:"pullRequests,omitempty"`
+	Model           *string                   `json:"model"`
+	Effort          *string                   `json:"effort"`
+	Mode            string                    `json:"mode"`
+	Plan            bool                      `json:"plan"`
+	Status          string                    `json:"status"`
+	ActiveTurnID    *string                   `json:"activeTurnId"`
+	PendingRequest  *PendingRef               `json:"pendingRequest"`
+	BackgroundTasks []BackgroundTask          `json:"backgroundTasks"`
+	LastError       *Failure                  `json:"lastError"`
+	ContextUsage    *ContextUsage             `json:"contextUsage"`
+	External        bool                      `json:"external"`
+	CreatedAt       time.Time                 `json:"createdAt"`
+	UpdatedAt       time.Time                 `json:"updatedAt"`
+	ArchivedAt      *time.Time                `json:"archivedAt"`
+	ReloadedAt      *time.Time                `json:"reloadedAt,omitempty"`
 	// ForkedFrom is set on a session that was branched off another one.
 	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
 }

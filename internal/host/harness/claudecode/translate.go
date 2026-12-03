@@ -280,8 +280,8 @@ type line struct {
 // System subtypes that carry nothing the contract shows.
 var quietSystem = map[string]bool{
 	"thinking_tokens": true, "status": true, "api_retry": true, "hook_started": true, "hook_progress": true,
-	"hook_response": true, "local_command_output": true, "files_persisted": true, "vcs_state_changed": true,
-	"code_change_published": true, "session_state_changed": true, "session_title_changed": true,
+	"hook_response": true, "local_command_output": true, "files_persisted": true,
+	"session_state_changed": true, "session_title_changed": true,
 	"task_summary": true, "post_turn_summary": true, "permission_check_status": true, "ui_panes": true,
 	"task_progress": true, "task_started": true, "task_updated": true, "commands_changed": true,
 }
@@ -379,6 +379,28 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				}
 				body, _ := json.Marshal(map[string]string{"text": text, "level": level})
 				emit(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + id, Type: "notice", Status: session.ItemCompleted, Body: body}})
+			}
+		case l.Subtype == "code_change_published":
+			var publication struct {
+				Provider   string `json:"provider"`
+				Repository string `json:"repo"`
+				Identifier string `json:"identifier"`
+				Action     string `json:"action"`
+			}
+			if json.Unmarshal(raw, &publication) == nil && publication.Provider == "github" && publication.Repository != "" {
+				number, err := strconv.ParseInt(publication.Identifier, 10, 64)
+				if err != nil {
+					number = 0
+				}
+				emit(session.AdapterEvent{Kind: session.EventRepository, GitHubRepository: publication.Repository, PullNumber: number, PullAction: publication.Action})
+			}
+		case l.Subtype == "vcs_state_changed":
+			var vcs struct {
+				Kind string `json:"kind"`
+				Cwd  string `json:"cwd"`
+			}
+			if json.Unmarshal(raw, &vcs) == nil && vcs.Kind == "push" && vcs.Cwd != "" {
+				emit(session.AdapterEvent{Kind: session.EventRepository, RepositoryDir: vcs.Cwd})
 			}
 		case l.Subtype == "background_tasks_changed":
 			var tasks []struct {

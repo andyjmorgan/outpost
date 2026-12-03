@@ -19,7 +19,7 @@ func TestCatalogWritesWhatItDid(t *testing.T) {
 	}
 	for _, r := range []UsageResult{
 		{Limits: []Limit{{ID: "five_hour", Label: "Session", UsedPercent: 42.5, ResetsAt: "2026-12-02T10:00:00.5Z", WindowSeconds: 18000}, {ID: "x", Label: "X"}},
-			Plan: "max", Reason: ReasonFailed, FetchedAt: "2026-12-02T10:00:00Z"},
+			AccountKey: "seat", Plan: "max", Reason: ReasonFailed, FetchedAt: "2026-12-02T10:00:00Z"},
 		{Limits: []Limit{}},
 		{},
 	} {

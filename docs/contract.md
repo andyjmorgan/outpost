@@ -28,8 +28,8 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
 - The host agent owns sessions. It speaks each harness's native protocol, keeps the record in SQLite,
   and serves one harness-neutral contract to every client.
 - A client never sees a harness's native protocol. It gets sessions, turns, items and requests.
-- The server relays ciphertext. It holds no session content. (A cleartext lifecycle signal for
-  notifications is designed in section 9 but not built yet.)
+- The server relays ciphertext. It holds no session content. A host can send a separate, content-free
+  attention signal for Apple push (section 9).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -116,6 +116,8 @@ Session {
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
   git: { repo: string, branch: string | null, worktree: string | null } | null
+  repositories?: { root?: string, github?: string }[]
+  pullRequests?: { repo: string, number: number, title: string, state: PullRequestState }[]
   model: string | null, effort: string | null
   mode: 'ask' | 'accept-edits' | 'auto' | 'full-access'      // section 7
   plan: boolean                                              // plan-only interaction
@@ -257,7 +259,7 @@ One durable log on the host, one global sequence. Events are **whole-entity upse
 
 ```ts
 Event { seq: number, at: string, commandId: string | null,
-        type: 'session.updated' | 'session.removed' | 'turn.updated' | 'turn.removed'
+        type: 'session.updated' | 'session.removed' | 'session.tags.changed' | 'turn.updated' | 'turn.removed'
             | 'item.updated' | 'request.updated',
         sessionId: string, entity: Session | Turn | Item | Request }
 ```
@@ -267,6 +269,19 @@ Event { seq: number, at: string, commandId: string | null,
   a client that joins mid-stream is correct after one event.
 - There is no live stream of a running command's output. The output arrives in the item when the
   command ends; a background command's latest line is on its `Session.backgroundTasks` entry.
+- The host keeps `session.repositories` in first-touch order. The selected GitHub repository or
+  local checkout seeds the list. Successful structured edits, Claude push events with a checkout
+  path, and identified pull requests can add entries. Each repository carries its local checkout
+  root, its GitHub owner/name, or both.
+- `session.pullRequests` keeps PRs in attachment order, identified by base repo and number.
+  Claude GitHub publication events and successful `gh pr create` or structured `gh pr view`
+  results can attach a PR, including from a native child. With a connected GitHub account the
+  host checks linked PRs directly for their titles and states. State is `draft`, `open`, `closed`,
+  `merged`, or `unknown`. Updating a PR preserves its position and the session’s activity time.
+- When either GitHub tag changes, the encrypted `session.tags.changed` event carries the session
+  ID and both full ordered arrays, `githubRepositories` (owner/name strings) and `pullRequests`.
+  It commits together with the session update. After reconnect, clients can read both lists from
+  the session snapshot.
 - `turn.removed` carries `{ id, sessionId }` as its entity and `session.removed` carries `{ id }`.
 - RPC answers and session lists are never events. Fabric journalled them and one room reached 33 MB.
 - Unknown event or item types must decode to "unknown" and still advance the cursor, so an old client
@@ -284,7 +299,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 
 | Call | Purpose |
 |---|---|
-| `sessions.watch` | The home screen. Takes no parameters and always answers with every session: `{ sub, seq, sessions }`. Changes follow as `sessions.events` notifications (`session.updated` / `session.removed`). No message bodies. |
+| `sessions.watch` | The home screen. Takes no parameters and always answers with every session: `{ sub, seq, sessions }`. Changes follow as `sessions.events` notifications (`session.updated`, `session.removed`, and `session.tags.changed`). No message bodies. |
 | `sessions.folders { limit? }` | `{ folders: [{ path, lastUsed }] }`: the folders sessions have worked in, most recently used first, each once (10 by default, 50 at most). The machine keeps it from its session store: a session in a worktree of its own counts as its repository, named agents are left out, and the legacy registry's folders count too. The New session dialog's recent folders. |
 | `session.subscribe { sessionId, after? }` | Answers `{ sub, mode: 'snapshot', snapshot }` or `{ sub, mode: 'replay', events }`. Live events follow as `session.events` notifications. |
 | `session.page { sessionId, before, limit? }` | Older items: those with an `ordinal` below `before` (more than 0), with their turns and requests: `{ items, turns, requests, hasMore }`. |
@@ -296,8 +311,8 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
 | `session.worktreeDraft { sessionId }` | A worktree draft's first prompt ("Commands", below). |
 | `command { id, sessionId?, op, args }` | Every mutation. Returns `{ seq }`. |
-| `models.list { harness }` | Section 10. |
-| `usage.read { harness }` | Section 10. |
+| `models.list { harness, profile? }` | Section 10. |
+| `usage.read { harness, profile? }` | Section 10. |
 | `host.info` | Who the machine is, its CLIs and their versions, and what this agent answers. |
 | `agents.*` | Named agents (section 3). |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
@@ -335,6 +350,7 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'worktree.cancel' { attempt }
   | 'worktree.retry' { attempt, branch?, from?, text? }
   | 'session.configure' { mode?, plan?, model?, effort? }
+  | 'session.reload' {}
   | 'session.archive' { archived? }       // archived: false un-archives
   | 'session.delete'
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
@@ -379,7 +395,14 @@ publishes the new session folder and records the first turn together.
 - A steer that reaches the harness after its turn ended is not lost: the message moves to a turn of
   its own (`intent: 'queued'`), which starts once nothing else is running. Any other steer failure
   marks the message `failed` and adds a notice saying why.
-- Acknowledged means "recorded", not "done".
+- Hosts advertising `session.reload` accept that command for ordinary sessions and named agents.
+  The host waits for the old process to exit and reopens the native conversation in its current
+  folder with the saved settings. A dormant session opens immediately. Reload sends no prompt.
+  Worktree preparation, a live turn, an open request, or background work returns a conflict.
+  A missing established transcript returns an error. Once the replacement is ready, the host
+  publishes `session.updated` with `reloadedAt` and acknowledges the command. Clients use
+  that timestamp to refresh open details panes across devices.
+- Other asynchronous commands acknowledge recording the instruction, ahead of completing its effects.
 - A refusal is a JSON-RPC error: `invalid` 422, `not_found` 404, `conflict` 409, `forbidden` 403,
   `unavailable` 503.
 - `command` needs the `steer` scope. Some arguments need more, and are refused with a 403 otherwise:
@@ -656,26 +679,30 @@ channel), the cleartext `host.hello` (the machine's id, OS, architecture and age
 name or user), named agents' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
-Not built yet: a small **cleartext lifecycle signal** the host would send on its control socket, so
-the server could notify you when nobody is connected:
+With Apple push enabled and an app installation registered, the relay includes
+`pushEnabled: true` in the account's host heartbeat replies. The host watches for new
+attention events from that point. An absent or false value stops the watch. Each signal
+is a `host.lifecycle` notification on the authenticated host control socket.
 
 ```ts
-Lifecycle { v: 1, sessionId, seq, at,
-            status: 'running' | 'waiting' | 'idle' | 'failed',
-            attention: 'approval' | 'question' | 'failed' | 'completed' | null,
-            requestId: string | null }
+{ v: 1, sessionId?: string, seq: number, at: string,
+  attention: 'approval' | 'question' | 'failed' | 'completed' }
 ```
 
-- Allowed: opaque ids, status, attention kind, timestamps. Not allowed: titles, folders, commands,
-  prompts, file names, error text.
-- A notification therefore says "A session needs your approval", not what for. Opening it fetches the
-  detail over the encrypted channel. Richer text would be a per-machine opt-in.
-- The signal is authenticated by the host's socket but is not end-to-end protected, so a client must
-  never act on it without checking the session itself.
+The relay derives the owner and machine from the socket. It discards repeated or
+out-of-order sequence numbers on that socket. A custom session ID can contain private text,
+so the host includes only IDs in the opaque formats minted by Outpost. The signal carries
+no request body, title, folder, command, error text or answer.
+
+If the account has no connected browser or iOS channel, the relay sends matching registered
+installations a generic alert such as “A session has a question for you”. The app must
+open its encrypted channel and check the current pending request before displaying the
+question or submitting an answer. The host starts with a fresh baseline on reconnect.
+Alerts are best effort and missed transitions are not replayed.
 
 ## 10. Models and limits
 
-**Models** come from each CLI (`models.list { harness }`), cached for ten minutes:
+**Models** come from each CLI (`models.list { harness, profile? }`), cached for ten minutes:
 
 - Codex: `model/list` (paged) gives `id`, `displayName`, `description`, `supportedReasoningEfforts`,
   `defaultReasoningEffort`, `serviceTiers`, `isDefault`, `hidden`.
@@ -688,11 +715,13 @@ Model { id, label, description?, efforts?: string[], default?: boolean,
         resolved? }   // resolved: the full model name an alias id stands for
 ```
 
-**Limits** (`usage.read { harness }`, after T3's normalised shape):
+The optional `profile` selects one of the local sign-ins advertised in `host.info` under `host.claude.profiles` or `host.codex.profiles`. Omit it for the default sign-in. `session.start` takes the same name and saves it in the session for resume and fork. An unknown profile is an error.
+
+**Limits** (`usage.read { harness, profile? }`, after T3's normalised shape):
 
 ```ts
 UsageResult { limits: { id, label, usedPercent /* 0-100 */, resetsAt?, windowSeconds? }[],
-              plan?, reason?: 'unsupported' | 'failed' | 'unavailable' | 'none', fetchedAt }
+              accountKey?, plan?, reason?: 'unsupported' | 'failed' | 'unavailable' | 'none', fetchedAt }
 ```
 
 `reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
@@ -700,11 +729,12 @@ UsageResult { limits: { id, label, usedPercent /* 0-100 */, resetsAt?, windowSec
 in) or `none` (no windows reported).
 
 - Codex: `account/rateLimits/read` for the snapshot, `account/rateLimits/updated` for sparse live
-  updates merged by window, `account/read` for plan and email. Prefer the `codex` bucket.
+  updates merged by window, `account/read` for the plan and user ID. Prefer the `codex` bucket.
 - Claude: the `rate_limit_event` stream message while a turn runs (utilisation 0 to 1, reset in epoch
   seconds), and a usage control request for the snapshot (five-hour and seven-day windows,
   utilisation 0 to 100, ISO reset times). Units differ between the two; normalise in the adapter.
-- Cached for five minutes. Limits a running session reports (Claude's `rate_limit_event`, Codex's
+- The optional opaque `accountKey` identifies the provider user in its workspace. Clients group matching keys and display the freshest snapshot. Without a key, keep each host separate.
+- Cached for five minutes. Limits a running session with a matching key reports (Claude's `rate_limit_event`, Codex's
   `account/rateLimits/updated`) update the cached answer; nothing is pushed to clients, which ask
   again. A failed refresh keeps the last good answer.
 

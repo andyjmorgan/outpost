@@ -57,7 +57,7 @@ var (
 	SiblingSteerCommands = set(
 		"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
 		"subagent.send", "subagent.stop", "task.stop", "session.configure", "session.fork", "session.rename",
-		"worktree.cancel", "worktree.retry",
+		"session.reload", "worktree.cancel", "worktree.retry",
 	)
 	SiblingTerminalCommands = set("session.archive", "session.delete")
 )

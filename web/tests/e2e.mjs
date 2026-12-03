@@ -31,7 +31,8 @@ const mcpService = createHttp((req, res) => {
   res.end(JSON.stringify({ publicKey: mcpKey }))
 }).listen(0, '127.0.0.1')
 await new Promise((r) => mcpService.once('listening', r))
-mkdirSync(join(home, 'config'))
+const workProfile = join(home, 'config', 'profiles', 'codex', 'Work')
+mkdirSync(workProfile, { recursive: true })
 // A real git repository, for the worktree option.
 const repo = join(home, 'repo')
 mkdirSync(repo)
@@ -48,7 +49,7 @@ git('commit', '-q', '-m', 'first')
 // Codex is out, Claude Code is current.
 const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
 // A private tmux fixture keeps terminal navigation independent of the runner's sessions.
 const tmuxBin = join(home, 'tmux-bin')
 mkdirSync(tmuxBin)
@@ -333,6 +334,10 @@ for (const engine of engines) {
     await page.locator('[data-session-status="waiting"]').waitFor()
     ok('the machine started the session, streamed, and waits for approval', true)
     ok('the Debug tab is hidden by default', await page.getByRole('tab', { name: 'Debug', exact: true }).count() === 0)
+    const reloadHarness = async () => {
+      await page.getByRole('button', { name: 'Session menu' }).click()
+      await page.getByRole('menuitem', { name: 'Reload harness' }).click()
+    }
     await shot('4-approval')
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
@@ -340,9 +345,22 @@ for (const engine of engines) {
     ok('approval reached the machine and the turn finished', true)
     await shot('5-done')
 
-    // A second turn, denied this time.
+    // The host resumes the same native conversation while its page and draft stay open.
+    const chatUrl = page.url()
+    const firstLaunch = JSON.parse(readFileSync(join(home, 'cli.log'), 'utf8').trim().split('\n').findLast((line) => JSON.parse(line).argv?.includes('--session-id')))
+    const nativeId = firstLaunch.argv[firstLaunch.argv.indexOf('--session-id') + 1]
     await page.getByPlaceholder('Message Claude…').fill('again')
-    await page.keyboard.press('Enter')
+    await reloadHarness()
+    await page.getByText('Harness reloaded', { exact: true }).waitFor()
+    const resumed = readFileSync(join(home, 'cli.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((launch) => launch.argv?.includes('--resume') && launch.argv.includes(nativeId))
+    ok('reload resumes the same CLI session and preserves the conversation and draft',
+      resumed.length === 1 && page.url() === chatUrl && await page.getByPlaceholder('Message Claude…').inputValue() === 'again' &&
+      await page.getByText('Looking at what is in this folder?').isVisible())
+    // A second turn, denied this time.
+    await page.getByPlaceholder('Message Claude…').press('Enter')
+    await page.locator('[data-session-status="waiting"]').waitFor()
+    await reloadHarness()
+    await page.getByText('answer or dismiss the pending request before reloading', { exact: true }).waitFor()
     await page.getByRole('button', { name: 'Deny', exact: true }).click()
     await page.getByText('Denied', { exact: true }).first().waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -887,8 +905,9 @@ for (const engine of engines) {
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
-    await agentQuota.getByText('61% remaining', { exact: true }).waitFor()
-    ok('Codex shows only its overall quota', (await agentQuota.textContent()) === '61% remaining')
+    await agentQuota.getByText('76% remaining', { exact: true }).waitFor()
+    ok('Most headroom selects the Work subscription', await page.getByLabel('Subscription', { exact: true }).inputValue() === 'Work')
+    ok('Codex shows only its overall quota', (await agentQuota.textContent()) === '76% remaining')
     ok('the next session picks the agent with the lower usage and shows its remaining quota', true)
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
@@ -913,6 +932,9 @@ for (const engine of engines) {
     await page.getByText('Allowed', { exact: true }).waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByPlaceholder('Message Codex…').waitFor()
+    const codexCalls = readFileSync(join(home, 'codex.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    ok('the first turn runs in the selected subscription', codexCalls.some(call =>
+      call.method === 'turn/start' && call.params.input[0]?.text === 'the codex files' && call.workProfile))
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
     const codexConversation = page.getByRole('region', { name: 'Conversation' })
     ok('unmapped messages stay out of the conversation', await codexConversation.locator('[data-shape="unknown"]').count() === 0 && !(await codexConversation.textContent()).includes('something/new'))
@@ -1467,18 +1489,18 @@ for (const engine of engines) {
 
     // Usage sits in the sidebar: each agent's limits, whichever machine they were read from.
     await page.getByTestId('usage-card').nth(1).waitFor()
-    ok('usage shows each agent\'s limits once', (await page.getByTestId('usage-card').count()) === 2 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
+    ok('usage shows one row per subscription', (await page.getByTestId('usage-card').count()) === 3 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
     await page.getByRole('button', { name: 'Usage', exact: true }).click()
     await page.getByTestId('usage-detail').nth(1).waitFor()
     const usageIcons = page.locator('[data-testid="usage-card"] [role="img"], [data-testid="usage-detail"] [role="img"]')
     ok('both provider marks have transparent backgrounds in the usage menu and dialog', await usageIcons.evaluateAll((icons) =>
-      icons.length === 4 && icons.every((icon) => getComputedStyle(icon).backgroundColor === 'rgba(0, 0, 0, 0)')))
+      icons.length === 6 && icons.every((icon) => getComputedStyle(icon).backgroundColor === 'rgba(0, 0, 0, 0)')))
     ok('opening usage says when each limit resets', /Resets in \d/.test(await page.getByRole('dialog').innerText()), (await page.getByRole('dialog').innerText()).slice(0, 200))
     await shot('5e-usage')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
-    ok('collapsed, usage is a wheel per account', (await page.getByTestId('usage-wheel').count()) === 2 && !(await page.getByTestId('usage-card').first().isVisible()))
+    ok('collapsed, usage is a wheel per account', (await page.getByTestId('usage-wheel').count()) === 3 && !(await page.getByTestId('usage-card').first().isVisible()))
     ok('with a ring for each limit', (await page.getByTestId('usage-wheel').first().locator('[data-ring]').count()) === 2)
     await page.waitForTimeout(300)
     await shot('5f-rail')
@@ -1859,7 +1881,9 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Session menu' }).click()
     ok('a permanent chat has no completion or deletion action', !(await page.getByRole('menuitem', { name: /Mark complete|Delete/ }).count()))
     ok('agent editing and scheduling are absent from the chat canvas', await page.getByRole('menuitem', { name: 'Edit agent' }).count() === 0 && await page.getByRole('button', { name: /schedule|Session settings/i }).count() === 0)
-    await page.keyboard.press('Escape')
+    await page.getByRole('menuitem', { name: 'Reload harness' }).click()
+    await page.getByText('Harness reloaded', { exact: true }).waitFor()
+    ok('a named Codex agent reloads in its permanent chat', page.url() === permanentUrl && await page.getByText('Looking at the release checklist', { exact: true }).isVisible())
     await page.getByRole('link', { name: 'Back to agents' }).click()
     await page.setViewportSize({ width: 390, height: 844 })
     const edit = (name) => page.getByRole('button', { name: 'Edit ' + name, exact: true }).click()

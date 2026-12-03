@@ -213,20 +213,23 @@ func (s *Service) Info(c *rpc.Call, p *wire.GitPathParams) (wire.GitInfoResult, 
 	}
 	res := wire.GitInfoResult{IsRepo: true, Repo: opt(repo), Branch: opt(strings.TrimSpace(branch)), Root: opt(root),
 		RepoSlug: opt(slug), DefaultBranch: opt(def), MainWorktree: opt(root)}
-	// A linked worktree has its own git dir under the main repository's common dir.
-	rc, out, _, _ := s.git(c.Ctx, root, Timeout, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-	if dirs := strings.Split(strings.TrimSpace(out), "\n"); rc == 0 && len(dirs) == 2 {
-		gitDir, common := filepath.Clean(dirs[0]), filepath.Clean(dirs[1])
-		if gitDir != common {
-			res.Worktree = opt(root)
-			if filepath.Base(common) == ".git" {
-				res.MainWorktree = opt(filepath.Dir(common))
-			} else {
-				res.MainWorktree = opt(common) // a bare repository's worktree
-			}
-		}
+	if main, linked := s.mainWorktree(c.Ctx, root); linked {
+		res.MainWorktree, res.Worktree = opt(main), opt(root)
 	}
 	return res, nil
+}
+
+func (s *Service) mainWorktree(ctx context.Context, root string) (string, bool) {
+	rc, out, _, _ := s.git(ctx, root, Timeout, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	dirs := strings.Split(strings.TrimSpace(out), "\n")
+	if rc != 0 || len(dirs) != 2 || dirs[0] == dirs[1] {
+		return root, false
+	}
+	common := filepath.Clean(dirs[1])
+	if filepath.Base(common) == ".git" {
+		return filepath.Dir(common), true
+	}
+	return common, true
 }
 
 // Status answers git.status.

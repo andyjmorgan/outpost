@@ -217,7 +217,9 @@ func (s *Service) Subscribe(ctx context.Context, sessionID string, after int64) 
 
 // Watch follows the list of sessions: the rows as they stand, then every change to one.
 func (s *Service) Watch(ctx context.Context) (*Subscriber, int64, []*Session, error) {
-	sub := s.hub.Subscribe(func(e Event) bool { return e.Type == EventSessionUpdated || e.Type == EventSessionRemoved })
+	sub := s.hub.Subscribe(func(e Event) bool {
+		return e.Type == EventSessionUpdated || e.Type == EventSessionRemoved || e.Type == EventSessionTagsChanged
+	})
 	s.lane.Lock()
 	defer s.lane.Unlock()
 	head, err := s.store.Head(ctx)

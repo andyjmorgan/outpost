@@ -274,7 +274,7 @@ func TestTheCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(usage.Limits) != 2 || usage.Limits[0].Label != "Session" || usage.Limits[0].UsedPercent != 39 || usage.Limits[0].WindowSeconds != 18000 ||
-		usage.Limits[1].Label != "Weekly" || usage.Limits[1].ResetsAt == "" || usage.Plan != "ChatGPT Pro" {
+		usage.Limits[1].Label != "Weekly" || usage.Limits[1].ResetsAt == "" || usage.Plan != "ChatGPT Pro" || usage.AccountKey == "" {
 		t.Fatalf("usage: %+v", usage)
 	}
 	if len(r.sent("thread/start")) != 0 || len(r.sent("turn/start")) != 0 {
@@ -540,5 +540,14 @@ func TestTheProcessDyingMidTurn(t *testing.T) {
 	if exit.Kind != session.EventExit || exit.Status != session.TurnFailed || exit.Failure == nil || exit.Failure.Class != "transport" ||
 		!strings.Contains(exit.Failure.Message, "lost its footing") {
 		t.Fatalf("the exit: %+v %+v", exit, exit.Failure)
+	}
+}
+
+func TestMissingRolloutCannotReplaceEstablishedThread(t *testing.T) {
+	r := newCLIRig(t)
+	native := "unborn-1" // the stand-in reports a missing rollout for this ID
+	_, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk, NativeID: &native, RequireResume: true})
+	if err == nil || !strings.Contains(err.Error(), "rollout") || len(r.sent("thread/start")) != 0 {
+		t.Fatalf("opened an empty thread after losing history: %v", err)
 	}
 }

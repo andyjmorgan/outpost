@@ -102,8 +102,8 @@ func TestLimitsFromRateLimitEvent(t *testing.T) {
 func TestTranslatorHandsOverRateLimits(t *testing.T) {
 	tr := NewTranslator()
 	var seen []catalog.Limit
-	c := &Catalog{OnLimits: func(l []catalog.Limit) { seen = append(seen, l...) }}
-	tr.OnRateLimit = c.RateLimitEvent
+	c := &Catalog{OnLimits: func(_ string, l []catalog.Limit) { seen = append(seen, l...) }}
+	tr.OnRateLimit = func(raw json.RawMessage) { c.RateLimitEvent("seat", raw) }
 	tr.OnUnknown = func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }
 	res := tr.Line([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"seven_day","utilization":0.5,"resetsAt":1796119200},"session_id":"s"}`))
 	if len(res.Events) != 0 || len(seen) != 1 || seen[0].ID != "seven_day" || seen[0].UsedPercent != 50 {
@@ -163,8 +163,8 @@ func TestCatalogAsksTheCLIOnce(t *testing.T) {
 
 	// The scoped bucket of a later stream event lands on the row the read named.
 	var seen []catalog.Limit
-	c.OnLimits = func(l []catalog.Limit) { seen = l }
-	c.RateLimitEvent(json.RawMessage(`{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day_overage_included","utilization":0.09}}`))
+	c.OnLimits = func(_ string, l []catalog.Limit) { seen = l }
+	c.RateLimitEvent("seat", json.RawMessage(`{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day_overage_included","utilization":0.09}}`))
 	if len(seen) != 1 || seen[0].ID != "seven_day_model_one" || seen[0].UsedPercent != 9 {
 		t.Fatalf("seen = %+v", seen)
 	}
@@ -185,5 +185,23 @@ func TestCatalogWithoutACLI(t *testing.T) {
 	c := &Catalog{Adapter: &Adapter{Binary: "/nonexistent/claude", Env: func() []string { return nil }}, Dir: t.TempDir()}
 	if _, err := c.Models(context.Background()); err == nil {
 		t.Fatal("no error without a CLI")
+	}
+}
+
+func TestIdentityUsesTheActiveProfile(t *testing.T) {
+	dir := t.TempDir()
+	err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"user","organizationUuid":"org","emailAddress":"person@example.org","organizationName":"Work","organizationRateLimitTier":"default_claude_max_20x"}}`), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + t.TempDir(), "CLAUDE_CONFIG_DIR=" + dir}
+	account := initAccount{Email: "person@example.org", Organization: "Work"}
+	key, tier := account.identity(env)
+	if key != catalog.AccountKey("claude", "user", "org") || tier != "Claude Max 20×" {
+		t.Fatalf("identity = %q, %q", key, tier)
+	}
+	account.Organization = "Personal"
+	if key, _ := account.identity(env); key != "" {
+		t.Fatal("matched another organization")
 	}
 }

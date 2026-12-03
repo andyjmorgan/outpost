@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
+	"github.com/andyjmorgan/outpost/internal/host/profiles"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // Error is a command or query refused, with a code a client can act on.
@@ -49,7 +51,7 @@ type Service struct {
 	PublicMCP func() bool
 	store     *Store
 	hub       *Hub
-	adapters  map[string]Adapter
+	adapters  map[profiles.Ref]Adapter
 	Logf      func(format string, args ...any)
 	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
 	// its localhost callback be replayed from another device. Nil: the item alone.
@@ -57,8 +59,9 @@ type Service struct {
 	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
 	// from, and returns the repository's main folder and the worktree's. Nil where the machine
 	// cannot: starting a session on a branch of its own is then refused.
-	Worktree func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
-	Prepare  prepareWorktree
+	Worktree   func(ctx context.Context, folder, branch, from string) (repo, path string, err error)
+	Prepare    prepareWorktree
+	Repository func(context.Context, string) *wire.SessionRepository
 	// PrepareGitHub clones a GitHub repository into the machine's own folder (GitHubFolder) and
 	// prepares a worktree from one of its branches; DiscardGitHub cleans up after a restart.
 	PrepareGitHub      func(ctx context.Context, repo, base, branch, key string, report func(gitops.Progress) error) (string, string, error)
@@ -84,6 +87,7 @@ type Service struct {
 	commands keyed
 
 	maintaining sync.Once
+	pullRefresh chan struct{}
 
 	// closing is set when the agent is shutting down. What its processes report as they are
 	// killed is not recorded, so the turns they were in are still marked running for Recover.
@@ -93,7 +97,8 @@ type Service struct {
 // live is what the service holds in memory for one session.
 type live struct {
 	cancelSetup   context.CancelFunc
-	mu            sync.Mutex // one decision at a time per session
+	mu            sync.Mutex      // one decision at a time per session
+	retiring      <-chan struct{} // an old process must exit before its conversation can be opened again
 	rt            Runtime
 	loaded        bool
 	turnOrd       int
@@ -184,11 +189,20 @@ func (k *keyed) lock(key string) func() {
 	}
 }
 
+// AddProfile registers a session adapter at host startup.
+func (s *Service) AddProfile(name string, adapter Adapter) {
+	s.adapters[profiles.Ref{Harness: adapter.Harness(), Name: name}] = adapter
+}
+
+func (s *Service) adapter(harness, profile string) Adapter {
+	return s.adapters[profiles.Ref{Harness: harness, Name: profile}]
+}
+
 // New returns a service over store. Call Recover before serving clients.
 func New(store *Store, adapters ...Adapter) *Service {
-	s := &Service{store: store, hub: newHub(), adapters: map[string]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
+	s := &Service{pullRefresh: make(chan struct{}, 1), store: store, hub: newHub(), adapters: map[profiles.Ref]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
 	for _, a := range adapters {
-		s.adapters[a.Harness()] = a
+		s.AddProfile("", a)
 	}
 	return s
 }
@@ -215,6 +229,15 @@ func (s *Service) commit(ctx context.Context, w Write) (int64, error) {
 		return 0, err
 	}
 	s.hub.Publish(events)
+	for _, event := range events {
+		if event.Type == EventSessionTagsChanged {
+			select {
+			case s.pullRefresh <- struct{}{}:
+			default:
+			}
+			break
+		}
+	}
 	if len(events) > 0 {
 		return events[len(events)-1].Seq, nil
 	}
@@ -266,7 +289,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 var CommandOps = []string{
 	"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
 	"subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
-	"session.archive", "session.delete", "worktree.cancel", "worktree.retry",
+	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry",
 }
 
 func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int64, error) {
@@ -404,6 +427,12 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		rt := l.rt
 		after = append(after, s.effect(&w, sess.ID, "task.stop", func() error { return rt.StopTask(a.TaskID) }))
+	case ReloadCapability:
+		if err := s.reload(ctx, l, sess); err != nil {
+			return 0, err
+		}
+		sess.ReloadedAt = ptr(time.Now().UTC())
+		w.Changes = append(w.Changes, touch(sess))
 	case "session.rename":
 		var a struct {
 			Title string `json:"title"`
@@ -480,6 +509,10 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	if err != nil {
 		// The ordinals this command counted on were not written; they are read again next time.
 		l.loaded = false
+		if cmd.Op == ReloadCapability {
+			// A replacement with no receipt must not serve turns as a successful reload.
+			err = errors.Join(err, l.stopRuntime())
+		}
 		return 0, err
 	}
 	if cmd.Op == "session.delete" {
@@ -517,6 +550,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	var a struct {
 		SessionID string   `json:"sessionId"`
 		Harness   string   `json:"harness"`
+		Profile   string   `json:"profile"`
 		Cwd       string   `json:"cwd"`
 		Mode      string   `json:"mode"`
 		Plan      bool     `json:"plan"`
@@ -543,8 +577,11 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	if err := json.Unmarshal(cmd.Args, &a); err != nil {
 		return 0, errf("invalid", "bad arguments")
 	}
-	adapter := s.adapters[a.Harness]
+	adapter := s.adapter(a.Harness, a.Profile)
 	if adapter == nil {
+		if a.Profile != "" {
+			return 0, errf("unavailable", "%s profile %q is unavailable", a.Harness, a.Profile)
+		}
 		return 0, errf("unavailable", "%q is not available on this machine", a.Harness)
 	}
 	github := ""
@@ -617,9 +654,10 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	}
 	l.loaded = true
 	now := time.Now().UTC()
-	sess := &Session{ID: a.SessionID, Harness: a.Harness, Title: a.Title, Cwd: a.Cwd, Git: a.Git, Model: a.Model, Effort: a.Effort,
+	sess := &Session{ID: a.SessionID, Harness: a.Harness, Profile: a.Profile, Title: a.Title, Cwd: a.Cwd, Git: a.Git, Model: a.Model, Effort: a.Effort,
 		Mode: a.Mode, Plan: a.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External,
 		CreatedAt: now, UpdatedAt: now}
+	s.seedRepositories(ctx, sess, github)
 	if sess.Title != nil && strings.TrimSpace(*sess.Title) != "" {
 		sess.TitleBy = "user" // named when it was started
 	} else {
@@ -770,7 +808,11 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 			StartedAt: now, EndedAt: &now, Body: body(b)}
 	}
 	if isActive(sess) {
-		caps := s.adapters[sess.Harness].Capabilities()
+		adapter := s.adapter(sess.Harness, sess.Profile)
+		if adapter == nil {
+			return nil, errf("unavailable", "%s subscription profile %q is unavailable", sess.Harness, sess.Profile)
+		}
+		caps := adapter.Capabilities()
 		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
 		if steer && s.canSteer(l, sess) {
 			if err := s.answerParked(ctx, sess, w, in); err != nil {
@@ -813,7 +855,8 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 
 // canSteer: a message can go into the turn running now.
 func (s *Service) canSteer(l *live, sess *Session) bool {
-	return s.adapters[sess.Harness].Capabilities().Steer && sess.Status == StatusRunning && sess.ActiveTurnID != nil && l.rt != nil
+	adapter := s.adapter(sess.Harness, sess.Profile)
+	return l.rt != nil && adapter != nil && adapter.Capabilities().Steer && sess.Status == StatusRunning && sess.ActiveTurnID != nil
 }
 
 // steerEffect hands a message to the running turn once the write is committed.
@@ -1062,9 +1105,13 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	if sess == nil {
 		return nil, errf("not_found", "no such session")
 	}
-	adapter := s.adapters[sess.Harness]
+	return s.ensureRuntime(ctx, l, sess, forTurn)
+}
+
+func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, forTurn string) (Runtime, error) {
+	adapter := s.adapter(sess.Harness, sess.Profile)
 	if adapter == nil {
-		return nil, errf("unavailable", "%q is not available on this machine", sess.Harness)
+		return nil, errf("unavailable", "%s subscription profile %q is unavailable on this machine", sess.Harness, sess.Profile)
 	}
 	effort := ""
 	if sess.Effort != nil {
@@ -1098,10 +1145,20 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		// The effort was changed since this process started and it cannot take the change, so
 		// it is replaced. The conversation is resumed by the new one; nothing the old one says
 		// from here on is listened to.
-		old := l.rt
-		l.rt = nil
-		go func() { _ = old.Close() }()
+		if err := l.stopRuntime(); err != nil {
+			return nil, err
+		}
 	}
+	if err := l.waitForExit(ctx); err != nil {
+		return nil, err
+	}
+	// Both CLIs may assign an ID before the first prompt creates a transcript.
+	// Only that empty conversation can be recreated if the CLI cannot resume it.
+	history, err := s.store.hasNativeHistory(ctx, sess)
+	if err != nil {
+		return nil, err
+	}
+	sess.RequireResume = history
 	if sess.Agent != nil {
 		doc, err := s.store.agentDocument(ctx, sess.ID)
 		if err != nil {
@@ -1118,9 +1175,9 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	l.rt, l.effort, l.ended = rt, effort, 0
 	l.agentRevision, l.localMCP = revision, localKey
 	if err := s.noteDrift(ctx, l, sess); err != nil {
-		s.Logf("session %s: %v", sessionID, err)
+		s.Logf("session %s: %v", sess.ID, err)
 	}
-	go s.ingest(sessionID, rt)
+	go s.ingest(sess.ID, rt)
 	return rt, nil
 }
 
@@ -1376,6 +1433,24 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 		w.Changes = append(w.Changes, touch(sess))
 
+	case EventRepository:
+		var repo *wire.SessionRepository
+		if gitops.ValidGitHubRepo(ev.GitHubRepository) {
+			repo = &wire.SessionRepository{Github: &ev.GitHubRepository}
+		} else if s.Repository != nil && ev.RepositoryDir != "" {
+			repo = s.Repository(ctx, ev.RepositoryDir)
+		}
+		before := sess.repositoryTags()
+		changed := sess.addRepository(repo)
+		if ev.PullNumber > 0 && gitops.ValidGitHubRepo(ev.GitHubRepository) {
+			changed = sess.notePullRequest(wire.SessionPullRequest{Repo: ev.GitHubRepository, Number: ev.PullNumber, State: publicationState(ev.PullAction)}) || changed
+		}
+		if !changed {
+			return nil
+		}
+		w.Changes = append(w.Changes, sess)
+		w.noteRepositoryTags(sess, before)
+
 	case EventTurnStarted:
 		turn, err := activeTurn()
 		if err != nil || turn == nil {
@@ -1463,6 +1538,13 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		} else if item.Type == "subagent" && !terminal(item.Status) {
 			// A later message can put the same sub-agent back to work.
 			item.EndedAt = nil
+		}
+		if item.Status == ItemCompleted && (item.Type == "file_change" || item.Type == "command") {
+			before := sess.repositoryTags()
+			if s.recordEdits(ctx, sess, item, nil) || sess.recordPullCommand(item) {
+				w.Changes = append(w.Changes, sess)
+				w.noteRepositoryTags(sess, before)
+			}
 		}
 		w.Changes = append(w.Changes, item)
 

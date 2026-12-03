@@ -48,6 +48,8 @@ type Runtime interface {
 	Configure(c Config) error
 	StopTask(taskID string) error
 	Close() error
+	// Done closes after the native process has exited. Close may only initiate shutdown.
+	Done() <-chan struct{}
 }
 
 type TurnInput struct {
@@ -94,6 +96,7 @@ const (
 	EventItem          = "item"           // an item appeared or changed
 	EventRequestOpened = "request.opened" // the harness is waiting on the user
 	EventRequestClosed = "request.closed" // the harness withdrew a request, or someone else answered it
+	EventRepository    = "repository"     // a checkout push or an identified GitHub publication
 	EventTasks         = "tasks"          // the set of background tasks changed
 	EventTurnEnded     = "turn.ended"
 	EventExit          = "exit" // the process is gone; the runtime is finished
@@ -108,6 +111,12 @@ type AdapterEvent struct {
 	Title           *string
 	Model           *string
 	ContextUsage    *ContextUsage
+
+	// EventRepository
+	RepositoryDir    string
+	GitHubRepository string
+	PullNumber       int64
+	PullAction       string
 
 	// EventTurnStarted
 	NativeTurnID string // the harness's own id for the turn, when it has one

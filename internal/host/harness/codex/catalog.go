@@ -101,26 +101,39 @@ func (c *Catalog) Usage(ctx context.Context) (catalog.Usage, error) {
 		return catalog.Usage{Reason: "unavailable"}, nil
 	}
 	var body struct {
+		AccountID  string          `json:"accountId"`
 		RateLimits json.RawMessage `json:"rateLimits"`
 	}
 	_ = json.Unmarshal(res.Result, &body)
 	usage := catalog.Usage{Limits: Limits(body.RateLimits), Plan: planOf(body.RateLimits)}
-	if usage.Plan == "" {
-		if acct, err := rt.call("account/read", map[string]any{"refreshToken": false}, 15*time.Second); err == nil {
-			var a struct {
-				Account *struct {
-					Plan string `json:"planType"`
-				} `json:"account"`
-			}
-			if json.Unmarshal(acct.Result, &a) == nil && a.Account != nil {
-				usage.Plan = planName(a.Account.Plan)
-			}
-		}
+	account := rt.readAccount()
+	// Older servers omit routing. The usage response itself identifies its workspace.
+	if account.WorkspaceRouting.AccountID == "" || account.WorkspaceRouting.AccountID == body.AccountID {
+		usage.AccountKey = catalog.AccountKey(session.HarnessCodex, account.UserID, body.AccountID)
 	}
+	usage.Plan = cmp.Or(usage.Plan, planName(account.Account.Plan))
 	if len(usage.Limits) == 0 {
 		usage.Reason = "none"
 	}
 	return usage, ctx.Err()
+}
+
+type accountInfo struct {
+	UserID  string `json:"userId"`
+	Account struct {
+		Plan string `json:"planType"`
+	} `json:"account"`
+	WorkspaceRouting struct {
+		AccountID string `json:"chatgptAccountId"`
+	} `json:"workspaceRouting"`
+}
+
+func (rt *runtime) readAccount() accountInfo {
+	var info accountInfo
+	if res, err := rt.call("account/read", map[string]any{"refreshToken": false}, 5*time.Second); err == nil {
+		_ = json.Unmarshal(res.Result, &info)
+	}
+	return info
 }
 
 type window struct {
@@ -147,8 +160,9 @@ func planName(plan string) string {
 	if plan == "" || plan == "unknown" {
 		return ""
 	}
-	return "ChatGPT " + map[string]string{"free": "Free", "go": "Go", "plus": "Plus", "pro": "Pro", "team": "Team", "business": "Business",
+	label := map[string]string{"free": "Free", "go": "Go", "plus": "Plus", "pro": "Pro", "prolite": "Pro Lite", "promax": "Pro Max", "team": "Team", "business": "Business",
 		"enterprise": "Enterprise", "edu": "Edu"}[plan]
+	return "ChatGPT " + cmp.Or(label, plan)
 }
 
 // Limits reads a rate-limit snapshot (from `account/rateLimits/read` or the

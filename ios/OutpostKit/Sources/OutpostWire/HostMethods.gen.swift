@@ -95,7 +95,7 @@ public enum HostMethods {
     public static let grantsList = HostMethod<NoParams, GrantsListResult>("grants.list", scope: "admin")
     /// Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
     public static let mcpSet = HostMethod<McpSetting, McpState>("mcp.set", scope: "admin")
-    /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
+    /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
     public static let sessionsWatch = HostMethod<NoParams, SessionsWatchResult>("sessions.watch", scope: "view")
     /// The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
     public static let sessionsFolders = HostMethod<SessionsFoldersParams?, SessionsFoldersResult>("sessions.folders", scope: "view")
@@ -174,6 +174,8 @@ public enum HostNotifications {
     public static let hostMetrics = HostNotification<HostMetrics>("host.metrics")
     /// The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
     public static let hostKey = HostNotification<HostKeyParams>("host.key")
+    /// A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
+    public static let hostLifecycle = HostNotification<HostLifecycleParams>("host.lifecycle")
     /// Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
     public static let hostWakeReady = HostNotification<NoParams>("host.wake.ready")
     /// What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.
@@ -294,6 +296,7 @@ extension HostNotifications {
         "host.openUrl": NotificationCodec(HostNotifications.hostOpenUrl),
         "host.metrics": NotificationCodec(HostNotifications.hostMetrics),
         "host.key": NotificationCodec(HostNotifications.hostKey),
+        "host.lifecycle": NotificationCodec(HostNotifications.hostLifecycle),
         "host.wake.ready": NotificationCodec(HostNotifications.hostWakeReady),
         "host.access": NotificationCodec(HostNotifications.hostAccess),
         "sessions.events": NotificationCodec(HostNotifications.sessionsEvents),

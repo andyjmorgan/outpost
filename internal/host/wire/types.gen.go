@@ -12,8 +12,18 @@ type HostPingParams struct {
 	At string `json:"at"`
 }
 
+type HostLifecycleParams struct {
+	At        string    `json:"at"`
+	Attention Attention `json:"attention"`
+	Seq       int64     `json:"seq"`
+	SessionID *string   `json:"sessionId,omitempty"`
+	V         int64     `json:"v"`
+}
+
 type HostPingResult struct {
 	At string `json:"at"`
+	// True when this account has an Apple push registration on the relay.
+	PushEnabled *bool `json:"pushEnabled,omitempty"`
 }
 
 type HostAuthParams struct {
@@ -805,8 +815,8 @@ type HostWakeClearParams struct {
 }
 
 type GithubTokenParams struct {
-	// owner/name of the repository the token is for.
-	Repo string `json:"repo"`
+	// Owner/name when cloning. Omitted for reading linked pull requests.
+	Repo *string `json:"repo,omitempty"`
 }
 
 type GithubTokenResult struct {
@@ -930,7 +940,9 @@ type HostHelloParams struct {
 }
 
 type ToolVersion struct {
-	Version string `json:"version"`
+	// Additional named subscription profiles on this host.
+	Profiles []string `json:"profiles,omitempty"`
+	Version  string   `json:"version"`
 }
 
 type MCPSetting struct {
@@ -1002,28 +1014,36 @@ type Session struct {
 	ID          string              `json:"id"`
 	Agent       *SessionAgent       `json:"agent,omitempty"`
 	Harness     Harness             `json:"harness"`
-	NativeID    *string             `json:"nativeId"`
-	Title       *string             `json:"title"`
+	// Named local subscription profile, absent for the default sign-in.
+	Profile  *string `json:"profile,omitempty"`
+	NativeID *string `json:"nativeId"`
+	Title    *string `json:"title"`
 	// prompt, harness or user.
-	TitleBy        *string         `json:"titleBy,omitempty"`
-	Cwd            string          `json:"cwd"`
-	Git            *SessionGit     `json:"git"`
-	Model          *string         `json:"model"`
-	Effort         *string         `json:"effort"`
-	Mode           SessionMode     `json:"mode"`
-	Plan           bool            `json:"plan"`
-	Status         SessionStatus   `json:"status"`
-	ActiveTurnID   *string         `json:"activeTurnId"`
-	PendingRequest *PendingRequest `json:"pendingRequest"`
+	TitleBy *string     `json:"titleBy,omitempty"`
+	Cwd     string      `json:"cwd"`
+	Git     *SessionGit `json:"git"`
+	// Confirmed repositories in first-touch order. The first is primary.
+	Repositories []SessionRepository `json:"repositories,omitzero"`
+	// Linked PRs in attachment order, newest last. Status updates preserve this order.
+	PullRequests   []SessionPullRequest `json:"pullRequests,omitempty"`
+	Model          *string              `json:"model"`
+	Effort         *string              `json:"effort"`
+	Mode           SessionMode          `json:"mode"`
+	Plan           bool                 `json:"plan"`
+	Status         SessionStatus        `json:"status"`
+	ActiveTurnID   *string              `json:"activeTurnId"`
+	PendingRequest *PendingRequest      `json:"pendingRequest"`
 	// null or empty when there are none.
 	BackgroundTasks []SessionBackgroundTask `json:"backgroundTasks"`
 	LastError       *SessionFailure         `json:"lastError"`
 	ContextUsage    *ContextUsage           `json:"contextUsage"`
 	// Other clients can drive it (Codex's shared daemon).
-	External   bool               `json:"external"`
-	CreatedAt  string             `json:"createdAt"`
-	UpdatedAt  string             `json:"updatedAt"`
-	ArchivedAt *string            `json:"archivedAt"`
+	External   bool    `json:"external"`
+	CreatedAt  string  `json:"createdAt"`
+	UpdatedAt  string  `json:"updatedAt"`
+	ArchivedAt *string `json:"archivedAt"`
+	// When an explicit harness reload last succeeded.
+	ReloadedAt *string            `json:"reloadedAt,omitempty"`
 	ForkedFrom *SessionForkedFrom `json:"forkedFrom,omitempty"`
 }
 
@@ -1101,6 +1121,22 @@ type SessionPreparation struct {
 	Github *string `json:"github,omitempty"`
 }
 
+type SessionPullRequest struct {
+	// GitHub owner/name of the base repository.
+	Repo   string           `json:"repo"`
+	Number int64            `json:"number"`
+	State  PullRequestState `json:"state"`
+	// Empty until the title is known.
+	Title string `json:"title"`
+}
+
+type SessionRepository struct {
+	// Path of the main checkout when the host has identified one.
+	Root *string `json:"root,omitempty"`
+	// Owner/name from the GitHub picker, a github.com origin or a native GitHub publication.
+	Github *string `json:"github,omitempty"`
+}
+
 type SessionSubscribeParams struct {
 	// The last seq the client holds (0: none).
 	After     *int64 `json:"after,omitempty"`
@@ -1119,8 +1155,9 @@ type SessionEvent struct {
 	Seq       int64   `json:"seq"`
 	At        string  `json:"at"`
 	CommandID *string `json:"commandId"`
-	// session.updated | session.removed | turn.updated | turn.removed | item.updated |
-	// request.updated; an unknown type still advances the cursor.
+	// session.updated | session.removed | session.tags.changed (entity contains the complete
+	// githubRepositories and pullRequests arrays) | turn.updated | turn.removed | item.updated
+	// | request.updated; an unknown type still advances the cursor.
 	Type      string `json:"type"`
 	SessionID string `json:"sessionId"`
 	// The whole entity as it now stands: a Session, SessionTurn, SessionItem or SessionRequest.
@@ -1294,23 +1331,24 @@ type Command struct {
 	// git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } }
 	// (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is
 	// then ignored; needs background and the session.github capability). session.rename { title
-	// }. session.configure { mode?, plan?, model?, effort? }. session.archive { archived? }
-	// (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }.
-	// worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send
-	// { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}.
-	// message.send_now { messageId }. message.remove { messageId }. request.answer { requestId,
-	// decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already
-	// answered, with data.resolution). subagent.send { itemId, text, images? } and
-	// subagent.stop { itemId } target a Codex child card belonging to this session. A send
-	// steers its active turn or starts another in the same child. task.stop { taskId } stops a
-	// Claude task. A named agent's session refuses rename, archive and delete; one preparing a
-	// worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once
-	// setup has stopped.
+	// }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
+	// same conversation in a fresh harness once idle (session.reload capability).
+	// session.archive { archived? } (false unarchives). session.delete {}. session.fork {
+	// sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
+	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
+	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
+	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
+	// via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
+	// images? } and subagent.stop { itemId } target a Codex child card belonging to this
+	// session. A send steers its active turn or starts another in the same child. task.stop {
+	// taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
+	// one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
+	// archive or delete once setup has stopped.
 	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
-	// session.start, session.rename, session.configure, session.archive, session.delete,
-	// session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
+	// session.start, session.rename, session.configure, session.reload, session.archive,
+	// session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
 	// message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
 	// task.stop. Anything else is 422.
 	Op string `json:"op"`
@@ -1545,6 +1583,7 @@ type AgentWake struct {
 
 type HarnessParams struct {
 	Harness Harness `json:"harness"`
+	Profile *string `json:"profile,omitempty"`
 }
 
 type ModelsListResult struct {
@@ -1564,7 +1603,9 @@ type CatalogModel struct {
 
 type UsageReadResult struct {
 	Limits []CatalogLimit `json:"limits"`
-	Plan   *string        `json:"plan,omitempty"`
+	// Opaque identity of the provider seat in its workspace, when known.
+	AccountKey *string `json:"accountKey,omitempty"`
+	Plan       *string `json:"plan,omitempty"`
 	// Why limits is empty.
 	Reason    *string `json:"reason,omitempty"`
 	FetchedAt string  `json:"fetchedAt"`
@@ -1697,6 +1738,15 @@ type RPCError struct {
 	Message string      `json:"message"`
 }
 
+type Attention string
+
+const (
+	AttentionApproval  Attention = "approval"
+	AttentionCompleted Attention = "completed"
+	AttentionFailed    Attention = "failed"
+	AttentionQuestion  Attention = "question"
+)
+
 // What a machine's agents may do to the owner's other machines: view (list and read), steer
 // (start and drive sessions) or terminal (terminals and files too).
 type MachineLevel string
@@ -1739,8 +1789,8 @@ const (
 	RequestKindElicitation RequestKind = "elicitation"
 	RequestKindFileChange  RequestKind = "file_change"
 	RequestKindPlan        RequestKind = "plan"
-	RequestKindQuestion    RequestKind = "question"
 	RequestKindCommand     RequestKind = "command"
+	RequestKindQuestion    RequestKind = "question"
 	RequestKindTool        RequestKind = "tool"
 )
 
@@ -1757,6 +1807,17 @@ const (
 	PreparationPhaseCancelled  PreparationPhase = "cancelled"
 	PreparationPhaseFailed     PreparationPhase = "failed"
 	PreparationPhasePreparing  PreparationPhase = "preparing"
+)
+
+// Last observed state of a GitHub pull request.
+type PullRequestState string
+
+const (
+	PullRequestStateClosed  PullRequestState = "closed"
+	PullRequestStateDraft   PullRequestState = "draft"
+	PullRequestStateMerged  PullRequestState = "merged"
+	PullRequestStateOpen    PullRequestState = "open"
+	PullRequestStateUnknown PullRequestState = "unknown"
 )
 
 // The status of the latest turn. A session can also be waiting between turns for a question
@@ -1834,8 +1895,8 @@ const (
 type Action string
 
 const (
-	ActionClose Action = "close"
 	ActionOpen  Action = "open"
+	ActionClose Action = "close"
 	ActionPrime Action = "prime"
 	ActionRead  Action = "read"
 )
