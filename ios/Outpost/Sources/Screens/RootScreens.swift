@@ -62,8 +62,8 @@ struct RouteScreen: View {
                 SessionScreen(app: app, hostId: hostId, sessionId: sessionId)
             case .machine(let hostId):
                 MachineScreen(app: app, navigation: navigation, hostId: hostId)
-            case .terminal:
-                OPListEmpty(icon: .squareTerminal, title: "Terminals come in slice 8") { EmptyView() }
+            case .terminal(let hostId):
+                MachineTerminalScreen(app: app, hostId: hostId)
             case .canvasGallery:
                 CanvasGallery(app: app)
             case .machinesGallery:

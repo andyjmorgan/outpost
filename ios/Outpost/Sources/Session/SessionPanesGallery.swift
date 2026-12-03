@@ -30,6 +30,7 @@ struct SessionPanesGallery: View {
                                                 inline: true)
                         case .agents: Text("No sub-agents in this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                         case .jobs: Text("Nothing is running in the background.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        case .terminal: TerminalEnded {}
                         }
                     }
                 }

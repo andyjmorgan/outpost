@@ -57,6 +57,9 @@ private struct SessionContent: View {
     @SceneStorage("outpost.sidePane.open") private var paneOpen = true
     @SceneStorage("outpost.sidePane.tab") private var paneTab: SideTab = .details
     @SceneStorage("outpost.sidePane.width") private var paneWidth = SidePaneSize.standard
+    @State private var shell: TerminalSession?
+    @State private var showsTerminal = false
+    @State private var canTerminal = false
     private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
     @Environment(Auth.self) private var auth: Auth?
@@ -74,6 +77,9 @@ private struct SessionContent: View {
                     }
                     if isConnected {
                         Button("Files", systemImage: "folder") { pane = .files }
+                    }
+                    if canTerminal {
+                        Button("Terminal", systemImage: "apple.terminal") { present(.terminal) }
                     }
                 }
             }
@@ -138,6 +144,18 @@ private struct SessionContent: View {
             if showsPane, let panes, let session = model.session { sidePane(panes: panes, session: session) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+        .onChange(of: terminalScope, initial: true) { _, allowed in if allowed { canTerminal = true } }
+        .onChange(of: onScreen) { _, shown in
+            guard !shown, let open = shell else { return }
+            open.close()
+            shell = nil
+            showsTerminal = false
+        }
+        .fullScreenCover(isPresented: $showsTerminal) {
+            if let shell, let session = model.session {
+                SessionTerminalCover(session: shell, title: title) { self.shell = newShell(session) }
+            }
+        }
         .environment(\.openSubagent, showsPane ? SubagentOpener { id in
             child = id
             show(.agents)
@@ -325,6 +343,7 @@ private struct SessionContent: View {
         if panes?.git?.isRepo == true { tabs.append(.changes) }
         if isConnected { tabs.append(.files) }
         tabs += [.agents, .jobs]
+        if canTerminal { tabs.append(.terminal) }
         return tabs
     }
 
@@ -350,15 +369,21 @@ private struct SessionContent: View {
         case .agents, .jobs:
             agentsTab = tab
             showsAgents = true
+        case .terminal:
+            guard let session = model.session else { return }
+            if shell == nil { shell = newShell(session) }
+            showsTerminal = true
         }
     }
 
     private func sidePane(panes: SessionPanes, session: Session) -> some View {
-        SidePane(tabs: paneTabs, badges: paneBadges, tab: shownTab, open: $paneOpen, width: $paneWidth, row: rowWidth,
+        let shell = shell
+        return SidePane(tabs: paneTabs, badges: paneBadges, tab: shownTab, open: $paneOpen, width: $paneWidth, row: rowWidth,
                  barHeight: max(OPSize.hitTarget, headerHeight), select: show, shown: { tab in
                      switch tab {
                      case .changes: panes.refreshGit(cwd: session.cwd, after: .zero)
                      case .files: filesStamp += 1
+                     case .terminal: if self.shell == nil { self.shell = newShell(session) }
                      case .details, .agents, .jobs: break
                      }
                  }) { tab in
@@ -374,8 +399,29 @@ private struct SessionContent: View {
                 agentsPane(session)
             case .jobs:
                 AgentsSheet(work: work, childrenOf: children(of:), model: model, panel: .jobs)
+            case .terminal:
+                if let shell {
+                    TerminalPane(session: shell, focused: false) { self.shell = newShell(session) }
+                        .id(shell.id)
+                }
             }
         }
+    }
+
+    /// Leaving the session ends its shell, as on the web; another tab or a hidden pane keeps it.
+    private var onScreen: Bool {
+        guard let open = navigation?.openSession else { return false }
+        return open.hostId == model.hostId && open.sessionId == model.sessionId
+    }
+
+    /// Latched once seen, so a dropped connection doesn't take the tab and its shell away.
+    private var terminalScope: Bool {
+        if case .ready(let scopes) = model.connection { return scopes.contains("terminal") }
+        return false
+    }
+
+    private func newShell(_ session: Session) -> TerminalSession {
+        app.terminals.detached(hostId: model.hostId, cwd: session.cwd)
     }
 
     private func agentsPane(_ session: Session) -> some View {

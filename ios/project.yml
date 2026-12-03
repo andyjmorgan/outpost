@@ -7,6 +7,9 @@ options:
 packages:
   OutpostKit:
     path: OutpostKit
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.99.4
 targets:
   Outpost:
     type: application
@@ -20,6 +23,7 @@ targets:
         product: OutpostTransport
       - package: OutpostKit
         product: OutpostModel
+      - package: SwiftTerm
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost

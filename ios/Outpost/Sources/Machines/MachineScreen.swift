@@ -63,7 +63,7 @@ struct MachineDetail: View {
     var body: some View {
         PageScroll {
             if regular {
-                OPPageHeader(title: title) { menu }
+                OPPageHeader(title: title) { HStack(spacing: 4) { terminalButton; menu } }
             }
             callouts
             PerformanceSection(status: model.metrics.status, readings: model.metrics.readings)
@@ -93,7 +93,10 @@ struct MachineDetail: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !regular { ToolbarItem(placement: .topBarTrailing) { menu } }
+            if !regular {
+                ToolbarItem(placement: .topBarTrailing) { terminalButton }
+                ToolbarItem(placement: .topBarTrailing) { menu }
+            }
         }
         .onChange(of: reachedByActivity) { _, reached in if reached { model.reachedElsewhere() } }
         .sheet(isPresented: $renaming) {
@@ -115,6 +118,21 @@ struct MachineDetail: View {
     }
 
     @State private var regularWidth = false
+
+    @ViewBuilder private var terminalButton: some View {
+        if model.connected, model.scopes.contains("terminal") {
+            Button {
+                app.terminals.open(hostId: model.hostId, machine: title)
+                navigation?.path.append(.terminal(hostId: model.hostId))
+            } label: {
+                OPIcon.squareTerminal.view(size: 14).foregroundStyle(c.mutedForeground)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle().inset(by: -8))
+            }
+            .accessibilityLabel("Terminal")
+            .help("Terminal")
+        }
+    }
 
     private var menu: some View {
         Menu {

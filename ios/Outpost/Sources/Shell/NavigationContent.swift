@@ -69,6 +69,10 @@ struct NavigationContent: View {
             .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
             .accessibilityLabel("Main")
 
+            if !inDrawer {
+                SidebarTerminals(app: app, navigation: navigation, rail: rail)
+            }
+
             if let accounts = app.usage.accounts, !accounts.isEmpty {
                 Group {
                     if rail {
@@ -128,8 +132,13 @@ struct NavigationContent: View {
         return listed ? "\(open.hostId)/\(open.sessionId)" : nil
     }
 
+    private var terminalShown: Bool {
+        if case .terminal = navigation.path.last { return true }
+        return false
+    }
+
     private func destinationRow(_ destination: Destination, badge: Int) -> some View {
-        let active = navigation.selection == destination && litSession == nil
+        let active = navigation.selection == destination && litSession == nil && !terminalShown
         let iconColor: Color = switch destination {
         case .activity, .agents, .machines: c.accent
         case .preferences: active ? c.foreground : c.mutedForeground
@@ -264,5 +273,82 @@ private struct SidebarSessionRow: View {
         pending?.cancel()
         pending = nil
         if peeking == row.id { peeking = nil }
+    }
+}
+
+/// One row per machine with open shells or tmux sessions; a row opens that machine's terminal.
+private struct SidebarTerminals: View {
+    let app: AppModel
+    let navigation: AppNavigation
+    let rail: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.op) private var c
+
+    private var store: TerminalStore { app.terminals }
+    private var hosts: [ActivityHost] { app.activity.hosts.filter(\.terminal) }
+
+    var body: some View {
+        let rows = store.listed
+        Group {
+            if !rows.isEmpty {
+                ScrollView {
+                    VStack(alignment: rail ? .center : .leading, spacing: 1) {
+                        if rail {
+                            Rectangle().fill(c.border).frame(width: 31, height: 1).padding(.bottom, 8)
+                        } else {
+                            Text("Terminals").opFont(.overline).foregroundStyle(c.faintForeground)
+                                .padding(.horizontal, 8).padding(.bottom, 4)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        ForEach(rows) { row in self.row(hostId: row.hostId, machine: row.machine) }
+                    }
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, rail ? 8 : 16)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: min(CGFloat(rows.count) * 45 + 40, 220))
+                .fixedSize(horizontal: false, vertical: true)
+                .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Terminals")
+            }
+        }
+        .task(id: hosts.map(\.hostId)) {
+            while !Task.isCancelled {
+                if scenePhase == .active { await store.loadTmux(hosts: hosts) }
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+
+    private func row(hostId: String, machine: String) -> some View {
+        let open = store.container(hostId) != nil
+        let current = navigation.path.last == .terminal(hostId: hostId)
+        return Button {
+            if !open, let first = store.tmux.first(where: { $0.hostId == hostId }) {
+                store.openTmux(hostId: hostId, machine: machine, name: first.name)
+            }
+            guard store.container(hostId) != nil, !current else { return }
+            navigation.path.append(.terminal(hostId: hostId))
+        } label: {
+            HStack(spacing: 8) {
+                OPIcon.squareTerminal.view(size: OPSize.icon).foregroundStyle(open ? c.accent : c.mutedForeground)
+                    .frame(width: 24, height: 24)
+                if !rail {
+                    Text(machine).opFont(.footnote).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .foregroundStyle(current ? c.foreground : c.mutedForeground)
+            .padding(.horizontal, rail ? 0 : 8)
+            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: rail ? .center : .leading)
+            .background(current ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .help(machine)
+        .accessibilityLabel(machine)
+        .accessibilityAddTraits(current ? .isSelected : [])
     }
 }

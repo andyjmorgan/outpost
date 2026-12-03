@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SideTab: String, CaseIterable, Identifiable {
-    case details, changes, files, agents, jobs
+    case details, changes, files, agents, jobs, terminal
     var id: String { rawValue }
 
     var name: String {
@@ -11,6 +11,7 @@ enum SideTab: String, CaseIterable, Identifiable {
         case .files: "Files"
         case .agents: "Agents"
         case .jobs: "Background jobs"
+        case .terminal: "Terminal"
         }
     }
 
@@ -21,6 +22,7 @@ enum SideTab: String, CaseIterable, Identifiable {
         case .files: .folder
         case .agents: .workflow
         case .jobs: .listTodo
+        case .terminal: .squareTerminal
         }
     }
 }
