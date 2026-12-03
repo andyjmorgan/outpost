@@ -345,7 +345,9 @@ func (g *GitHub) revoke(ctx context.Context, token string) error {
 // githubAccount reads the caller's connection for a listing call, answering for it when there
 // is none.
 func (s *Server) githubAccount(w http.ResponseWriter, r *http.Request) (*GitHubAccount, bool) {
-	owner, ok := s.client(w, r)
+	// Listing is also available to the MCP service forwarding a user token. Connecting
+	// or disconnecting GitHub still requires the web client's token.
+	owner, ok := s.relayClient(w, r)
 	if !ok {
 		return nil, false
 	}
@@ -399,40 +401,49 @@ func (a apiRepo) repo() GitHubRepo {
 	return r
 }
 
-// githubRepos lists the repositories the account can reach, most recently pushed first, or
-// with ?q= those whose name matches.
+// eachAccessibleRepo only visits repositories the connected account owns, collaborates on,
+// or reaches through organization membership. GitHub's global search also returns public
+// repositories with no such relationship, so discovery must never use it.
+func (g *GitHub) eachAccessibleRepo(ctx context.Context, token string, visit func(apiRepo) bool) error {
+	for page := 1; ; page++ {
+		var list []apiRepo
+		path := "/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member&page=" + strconv.Itoa(page)
+		if err := g.get(ctx, token, path, &list); err != nil {
+			return err
+		}
+		for _, repo := range list {
+			if !visit(repo) {
+				return nil
+			}
+		}
+		if len(list) < 100 {
+			return nil
+		}
+	}
+}
+
+// githubRepos filters the connected account's repositories, most recently pushed first.
 func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.githubAccount(w, r)
 	if !ok {
 		return
 	}
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	if len(q) > 100 {
 		http.Error(w, "query too long", http.StatusBadRequest)
 		return
 	}
-	out := []GitHubRepo{}
-	var err error
-	if q == "" {
-		var list []apiRepo
-		err = s.GitHub.get(r.Context(), a.Token, "/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member", &list)
-		for _, x := range list {
-			out = append(out, x.repo())
-		}
-	} else {
-		// A name filter over everything the token reaches; "owner/na" narrows to that owner.
-		terms := q + " in:name fork:true"
-		if owner, name, ok := strings.Cut(q, "/"); ok {
-			terms = name + " in:name fork:true user:" + owner
-		}
-		var found struct {
-			Items []apiRepo `json:"items"`
-		}
-		err = s.GitHub.get(r.Context(), a.Token, "/search/repositories?per_page=50&q="+url.QueryEscape(terms), &found)
-		for _, x := range found.Items {
-			out = append(out, x.repo())
-		}
+	limit := 100
+	if q != "" {
+		limit = 50
 	}
+	out := []GitHubRepo{}
+	err := s.GitHub.eachAccessibleRepo(r.Context(), a.Token, func(repo apiRepo) bool {
+		if strings.Contains(strings.ToLower(repo.FullName), q) {
+			out = append(out, repo.repo())
+		}
+		return len(out) < limit
+	})
 	if err != nil {
 		s.githubFailed(w, err)
 		return
@@ -451,9 +462,20 @@ func (s *Server) githubBranches(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repo must be owner/name", http.StatusBadRequest)
 		return
 	}
-	var info apiRepo
-	if err := s.GitHub.get(r.Context(), a.Token, "/repos/"+repo, &info); err != nil {
+	// A guessed public repository must not bypass the discovery boundary.
+	var info *apiRepo
+	if err := s.GitHub.eachAccessibleRepo(r.Context(), a.Token, func(candidate apiRepo) bool {
+		if strings.EqualFold(candidate.FullName, repo) {
+			info = &candidate
+			return false
+		}
+		return true
+	}); err != nil {
 		s.githubFailed(w, err)
+		return
+	}
+	if info == nil {
+		http.Error(w, "repository is not available through the connected GitHub account", http.StatusNotFound)
 		return
 	}
 	type branch struct {

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,64 @@ import (
 
 	"github.com/coder/websocket"
 )
+
+func TestGitHubDiscoveryStaysWithinAccountRepositories(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer alice-github-token" {
+			t.Error("wrong account credential")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/user/repos":
+			if r.URL.Query().Get("affiliation") != "owner,collaborator,organization_member" {
+				t.Error("missing affiliation boundary")
+			}
+			list := []apiRepo{}
+			if r.URL.Query().Get("page") == "1" {
+				for i := 0; i < 100; i++ {
+					list = append(list, apiRepo{FullName: fmt.Sprintf("acme/repo-%d", i)})
+				}
+			} else {
+				// A public repo is eligible when it belongs to this account's accessible set.
+				list = append(list, apiRepo{FullName: "alice/widget", DefaultBranch: "main"})
+			}
+			json.NewEncoder(w).Encode(list)
+		case "/repos/alice/widget/branches":
+			w.Write([]byte(`[{"name":"feature"},{"name":"main"}]`))
+		default:
+			t.Errorf("discovery escaped its boundary: %s", r.URL)
+			http.Error(w, "forbidden", http.StatusForbidden)
+		}
+	}))
+	defer gh.Close()
+	store := &MemoryStore{}
+	if err := store.SetGitHubAccount(context.Background(), "alice", &GitHubAccount{Token: "alice-github-token"}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{API: gh.URL}}).Handler())
+	defer srv.Close()
+	h := &harness{t, srv}
+	for _, query := range []string{"ALICE/WID", "widget"} {
+		if code, body := h.do("GET", "/api/v1/github/repos?q="+url.QueryEscape(query), "web:alice", ""); code != 200 || !strings.Contains(body, `"fullName":"alice/widget"`) || strings.Contains(body, "acme/repo") {
+			t.Fatalf("filtered pagination: %d %s", code, body)
+		}
+	}
+	for _, query := range []string{"unrelated/public", "widget OR is:public", "widget&affiliation=owner"} {
+		if code, body := h.do("GET", "/api/v1/github/repos?q="+url.QueryEscape(query), "web:alice", ""); code != 200 || !strings.Contains(body, `"repos":[]`) {
+			t.Fatalf("query broadened discovery: %d %s", code, body)
+		}
+	}
+	if code, body := h.do("GET", "/api/v1/github/branches?repo=alice/widget", "web:alice", ""); code != 200 || !strings.Contains(body, `"branches":["main","feature"]`) {
+		t.Fatalf("branches beyond first page: %d %s", code, body)
+	}
+	if code, _ := h.do("GET", "/api/v1/github/branches?repo=unrelated/public", "web:alice", ""); code != 404 {
+		t.Fatalf("guessed public repo: %d", code)
+	}
+	if code, _ := h.do("GET", "/api/v1/github/repos", "web:bob", ""); code != 409 {
+		t.Fatalf("another account read Alice's repos: %d", code)
+	}
+}
 
 // fakeGitHub answers the few GitHub endpoints Outpost calls. Code "good" signs in as octo.
 func fakeGitHub(t *testing.T, revoked *atomic.Int32) *httptest.Server {
@@ -41,10 +100,8 @@ func fakeGitHub(t *testing.T, revoked *atomic.Int32) *httptest.Server {
 		w.Write([]byte(`[{"full_name":"acme/widget","default_branch":"main","private":true,"pushed_at":"2026-12-01T00:00:00Z"}]`))
 	}))
 	mux.HandleFunc("GET /search/repositories", authed(func(w http.ResponseWriter, r *http.Request) {
-		if q := r.URL.Query().Get("q"); q != "wid in:name fork:true user:acme" {
-			t.Errorf("search %q", q)
-		}
-		w.Write([]byte(`{"items":[{"full_name":"acme/widget","default_branch":"main"}]}`))
+		t.Error("discovery used global public search")
+		http.Error(w, "global search is not allowed", http.StatusForbidden)
 	}))
 	mux.HandleFunc("GET /repos/acme/widget", authed(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"full_name":"acme/widget","default_branch":"main"}`))
@@ -160,6 +217,12 @@ func TestGitHubConnection(t *testing.T) {
 	}
 	if code, _ := h.do("GET", "/api/v1/github/branches?repo=../etc", "web:alice", ""); code != 400 {
 		t.Fatalf("a bad repo: %d", code)
+	}
+	if code, body := h.do("GET", "/api/v1/github/repos?q=unrelated/public", "web:alice", ""); code != 200 || !strings.Contains(body, `"repos":[]`) {
+		t.Fatalf("unrelated public repo search: %d %s", code, body)
+	}
+	if code, _ := h.do("GET", "/api/v1/github/branches?repo=unrelated/public", "web:alice", ""); code != http.StatusNotFound {
+		t.Fatalf("guessed public repo branches: %d", code)
 	}
 
 	// Alice's machine gets the token over its control socket; Bob's does not get hers.

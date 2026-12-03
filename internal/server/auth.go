@@ -21,8 +21,8 @@ type Authenticator interface {
 	// ClientToken validates a token presented by the web client.
 	ClientToken(ctx context.Context, token string) (owner string, err error)
 	// RelayToken validates a token for listing machines, opening a socket and reading the
-	// Outpost MCP setting: the web client's, or another client's when the server accepts them
-	// (the MCP service). Nothing else.
+	// Outpost MCP setting or GitHub repository/branch lists: the web client's, or another
+	// client's when the server accepts them (the MCP service). No account changes.
 	RelayToken(ctx context.Context, token string) (owner string, err error)
 	// Public is what the web client needs to start a sign-in (served without authentication).
 	Public() PublicConfig
@@ -66,7 +66,7 @@ type OIDCAuth struct {
 	WebClientID  string
 	HostClientID string
 	// OtherClients accepts user tokens issued to any client but the host agents' one, for
-	// listing machines, opening sockets and reading the MCP setting only (RelayToken). The MCP service forwards claude.ai's
+	// listing machines, opening sockets, reading the MCP setting and GitHub discovery (RelayToken). The MCP service forwards claude.ai's
 	// token, and claude.ai registers its client on the fly, so its id is not known in advance.
 	// Routing is all such a token buys: a machine still only talks to a key it trusts, and account
 	// changes (removing a machine, preferences) stay with the web client.

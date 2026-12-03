@@ -1,7 +1,7 @@
 # The MCP service
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
-`whoami`, `machines_list`, `sessions_list`, `folders_list` and `session_read` read; `session_start`,
+`whoami`, `machines_list`, `sessions_list`, `folders_list`, `github_repos_list`, `github_branches_list` and `session_read` read; `session_start`,
 `agent_create`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
 
 Access is one setting on the account, under **Preferences → Outpost MCP**: **Allow MCP** (off by default)
@@ -42,6 +42,21 @@ in `mcp.set` and keeps granting `view` and `steer` only. A browser from before t
 `folders_list` is where sessions have worked on each machine, newest first. The MCP key cannot browse
 a machine's files, so this is how a client finds a folder; any full path can still be given.
 
+For GitHub, connect the account under **Preferences → Integrations**, then use
+`github_repos_list { query? }` to find repositories and `github_branches_list { repo }` to find
+source branches. These read-only tools need **Allow MCP**, but no machine connection or steering.
+`query` is a case-insensitive substring of `owner/name`, at most 100 bytes. Without it, the tool
+returns up to 100 recently pushed repositories; with it, up to 50 matches. Discovery uses only
+repositories the connected account owns, collaborates on, or accesses through organization
+membership. Public repositories with no such relationship are excluded, including from search
+and from branch listing by a guessed name. This follows GitHub's authorization for that OAuth
+connection; Outpost has no separate organization allowlist. Public repositories within that
+account's access remain eligible.
+
+Repository results are `{ repos: [{ fullName, defaultBranch, private, description?, pushedAt }] }`.
+Branch results are `{ repo: { ... }, branches: [...] }`, with the default branch first and up to
+1000 source branches. The GitHub token never appears in either result.
+
 `session_read` is how a client tells how a session is getting on: its status, what it is waiting on
 the person for, and the last few things said, each followed by what was done since. How much it
 tells follows the setting. With steering it calls `session.read` on the machine: each step with what
@@ -68,7 +83,44 @@ Steering answer one or send a message.
 | `agent_wake { machine, session, at?, message?, cancel?, id? }` | Adds a wake for a named agent at an RFC3339 timestamp, with an optional plain-text `message` of up to 4 KiB, and returns its `id` and time. `cancel: true` with an `id` removes that wake; without one it removes them all. The result's `cancelled` says how many. |
 | `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the recurring assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and the pending `wakes` (`id`, `at`, `message`). |
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
-| `session_start { machine, agent, folder, prompt, name, permissions, plan, branch, from, model, effort }` | Starts a session (`session.start`). `permissions` is `ask` unless said otherwise: nobody is watching a session started from here. `full-access` needs **Allow full access**. With `branch` the machine makes the session a worktree of its own on a new branch. |
+| `session_start { machine, agent, prompt, folder?, github?, name?, permissions?, plan?, branch?, from?, model?, effort? }` | Starts a session (`session.start`). `permissions` defaults to `ask`. `full-access` needs **Allow full access**. Choose a folder or a GitHub repository as described below. |
+
+`session_start` requires `machine`, `agent` (`claude` or `codex`) and a nonempty `prompt`.
+Choose exactly one source:
+
+- `folder`: an absolute path on the machine. Omit `branch` to use that folder directly. With
+  `branch`, create a worktree on a new branch; `from` is an optional local revision, or
+  `published main` to fetch main's upstream before branching. It defaults to the current commit.
+- `github`: `owner/name`, as returned in a repository's `fullName`. Omit `folder` and supply
+  both `from` (an existing GitHub branch name) and `branch` (the new branch to create). `from`
+  does not accept a tag, commit SHA, or the folder-only `published main` syntax.
+
+For example, after listing repositories and branches:
+
+```json
+{
+  "machine": "build-box",
+  "agent": "codex",
+  "github": "acme/widget",
+  "from": "release/next",
+  "branch": "fix/widget-validation",
+  "prompt": "Fix the widget validation failure."
+}
+```
+
+GitHub starts use the same authenticated host preparation as the web console. The host needs
+the `session.github` capability; older hosts return an update instruction. It obtains the
+account's GitHub token from Outpost, clones or reuses `~/outpost/repos/<owner>/<name>`, fetches
+the selected branch, and creates a separate worktree on the new branch. The first prompt stays
+in a draft until preparation succeeds. Neither the existing checkout nor its branch is changed.
+The token is not passed through MCP or saved in Git configuration.
+
+The tool returns while preparation may still be running. Follow `session_read` and its
+`session.setupPhase` and `session.lastError`: a missing source branch, invalid or existing new
+branch, or unavailable GitHub sign-in can fail preparation without starting the coding agent.
+Combining `folder` and `github`, omitting GitHub's `from` or `branch`, giving a malformed repository,
+or supplying `from` without `branch` is refused before a session is created. Existing folder
+starts and the default Ask permission mode keep their behavior.
 
 A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://mcp.agentoutpost.app/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in, which gives it the account's one MCP key.
 
@@ -152,7 +204,7 @@ machine takes the new one when a trusted browser next applies the setting.
 ## Calls
 
 The service forwards the client's access token to the server for `GET /api/v1/hosts`,
-`GET /api/v1/mcp-access` and the socket ticket, so the server must run with
+`GET /api/v1/mcp-access`, `GET /api/v1/github/repos`, `GET /api/v1/github/branches` and the socket ticket, so the server must run with
 `OUTPOST_ACCEPT_OTHER_CLIENTS=true` (claude.ai registers its OAuth client on the fly, so its client
 id is not known in advance). Such tokens cannot change preferences. Host agents' tokens stay refused.
 Each tool call opens a fresh Noise channel per machine (`KK`, with the host key the server lists).

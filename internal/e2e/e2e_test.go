@@ -55,7 +55,7 @@ func newAgent(t *testing.T, home, promptURL string) *agent.Agent {
 	return a
 }
 
-func start(t *testing.T) *rig {
+func start(t *testing.T, configure ...func(*agent.Agent, *conn.Client, *server.Server)) *rig {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	srv := &server.Server{Auth: server.DevAuth{}, Devices: &server.MemoryStore{}, AutoEnrol: true, Canary: []byte(canary), TestHooks: true}
@@ -79,6 +79,9 @@ func start(t *testing.T) *rig {
 		Announce: func(notify func(string, any) error) {
 			_ = notify(wire.MethodHostKey, map[string]string{"publicKey": hex.EncodeToString(static.Public)})
 		}})
+	for _, f := range configure {
+		f(a, c, srv)
+	}
 	a.Sessions2.ChangeWake = c.ChangeWake
 	a.Sessions2.CanWake = func(id string) bool {
 		rec := store.Lookup(id)

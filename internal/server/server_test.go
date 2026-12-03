@@ -361,7 +361,7 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	if _, err := auth.RelayToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
 		t.Fatal("a host token was accepted as a client with OtherClients")
 	}
-	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}}).Handler())
+	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{}}).Handler())
 	for _, c := range []struct {
 		method, path string
 		want         int
@@ -373,6 +373,12 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 		{"PUT", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/preferences", 401},
 		{"GET", "/api/v1/mcp-access", 200},
+		// Discovery accepts another client's user token; connection changes remain web-only.
+		{"GET", "/api/v1/github/repos", 409},
+		{"GET", "/api/v1/github/branches?repo=acme/widget", 409},
+		{"GET", "/api/v1/github", 401},
+		{"POST", "/api/v1/github/authorize", 401},
+		{"DELETE", "/api/v1/github", 401},
 	} {
 		req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer "+dcr)
