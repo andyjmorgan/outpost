@@ -1321,6 +1321,9 @@ export function TurnNote({ turn }: { turn: Turn }) {
   return null
 }
 
+/** The item types an agent's own conversation is made of: not requests, and not shapes with no control. */
+export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'link', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
+
 /** A raw sample as readable JSON where it is JSON. */
 function pretty(sample: unknown): unknown {
   if (typeof sample !== 'string') return sample

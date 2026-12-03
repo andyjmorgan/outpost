@@ -424,7 +424,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 				body, _ := json.Marshal(map[string]any{"text": strings.Join(text, "\n"), "images": images, "intent": "agent"})
 				return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: told.ID, ParentKey: ag.key, Type: "user_message", Status: session.ItemCompleted, Body: body}}}
 			}
-			ev, ok = t.item(p.Item, f.Method == "item/completed")
+			ev, ok = t.item(ag.key, p.Item, f.Method == "item/completed")
 			if ok && ev.Request != nil {
 				ev.Request.ParentKey = ag.key
 				return []session.AdapterEvent{ev}
@@ -510,7 +510,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			t.failure = p.Error.failure(t.limits)
 		}
 	case "item/started", "item/completed":
-		if ev, ok := t.item(p.Item, f.Method == "item/completed"); ok {
+		if ev, ok := t.item("", p.Item, f.Method == "item/completed"); ok {
 			return []session.AdapterEvent{ev}
 		}
 	case "item/agentMessage/delta":
@@ -790,7 +790,8 @@ func itemStatus(native string, completed bool) string {
 }
 
 // item maps a thread item to the contract's item for what it does.
-func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
+// parent is the sub-agent's item key when the item came from its thread.
+func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
 	var it struct {
 		Type      string          `json:"type"`
 		ID        string          `json:"id"`
@@ -850,7 +851,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 			ID   string `json:"id"`
 		}
 		if json.Unmarshal(raw, &head) != nil || head.ID == "" {
-			t.unknown("undecodable item", raw)
+			t.unknownUnder(parent, "undecodable item", raw)
 			return session.AdapterEvent{}, false
 		}
 		t.unknown("item "+head.Type, raw)

@@ -6,7 +6,7 @@ import type { HostConnection } from '../outpost/connection'
 import { refusal, type Item, type Request } from '../outpost/sessions'
 import { usePreferences } from '../preferences'
 import { Button } from '../ui/components/button'
-import { type Ctx } from './controls'
+import { TRANSCRIPT_TYPES, type Ctx } from './controls'
 import { Conversation } from './Conversation'
 import { AgentNavigation, AgentStop, StatusMark, agentState, stoppable, type AgentSelection } from './SubagentCard'
 import { imagesIn } from './attachments'
@@ -106,7 +106,7 @@ export function SubagentCanvas({
   const [before, setBefore] = useState('')
   const [historyError, setHistoryError] = useState('')
   const agentId = task?.id ?? item.body?.agentId
-  const readTranscript = !!(conn && nativeId && agentId && !item.body?.childSessionId && !steps.some((s) => s.type !== 'request' && s.type !== 'unknown'))
+  const readTranscript = !!(conn && nativeId && agentId && !item.body?.childSessionId && !steps.some((s) => TRANSCRIPT_TYPES.has(s.type)))
   const active = agentState(item) === 'Working'
   const list = useRef<HTMLDivElement>(null)
   const bottom = useRef(true)

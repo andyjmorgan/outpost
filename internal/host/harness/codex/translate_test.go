@@ -639,11 +639,16 @@ func TestUnknownShapesAreNeverDropped(t *testing.T) {
 	if len(req.Events) != 1 || req.Events[0].Item.Type != "unknown" || req.Events[0].Item.ParentKey != card || len(req.Replies) != 1 {
 		t.Fatalf("a child's unsupported request: %+v", req)
 	}
+	// And an item from the child that cannot be read at all.
+	bad := tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"child","item":{"type":"agentMessage","id":5}}}`))
+	if len(bad.Events) != 1 || bad.Events[0].Item.Type != "unknown" || bad.Events[0].Item.ParentKey != card {
+		t.Fatalf("a child's undecodable item: %+v", bad.Events)
+	}
 	res = tr.Frame([]byte(`{"method":"turn/compl`))
 	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
 		t.Fatalf("a malformed line: %+v", res.Events)
 	}
-	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,notification child/novelty,request child/ask,not json" {
+	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,notification child/novelty,request child/ask,undecodable item,not json" {
 		t.Fatalf("reported: %v", seen)
 	}
 }
