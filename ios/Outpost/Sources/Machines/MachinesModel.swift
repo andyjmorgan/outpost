@@ -107,6 +107,7 @@ final class MachineModel {
     @ObservationIgnored private let manager: ConnectionManager
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var attaching = false
+    @ObservationIgnored private var attached: HostConnection?
     @ObservationIgnored var toast: (OPToast) -> Void = { _ in }
 
     /// Kept per machine so an update in flight still reports after the screen is left and reopened.
@@ -166,12 +167,13 @@ final class MachineModel {
             let conn = try await manager.connect(hostId)
             let info = try await conn.call(HostMethods.hostInfo)
             self.info = info
+            attached = conn
             state = .ready
             metrics.start(conn, intervalSeconds: ProcessInfo.processInfo.isLowPowerModeEnabled ? 5 : 3)
             await checkTools(conn)
             Task { [weak self] in
                 let reason = await conn.waitForClose()
-                guard let self, reason != .known(.localClose) else { return }
+                guard let self, self.attached === conn, reason != .known(.localClose) else { return }
                 self.metrics.stop()
                 self.state = .failed(code: reason.code, message: reason.message, retrying: !reason.isFinal)
             }

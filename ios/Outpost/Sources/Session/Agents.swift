@@ -60,6 +60,9 @@ struct SessionWork {
 
     var isEmpty: Bool { totalAgents == 0 && tasks.isEmpty && recent.isEmpty }
 
+    /// The pill is for what is live: running work, or a failure for a few seconds. Finished jobs stay in the panel.
+    func pillShown(at now: Date) -> Bool { totalAgents > 0 || !tasks.isEmpty || failure(at: now) != nil }
+
     func task(for agent: SessionItem) -> SessionBackgroundTask? { linked[agent.id] }
 
     func agent(_ id: String) -> SessionItem? {
@@ -357,9 +360,11 @@ struct AgentsPill: View {
 
     var body: some View {
         if work.recent.isEmpty {
-            pill(now: .now)
+            if work.pillShown(at: .now) { pill(now: .now) }
         } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in pill(now: context.date) }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                if work.pillShown(at: context.date) { pill(now: context.date) }
+            }
         }
     }
 
@@ -367,7 +372,7 @@ struct AgentsPill: View {
         let total = work.totalAgents
         let tasks = work.tasks
         let failure = work.failure(at: now)
-        let showsTasks = failure != nil || !tasks.isEmpty || (total == 0 && !work.recentTasks.isEmpty)
+        let showsTasks = failure != nil || !tasks.isEmpty
         return HStack(spacing: 0) {
             if total > 0 {
                 half(.agents) {

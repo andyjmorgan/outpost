@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What the manager needs from the relay. `RelayAPI` in the app, a fake in tests.
 public protocol RelayClient: Sendable {
@@ -85,9 +86,16 @@ public actor ConnectionManager {
 
     private let toastContinuation: AsyncStream<ToastEvent>.Continuation
     public nonisolated let toasts: AsyncStream<ToastEvent>
-    private let backContinuation: AsyncStream<String>.Continuation
-    /// The id of each machine as it is reached again, so screens can re-subscribe.
-    public nonisolated let back: AsyncStream<String>
+    private let backListeners = OSAllocatedUnfairLock(initialState: [UUID: AsyncStream<String>.Continuation]())
+    /// The id of each machine as it is reached again, so screens can re-subscribe. Every read is its own stream:
+    /// one stream shared by several screens hands each id to only one of them.
+    public nonisolated var back: AsyncStream<String> {
+        let (stream, continuation) = AsyncStream<String>.makeStream()
+        let id = UUID()
+        backListeners.withLock { $0[id] = continuation }
+        continuation.onTermination = { [backListeners] _ in _ = backListeners.withLock { $0.removeValue(forKey: id) } }
+        return stream
+    }
 
     private struct Recovery {
         var attempt = 0
@@ -107,7 +115,6 @@ public actor ConnectionManager {
         self.open = open
         self.sleep = sleep
         (toasts, toastContinuation) = AsyncStream<ToastEvent>.makeStream()
-        (back, backContinuation) = AsyncStream<String>.makeStream()
     }
 
     /// The live app wiring: real sockets to `server`.
@@ -147,7 +154,7 @@ public actor ConnectionManager {
             watcher.cancel()
             toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
         }
-        backContinuation.yield(hostId)
+        backListeners.withLock { listeners in listeners.values.forEach { $0.yield(hostId) } }
         Task {
             let reason = await conn.waitForClose()
             self.closed(hostId, conn, reason)

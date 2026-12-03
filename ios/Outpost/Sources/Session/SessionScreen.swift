@@ -606,6 +606,16 @@ private struct SessionContent: View {
 
     // MARK: Conversation
 
+    /// A lazy stack guesses the height of rows it hasn't drawn, so an animated jump can land past the content and
+    /// leave the screen blank; jump without animation, then again once the drawn rows have their real heights.
+    @MainActor static func toEnd(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo("end", anchor: .bottom)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            proxy.scrollTo("end", anchor: .bottom)
+        }
+    }
+
     private var conversation: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -695,8 +705,8 @@ private struct SessionContent: View {
             // while scrolled up, nothing moves under the reader.
             .defaultScrollAnchor(pinnedToBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: sent) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: toLatest) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: sent) { _, _ in Self.toEnd(proxy) }
+            .onChange(of: toLatest) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
             .onTapGesture { composerFocused = false }
             // Content can grow under the reader (a diagram drawing, an image loading): only an upward move unpins.
@@ -722,7 +732,7 @@ private struct SessionContent: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if showsJump {
-                    Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: {
+                    Button { Self.toEnd(proxy) } label: {
                         OPIcon.symbol("arrow.down").view(size: 14)
                     }
                     .opStyle(.secondary, size: .icon)
