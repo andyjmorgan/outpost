@@ -141,6 +141,7 @@ struct SplitShell: View {
                 withAnimation(OPMotion.sidebar) { sidebarVisible.toggle() }
             }
             .frame(width: sidebarVisible ? OPSize.sidebar : OPSize.sidebarCollapsed)
+            .ignoresSafeArea(.keyboard)
             .background(c.sidebar.ignoresSafeArea())
             .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
             NavigationStack(path: $navigation.path) {
