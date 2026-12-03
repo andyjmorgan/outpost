@@ -2,9 +2,7 @@ import { Button } from '../ui/components/button'
 import { Logo } from '../components/Logo'
 import { login } from '../auth'
 
-// Sign-in: the am.ai mark, a greeting, one icon button per identity provider (Keycloak
-// kc_idp_hint), and a quiet fallback for the realm's own username/password form. Same
-// composition as the sandbox and chalk so the family of apps opens the same way.
+// Each provider button sends its Keycloak identity-provider hint.
 
 function MicrosoftIcon({ className }: { className?: string }) {
   return (
@@ -79,9 +77,6 @@ export function LoginPage() {
               </Button>
             ))}
           </div>
-          <Button variant="ghost" size="sm" className="text-sm" onClick={() => void login(returnTo)}>
-            Sign in with a username and password
-          </Button>
         </div>
       </main>
       <footer className="p-4 text-center text-sm text-muted-foreground">Built with questionable decisions and caffeine</footer>
