@@ -260,7 +260,7 @@ the relay queues the push and reports an error if no device is registered.
 Calls about the account's other machines go machine to machine: an encrypted channel (Noise IK,
 bound to both device ids) through the relay, which checks both machines are proven and the
 account's (CHECK 1); the target checks every call against the caller's level (CHECK 2). A
-machine's level, set on the Machines page, is what its agents may do to the others:
+machine's level, set under Preferences → Device security, is what its agents may do to the others:
 
 | Level | The machine's agents can, on your other machines |
 |---|---|
@@ -270,7 +270,7 @@ machine's level, set on the Machines page, is what its agents may do to the othe
 
 Changing a level closes that machine's open channels; the next call is judged at the new level.
 Sessions it already started keep running. A machine whose key changes (a reinstall) goes back to
-View. Calls and refusals are counted per minute under Machines → Activity, kept 30 days.
+View. Calls and refusals are counted per minute under Preferences → Device security → Activity, kept 30 days.
 
 Two server switches turn this off for every machine in its next directory snapshot:
 `OUTPOST_LOCAL_MCP=off` (named agents go back to the public entry only) and
