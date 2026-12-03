@@ -231,6 +231,16 @@ struct ConnectionManagerTests {
         #expect(h.patterns == [.ik, .kk])
     }
 
+    @Test func signingOutClosesEveryChannelAndStopsDialling() async throws {
+        let h = Harness()
+        let m = h.manager()
+        let conn = try await m.connect("h1")
+        await m.end()
+        #expect(await conn.closeReason == .known(.localClose))
+        await #expect(throws: ChannelClosed.self) { try await m.connect("h1") }
+        #expect(h.patterns == [.ik])
+    }
+
     @Test func aRelayOutageShowsOneToastAndRecoversWhenItAnswers() async throws {
         let h = Harness()
         let m = h.manager()

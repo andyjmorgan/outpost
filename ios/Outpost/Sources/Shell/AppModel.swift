@@ -93,6 +93,15 @@ final class AppModel {
         usage.stop()
     }
 
+    /// Signing out: nothing from this account survives into the next one.
+    func end() async {
+        pause()
+        network.cancel()
+        MachineModel.forgetAll()
+        AccountPreferences.forgetCache()
+        await transport.manager.end()
+    }
+
     /// Waiting sessions, unarchived, other than the one on screen, in store order.
     func waiting(excluding open: (hostId: String, sessionId: String)?) -> [ActivityRow] {
         activity.rows.filter { row in

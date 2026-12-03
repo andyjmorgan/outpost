@@ -120,6 +120,11 @@ final class MachineModel {
         return model
     }
 
+    static func forgetAll() {
+        cache.values.forEach { $0.stop() }
+        cache = [:]
+    }
+
     init(hostId: String, manager: ConnectionManager) {
         self.hostId = hostId
         self.manager = manager

@@ -13,8 +13,9 @@ struct OutpostApp: App {
         WindowGroup {
             ThemedRoot(palette: palette) {
                 switch startup {
-                case .ready(let auth, let app):
-                    AuthGate(auth: auth, app: app)
+                case .ready(let auth, let account):
+                    AuthGate(auth: auth, app: account.app)
+                        .id(ObjectIdentifier(account.app))
                         .environment(auth)
                 case .failed(let message):
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
@@ -37,7 +38,7 @@ struct OutpostApp: App {
 
 @MainActor
 enum Startup {
-    case ready(Auth, AppModel)
+    case ready(Auth, Account)
     case failed(String)
 
     static func load() -> Startup {
@@ -47,15 +48,38 @@ enum Startup {
             let identity = try Identity.loadOrCreate(in: store)
             let server = Transport.savedServer
             let auth = Auth(server: server, identity: identity, store: store)
-            let transport = Transport(identity: identity, pins: PinStore(store: store), server: server,
-                                      accessToken: { try await auth.accessToken() }, identityToken: { try await auth.idToken() })
-            auth.willSignOut = { await PushNotifications.shared.signOut() }
-            return .ready(auth, AppModel(transport: transport))
+            let account = Account {
+                AppModel(transport: Transport(identity: identity, pins: PinStore(store: store), server: Transport.savedServer,
+                                              accessToken: { try await auth.accessToken() },
+                                              identityToken: { try await auth.idToken() }))
+            }
+            auth.willSignOut = {
+                await PushNotifications.shared.signOut()
+                await account.restart()
+            }
+            return .ready(auth, account)
         } catch let error as IdentityNotStored {
             return .failed(error.message)
         } catch {
             return .failed(IdentityNotStored().message)
         }
+    }
+}
+
+/// One signed-in account's app state. Sign-out throws it away whole, so no store or connection outlives the account.
+@MainActor @Observable
+final class Account {
+    private(set) var app: AppModel
+    @ObservationIgnored private let make: () -> AppModel
+
+    init(make: @escaping () -> AppModel) {
+        self.make = make
+        app = make()
+    }
+
+    func restart() async {
+        await app.end()
+        app = make()
     }
 }
 
