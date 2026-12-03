@@ -62,3 +62,24 @@ private final class GitHubStub: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 }
+
+@Test func pushInstallationsUseTheirOwnURL() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [Recorder.self]
+    let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
+    let id = UUID(uuidString: "6F1C0D8E-0000-4000-8000-00000000ABCD")!
+    try await api.registerPush(installation: id, token: "a1b2", environment: "production")
+    let put = try #require(Recorder.seen.last)
+    #expect(put.httpMethod == "PUT")
+    #expect(put.url?.path == "/api/v1/push/installations/6f1c0d8e-0000-4000-8000-00000000abcd")
+    let stream = try #require(put.httpBodyStream)
+    stream.open()
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 512)
+    while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: 512); if n <= 0 { break }; data.append(buffer, count: n) }
+    let body = try JSONSerialization.jsonObject(with: data) as? [String: String]
+    #expect(body == ["token": "a1b2", "environment": "production"])
+    try await api.unregisterPush(installation: id)
+    #expect(Recorder.seen.last?.httpMethod == "DELETE")
+    #expect(Recorder.seen.last?.url?.path == put.url?.path)
+}

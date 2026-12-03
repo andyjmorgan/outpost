@@ -27,7 +27,10 @@ struct AuthGate: View {
         }
         .task { await auth.start() }
         .onChange(of: auth.state) { _, state in
-            if state == .signedIn { app.resume() }
+            if state == .signedIn {
+                app.resume()
+                Task { await PushNotifications.shared.start(relay: app.transport.relay) }
+            }
         }
     }
 }

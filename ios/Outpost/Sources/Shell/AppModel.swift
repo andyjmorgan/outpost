@@ -126,8 +126,24 @@ final class AppModel {
                                 actionLabel: "Open", action: { navigation.open(hostId: hostId, session: sessionId, agent: agent) },
                                 duration: .seconds(8)))
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            PushNotifications.shared.askIfNeeded()
         }
         seenStates = next
+    }
+
+    /// The push carries no machine yet, so a session id alone is matched against Activity; anything unclear lands there.
+    func openNotified(_ target: PushNotifications.Target, navigation: AppNavigation) {
+        let matches = activity.rows.filter { row in
+            row.session.id == target.sessionId && (target.hostId == nil || row.hostId == target.hostId)
+        }
+        if let hostId = target.hostId, let sessionId = target.sessionId {
+            navigation.open(hostId: hostId, session: sessionId, agent: matches.first?.session.agent != nil)
+        } else if matches.count == 1, let row = matches.first {
+            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
+        } else {
+            navigation.path = []
+            navigation.show(.activity)
+        }
     }
 }
 

@@ -133,6 +133,17 @@ public actor RelayAPI {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
     }
 
+    /// Registers, or refreshes, this install's APNs token for the signed-in account.
+    public func registerPush(installation: UUID, token: String, environment: String, kinds: [String]? = nil) async throws {
+        struct Body: Encodable { let token: String; let environment: String; let kinds: [String]? }
+        let body = try JSONEncoder().encode(Body(token: token, environment: environment, kinds: kinds))
+        _ = try await request("PUT", "api/v1/push/installations/" + installation.uuidString.lowercased(), body: body)
+    }
+
+    public func unregisterPush(installation: UUID) async throws {
+        _ = try await request("DELETE", "api/v1/push/installations/" + installation.uuidString.lowercased(), timeout: 6)
+    }
+
     public func githubStatus() async throws -> GitHubStatus {
         try JSONDecoder().decode(GitHubStatus.self, from: try await request("GET", "api/v1/github"))
     }

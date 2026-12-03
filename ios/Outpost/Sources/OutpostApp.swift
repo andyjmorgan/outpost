@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct OutpostApp: App {
+    @UIApplicationDelegateAdaptor(OutpostAppDelegate.self) private var delegate
     @State private var startup = Startup.load()
 
     @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
@@ -48,6 +49,7 @@ enum Startup {
             let auth = Auth(server: server, identity: identity, store: store)
             let transport = Transport(identity: identity, pins: PinStore(store: store), server: server,
                                       accessToken: { try await auth.accessToken() }, identityToken: { try await auth.idToken() })
+            auth.willSignOut = { await PushNotifications.shared.signOut() }
             return .ready(auth, AppModel(transport: transport))
         } catch let error as IdentityNotStored {
             return .failed(error.message)
