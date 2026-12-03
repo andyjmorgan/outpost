@@ -21,7 +21,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 )
 
-// APNS sends fixed, content-free alerts over a shared HTTP/2 connection pool.
+// APNS sends alerts over a shared HTTP/2 connection pool.
 type APNS struct {
 	topic, team string
 	signer      jose.Signer

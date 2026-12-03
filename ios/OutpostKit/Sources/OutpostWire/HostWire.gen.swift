@@ -528,27 +528,33 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
     public var message: String?
     /// Opaque session ID attributed by the host.
     public var sessionId: String?
+    /// For a generic ping, the current host-minted pending request ID, when present.
+    public var requestId: String?
 
     enum CodingKeys: String, CodingKey {
         case message
         case sessionId
+        case requestId
     }
 
-    public init(message: String? = nil, sessionId: String? = nil) {
+    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil) {
         self.message = message
         self.sessionId = sessionId
+        self.requestId = requestId
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(message, forKey: .message)
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(requestId, forKey: .requestId)
     }
 }
 

@@ -13,6 +13,16 @@ type lifecycleState struct {
 	PendingRequest *PendingRef
 }
 
+// PendingPushRequest uses the committed pending request for a generic "needs your attention" ping.
+// Without a current request the link still opens the sending conversation.
+func (s *Service) PendingPushRequest(ctx context.Context, sessionID string) *string {
+	sess, err := s.store.Session(ctx, sessionID)
+	if err != nil || sess == nil || sess.PendingRequest == nil || !wire.IsOpaqueRequestID(sess.PendingRequest.ID) {
+		return nil
+	}
+	return &sess.PendingRequest.ID
+}
+
 // WatchLifecycle takes the current state as its baseline. Reconnecting, editing
 // a waiting session, or re-subscribing after falling behind must not replay old alerts.
 func (s *Service) WatchLifecycle(ctx context.Context, send func(wire.HostLifecycleParams)) {

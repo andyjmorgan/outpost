@@ -1019,7 +1019,8 @@
         "type": "object",
         "properties": {
           "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Explicit lock-screen text." },
-          "sessionId": { "type": "string", "description": "Opaque session ID attributed by the host." }
+          "sessionId": { "type": "string", "description": "Opaque session ID attributed by the host." },
+          "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." }
         },
         "additionalProperties": false
       },

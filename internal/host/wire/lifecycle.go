@@ -21,7 +21,7 @@ func IsOpaqueRequestID(id string) bool { return lifecycleRequestID.MatchString(i
 // ValidatePushMessage applies the same lock-screen text limit at the tool and relay boundaries.
 func ValidatePushMessage(message *string) error {
 	if message != nil && (strings.TrimSpace(*message) == "" || utf8.RuneCountInString(*message) > 200 ||
-		strings.IndexFunc(*message, unicode.IsControl) >= 0) {
+		strings.IndexFunc(*message, unicode.IsControl) >= 0 || strings.ContainsAny(*message, "\u2028\u2029")) {
 		return errors.New("message must be a single line of 1 to 200 characters")
 	}
 	return nil

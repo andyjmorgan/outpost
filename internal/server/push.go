@@ -160,7 +160,8 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		dec := json.NewDecoder(bytes.NewReader(msg.Params))
 		dec.DisallowUnknownFields()
 		if len(msg.Params) > 4096 || dec.Decode(&p) != nil || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) ||
-			(p.Message != nil && p.SessionID == nil) {
+			(p.Message != nil && p.SessionID == nil) || (p.RequestID != nil &&
+			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid operator notification")))
 			return
 		}
@@ -173,7 +174,7 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "operator notifications are disabled on this relay")))
 		return
 	}
-	alert := pushAlert{text: wire.Val(p.Message, "Your Outpost agent needs your attention."), sessionID: p.SessionID}
+	alert := pushAlert{text: wire.Val(p.Message, "Your Outpost agent needs your attention."), sessionID: p.SessionID, requestID: p.RequestID}
 	if p.SessionID != nil {
 		alert.hostID = h.id
 	}

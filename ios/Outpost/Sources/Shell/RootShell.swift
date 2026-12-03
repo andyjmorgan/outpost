@@ -8,6 +8,7 @@ struct RootShell: View {
     let app: AppModel
     @State private var navigation = AppNavigation()
     @SceneStorage("outpost.navigation") private var savedNavigation = Data()
+    @State private var restoredNavigation = false
     @SceneStorage("outpost.sidebarVisible") private var sidebarVisible = true
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var notifications: NotificationTapDelegate
@@ -40,7 +41,10 @@ struct RootShell: View {
             }
         }
         .onAppear {
-            if !savedNavigation.isEmpty { navigation.saved = savedNavigation }
+            if !restoredNavigation {
+                if !savedNavigation.isEmpty { navigation.saved = savedNavigation }
+                restoredNavigation = true
+            }
             openNotification()
         }
         .onChange(of: notifications.pending) { openNotification() }
@@ -58,7 +62,7 @@ struct RootShell: View {
     }
 
     private func openNotification() {
-        guard scenePhase == .active, let tap = notifications.pending else { return }
+        guard restoredNavigation, scenePhase == .active, let tap = notifications.pending else { return }
         notifications.pending = nil
         let row = app.activity.rows.first { $0.hostId == tap.hostId && $0.session.id == tap.sessionId }
         navigation.newSession = nil

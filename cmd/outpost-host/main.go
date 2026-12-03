@@ -630,7 +630,13 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	}
 	l.srv.Router, l.srv.Hello, l.srv.Spawns = a.Router, a.Hello, a.OpenURL
 	l.srv.Directory, l.srv.Owner = peers.Directory, owner
-	l.srv.GitHub, l.srv.NotifyOperator = relay.GitHubList, relay.NotifyOperator
+	l.srv.GitHub = relay.GitHubList
+	l.srv.NotifyOperator = func(ctx context.Context, p wire.HostNotifyOperatorParams) error {
+		if p.Message == nil && p.SessionID != nil && a.Sessions2 != nil {
+			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
+		}
+		return relay.NotifyOperator(ctx, p)
+	}
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
 		c, err := peers.DialSibling(ctx, id)
 		if err != nil {

@@ -10,6 +10,10 @@ export interface HostNotifyOperatorParams {
      */
     message?: string;
     /**
+     * For a generic ping, the current host-minted pending request ID, when present.
+     */
+    requestId?: string;
+    /**
      * Opaque session ID attributed by the host.
      */
     sessionId?: string;

@@ -15,7 +15,7 @@ public struct NotificationTap: Equatable, Sendable {
         sessionId = session
         let attention = info["attention"] as? String
         fromAgent = attention == nil
-        requestId = attention == "approval" || attention == "question" ? info["requestId"] as? String : nil
+        requestId = fromAgent || attention == "approval" || attention == "question" ? info["requestId"] as? String : nil
     }
 }
 

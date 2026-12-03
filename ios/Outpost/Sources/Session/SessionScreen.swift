@@ -295,7 +295,8 @@ private struct SessionContent: View {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
         .onChange(of: model.linkedRequestEnded, initial: true) { _, ended in
-            guard ended, let navigation, let session = model.session else { return }
+            guard ended, let navigation, let id = model.linkedRequestId, let session = model.session,
+                  navigation.path.last == .request(hostId: model.hostId, sessionId: model.sessionId, requestId: id) else { return }
             navigation.open(hostId: model.hostId, session: model.sessionId, agent: session.agent != nil)
         }
     }

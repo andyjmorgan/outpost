@@ -249,7 +249,8 @@ A named agent can call `notify_operator {"message":"Nightly backup finished. All
 over stdio. The optional message is a single line of up to 200 Unicode code points. Choose
 text suitable for a lock screen. The relay and Apple receive exactly that text. Omit it for
 “Your Outpost agent needs your attention.” The host identifies the calling session and the
-relay adds the enrolled machine ID, so tapping opens the sending conversation.
+relay adds the enrolled machine ID, so tapping opens the sending conversation. A generic
+ping while that session is waiting also links directly to the pending request.
 
 The relay needs `OUTPOST_FEATURE_APNS=true` and a registered iOS installation. Each registered
 installation on the host owner's account receives explicit alerts even with a browser open.

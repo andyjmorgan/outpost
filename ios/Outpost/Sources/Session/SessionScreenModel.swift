@@ -120,7 +120,7 @@ final class SessionScreenModel {
 
     /// A notification focuses exactly its pending request. All actions still require steer scope.
     var pinnedRequest: SessionRequest? {
-        guard canSteer else { return nil }
+        guard canSteer || linkedRequestId != nil else { return nil }
         return view.state.pinnedRequest(linkedTo: linkedRequestId)
     }
 

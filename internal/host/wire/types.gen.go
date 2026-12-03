@@ -15,6 +15,8 @@ type HostPingParams struct {
 type HostNotifyOperatorParams struct {
 	// Explicit lock-screen text.
 	Message *string `json:"message,omitempty"`
+	// For a generic ping, the current host-minted pending request ID, when present.
+	RequestID *string `json:"requestId,omitempty"`
 	// Opaque session ID attributed by the host.
 	SessionID *string `json:"sessionId,omitempty"`
 }

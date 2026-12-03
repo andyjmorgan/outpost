@@ -6,6 +6,7 @@ import OutpostWire
     let operatorTap = try #require(NotificationTap(["hostId": "h", "sessionId": "s"]))
     #expect(operatorTap.fromAgent && operatorTap.hostId == "h" && operatorTap.sessionId == "s")
     #expect(operatorTap.requestId == nil)
+    #expect(NotificationTap(["hostId": "h", "sessionId": "s", "requestId": "r2"])?.requestId == "r2")
     #expect(NotificationTap(["sessionId": "s"]) == nil)
 
     let tap = try #require(NotificationTap(["hostId": "h", "sessionId": "s", "attention": "approval", "requestId": "r2"]))

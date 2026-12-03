@@ -280,6 +280,18 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("missing linked operator push")
 	}
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":10,"method":"host.notifyOperator","params":{"sessionId":%q,"requestId":%q}}`, id, requestID))
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
+		t.Fatalf("generic ping for a pending request: %s %v", b, err)
+	}
+	select {
+	case got := <-sent:
+		if !strings.Contains(got, `"requestId":"`+requestID+`"`) || !strings.Contains(got, `"alert":"Your Outpost agent needs your attention."`) {
+			t.Fatal(got)
+		}
+	case <-ctx.Done():
+		t.Fatal("generic request ping was suppressed by open browser")
+	}
 	s.mu.Lock()
 	delete(s.hosts, "second")
 	s.mu.Unlock()
