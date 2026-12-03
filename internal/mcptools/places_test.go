@@ -3,6 +3,7 @@ package mcptools
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -54,5 +55,15 @@ func TestEachServerListsItsTools(t *testing.T) {
 	// account's other machines.
 	if !slices.Equal(device, all) {
 		t.Fatalf("the device list:\n%v\n%v", device, all)
+	}
+}
+
+// Both servers tell the model to use outpost-local first, and the public one only as a fallback.
+func TestTheInstructionsPutOutpostLocalFirst(t *testing.T) {
+	if !strings.Contains(PublicInstructions, "Always use outpost-local first") || !strings.Contains(PublicInstructions, "only when outpost-local is not available") {
+		t.Errorf("public: %s", PublicInstructions)
+	}
+	if !strings.Contains(DeviceInstructions, "Always use these first") || !strings.Contains(DeviceInstructions, "public server only for") {
+		t.Errorf("device: %s", DeviceInstructions)
 	}
 }

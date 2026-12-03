@@ -47,11 +47,13 @@ const LocalName = "outpost-local"
 const PublicInstructions = "Outpost reaches coding sessions on the user's own machines. The user turns this on, and decides whether it may " +
 	"steer or only read, and whether sessions may be started in full access, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
 	"Reading is free. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement. " +
-	"If an outpost-local server is available, use it for Outpost tools: it is on this machine, faster and needs no sign-in."
+	"Always use outpost-local first: whenever an outpost-local server is available, call its tools, not these. It runs on this machine, is faster and needs no sign-in. " +
+	"Use this server only when outpost-local is not available, or for something it cannot do, such as reaching a machine it cannot reach."
 
 // DeviceInstructions are the on-device server's instructions to the model.
-const DeviceInstructions = "Outpost tools for this machine, served on it: no sign-in. It reaches the coding sessions and named agents on the machine this " +
-	"agent runs on. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement."
+const DeviceInstructions = "Outpost tools served on this machine: no sign-in. Always use these first, before the public Outpost server (outpost). " +
+	"They reach the coding sessions and named agents on this machine and, at the level the user set for this machine, on the user's other machines. " +
+	"Use the public server only for something these cannot do, such as a machine machines_list here does not show or cannot reach. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement."
 
 // places is where each tool is served. Every tool must be listed: registering one that is not
 // panics, so a new tool is placed on purpose.
