@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -38,17 +37,22 @@ type GitHub struct {
 
 // GitHubAccount is one account's connection.
 type GitHubAccount struct {
-	Login       string    `json:"login"`
-	Token       string    `json:"-"`
-	Scope       string    `json:"scope"`
-	ConnectedAt time.Time `json:"connectedAt"`
+	Login        string     `json:"login"`
+	Token        string     `json:"-"` // Empty after GitHub rejects the sign-in.
+	RefreshToken string     `json:"-"`
+	ExpiresAt    *time.Time `json:"-"`
+	Scope        string     `json:"scope"`
+	ConnectedAt  time.Time  `json:"connectedAt"`
 }
 
 // GitHubStore keeps one connection per account.
 type GitHubStore interface {
 	GitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error)
 	SetGitHubAccount(ctx context.Context, owner string, a *GitHubAccount) error
-	RemoveGitHubAccount(ctx context.Context, owner string) error
+	RemoveGitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error)
+	// Serialize changes to an existing token. If another request replaced it, return the
+	// current account without calling change. A disconnect must never recreate the row.
+	ChangeGitHubCredentials(ctx context.Context, owner, token string, change func(*GitHubAccount) error) (*GitHubAccount, error)
 }
 
 // githubScope lets the token read and clone the account's private repositories, and push.
@@ -96,8 +100,8 @@ func (s *Server) registerGitHub(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/github/authorize", s.githubAuthorize)
 	mux.HandleFunc("GET /api/v1/github/callback", s.githubCallback)
 	mux.HandleFunc("DELETE /api/v1/github", s.githubDisconnect)
-	mux.HandleFunc("GET /api/v1/github/repos", s.githubRepos)
-	mux.HandleFunc("GET /api/v1/github/branches", s.githubBranches)
+	mux.HandleFunc("GET /api/v1/github/repos", s.githubListing(s.githubRepos))
+	mux.HandleFunc("GET /api/v1/github/branches", s.githubListing(s.githubBranches))
 }
 
 // githubStatus says whether the server has an OAuth app and whether the account connected it.
@@ -108,13 +112,28 @@ func (s *Server) githubStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"available": s.GitHub != nil && s.githubStore() != nil, "connected": false}
 	if out["available"] == true {
+		// Preferences verifies on open, including sign-ins saved before Outpost tracked
+		// expiry. The New session dialog can check availability without contacting GitHub.
+		if r.URL.Query().Get("verify") == "1" {
+			ctx := r.Context()
+			err := s.withGitHubToken(ctx, owner, func(token string) error {
+				return s.GitHub.get(ctx, token, "/user", &struct{}{})
+			})
+			if err != nil && !errors.Is(err, errGitHubNotConnected) && !errors.Is(err, errGitHubUnauthorized) {
+				s.logf("github: verifying a connection: %v", err)
+				out["verificationUnavailable"] = true
+			}
+		}
 		a, err := s.githubStore().GitHubAccount(r.Context(), owner)
 		if err != nil {
 			http.Error(w, "storage error", http.StatusInternalServerError)
 			return
 		}
 		if a != nil {
-			out["connected"], out["login"], out["connectedAt"] = true, a.Login, a.ConnectedAt
+			out["connected"], out["login"], out["connectedAt"] = a.Token != "", a.Login, a.ConnectedAt
+			if a.Token == "" {
+				out["needsReconnect"] = true
+			}
 		}
 	}
 	writeJSON(w, out)
@@ -216,7 +235,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	token, scope, err := s.GitHub.exchange(ctx, q.Get("code"), s.githubCallbackURL(r))
+	a, err := s.GitHub.exchange(ctx, url.Values{"code": {q.Get("code")}, "redirect_uri": {s.githubCallbackURL(r)}})
 	if err != nil {
 		s.logf("github: exchanging a code: %v", err)
 		back("failed")
@@ -225,12 +244,13 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	var user struct {
 		Login string `json:"login"`
 	}
-	if err := s.GitHub.get(ctx, token, "/user", &user); err != nil || user.Login == "" {
+	if err := s.GitHub.get(ctx, a.Token, "/user", &user); err != nil || user.Login == "" {
 		s.logf("github: reading the user: %v", err)
 		back("failed")
 		return
 	}
-	if err := s.githubStore().SetGitHubAccount(ctx, owner, &GitHubAccount{Login: user.Login, Token: token, Scope: scope, ConnectedAt: time.Now().UTC()}); err != nil {
+	a.Login, a.ConnectedAt = user.Login, time.Now().UTC()
+	if err := s.githubStore().SetGitHubAccount(ctx, owner, a); err != nil {
 		s.logf("github: saving a connection: %v", err)
 		back("failed")
 		return
@@ -238,31 +258,43 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	back("connected")
 }
 
-func (g *GitHub) exchange(ctx context.Context, code, redirect string) (token, scope string, err error) {
-	form := url.Values{"client_id": {g.ClientID}, "client_secret": {g.ClientSecret}, "code": {code}, "redirect_uri": {redirect}}
+func (g *GitHub) exchange(ctx context.Context, form url.Values) (*GitHubAccount, error) {
+	form.Set("client_id", g.ClientID)
+	form.Set("client_secret", g.ClientSecret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.web()+"/login/oauth/access_token", strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	resp, err := g.client().Do(req)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	var body struct {
-		AccessToken string `json:"access_token"`
-		Scope       string `json:"scope"`
-		Error       string `json:"error"`
+		AccessToken  string `json:"access_token"`
+		Scope        string `json:"scope"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int64  `json:"expires_in"`
+		Error        string `json:"error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
-		return "", "", err
+		return nil, err
 	}
-	if body.AccessToken == "" {
-		return "", "", fmt.Errorf("no token (status %d, %s)", resp.StatusCode, body.Error)
+	if (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized) &&
+		(body.Error == "bad_refresh_token" || body.Error == "invalid_grant") {
+		return nil, errGitHubUnauthorized
 	}
-	return body.AccessToken, body.Scope, nil
+	if resp.StatusCode != http.StatusOK || body.Error != "" || body.AccessToken == "" {
+		return nil, fmt.Errorf("token exchange failed (status %d)", resp.StatusCode)
+	}
+	a := &GitHubAccount{Token: body.AccessToken, RefreshToken: body.RefreshToken, Scope: body.Scope}
+	if body.ExpiresIn > 0 {
+		expires := time.Now().Add(time.Duration(body.ExpiresIn) * time.Second)
+		a.ExpiresAt = &expires
+	}
+	return a, nil
 }
 
 // errGitHubUnauthorized: GitHub refused the stored token (revoked or expired).
@@ -301,10 +333,7 @@ func (s *Server) githubDisconnect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"revoked": true})
 		return
 	}
-	a, err := store.GitHubAccount(r.Context(), owner)
-	if err == nil {
-		err = store.RemoveGitHubAccount(r.Context(), owner)
-	}
+	a, err := store.RemoveGitHubAccount(r.Context(), owner)
 	if err != nil {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
@@ -312,7 +341,9 @@ func (s *Server) githubDisconnect(w http.ResponseWriter, r *http.Request) {
 	// Outpost forgets the token either way; when GitHub could not revoke it, the person is told
 	// to remove the grant on GitHub themselves.
 	revoked := true
-	if a != nil {
+	if a != nil && a.Token == "" {
+		revoked = false // We no longer have a usable token for revocation.
+	} else if a != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := s.GitHub.revoke(ctx, a.Token); err != nil {
@@ -342,38 +373,112 @@ func (g *GitHub) revoke(ctx context.Context, token string) error {
 	return nil
 }
 
-// githubAccount reads the caller's connection for a listing call, answering for it when there
-// is none.
-func (s *Server) githubAccount(w http.ResponseWriter, r *http.Request) (*GitHubAccount, bool) {
-	// Listing is also available to the MCP service forwarding a user token. Connecting
-	// or disconnecting GitHub still requires the web client's token.
-	owner, ok := s.relayClient(w, r)
-	if !ok {
-		return nil, false
-	}
-	if s.GitHub == nil || s.githubStore() == nil {
-		http.Error(w, "GitHub is not set up on this server", http.StatusNotImplemented)
-		return nil, false
-	}
-	a, err := s.githubStore().GitHubAccount(r.Context(), owner)
+// usableGitHubAccount renews an expiring access token before a listing or a machine uses it.
+func (s *Server) usableGitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error) {
+	a, err := s.githubStore().GitHubAccount(ctx, owner)
 	if err != nil {
-		http.Error(w, "storage error", http.StatusInternalServerError)
-		return nil, false
+		return nil, errors.Join(errGitHubStorage, err)
 	}
-	if a == nil {
-		http.Error(w, "GitHub is not connected", http.StatusConflict)
-		return nil, false
+	if a == nil || a.Token == "" || a.ExpiresAt == nil {
+		return a, nil
 	}
-	return a, true
+	renewAt := time.Now()
+	if a.RefreshToken != "" {
+		renewAt = renewAt.Add(time.Minute)
+	}
+	if a.ExpiresAt.After(renewAt) {
+		return a, nil
+	}
+	return s.renewGitHub(ctx, owner, a.Token)
 }
 
-func (s *Server) githubFailed(w http.ResponseWriter, err error) {
-	if errors.Is(err, errGitHubUnauthorized) {
-		http.Error(w, "GitHub refused the saved sign-in. Connect GitHub again under Preferences → Integrations.", http.StatusConflict)
-		return
+func clearGitHubCredentials(a *GitHubAccount) error {
+	a.Token, a.RefreshToken, a.ExpiresAt = "", "", nil
+	return nil
+}
+
+func (s *Server) renewGitHub(ctx context.Context, owner, token string) (*GitHubAccount, error) {
+	// GitHub rotates the refresh token on use. Only the holder of this account's store
+	// lock may exchange it, including when two control-plane replicas renew at once.
+	// Finish saving a rotated credential even if the browser leaves during the exchange.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancel()
+	return s.githubStore().ChangeGitHubCredentials(ctx, owner, token, func(a *GitHubAccount) error {
+		if a.RefreshToken == "" {
+			return clearGitHubCredentials(a)
+		}
+		next, err := s.GitHub.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.RefreshToken}})
+		if errors.Is(err, errGitHubUnauthorized) {
+			return clearGitHubCredentials(a)
+		}
+		if err != nil {
+			return err
+		}
+		a.Token, a.ExpiresAt = next.Token, next.ExpiresAt
+		if next.RefreshToken != "" {
+			a.RefreshToken = next.RefreshToken
+		}
+		return nil
+	})
+}
+
+// Listing is also available to the MCP service forwarding a user token. Each listing only
+// writes a response after its upstream reads complete, so a 401 can retry the whole listing.
+func (s *Server) githubListing(list func(http.ResponseWriter, *http.Request, string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		owner, ok := s.relayClient(w, r)
+		if !ok {
+			return
+		}
+		if s.GitHub == nil || s.githubStore() == nil {
+			http.Error(w, "GitHub is not set up on this server", http.StatusNotImplemented)
+			return
+		}
+		err := s.withGitHubToken(r.Context(), owner, func(token string) error { return list(w, r, token) })
+		switch {
+		case err == nil:
+			return
+		case errors.Is(err, errGitHubStorage):
+			http.Error(w, "storage error", http.StatusInternalServerError)
+		case errors.Is(err, errGitHubNotConnected):
+			http.Error(w, "GitHub is not connected", http.StatusConflict)
+		case errors.Is(err, errGitHubUnauthorized):
+			http.Error(w, "Reconnect GitHub under Preferences → Integrations.", http.StatusConflict)
+		default:
+			s.logf("github: %v", err)
+			http.Error(w, "Could not load data from GitHub", http.StatusBadGateway)
+		}
 	}
-	s.logf("github: %v", err)
-	http.Error(w, "GitHub did not answer", http.StatusBadGateway)
+}
+
+var (
+	errGitHubNotConnected = errors.New("github is not connected")
+	errGitHubStorage      = errors.New("could not read the GitHub connection")
+)
+
+func (s *Server) withGitHubToken(ctx context.Context, owner string, read func(string) error) error {
+	a, err := s.usableGitHubAccount(ctx, owner)
+	for attempt := 0; ; attempt++ {
+		switch {
+		case err != nil:
+			return err
+		case a == nil:
+			return errGitHubNotConnected
+		case a.Token == "":
+			return errGitHubUnauthorized
+		}
+		if err = read(a.Token); !errors.Is(err, errGitHubUnauthorized) {
+			return err
+		}
+		if attempt == 1 {
+			_, err = s.githubStore().ChangeGitHubCredentials(ctx, owner, a.Token, clearGitHubCredentials)
+			if err != nil {
+				return err
+			}
+			return errGitHubUnauthorized
+		}
+		a, err = s.renewGitHub(ctx, owner, a.Token)
+	}
 }
 
 // GitHubRepo is one repository as the New session dialog lists it.
@@ -423,60 +528,51 @@ func (g *GitHub) eachAccessibleRepo(ctx context.Context, token string, visit fun
 }
 
 // githubRepos filters the connected account's repositories, most recently pushed first.
-func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.githubAccount(w, r)
-	if !ok {
-		return
-	}
+func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request, token string) error {
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	if len(q) > 100 {
 		http.Error(w, "query too long", http.StatusBadRequest)
-		return
+		return nil
 	}
 	limit := 100
 	if q != "" {
 		limit = 50
 	}
 	out := []GitHubRepo{}
-	err := s.GitHub.eachAccessibleRepo(r.Context(), a.Token, func(repo apiRepo) bool {
+	err := s.GitHub.eachAccessibleRepo(r.Context(), token, func(repo apiRepo) bool {
 		if strings.Contains(strings.ToLower(repo.FullName), q) {
 			out = append(out, repo.repo())
 		}
 		return len(out) < limit
 	})
 	if err != nil {
-		s.githubFailed(w, err)
-		return
+		return err
 	}
 	writeJSON(w, map[string]any{"repos": out})
+	return nil
 }
 
 // githubBranches lists a repository's branches, its default branch first.
-func (s *Server) githubBranches(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.githubAccount(w, r)
-	if !ok {
-		return
-	}
+func (s *Server) githubBranches(w http.ResponseWriter, r *http.Request, token string) error {
 	repo := r.URL.Query().Get("repo")
 	if !ValidGitHubRepo(repo) {
 		http.Error(w, "repo must be owner/name", http.StatusBadRequest)
-		return
+		return nil
 	}
 	// A guessed public repository must not bypass the discovery boundary.
 	var info *apiRepo
-	if err := s.GitHub.eachAccessibleRepo(r.Context(), a.Token, func(candidate apiRepo) bool {
+	if err := s.GitHub.eachAccessibleRepo(r.Context(), token, func(candidate apiRepo) bool {
 		if strings.EqualFold(candidate.FullName, repo) {
 			info = &candidate
 			return false
 		}
 		return true
 	}); err != nil {
-		s.githubFailed(w, err)
-		return
+		return err
 	}
 	if info == nil {
 		http.Error(w, "repository is not available through the connected GitHub account", http.StatusNotFound)
-		return
+		return nil
 	}
 	type branch struct {
 		Name string `json:"name"`
@@ -485,9 +581,8 @@ func (s *Server) githubBranches(w http.ResponseWriter, r *http.Request) {
 	// Up to 1000 branches, a page of 100 at a time.
 	for page := 1; page <= 10; page++ {
 		var more []branch
-		if err := s.GitHub.get(r.Context(), a.Token, "/repos/"+repo+"/branches?per_page=100&page="+strconv.Itoa(page), &more); err != nil {
-			s.githubFailed(w, err)
-			return
+		if err := s.GitHub.get(r.Context(), token, "/repos/"+repo+"/branches?per_page=100&page="+strconv.Itoa(page), &more); err != nil {
+			return err
 		}
 		list = append(list, more...)
 		if len(more) < 100 {
@@ -504,6 +599,7 @@ func (s *Server) githubBranches(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{"repo": info.repo(), "branches": names})
+	return nil
 }
 
 // githubToken answers a machine's github.token: the token of the account it is enrolled to.
@@ -523,71 +619,16 @@ func (s *Server) githubToken(h *hostConn, msg *wire.Message) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	a, err := store.GitHubAccount(ctx, h.owner)
+	a, err := s.usableGitHubAccount(ctx, h.owner)
 	switch {
 	case err != nil:
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not read the GitHub connection")))
 	case a == nil:
 		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not connected. Connect it under Preferences → Integrations.")))
+	case a.Token == "":
+		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "Reconnect GitHub under Preferences → Integrations.")))
 	default:
 		res, _ := wire.NewResult(msg.ID, wire.GithubTokenResult{Token: a.Token, Login: a.Login})
 		h.reply(res)
 	}
-}
-
-type memoryGitHub struct {
-	mu       sync.Mutex
-	accounts map[string]GitHubAccount
-}
-
-func (m *MemoryStore) GitHubAccount(_ context.Context, owner string) (*GitHubAccount, error) {
-	m.github.mu.Lock()
-	defer m.github.mu.Unlock()
-	a, ok := m.github.accounts[owner]
-	if !ok {
-		return nil, nil
-	}
-	return &a, nil
-}
-
-func (m *MemoryStore) SetGitHubAccount(_ context.Context, owner string, a *GitHubAccount) error {
-	m.github.mu.Lock()
-	defer m.github.mu.Unlock()
-	if m.github.accounts == nil {
-		m.github.accounts = map[string]GitHubAccount{}
-	}
-	m.github.accounts[owner] = *a
-	return nil
-}
-
-func (m *MemoryStore) RemoveGitHubAccount(_ context.Context, owner string) error {
-	m.github.mu.Lock()
-	defer m.github.mu.Unlock()
-	delete(m.github.accounts, owner)
-	return nil
-}
-
-func (p *PostgresStore) GitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error) {
-	var a GitHubAccount
-	err := p.pool.QueryRow(ctx, `SELECT login, token, scope, connected_at FROM github_accounts WHERE owner = $1`, owner).
-		Scan(&a.Login, &a.Token, &a.Scope, &a.ConnectedAt)
-	if isNoRows(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &a, nil
-}
-
-func (p *PostgresStore) SetGitHubAccount(ctx context.Context, owner string, a *GitHubAccount) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO github_accounts (owner, login, token, scope, connected_at) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (owner) DO UPDATE SET login = EXCLUDED.login, token = EXCLUDED.token, scope = EXCLUDED.scope, connected_at = EXCLUDED.connected_at`,
-		owner, a.Login, a.Token, a.Scope, a.ConnectedAt)
-	return err
-}
-
-func (p *PostgresStore) RemoveGitHubAccount(ctx context.Context, owner string) error {
-	_, err := p.pool.Exec(ctx, `DELETE FROM github_accounts WHERE owner = $1`, owner)
-	return err
 }

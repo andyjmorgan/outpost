@@ -184,7 +184,8 @@ func TestMCPSessionStartGitHubAndFolders(t *testing.T) {
 		}
 	}
 	// An absent sign-in remains a preparation failure, never an unauthenticated fallback.
-	must(t, r.srv.Devices.(server.GitHubStore).RemoveGitHubAccount(r.ctx, "dev"))
+	_, err = r.srv.Devices.(server.GitHubStore).RemoveGitHubAccount(r.ctx, "dev")
+	must(t, err)
 	failed := callTool[mcpserver.SessionRead](t, r.ctx, cs, "session_start", mcpserver.SessionStartInput{Machine: r.hostID, Agent: "claude", GitHub: "acme/widget", From: "main", Branch: "no-sign-in", Prompt: "hello"})
 	if failed.Session.SetupPhase != "failed" || !strings.Contains(failed.Session.LastError, "GitHub") {
 		t.Fatalf("missing sign-in: %+v", failed)

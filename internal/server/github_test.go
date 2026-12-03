@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -305,5 +306,155 @@ func TestFeaturesFromEnv(t *testing.T) {
 	f := FeaturesFromEnv([]string{"OUTPOST_FEATURE_GITHUB=true", "OUTPOST_FEATURE_OFF=false", "OUTPOST_FEATURE_=1", "OUTPOST_FEATURE_X=On", "HOME=/x"})
 	if !f.On("github") || f.On("off") || !f.On("x") || len(f) != 2 {
 		t.Fatalf("%v", f)
+	}
+}
+
+func TestGitHubRenewal(t *testing.T) {
+	var refreshes, rejected atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("client_id") != "cid" || r.FormValue("client_secret") != "secret" {
+			t.Error("exchange missing app credentials")
+		}
+		if r.FormValue("code") == "good" {
+			fmt.Fprint(w, `{"access_token":"original","refresh_token":"refresh-one","expires_in":28800}`)
+			return
+		}
+		if r.FormValue("grant_type") != "refresh_token" || r.FormValue("refresh_token") != "refresh-one" {
+			t.Error("unexpected refresh grant")
+		}
+		refreshes.Add(1)
+		fmt.Fprint(w, `{"access_token":"renewed","refresh_token":"refresh-two","expires_in":28800}`)
+	})
+	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"login":"octo"}`)
+	})
+	mux.HandleFunc("GET /user/repos", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "Bearer original":
+			rejected.Add(1)
+			w.WriteHeader(401)
+		case "Bearer renewed":
+			fmt.Fprint(w, `[{"full_name":"octo/widget","default_branch":"main"}]`)
+		default:
+			t.Error("unexpected repository token")
+			w.WriteHeader(401)
+		}
+	})
+	mux.HandleFunc("GET /repos/octo/widget/branches", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"name":"main"}]`)
+	})
+	upstream := httptest.NewServer(mux)
+	defer upstream.Close()
+	g := &GitHub{ClientID: "cid", ClientSecret: "secret", Web: upstream.URL, API: upstream.URL}
+	for _, expired := range []bool{false, true} {
+		t.Run(fmt.Sprintf("expired=%t", expired), func(t *testing.T) {
+			ctx := context.Background()
+			store := &MemoryStore{}
+			srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: g}).Handler())
+			defer srv.Close()
+			h := &harness{t, srv}
+			state := g.state("alice", "nonce", time.Now().Add(time.Minute))
+			req, _ := http.NewRequest("GET", srv.URL+"/api/v1/github/callback?code=good&state="+state, nil)
+			req.AddCookie(&http.Cookie{Name: githubStateCookie, Value: "nonce"})
+			if loc := noRedirect(t, req).Header.Get("Location"); loc != "/preferences?github=connected" {
+				t.Fatalf("callback: %s", loc)
+			}
+			a, err := store.GitHubAccount(ctx, "alice")
+			if err != nil || a == nil || a.RefreshToken != "refresh-one" || a.ExpiresAt == nil || time.Until(*a.ExpiresAt) < 7*time.Hour {
+				t.Fatal("callback failed to save the renewable grant")
+			}
+			if expired {
+				past := time.Now().Add(-time.Hour)
+				a.ExpiresAt = &past
+				if err := store.SetGitHubAccount(ctx, "alice", a); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refreshes.Store(0)
+			rejected.Store(0)
+			var wg sync.WaitGroup
+			for i := range 8 {
+				wg.Go(func() {
+					path, want := "/api/v1/github/repos", "octo/widget"
+					if i%2 == 0 {
+						path, want = "/api/v1/github/branches?repo=octo/widget", `"branches":["main"]`
+					}
+					if code, body := h.do("GET", path, "web:alice", ""); code != 200 || !strings.Contains(body, want) {
+						t.Errorf("listing: %d %s", code, body)
+					}
+				})
+			}
+			wg.Wait()
+			if refreshes.Load() != 1 || (rejected.Load() == 0) != expired {
+				t.Fatalf("refreshes=%d rejected=%d", refreshes.Load(), rejected.Load())
+			}
+			saved, err := store.GitHubAccount(ctx, "alice")
+			if err != nil || saved == nil || saved.Token != "renewed" || saved.RefreshToken != "refresh-two" || !a.ConnectedAt.Equal(saved.ConnectedAt) {
+				t.Fatal("rotated tokens were not saved with the original connection")
+			}
+			if _, body := h.do("GET", "/api/v1/github", "web:alice", ""); !strings.Contains(body, `"connected":true`) || strings.Contains(body, "renewed") || strings.Contains(body, "refresh-two") {
+				t.Fatalf("status after renewal: %s", body)
+			}
+		})
+	}
+}
+
+func TestGitHubReconnectStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name, refresh, response                string
+		reposStatus, refreshStatus, wantStatus int
+		needsReconnect                         bool
+	}{
+		{"legacy token rejected", "", "", 401, 0, 409, true},
+		{"refresh revoked", "refresh", `{"error":"bad_refresh_token"}`, 401, 200, 409, true},
+		{"renewed token rejected", "refresh", `{"access_token":"rejected-again","refresh_token":"rotated"}`, 401, 200, 409, true},
+		{"refresh unavailable", "refresh", `{}`, 401, 503, 502, false},
+		{"repo permission denied", "", "", 403, 0, 502, false},
+		{"repo rate limited", "", "", 429, 0, 502, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.reposStatus) })
+			mux.HandleFunc("GET /user/repos", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.reposStatus) })
+			mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+				if tc.refreshStatus == 0 {
+					t.Error("unexpected exchange")
+					w.WriteHeader(400)
+					return
+				}
+				w.WriteHeader(tc.refreshStatus)
+				fmt.Fprint(w, tc.response)
+			})
+			gh := httptest.NewServer(mux)
+			defer gh.Close()
+			store := &MemoryStore{}
+			a := &GitHubAccount{Login: "octo", Token: "saved", RefreshToken: tc.refresh}
+			if err := store.SetGitHubAccount(context.Background(), "alice", a); err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{Web: gh.URL, API: gh.URL}}).Handler())
+			defer srv.Close()
+			h := &harness{t, srv}
+			_, checked := h.do("GET", "/api/v1/github?verify=1", "web:alice", "")
+			if strings.Contains(checked, `"needsReconnect":true`) != tc.needsReconnect || strings.Contains(checked, `"verificationUnavailable":true`) == tc.needsReconnect {
+				t.Fatalf("verified status: %s", checked)
+			}
+			if code, _ := h.do("GET", "/api/v1/github/repos", "web:alice", ""); code != tc.wantStatus {
+				t.Fatalf("listing: %d", code)
+			}
+			_, body := h.do("GET", "/api/v1/github", "web:alice", "")
+			var status struct {
+				Connected, NeedsReconnect bool
+				Login                     string
+			}
+			if err := json.Unmarshal([]byte(body), &status); err != nil || status.Login != "octo" || status.Connected == tc.needsReconnect || status.NeedsReconnect != tc.needsReconnect {
+				t.Fatalf("status: %s", body)
+			}
+			saved, err := store.GitHubAccount(context.Background(), "alice")
+			if err != nil || saved == nil || (tc.needsReconnect && (saved.Token != "" || saved.RefreshToken != "")) || (!tc.needsReconnect && (saved.Token != a.Token || saved.RefreshToken != a.RefreshToken)) {
+				t.Fatal("unexpected saved credentials")
+			}
+		})
 	}
 }
