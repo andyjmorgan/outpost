@@ -184,6 +184,64 @@ func TestASessionThroughTheAppServer(t *testing.T) {
 }
 
 // After the agent restarts, the conversation is resumed by its id, not started over.
+func TestAsyncQuestionAnsweredAsMessage(t *testing.T) {
+	const title = "What would you most like to try first with Agent Outpost?"
+	const choice = "Review an agent’s work from my phone"
+	for _, test := range []struct{ prompt, status, method string }{
+		{"ask asynchronously", session.StatusWaiting, "turn/start"},
+		{"ask and keep working", session.StatusRunning, "turn/steer"},
+	} {
+		t.Run(test.prompt, func(t *testing.T) {
+			r := newCLIRig(t)
+			id := "ses_async"
+			r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "prompt": test.prompt})
+			s := r.until(id, "the question", func(s *session.Session) bool { return s.PendingRequest != nil && s.Status == test.status })
+			req, err := r.store.Request(r.ctx, s.PendingRequest.ID)
+			if err != nil || req.Kind != "question" || req.Answer != session.AnswerMessage || len(req.Questions) != 1 {
+				t.Fatalf("question: %+v, %v", req, err)
+			}
+			q := req.Questions[0]
+			if !q.FreeText || q.Text != title || len(q.Options) != 3 || q.Options[1].Label != choice {
+				t.Fatalf("question fields: %+v", q)
+			}
+			if rows, _ := r.items(id); strings.Join(rows, " ") != "user_message:completed request:waiting" {
+				t.Fatalf("streamed rows: %v", rows)
+			}
+			r.cmd(id, "request.answer", map[string]any{"requestId": req.ID, "decision": "accept", "answers": map[string][]string{q.ID: {choice}}})
+			r.until(id, "the reply to reach Codex", func(s *session.Session) bool {
+				rows, _ := r.items(id)
+				return len(rows) >= 4
+			})
+			sent := r.sent(test.method)
+			if len(sent) == 0 {
+				t.Fatalf("no %s", test.method)
+			}
+			last := sent[len(sent)-1]
+			if last["threadId"] != "thr-1" || last["input"].([]any)[0].(map[string]any)["text"] != title+" "+choice {
+				t.Fatalf("%s: %v", test.method, last)
+			}
+			req, _ = r.store.Request(r.ctx, req.ID)
+			if req.Status != session.RequestResolved || req.Resolution.Answers[q.ID][0] != choice {
+				t.Fatalf("answered card: %+v", req)
+			}
+		})
+	}
+}
+
+func TestAsyncQuestionFromAChild(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_child_question"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "prompt": "ask from a child"})
+	s := r.until(id, "the child's question after the parent finishes", func(s *session.Session) bool {
+		return s.PendingRequest != nil && s.Status == session.StatusIdle
+	})
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept", "answers": map[string][]string{"q0": {"README.md"}}})
+	sent := r.sent("turn/start")
+	if len(sent) != 2 || sent[1]["threadId"] != "child-counts" || sent[1]["input"].([]any)[0].(map[string]any)["text"] != "Which file? README.md" {
+		t.Fatalf("child reply: %v", sent)
+	}
+}
+
 func TestResumingAThread(t *testing.T) {
 	r := newCLIRig(t)
 	native := "thr-from-before"

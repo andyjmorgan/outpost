@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/andyjmorgan/outpost/internal/host/channel"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -36,6 +37,54 @@ type Caller struct {
 	// Delegated says the key is a grant held by a service acting for the owner, not one of the
 	// owner's own browsers.
 	Delegated bool
+	// Kind says what sort of caller this is: CallerKey (a browser's or a grant's key, as
+	// Delegated tells), CallerLocal (a named agent on this machine, through the on-device MCP
+	// server) or CallerSibling (another of the owner's machines).
+	Kind string
+	// Device is the machine a local or sibling caller acts from.
+	Device string
+}
+
+// Caller kinds.
+const (
+	CallerKey     = ""
+	CallerLocal   = "local"
+	CallerSibling = "sibling"
+)
+
+// LocalCaller is a named agent on this machine (device), through the on-device MCP server: it
+// may do anything on the machine an owner's browser may, bar the account's own settings
+// (admin), and it is always allowed, whatever the outside-app MCP setting says.
+func LocalCaller(device string, scopes []string) Caller {
+	return Caller{ClientID: CallerLocal + ":" + device, Scopes: scopes, Kind: CallerLocal, Device: device}
+}
+
+// Stored is how a wake or schedule records who set it, to check it still may when it falls
+// due: "" for an owner's browser (always), the key's client id for a grant (as before typed
+// callers, so a rolled-back agent still reads it), and "local:<device>" or
+// "sibling:<device>" for the other kinds. ok is false for a grant without a key.
+func (c Caller) Stored() (string, bool) {
+	switch {
+	case c.Kind == CallerLocal || c.Kind == CallerSibling:
+		return c.Kind + ":" + c.Device, c.Device != ""
+	case c.Delegated:
+		return c.ClientID, c.ClientID != ""
+	}
+	return "", true
+}
+
+// StoredCaller is a caller as Stored recorded it.
+type StoredCaller struct {
+	Kind string // CallerKey for a grant's client id, CallerLocal or CallerSibling
+	ID   string // the client id, or the device
+}
+
+// ParseStored reads what Stored wrote ("" is an owner's browser: Kind CallerKey, no ID).
+func ParseStored(s string) StoredCaller {
+	if kind, dev, ok := strings.Cut(s, ":"); ok && (kind == CallerLocal || kind == CallerSibling) {
+		return StoredCaller{Kind: kind, ID: dev}
+	}
+	return StoredCaller{Kind: CallerKey, ID: s}
 }
 
 // Has reports whether the caller holds scope.

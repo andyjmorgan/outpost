@@ -24,7 +24,13 @@ export interface RelayHost {
   os?: string
   arch?: string
   agentVersion?: string
+  /** What this machine's agents may do to your other machines. */
+  level?: MachineLevel
+  /** Where the level stands: no proven key yet, an agent too old to prove one, a key that changed, or in effect. */
+  access?: 'waiting' | 'update' | 'changed' | 'applied'
 }
+
+export type MachineLevel = 'view' | 'steer' | 'terminal'
 
 /**
  * host.info as this browser reads it. host is there for a key with view, which a browser's key
@@ -48,6 +54,38 @@ export async function renameMachine(hostId: string, displayName: string): Promis
     body: JSON.stringify({ displayName }),
   })
   if (!res.ok) throw new Error(res.status === 400 ? 'A name is at most 64 characters.' : `the server answered ${res.status}`)
+}
+
+/** Sets what a machine's agents may do to your other machines. */
+export async function setMachineLevel(hostId: string, level: MachineLevel): Promise<void> {
+  const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}/level`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ level }),
+  })
+  if (!res.ok) throw new Error(`the server answered ${res.status}`)
+}
+
+/** What one machine let another do, or refused, counted over a minute. */
+export interface AccessEvent {
+  at: string
+  source: string
+  target: string
+  class: MachineLevel | ''
+  /** The method, or command:<op> for a session command. */
+  method: string
+  /** allowed, or refused:<reason>. */
+  outcome: string
+  count: number
+}
+
+/** Recent machine-to-machine access on this account, newest first. */
+export async function listAccessEvents(before?: string): Promise<AccessEvent[]> {
+  const q = new URLSearchParams({ limit: '100' })
+  if (before) q.set('before', before)
+  const res = await api(`/api/v1/access-events?${q}`)
+  if (!res.ok) throw new Error(`the server answered ${res.status}`)
+  return ((await res.json()) as { events: AccessEvent[] }).events
 }
 
 /**

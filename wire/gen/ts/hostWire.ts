@@ -1037,6 +1037,115 @@ export interface HostWakeDueParams {
     ids: string[];
 }
 
+export interface HostProveParams {
+    /**
+     * Hex, the control plane's ephemeral X25519 public key (32 bytes).
+     */
+    ephemeral: string;
+    /**
+     * Hex, 32 random bytes, fresh for this proof.
+     */
+    nonce: string;
+}
+
+export interface HostProveResult {
+    /**
+     * Hex, the HMAC-SHA256 described in host.prove.
+     */
+    mac: string;
+    /**
+     * Hex, the machine's Noise static public key (32 bytes).
+     */
+    publicKey: string;
+}
+
+export interface DirectorySnapshotParams {
+    /**
+     * Named agents may use the on-device Outpost MCP server (the server's kill switch).
+     */
+    localMcp: boolean;
+    /**
+     * The account; an agent enrolled to another refuses the snapshot.
+     */
+    owner: string;
+    /**
+     * This server bridges machine-to-machine channels (relay.dial) and answers github.list.
+     * Older servers leave it out; a machine then treats siblingAccess as off and keeps its
+     * agents' public Outpost entry.
+     */
+    relay?: boolean;
+    /**
+     * Bumped on every key, level or membership change. Not a floor: a lower one is applied.
+     */
+    revision: number;
+    /**
+     * Machines may reach each other directly (the server's kill switch).
+     */
+    siblingAccess: boolean;
+    /**
+     * Every other machine on the account with a proven key.
+     */
+    siblings: DirectorySibling[];
+}
+
+export interface DirectorySibling {
+    deviceId: string;
+    level:    MachineLevel;
+    /**
+     * What the owner calls the machine.
+     */
+    name: string;
+    /**
+     * Hex, the machine's proven Noise static public key.
+     */
+    noisePub: string;
+}
+
+/**
+ * What a machine's agents may do to the owner's other machines: view (list and read), steer
+ * (start and drive sessions) or terminal (terminals and files too).
+ */
+export type MachineLevel = "view" | "steer" | "terminal";
+
+export interface HostAccessParams {
+    events: AccessEvent[];
+}
+
+export interface AccessEvent {
+    /**
+     * The start of the minute.
+     */
+    at:    string;
+    class: MachineLevel;
+    count: number;
+    /**
+     * The method, or command:<op> for a session command.
+     */
+    method: string;
+    /**
+     * allowed, or refused:<reason>.
+     */
+    outcome: string;
+    /**
+     * The calling machine's device id.
+     */
+    source: string;
+}
+
+export interface GithubListParams {
+    kind: Kind;
+    /**
+     * With repos: a substring of owner/name, at most 100 bytes.
+     */
+    query?: string;
+    /**
+     * With branches: owner/name.
+     */
+    repo?: string;
+}
+
+export type Kind = "repos" | "branches";
+
 export interface AuthTokenParams {
     /**
      * An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
@@ -1331,9 +1440,8 @@ export interface SessionPreparation {
 export type PreparationPhase = "preparing" | "clone" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
 
 /**
- * A session's status: that of its latest turn. waiting is on the user, for an approval or
- * an answer; also, with no active turn, while a question a restart left open (answer:
- * message) is pending.
+ * The status of the latest turn. A session can also be waiting between turns for a question
+ * answered by message.
  */
 export type SessionStatus = "idle" | "starting" | "running" | "waiting" | "failed";
 
@@ -1422,8 +1530,8 @@ export interface SessionItem {
     /**
      * user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
      * subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
-     * session's CLI opened) or unknown (a native message no adapter maps); a client draws a
-     * type it does not know as best it can.
+     * session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported
+     * item types.
      */
     type: string;
 }
@@ -2164,6 +2272,11 @@ export interface RpcError {
 export type EmptyResult = Record<string, never>;
 
 /**
+ * The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.
+ */
+export type GithubListResult = Record<string, never>;
+
+/**
  * Every method by name. params is undefined for a method without any and may be left out
  * when not required; result is void for a notification.
  */
@@ -2225,7 +2338,11 @@ export interface HostMethods {
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
     "github.token": { params: GithubTokenParams; result: GithubTokenResult };
+    "github.list": { params: GithubListParams; result: GithubListResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
+    "host.prove": { params: HostProveParams; result: HostProveResult };
+    "directory.snapshot": { params: DirectorySnapshotParams; result: void };
+    "host.access": { params: HostAccessParams; result: void };
     "auth.token": { params: AuthTokenParams; result: AuthTokenResult };
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };

@@ -6,8 +6,13 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 const notice = "<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\n"
@@ -333,5 +338,125 @@ func TestDeletingANamedAgentTakesItsProfileAndWakes(t *testing.T) {
 	}
 	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Again", Harness: "fake"}, "instructions"); err != nil {
 		t.Fatal("could not reuse the identity", err)
+	}
+}
+
+// A named agent on this machine sets a wake through outpost-local: it is stored as the local
+// caller, so it fires after the machine is re-keyed and with the outside-app MCP off (no grant
+// at all), while a grant id stored the old way is still checked as a grant.
+func TestALocalWakeFiresWithNoGrant(t *testing.T) {
+	r := newRig(t, true)
+	const id = "navi"
+	newAgent(t, r, id)
+	tm := timers{}
+	r.svc.ChangeWake = tm.change
+	// No grants at all: the outside-app MCP is off.
+	r.svc.CanWake = peer.CanWake(&peer.Store{Dir: t.TempDir()}, nil)
+	router := rpc.NewRouter()
+	r.svc.Register(router)
+	h, _, _ := router.Lookup(wire.MethodAgentsSetWake)
+	set := func(caller rpc.Caller, msg string) string {
+		at := time.Now().Add(time.Hour).Format(time.RFC3339)
+		raw, _ := json.Marshal(wire.AgentsSetWakeParams{SessionID: id, At: &at, Message: &msg})
+		res, err := h(&rpc.Call{Ctx: r.ctx, Method: wire.MethodAgentsSetWake, Params: raw, Caller: caller})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *res.(wire.AgentsSetWakeResult).ID
+	}
+	local := set(rpc.LocalCaller("box1", []string{peer.ScopeView, peer.ScopeSteer}), "from outpost-local")
+	grant := set(rpc.Caller{ClientID: "old-grant", Scopes: []string{peer.ScopeSteer}, Delegated: true}, "from a dropped grant")
+	var stored []string
+	rows, _ := r.store.db.Query("SELECT caller FROM agent_pending_wakes ORDER BY caller")
+	for rows.Next() {
+		var c string
+		rows.Scan(&c)
+		stored = append(stored, c)
+	}
+	rows.Close()
+	if strings.Join(stored, ",") != "local:box1,old-grant" {
+		t.Fatalf("stored callers: %q", stored)
+	}
+	r.restart()
+	r.svc.ChangeWake = tm.change
+	r.svc.CanWake = peer.CanWake(&peer.Store{Dir: t.TempDir()}, nil)
+	for _, w := range []string{local, grant} {
+		tok := r.tokenOf(w)
+		r.makeDue(tok)
+		if err := r.svc.DeliverWake(r.ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := r.texts(id)
+	if len(got) != 1 || got[0] != notice+"from outpost-local" {
+		t.Fatalf("delivered %q", got)
+	}
+}
+
+// A named agent started while outpost-local was off gets it on its next turn once it is on.
+func TestANamedAgentPicksUpOutpostLocalWhenItTurnsOn(t *testing.T) {
+	r := newRig(t, false)
+	const id = "navi"
+	newAgent(t, r, id)
+	var on atomic.Bool
+	r.svc.LocalMCP = func() []string {
+		if on.Load() {
+			return []string{"/bin/outpost-host", "mcp", "--socket", "/run/x.sock"}
+		}
+		return nil
+	}
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "first"}))
+	rt := r.untilCalls(1)
+	if rt.session.LocalMCP != nil {
+		t.Fatal("outpost-local was given while off")
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	on.Store(true)
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "second"}))
+	deadline := time.After(10 * time.Second)
+	for r.fake.last() == rt || len(r.fake.last().Calls()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the next turn was not started with outpost-local")
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+	if next := r.fake.last(); len(next.session.LocalMCP) != 4 {
+		t.Fatalf("the next process: %+v", next.session.LocalMCP)
+	}
+}
+
+// Once outpost-local reaches the account's other machines, named agents have it alone: the
+// public Outpost entry goes, and comes back on the next turn when either switch turns off.
+func TestThePublicEntryIsSwappedOutAndBack(t *testing.T) {
+	r := newRig(t, false)
+	const id = "navi"
+	newAgent(t, r, id)
+	r.svc.MCPURL = "https://mcp.test/mcp"
+	r.svc.LocalMCP = func() []string { return []string{"/bin/outpost-host", "mcp", "--socket", "/run/x.sock"} }
+	var public atomic.Bool
+	r.svc.PublicMCP = public.Load
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "first"}))
+	rt := r.untilCalls(1)
+	if rt.session.MCPURL != "" || len(rt.session.LocalMCP) != 4 {
+		t.Fatalf("swapped: %q %v", rt.session.MCPURL, rt.session.LocalMCP)
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	public.Store(true)
+	r.must(r.cmd(id, "turn.send", map[string]string{"text": "second"}))
+	deadline := time.After(10 * time.Second)
+	for r.fake.last() == rt || len(r.fake.last().Calls()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the next turn did not get the public entry back")
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+	if next := r.fake.last(); next.session.MCPURL != "https://mcp.test/mcp" {
+		t.Fatalf("back: %q", next.session.MCPURL)
 	}
 }

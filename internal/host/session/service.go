@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,10 +40,17 @@ type Service struct {
 	wakeMu      sync.Mutex
 	ChangeWake  func(context.Context, string, *time.Time) error
 	CanWake     func(string) bool
-	store       *Store
-	hub         *Hub
-	adapters    map[string]Adapter
-	Logf        func(format string, args ...any)
+	// LocalMCP is the command line that serves the on-device Outpost MCP server to a named
+	// agent, or nil while it is off (the server's switch, or no socket).
+	LocalMCP func() []string
+	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
+	// Once outpost-local reaches the account's other machines it serves everything, and the
+	// public entry goes.
+	PublicMCP func() bool
+	store     *Store
+	hub       *Hub
+	adapters  map[string]Adapter
+	Logf      func(format string, args ...any)
 	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
 	// its localhost callback be replayed from another device. Nil: the item alone.
 	OpenLink func(sessionID string, link map[string]any) error
@@ -93,6 +101,7 @@ type live struct {
 	keys          map[string]string // harness item key -> item id
 	agentRevision string
 	effort        string // the reasoning effort the open runtime was started with
+	localMCP      string // the outpost-local command line the open runtime was started with
 	effects       *queue // carried out one at a time, in order
 	ended         int    // turn ends seen from rt (TurnInput.TurnsEnded)
 }
@@ -252,9 +261,20 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 // ExecuteAs carries out a command for a caller allowed only what may says. The same command id
 // again returns the first result and does nothing, so a client can safely retry after a
 // dropped connection; a retry is not judged again, since what it asked for is already done.
+// CommandOps are every kind of command ExecuteAs carries out; any other is refused. Callers
+// that allow some kinds and not others (another machine's level) place each of these.
+var CommandOps = []string{
+	"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
+	"subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
+	"session.archive", "session.delete", "worktree.cancel", "worktree.retry",
+}
+
 func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int64, error) {
 	if cmd.ID == "" || cmd.Op == "" {
 		return 0, errf("invalid", "a command needs an id and an op")
+	}
+	if !slices.Contains(CommandOps, cmd.Op) {
+		return 0, errf("invalid", "unknown command %q", cmd.Op)
 	}
 	// Two attempts of one command never run side by side: the second would miss the first's
 	// receipt and be refused over what the first had just done ("already in use").
@@ -368,24 +388,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		if item == nil || item.SessionID != sess.ID || item.Type != "subagent" {
 			return 0, errf("not_found", "no such sub-agent in this session")
 		}
-		if sess.Harness != "codex" {
-			return 0, errf("unavailable", "this harness does not accept direct child commands")
-		}
-		rt := l.rt
-		if rt == nil && cmd.Op == "subagent.send" {
-			rt, err = s.runtime(ctx, l, sess.ID, "")
-			if err != nil {
-				return 0, err
-			}
-		}
-		child, ok := rt.(interface {
-			ChildCommand(*Item, string, TurnInput) error
-		})
-		if !ok {
-			return 0, errf("conflict", "this child has no available process")
-		}
-		if err := child.ChildCommand(item, cmd.Op, TurnInput{MessageID: cmd.ID, Text: a.Text, Images: a.Images}); err != nil {
-			return 0, errf("conflict", "%v", err)
+		if err := s.childCommand(ctx, l, sess, item, cmd.Op, TurnInput{MessageID: cmd.ID, Text: a.Text, Images: a.Images}); err != nil {
+			return 0, err
 		}
 	case "task.stop":
 		var a struct {
@@ -674,50 +678,63 @@ func (s *Service) effectFor(w *Write, sessionID, kind string, payload any, run f
 	}
 }
 
-// isActive says whether a turn is under way. A session waiting with no turn (a question left
-// open by a restart) is not: a message starts a new turn.
+// A session waiting between turns for a message has no active turn.
 func isActive(sess *Session) bool {
 	return sess.Status == StatusStarting || sess.Status == StatusRunning || (sess.Status == StatusWaiting && sess.ActiveTurnID != nil)
 }
 
-// answerParked closes the questions a restart left open, now that the person has said
-// something else: the message they sent answers them, or moves on from them, and the new turn
-// starts without them. A turn the person did not start (a scheduled wake) answers nothing: the
-// questions are put down by the machine. A request already settled in w is left to that.
-func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, text string, byUser bool) error {
-	pending, err := s.store.Requests(ctx, sess.ID, true)
+// A message from the composer answers open parent questions that take a message.
+// A reply from a particular card has already resolved just that request.
+func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, in TurnInput) error {
+	if sess.PendingRequest == nil || in.replyTo != "" {
+		return nil
+	}
+	pending, err := s.pendingAfter(ctx, sess.ID, w)
 	if err != nil {
 		return err
 	}
-	settled := map[string]bool{}
-	for _, c := range w.Changes {
-		if r, ok := c.(*Request); ok {
-			settled[r.ID] = true
-		}
-	}
 	now := time.Now().UTC()
+	sess.PendingRequest = nil
 	for _, r := range pending {
-		if r.Answer != AnswerMessage || settled[r.ID] {
+		item, err := s.store.Item(ctx, r.ItemID)
+		if err != nil {
+			return err
+		}
+		if r.Answer != AnswerMessage || (item != nil && item.ParentItemID != nil) {
+			if sess.PendingRequest == nil {
+				sess.PendingRequest = &PendingRef{ID: r.ID, Kind: r.Kind, CreatedAt: r.CreatedAt}
+			}
 			continue
 		}
 		status := ItemCompleted
 		r.Status = RequestResolved
-		r.Resolution = &Resolution{Decision: "accept", Feedback: text, By: "user", At: now}
-		if !byUser {
+		r.Resolution = &Resolution{Decision: "accept", Feedback: in.Text, By: "user", At: now}
+		if in.Scheduled {
 			r.Status, r.Answer, r.Resolution, status = RequestCancelled, AnswerNone, &Resolution{By: "host", At: now}, ItemInterrupted
 		}
 		w.Changes = append(w.Changes, r)
-		if item, err := s.store.Item(ctx, r.ItemID); err != nil {
-			return err
-		} else if item != nil && item.EndedAt == nil {
+		if item != nil && item.EndedAt == nil {
 			item.Status, item.EndedAt = status, &now
 			w.Changes = append(w.Changes, item)
 		}
 	}
-	if sess.ActiveTurnID == nil {
-		sess.PendingRequest = nil
-	}
 	return nil
+}
+
+// pendingAfter excludes requests already closed by the current write (for
+// example when a queued message starts in the same commit that ends a turn).
+func (s *Service) pendingAfter(ctx context.Context, sessionID string, w *Write) ([]*Request, error) {
+	pending, err := s.store.Requests(ctx, sessionID, true)
+	if err != nil {
+		return nil, err
+	}
+	settled := map[string]bool{}
+	for _, c := range w.Changes {
+		if r, ok := c.(*Request); ok && r.Status != RequestPending {
+			settled[r.ID] = true
+		}
+	}
+	return slices.DeleteFunc(pending, func(r *Request) bool { return settled[r.ID] }), nil
 }
 
 // planSend adds a user message to the write: as a steer into the running turn, as a queued
@@ -745,13 +762,20 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	}
 	message := func(turnID, intent string) *Item {
 		l.itemOrd++
+		b := map[string]any{"text": in.Text, "images": orEmpty(in.Images), "intent": intent}
+		if in.replyTo != "" {
+			b["replyTo"] = in.replyTo
+		}
 		return &Item{ID: in.MessageID, SessionID: sess.ID, TurnID: turnID, Ordinal: l.itemOrd, Type: "user_message", Status: ItemCompleted,
-			StartedAt: now, EndedAt: &now, Body: body(map[string]any{"text": in.Text, "images": orEmpty(in.Images), "intent": intent})}
+			StartedAt: now, EndedAt: &now, Body: body(b)}
 	}
 	if isActive(sess) {
 		caps := s.adapters[sess.Harness].Capabilities()
 		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
 		if steer && s.canSteer(l, sess) {
+			if err := s.answerParked(ctx, sess, w, in); err != nil {
+				return nil, err
+			}
 			w.Changes = append(w.Changes, message(*sess.ActiveTurnID, "steer"), touch(sess))
 			return []func(){s.steerEffect(w, l, sess, in)}, nil
 		}
@@ -761,7 +785,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
 		return nil, nil
 	}
-	if err := s.answerParked(ctx, sess, w, in.Text, !in.Scheduled); err != nil {
+	if err := s.answerParked(ctx, sess, w, in); err != nil {
 		return nil, err
 	}
 	// Nothing is running, but messages are still waiting (left behind by a restart): this one
@@ -874,6 +898,9 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 	}
 	now := time.Now().UTC()
 	if s.canSteer(l, sess) {
+		if err := s.answerParked(ctx, sess, w, in); err != nil {
+			return nil, err
+		}
 		// It joins the running turn where it lands now, after what that turn has said so far.
 		l.itemOrd++
 		item.TurnID, item.Ordinal, item.StartedAt, item.EndedAt, item.Body = *sess.ActiveTurnID, l.itemOrd, now, &now, withIntent(item.Body, "steer")
@@ -883,7 +910,7 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 	if isActive(sess) || sess.ActiveTurnID != nil {
 		return nil, errf("conflict", "the running turn cannot take a message right now; this one goes when it ends")
 	}
-	if err := s.answerParked(ctx, sess, w, in.Text, turn.Trigger == "user"); err != nil {
+	if err := s.answerParked(ctx, sess, w, in); err != nil {
 		return nil, err
 	}
 	turn.Status, turn.StartedAt = TurnStarting, now
@@ -1047,8 +1074,18 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	if sess.Agent != nil {
 		revision = sess.Agent.Revision
 	}
+	// A named agent started while outpost-local was off gets it on a later turn, once on.
+	var local []string
+	mcpURL := s.MCPURL
+	if sess.Agent != nil && s.LocalMCP != nil {
+		local = s.LocalMCP()
+	}
+	if s.PublicMCP != nil && !s.PublicMCP() {
+		mcpURL = ""
+	}
+	localKey := strings.Join(append([]string{mcpURL}, local...), "\x00")
 	if l.rt != nil {
-		if revision == l.agentRevision && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
+		if revision == l.agentRevision && localKey == l.localMCP && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
 			return l.rt, nil
 		}
 		// Replacing the process ends whatever it is doing: a turn, a question or approval it is
@@ -1070,7 +1107,8 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		if err != nil {
 			return nil, err
 		}
-		sess.MCPURL = s.MCPURL
+		sess.MCPURL = mcpURL
+		sess.LocalMCP = local
 		sess.Instructions = fmt.Sprintf("%s\n\nOutpost home machine ID: %q\nPermanent session ID: %q\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, s.HomeMachine, sess.ID, *sess.Title, sess.Agent.Job, doc)
 	}
 	rt, err := adapter.Open(ctx, *sess)
@@ -1078,12 +1116,36 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 		return nil, err
 	}
 	l.rt, l.effort, l.ended = rt, effort, 0
-	l.agentRevision = revision
+	l.agentRevision, l.localMCP = revision, localKey
 	if err := s.noteDrift(ctx, l, sess); err != nil {
 		s.Logf("session %s: %v", sessionID, err)
 	}
 	go s.ingest(sessionID, rt)
 	return rt, nil
+}
+
+func (s *Service) childCommand(ctx context.Context, l *live, sess *Session, item *Item, op string, in TurnInput) error {
+	if sess.Harness != "codex" {
+		return errf("unavailable", "this harness does not accept direct child commands")
+	}
+	rt := l.rt
+	if rt == nil && op == "subagent.send" {
+		var err error
+		rt, err = s.runtime(ctx, l, sess.ID, "")
+		if err != nil {
+			return err
+		}
+	}
+	child, ok := rt.(interface {
+		ChildCommand(*Item, string, TurnInput) error
+	})
+	if !ok {
+		return errf("conflict", "this child has no available process")
+	}
+	if err := child.ChildCommand(item, op, in); err != nil {
+		return errf("conflict", "%v", err)
+	}
+	return nil
 }
 
 func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Write, args json.RawMessage) ([]func(), error) {
@@ -1126,7 +1188,8 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		req.Resolution.By, req.Resolution.Via = "delegate", via
 	}
 	w.Changes = append(w.Changes, req)
-	if item, err := s.store.Item(ctx, req.ItemID); err != nil {
+	item, err := s.store.Item(ctx, req.ItemID)
+	if err != nil {
 		return nil, err
 	} else if item != nil {
 		item.Status, item.EndedAt = ItemCompleted, &now
@@ -1135,11 +1198,10 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		}
 		w.Changes = append(w.Changes, item)
 	}
+	if err := s.afterRequest(ctx, sess, w); err != nil {
+		return nil, err
+	}
 	if req.Answer == AnswerMessage {
-		// The process that asked is gone: the answer goes in as an ordinary message.
-		if err := s.afterParked(ctx, sess, req.ID); err != nil {
-			return nil, err
-		}
 		var parts []string
 		for _, q := range req.Questions {
 			if v := a.Answers[q.ID]; len(v) > 0 {
@@ -1151,16 +1213,23 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		}
 		if len(parts) == 0 {
 			// Dismissed with nothing to say: there is no message to send.
-			w.Changes = append(w.Changes, touch(sess))
 			return nil, nil
 		}
-		return s.planSend(ctx, l, sess, w, TurnInput{Text: strings.Join(parts, "\n")}, "")
+		in := TurnInput{MessageID: newID("itm"), Text: strings.Join(parts, "\n"), replyTo: req.ID}
+		if item != nil && item.ParentItemID != nil {
+			parent, err := s.store.Item(ctx, *item.ParentItemID)
+			if err != nil {
+				return nil, err
+			}
+			if parent == nil || parent.Type != "subagent" || parent.SessionID != sess.ID {
+				return nil, errf("conflict", "the child that asked is no longer available")
+			}
+			return nil, s.childCommand(ctx, l, sess, parent, "subagent.send", in)
+		}
+		return s.planSend(ctx, l, sess, w, in, "")
 	}
 	if l.rt == nil {
 		return nil, errf("conflict", "the process that asked is no longer running")
-	}
-	if err := s.afterRequest(ctx, sess, req.ID, w); err != nil {
-		return nil, err
 	}
 	rt, native := l.rt, req.NativeID
 	return []func(){s.effectFor(w, sess.ID, "request.answer", map[string]string{"requestId": req.ID}, func(string) error {
@@ -1168,8 +1237,7 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	})}, nil
 }
 
-// dismissParked closes the requests a restart left open, unanswered, and the session stops
-// waiting.
+// Stopping between turns dismisses the questions waiting in the parent conversation.
 func (s *Service) dismissParked(ctx context.Context, sess *Session, w *Write) error {
 	pending, err := s.store.Requests(ctx, sess.ID, true)
 	if err != nil {
@@ -1180,57 +1248,36 @@ func (s *Service) dismissParked(ctx context.Context, sess *Session, w *Write) er
 		if r.Answer != AnswerMessage {
 			continue
 		}
+		item, err := s.store.Item(ctx, r.ItemID)
+		if err != nil {
+			return err
+		}
+		if item != nil && item.ParentItemID != nil {
+			continue
+		}
 		r.Status, r.Resolution = RequestCancelled, &Resolution{By: "user", At: now}
 		w.Changes = append(w.Changes, r)
-		if item, err := s.store.Item(ctx, r.ItemID); err != nil {
-			return err
-		} else if item != nil && item.EndedAt == nil {
+		if item != nil && item.EndedAt == nil {
 			item.Status, item.EndedAt = ItemDeclined, &now
 			w.Changes = append(w.Changes, item)
 		}
 	}
-	sess.PendingRequest, sess.Status = nil, StatusIdle
-	w.Changes = append(w.Changes, touch(sess))
-	return nil
+	return s.afterRequest(ctx, sess, w)
 }
 
-// afterParked updates a session once request id, left open by a restart, is answered: the
-// next one left open takes its place, or, with no turn, the session no longer waits.
-func (s *Service) afterParked(ctx context.Context, sess *Session, id string) error {
-	pending, err := s.store.Requests(ctx, sess.ID, true)
-	if err != nil {
-		return err
-	}
-	sess.PendingRequest = nil
-	for _, p := range pending {
-		if p.ID != id && p.Answer == AnswerMessage {
-			sess.PendingRequest = &PendingRef{ID: p.ID, Kind: p.Kind, CreatedAt: p.CreatedAt}
-			break
-		}
-	}
-	if sess.PendingRequest == nil && sess.ActiveTurnID == nil && sess.Status == StatusWaiting {
-		sess.Status = StatusIdle
-	}
-	return nil
-}
-
-// afterRequest updates the session and its turn once request id is no longer pending: the next
-// pending request takes its place, or the session goes back to running.
-func (s *Service) afterRequest(ctx context.Context, sess *Session, id string, w *Write) error {
-	pending, err := s.store.Requests(ctx, sess.ID, true)
+// afterRequest updates the session and turn after a request has been resolved.
+func (s *Service) afterRequest(ctx context.Context, sess *Session, w *Write) error {
+	pending, err := s.pendingAfter(ctx, sess.ID, w)
 	if err != nil {
 		return err
 	}
 	sess.PendingRequest = nil
 	parentWaiting := false
 	for _, p := range pending {
-		if p.ID == id {
-			continue
-		}
 		if sess.PendingRequest == nil {
 			sess.PendingRequest = &PendingRef{ID: p.ID, Kind: p.Kind, CreatedAt: p.CreatedAt}
 		}
-		if sess.Status == StatusWaiting && !parentWaiting {
+		if sess.Status == StatusWaiting && !parentWaiting && (sess.ActiveTurnID == nil || p.Answer == AnswerLive) {
 			item, err := s.store.Item(ctx, p.ItemID)
 			if err != nil {
 				return err
@@ -1239,8 +1286,9 @@ func (s *Service) afterRequest(ctx context.Context, sess *Session, id string, w 
 		}
 	}
 	if !parentWaiting && sess.Status == StatusWaiting {
-		sess.Status = StatusRunning
+		sess.Status = StatusIdle
 		if sess.ActiveTurnID != nil {
+			sess.Status = StatusRunning
 			if turn, err := s.store.Turn(ctx, *sess.ActiveTurnID); err != nil {
 				return err
 			} else if turn != nil && turn.Status == TurnWaiting {
@@ -1357,6 +1405,9 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if err != nil {
 			return err
 		}
+		if u.Type == "assistant_message" && item != nil && item.Type == "request" {
+			return nil // a replayed message delta cannot turn its question back into text
+		}
 		if item == nil && (u.Type == "unknown" || u.Type == "notice") && sess.ActiveTurnID == nil {
 			// A notice or unrecognised message between turns belongs to the last turn.
 			turns, err := s.store.Turns(ctx, sessionID)
@@ -1420,15 +1471,29 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if r == nil || r.Key == "" {
 			return nil
 		}
+		var item *Item
+		if r.Answer == AnswerMessage {
+			// The message may already have streamed. Complete the same row as a
+			// question, including when Codex repeats its completion after an answer.
+			item, err = s.itemByKey(ctx, l, sessionID, r.Key)
+			if err != nil || item != nil && item.Type == "request" {
+				return err
+			}
+		}
 		var parent *Item
 		if r.ParentKey != "" {
 			parent, err = s.itemByKey(ctx, l, sessionID, r.ParentKey)
-			if err != nil {
+			if err != nil || parent == nil && r.Answer == AnswerMessage {
 				return err
 			}
 		}
 		var turnID string
-		if parent != nil {
+		if item != nil {
+			turnID = item.TurnID
+			if item.ParentItemID == nil && sess.ActiveTurnID == nil {
+				sess.Status = StatusWaiting
+			}
+		} else if parent != nil {
 			turnID = parent.TurnID
 		} else {
 			turn, err := activeTurn()
@@ -1436,10 +1501,11 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 				return err
 			}
 			turnID = turn.ID
-			turn.Status, sess.Status = TurnWaiting, StatusWaiting
-			w.Changes = append(w.Changes, turn)
+			if r.Answer != AnswerMessage {
+				turn.Status, sess.Status = TurnWaiting, StatusWaiting
+				w.Changes = append(w.Changes, turn)
+			}
 		}
-		l.itemOrd++
 		req := &Request{ID: newID("req"), SessionID: sessionID, TurnID: turnID, NativeID: r.Key, Kind: r.Kind, Status: RequestPending, Title: r.Title,
 			Detail: r.Detail, Options: r.Options, Questions: r.Questions, Answer: cmp.Or(r.Answer, AnswerLive), CreatedAt: now}
 		if len(req.Detail) == 0 {
@@ -1457,8 +1523,15 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if req.Questions == nil {
 			req.Questions = []Question{}
 		}
-		item := &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turnID, Ordinal: l.itemOrd, Type: "request", Status: ItemWaiting,
-			StartedAt: now, Body: body(map[string]string{"requestId": req.ID})}
+		if item == nil {
+			l.itemOrd++
+			item = &Item{ID: newID("itm"), SessionID: sessionID, TurnID: turnID, Ordinal: l.itemOrd, StartedAt: now}
+			if r.Answer == AnswerMessage {
+				item.NativeID = &r.Key
+			}
+		}
+		item.Type, item.Status, item.EndedAt = "request", ItemWaiting, nil
+		item.Body = body(map[string]string{"requestId": req.ID})
 		if parent != nil {
 			item.ParentItemID = &parent.ID
 		}
@@ -1482,7 +1555,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			item.Status, item.EndedAt = ItemInterrupted, &now
 			w.Changes = append(w.Changes, item)
 		}
-		if err := s.afterRequest(ctx, sess, req.ID, &w); err != nil {
+		if err := s.afterRequest(ctx, sess, &w); err != nil {
 			return err
 		}
 
@@ -1585,9 +1658,8 @@ func (s *Service) itemByKey(ctx context.Context, l *live, sessionID, key string)
 	return item, err
 }
 
-// settle ends the session's active turn. Every way a turn can end goes through here, so open
-// items and pending requests never outlive it, save work the harness keeps going in the
-// background. exited says the process is gone too, so that work is ended as well.
+// settle ends the session's active turn. Background work and questions that take
+// a message can remain open after the turn completes.
 func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status string, failure *Failure, usage *Usage, exited bool) error {
 	now := time.Now().UTC()
 	turn, err := s.store.Turn(ctx, *sess.ActiveTurnID)
@@ -1601,12 +1673,12 @@ func (s *Service) settle(ctx context.Context, sess *Session, w *Write, status st
 		}
 		w.Changes = append(w.Changes, turn)
 	}
-	if err := s.closeItems(ctx, sess, w, status, exited); err != nil {
-		return err
-	}
 	sess.ActiveTurnID, sess.Status, sess.LastError = nil, StatusIdle, nil
 	if status == TurnFailed {
 		sess.Status, sess.LastError = StatusFailed, failure
+	}
+	if err := s.closeItems(ctx, sess, w, status, exited); err != nil {
+		return err
 	}
 	w.Changes = append(w.Changes, touch(sess))
 	return nil
@@ -1622,8 +1694,29 @@ func (s *Service) closeItems(ctx context.Context, sess *Session, w *Write, statu
 	if err != nil {
 		return err
 	}
+	requests, err := s.store.Requests(ctx, sess.ID, true)
+	if err != nil {
+		return err
+	}
 	kept := map[string]bool{}
+	// A completed turn leaves asynchronous questions answerable. An idle
+	// process exiting also leaves the parent's conversation resumable.
+	messageQuestions := map[string]bool{}
+	if status == TurnCompleted || sess.Status == StatusWaiting {
+		for _, r := range requests {
+			if r.Answer == AnswerMessage {
+				messageQuestions[r.ItemID] = true
+			}
+		}
+	}
 	for _, item := range open { // ordinal order, so a child's card precedes its steps
+		if messageQuestions[item.ID] && (!exited || item.ParentItemID == nil) {
+			kept[item.ID] = true
+			if item.ParentItemID == nil {
+				sess.Status = StatusWaiting
+			}
+			continue
+		}
 		if !exited && (bytes.Contains(item.Body, []byte(`"background":true`)) || item.ParentItemID != nil && kept[*item.ParentItemID]) {
 			kept[item.ID] = true
 			continue
@@ -1633,10 +1726,6 @@ func (s *Service) closeItems(ctx context.Context, sess *Session, w *Write, statu
 			item.Status = ItemCompleted
 		}
 		w.Changes = append(w.Changes, item)
-	}
-	requests, err := s.store.Requests(ctx, sess.ID, true)
-	if err != nil {
-		return err
 	}
 	sess.PendingRequest = nil
 	for _, r := range requests {
@@ -1672,7 +1761,7 @@ func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (fun
 			w.Changes = append(w.Changes, turn)
 			continue
 		}
-		if err := s.answerParked(ctx, sess, w, in.Text, turn.Trigger == "user"); err != nil {
+		if err := s.answerParked(ctx, sess, w, in); err != nil {
 			return nil, err
 		}
 		turn.Status, turn.StartedAt = TurnStarting, now
@@ -1695,11 +1784,12 @@ func (s *Service) turnInput(ctx context.Context, turn *Turn) (TurnInput, error) 
 		return TurnInput{}, err
 	}
 	var b struct {
-		Text   string   `json:"text"`
-		Images []string `json:"images"`
+		Text    string   `json:"text"`
+		Images  []string `json:"images"`
+		ReplyTo string   `json:"replyTo"`
 	}
 	_ = json.Unmarshal(item.Body, &b)
-	return TurnInput{MessageID: item.ID, Text: b.Text, Images: b.Images}, nil
+	return TurnInput{MessageID: item.ID, Text: b.Text, Images: b.Images, replyTo: b.ReplyTo, Scheduled: turn.Trigger == "scheduled"}, nil
 }
 
 func empty(in TurnInput) bool { return strings.TrimSpace(in.Text) == "" && len(in.Images) == 0 }

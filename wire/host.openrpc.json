@@ -562,6 +562,16 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "github.list",
+      "summary": "The account's GitHub repositories (kind repos, filtered by query) or one repository's branches, default first (kind branches, with repo), as the web app lists them: for the machine's on-device Outpost MCP server, whose named agents have no sign-in of their own. 404 when the account has not connected GitHub.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GithubListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GithubListResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "host.wake.due",
       "summary": "Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.",
       "x-direction": "plane",
@@ -569,6 +579,34 @@
       "x-transport": "socket",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostWakeDueParams" } }]
+    },
+    {
+      "name": "host.prove",
+      "summary": "Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info \"outpost-host-prove/1\") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.",
+      "x-direction": "plane",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostProveParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostProveResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }]
+    },
+    {
+      "name": "directory.snapshot",
+      "summary": "The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.",
+      "x-direction": "plane",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/DirectorySnapshotParams" } }]
+    },
+    {
+      "name": "host.access",
+      "summary": "What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostAccessParams" } }]
     },
     {
       "name": "auth.token",
@@ -916,7 +954,7 @@
     "schemas": {
       "Harness": { "type": "string", "enum": ["claude", "codex"], "description": "The coding agent a session runs." },
       "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, the same four for both harnesses." },
-      "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "A session's status: that of its latest turn. waiting is on the user, for an approval or an answer; also, with no active turn, while a question a restart left open (answer: message) is pending." },
+      "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
       "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
       "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined"], "description": "An item's status." },
       "RequestKind": { "type": "string", "enum": ["command", "file_change", "tool", "question", "elicitation", "plan"], "description": "What a request asks the user for." },
@@ -2074,6 +2112,85 @@
         "properties": { "ids": { "type": "array", "items": { "type": "string" }, "description": "A notification with more than 32, or one arriving while the last is still being processed, is ignored; undelivered timers come again." } },
         "required": ["ids"]
       },
+      "HostProveParams": {
+        "type": "object",
+        "properties": {
+          "nonce": { "type": "string", "description": "Hex, 32 random bytes, fresh for this proof." },
+          "ephemeral": { "type": "string", "description": "Hex, the control plane's ephemeral X25519 public key (32 bytes)." }
+        },
+        "required": ["nonce", "ephemeral"]
+      },
+      "HostProveResult": {
+        "type": "object",
+        "properties": {
+          "publicKey": { "type": "string", "description": "Hex, the machine's Noise static public key (32 bytes)." },
+          "mac": { "type": "string", "description": "Hex, the HMAC-SHA256 described in host.prove." }
+        },
+        "required": ["publicKey", "mac"]
+      },
+      "DirectorySibling": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "name": { "type": "string", "description": "What the owner calls the machine." },
+          "noisePub": { "type": "string", "description": "Hex, the machine's proven Noise static public key." },
+          "level": { "$ref": "#/components/schemas/MachineLevel" }
+        },
+        "required": ["deviceId", "name", "noisePub", "level"]
+      },
+      "MachineLevel": {
+        "type": "string",
+        "enum": ["view", "steer", "terminal"],
+        "description": "What a machine's agents may do to the owner's other machines: view (list and read), steer (start and drive sessions) or terminal (terminals and files too)."
+      },
+      "DirectorySnapshotParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "owner": { "type": "string", "description": "The account; an agent enrolled to another refuses the snapshot." },
+          "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
+          "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
+          "siblingAccess": { "type": "boolean", "description": "Machines may reach each other directly (the server's kill switch)." },
+          "relay": { "type": "boolean", "description": "This server bridges machine-to-machine channels (relay.dial) and answers github.list. Older servers leave it out; a machine then treats siblingAccess as off and keeps its agents' public Outpost entry." },
+          "siblings": { "type": "array", "items": { "$ref": "#/components/schemas/DirectorySibling" }, "description": "Every other machine on the account with a proven key." }
+        },
+        "required": ["owner", "revision", "localMcp", "siblingAccess", "siblings"]
+      },
+      "AccessEvent": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "at": { "type": "string", "format": "date-time", "description": "The start of the minute." },
+          "source": { "type": "string", "description": "The calling machine's device id." },
+          "class": { "$ref": "#/components/schemas/MachineLevel" },
+          "method": { "type": "string", "description": "The method, or command:<op> for a session command." },
+          "outcome": { "type": "string", "description": "allowed, or refused:<reason>." },
+          "count": { "type": "integer" }
+        },
+        "required": ["at", "source", "class", "method", "outcome", "count"]
+      },
+      "HostAccessParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": { "events": { "type": "array", "items": { "$ref": "#/components/schemas/AccessEvent" } } },
+        "required": ["events"]
+      },
+      "GithubListParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "kind": { "type": "string", "enum": ["repos", "branches"] },
+          "query": { "type": "string", "description": "With repos: a substring of owner/name, at most 100 bytes." },
+          "repo": { "type": "string", "description": "With branches: owner/name." }
+        },
+        "required": ["kind"]
+      },
+      "GithubListResult": {
+        "type": "object",
+        "description": "The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.",
+        "additionalProperties": true
+      },
       "EmptyResult": {
         "type": "object",
         "description": "An empty object: {}."
@@ -2365,7 +2482,7 @@
           "effort": { "type": ["string", "null"] },
           "mode": { "$ref": "#/components/schemas/SessionMode" },
           "plan": { "type": "boolean" },
-          "status": { "$ref": "#/components/schemas/SessionStatus", "description": "Of the latest turn. Also waiting, with no active turn, while a question a restart left open (answer: message) is pending." },
+          "status": { "$ref": "#/components/schemas/SessionStatus", "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
           "activeTurnId": { "type": ["string", "null"] },
           "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "$ref": "#/components/schemas/RequestKind" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
           "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "null or empty when there are none." },
@@ -2407,7 +2524,7 @@
           "turnId": { "type": "string" },
           "parentItemId": { "type": ["string", "null"] },
           "ordinal": { "type": "integer" },
-          "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can." },
+          "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported item types." },
           "status": { "$ref": "#/components/schemas/ItemStatus" },
           "startedAt": { "type": "string", "format": "date-time" },
           "endedAt": { "type": ["string", "null"], "format": "date-time" },

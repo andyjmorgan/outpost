@@ -213,7 +213,7 @@ func TestRemovingADeviceDropsItsSocket(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, _, err := ws.Read(ctx)
+	_, _, err := readHost(ctx, ws)
 	if websocket.CloseStatus(err) != closeRevoked {
 		t.Fatalf("the host socket was not closed as revoked: %v", err)
 	}
@@ -608,7 +608,7 @@ func TestARemovalDuringAdmissionStillDropsTheSocket(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, _, err := ws.Read(ctx); websocket.CloseStatus(err) != closeRevoked {
+	if _, _, err := readHost(ctx, ws); websocket.CloseStatus(err) != closeRevoked {
 		t.Fatalf("the removed machine's socket was not closed as revoked: %v", err)
 	}
 	if code := h.client(h.ticket("web:alice"), "box1"); code != 404 {
@@ -720,5 +720,16 @@ func TestHostAuthAnswersOK(t *testing.T) {
 			t.Fatalf("host.auth result: %s", resp.Result)
 		}
 		return
+	}
+}
+
+// readHost reads a raw host socket the way an agent from before host.prove sees it, minus the
+// host.prove request itself, which such an agent answers with -32601 and the tests ignore.
+func readHost(ctx context.Context, ws *websocket.Conn) (websocket.MessageType, []byte, error) {
+	for {
+		typ, data, err := ws.Read(ctx)
+		if err != nil || typ != websocket.MessageText || !strings.Contains(string(data), `"host.prove"`) {
+			return typ, data, err
+		}
 	}
 }

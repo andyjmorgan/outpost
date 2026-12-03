@@ -166,14 +166,26 @@ func (a *Adapter) transcriptTitle(env []string, id string) string {
 	return title
 }
 
+// LocalMCPName is the on-device Outpost MCP server's name in a named agent's configuration
+// (mcptools.LocalName).
+const LocalMCPName = "outpost-local"
+
 // Argv is the command line for a session (docs/contract.md, section 6a). With fork, nativeID is
 // the conversation to branch from: the CLI resumes it under a new id of its own choosing.
 func Argv(binary string, s session.Session, nativeID string, resume, fork bool) []string {
 	argv := []string{binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio", "--permission-mode", CLIMode(s.Mode, s.Plan), "--allow-dangerously-skip-permissions"}
+	// Added to the user's own MCP servers, which the CLI keeps (no --strict-mcp-config).
+	servers := map[string]any{}
 	if s.MCPURL != "" {
-		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"outpost": map[string]string{"type": "http", "url": s.MCPURL}}})
+		servers["outpost"] = map[string]string{"type": "http", "url": s.MCPURL}
+	}
+	if len(s.LocalMCP) > 0 {
+		servers[LocalMCPName] = map[string]any{"type": "stdio", "command": s.LocalMCP[0], "args": s.LocalMCP[1:]}
+	}
+	if len(servers) > 0 {
+		cfg, _ := json.Marshal(map[string]any{"mcpServers": servers})
 		argv = append(argv, "--mcp-config", string(cfg))
 	}
 	if s.Instructions == "" {

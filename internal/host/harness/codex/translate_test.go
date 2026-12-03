@@ -277,10 +277,32 @@ func TestAnswers(t *testing.T) {
 	}
 	// Something no client of ours can do is refused, not left hanging.
 	res := NewTranslator().Frame([]byte(`{"id":9,"method":"attestation/generate","params":{}}`))
-	// It is also put in the conversation as an unknown shape, not dropped.
-	if len(res.Replies) != 1 || len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "unknown" ||
-		body(t, res.Events[0].Item.Body)["where"] != "request attestation/generate" {
+	if len(res.Replies) != 1 || len(res.Events) != 0 {
 		t.Fatalf("an unsupported request: %+v", res)
+	}
+}
+
+func TestAgentMessageQuestions(t *testing.T) {
+	tr := NewTranslator()
+	tr.SetThread("parent")
+	tr.Frame([]byte(`{"method":"thread/started","params":{"thread":{"id":"child","parentThreadId":"parent"}}}`))
+	frame := func(questions string) Result {
+		return tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"child","item":{"type":"agentMessage","id":"q","delivery":"async","text":"I found two releases.\n\nWhich release?\n- Stable\n- Beta\n\nAnything else?","questions":` + questions + `}}}`))
+	}
+	res := frame(`[{"title":"Which release?","options":["Stable","Beta"]},{"title":"Anything else?"}]`)
+	if len(res.Events) != 1 || res.Events[0].Request == nil || len(res.Replies) != 0 {
+		t.Fatal(res)
+	}
+	r := res.Events[0].Request
+	if r.ParentKey != "agent:child" || string(r.Detail) != `{"message":"I found two releases."}` || len(r.Questions) != 2 ||
+		r.Questions[0].ID == r.Questions[1].ID || !r.Questions[1].FreeText || len(r.Questions[1].Options) != 0 {
+		t.Fatalf("child question: %+v", r)
+	}
+	for _, questions := range []string{"null", "[]", `[{"options":["Stable"]}]`, `[{"title":"Which?","options":[{}]}]`} {
+		res := frame(questions)
+		if len(res.Events) != 1 || res.Events[0].Item == nil || res.Events[0].Item.Type != "assistant_message" {
+			t.Fatalf("lost message with questions %s: %+v", questions, res)
+		}
 	}
 }
 
@@ -343,22 +365,6 @@ func TestAMessageToASubAgent(t *testing.T) {
 	}
 	if res = tr.Frame([]byte(`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"c2","status":"completed"}}}`)); res.Events[0].Item.Status != session.ItemCompleted || tr.InTurn() {
 		t.Fatalf("the end of a sub-agent's turn: %+v", res.Events)
-	}
-}
-
-// A notification nobody has a mapping for is shown, once per kind, counting how often it came.
-func TestAnUnknownNotificationIsShown(t *testing.T) {
-	tr := NewTranslator()
-	var seen []string
-	tr.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
-	first := tr.Frame([]byte(`{"method":"something/new","params":{"secret":"s3","depth":3}}`))
-	again := tr.Frame([]byte(`{"method":"something/new","params":{"secret":"s4","depth":4}}`))
-	if len(first.Events) != 1 || len(again.Events) != 1 || first.Events[0].Item.Key != again.Events[0].Item.Key {
-		t.Fatalf("an unknown notification twice: %+v %+v", first.Events, again.Events)
-	}
-	b := body(t, again.Events[0].Item.Body)
-	if b["where"] != "notification something/new" || b["count"] != float64(2) || !strings.Contains(b["sample"].(string), `"depth":4`) || len(seen) != 2 {
-		t.Fatalf("the card: %v (reported %v)", b, seen)
 	}
 }
 
@@ -579,9 +585,7 @@ func TestApprovalButtonsAreTheListedDecisions(t *testing.T) {
 	}
 }
 
-// Shapes this code does not know are shown, not dropped: an item whose fields have another
-// shape, a child thread's unknown notification, and a malformed last line.
-func TestUnknownShapesAreNeverDropped(t *testing.T) {
+func TestUnknownShapesAreReportedWithoutSessionItems(t *testing.T) {
 	tr := NewTranslator()
 	tr.SetThread("main")
 	var seen []string
@@ -591,19 +595,25 @@ func TestUnknownShapesAreNeverDropped(t *testing.T) {
 		t.Fatalf("reasoning in parts: %+v", res.Events)
 	}
 	res = tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","item":{"type":"agentMessage","id":"x1","text":{"rich":true}}}}`))
-	if len(res.Events) != 1 || res.Events[0].Item.Type != "tool" || res.Events[0].Item.Key != "x1" {
+	if len(res.Events) != 0 {
 		t.Fatalf("an item of another shape: %+v", res.Events)
+	}
+	for _, method := range []string{"item/started", "item/completed"} {
+		res = tr.Frame([]byte(`{"method":"` + method + `","params":{"threadId":"main","item":{"type":"hologram","id":"h1"}}}`))
+		if len(res.Events) != 0 {
+			t.Fatalf("unmapped item became a session event: %+v", res.Events)
+		}
 	}
 	tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","item":{"type":"subAgentActivity","id":"a1","kind":"started","agentThreadId":"child","agentPath":"/root/x"}}}`))
 	res = tr.Frame([]byte(`{"method":"child/novelty","params":{"threadId":"child","depth":2}}`))
-	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
+	if len(res.Events) != 0 {
 		t.Fatalf("a child's unknown notification: %+v", res.Events)
 	}
 	res = tr.Frame([]byte(`{"method":"turn/compl`))
-	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
+	if len(res.Events) != 0 {
 		t.Fatalf("a malformed line: %+v", res.Events)
 	}
-	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,not json" {
+	if strings.Join(seen, ",") != "item agentMessage,item hologram,item hologram,notification child/novelty,not json" {
 		t.Fatalf("reported: %v", seen)
 	}
 }

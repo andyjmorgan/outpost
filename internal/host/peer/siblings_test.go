@@ -1,0 +1,157 @@
+package peer_test
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/flynn/noise"
+
+	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+)
+
+// Every method a channel can carry and every session command kind has a place for another
+// machine: a level, or never. A new one fails here until it is placed.
+func TestEveryMethodAndCommandHasASiblingClass(t *testing.T) {
+	sets := []map[string]bool{peer.SiblingView, peer.SiblingSteer, peer.SiblingTerminal, peer.SiblingNever}
+	checked := 0
+	for _, m := range wire.Methods {
+		if m.Direction == "agent" || m.Notification {
+			continue // the agent's own messages to the control plane, and notifications
+		}
+		n := 0
+		for _, s := range sets {
+			if s[m.Name] {
+				n++
+			}
+		}
+		// The control plane's socket methods never reach a channel's router.
+		if n == 0 && slices.Contains([]string{wire.MethodHostProve, wire.MethodHostPing, wire.MethodHostAuth}, m.Name) {
+			continue
+		}
+		checked++
+		if n != 1 {
+			t.Errorf("%s is placed %d times for other machines", m.Name, n)
+		}
+	}
+	if checked < 60 {
+		t.Fatalf("only %d methods checked", checked)
+	}
+	for _, op := range session.CommandOps {
+		if peer.SiblingCommandLevel(op) == "" {
+			t.Errorf("command %s has no level for other machines", op)
+		}
+	}
+	// Admin never reaches another machine.
+	for m := range peer.SiblingNever {
+		if peer.SiblingAllows("terminal", m, "") {
+			t.Errorf("%s is allowed", m)
+		}
+	}
+	for _, m := range []string{wire.MethodSessionSubscribe, wire.MethodSessionPage, wire.MethodFilesRead, wire.MethodGitDiff, wire.MethodProcessList} {
+		if peer.SiblingAllows("view", m, "") {
+			t.Errorf("view reaches %s", m)
+		}
+	}
+}
+
+func TestEachLevelIsAFixedCaller(t *testing.T) {
+	for level, want := range map[string][]string{
+		"view":     {peer.ScopeView},
+		"steer":    {peer.ScopeView, peer.ScopeSteer, peer.ScopeTerminal},
+		"terminal": {peer.ScopeView, peer.ScopeSteer, peer.ScopeFiles, peer.ScopeTerminal},
+		"":         nil,
+	} {
+		c := peer.SiblingCaller("box2", level)
+		if !slices.Equal(c.Scopes, want) || c.Kind != rpc.CallerSibling || c.Device != "box2" || c.Has(peer.ScopeAdmin) {
+			t.Errorf("%s: %+v", level, c)
+		}
+		if s, ok := c.Stored(); !ok || s != "sibling:box2" {
+			t.Errorf("stored as %q", s)
+		}
+	}
+	if !peer.SiblingAllows("steer", wire.MethodCommand, "session.start") || peer.SiblingAllows("steer", wire.MethodCommand, "session.delete") ||
+		peer.SiblingAllows("view", wire.MethodCommand, "turn.send") || peer.SiblingAllows("terminal", wire.MethodCommand, "made.up") {
+		t.Fatal("command kinds")
+	}
+}
+
+// siblingTable is a machine with box2 in its directory at level, and its relay socket captured.
+func siblingTable(t *testing.T, box2 noise.DHKey, level string, siblingAccess bool) (*peer.Table, chan []byte) {
+	t.Helper()
+	static, _ := sc.GenerateKeypair()
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, Relay: wire.Ptr(true), SiblingAccess: siblingAccess, LocalMCP: true,
+		Siblings: []wire.DirectorySibling{{DeviceID: "box2", Name: "box2", NoisePub: hex.EncodeToString(box2.Public), Level: wire.MachineLevel(level)}}}); err != nil {
+		t.Fatal(err)
+	}
+	tbl := &peer.Table{HostID: "box1", Static: static, Store: &peer.Store{Dir: t.TempDir()}, Router: rpc.NewRouter(), Directory: d}
+	out := make(chan []byte, 16)
+	tbl.Attach(func(b []byte) error { out <- b; return nil })
+	t.Cleanup(tbl.Detach)
+	return tbl, out
+}
+
+func frameOf(ch uint32, kind byte, payload []byte) []byte {
+	b := make([]byte, 5, 5+len(payload))
+	binary.BigEndian.PutUint32(b, ch)
+	b[4] = kind
+	return append(b, payload...)
+}
+
+func next(t *testing.T, out chan []byte) (byte, []byte) {
+	t.Helper()
+	select {
+	case b := <-out:
+		return b[4], b[5:]
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing sent")
+	}
+	return 0, nil
+}
+
+// open plays the relay and the calling machine: an open naming box2, then the first handshake
+// message under key.
+func open(t *testing.T, tbl *peer.Table, key noise.DHKey) {
+	o, _ := json.Marshal(map[string]any{"v": 1, "sibling": "box2", "pattern": "IK"})
+	tbl.HandleFrame(frameOf(7, sc.KindOpen, o))
+	hs, err := sc.NewHandshake(sc.HandshakeConfig{Pattern: "IK", Initiator: true, Static: key, PeerStatic: tbl.Static.Public, Prologue: sc.SiblingPrologue("box2", "box1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg1, _, _, _ := hs.WriteMessage(nil, nil)
+	tbl.HandleFrame(frameOf(7, sc.KindHandshake, msg1))
+}
+
+// The key a sibling channel proves must be the one the directory lists for the machine the
+// relay names: any other key (another machine's, a browser's) is refused.
+func TestAnUnknownKeyIsRefusedOnASiblingChannel(t *testing.T) {
+	box2, _ := sc.GenerateKeypair()
+	tbl, out := siblingTable(t, box2, "view", true)
+	impostor, _ := sc.GenerateKeypair()
+	open(t, tbl, impostor)
+	if k, p := next(t, out); k != sc.KindClose || string(p) != sc.ReasonUnknownSibling {
+		t.Fatalf("an unknown key: %d %q", k, p)
+	}
+	// The listed key gets the handshake answer.
+	open(t, tbl, box2)
+	if k, _ := next(t, out); k != sc.KindHandshake {
+		t.Fatalf("the listed key: %d", k)
+	}
+}
+
+func TestSiblingChannelsNeedTheSwitch(t *testing.T) {
+	box2, _ := sc.GenerateKeypair()
+	tbl, out := siblingTable(t, box2, "terminal", false)
+	open(t, tbl, box2)
+	if k, p := next(t, out); k != sc.KindClose || string(p) != sc.ReasonSiblingOff {
+		t.Fatalf("with siblingAccess off: %d %q", k, p)
+	}
+}

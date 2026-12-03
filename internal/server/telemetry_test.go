@@ -39,7 +39,7 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 		if err := host.Write(ctx, websocket.MessageText, ping); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := host.Read(ctx); err != nil {
+		if _, _, err := readHost(ctx, host); err != nil {
 			t.Fatal(err)
 		}
 		return host
@@ -73,7 +73,7 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 	if err := browser.Write(ctx, websocket.MessageBinary, body); err != nil {
 		t.Fatal(err)
 	}
-	_, envelope, err := host.Read(ctx)
+	_, envelope, err := readHost(ctx, host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,18 +106,20 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 			}
 		}
 	}
-	values := wait(func(v map[series]int64) bool { return v[iosSockets] == 1 && v[relayOut] == 2 })
+	// Control out: each machine's pong and the host.prove the server asks on connect.
+	controlOut := series{name: "outpost.relay.websocket.messages", channel: "control", direction: "out"}
+	values := wait(func(v map[series]int64) bool { return v[iosSockets] == 1 && v[relayOut] == 2 && v[controlOut] == 4 })
 	for key, want := range map[series]int64{
 		users: 1, devices: 2, registered: 3, browserSockets: 2, iosSockets: 1,
-		{name: "outpost.relay.client.users", client: "browser"}:                          1,
-		{name: "outpost.relay.client.users", client: "ios"}:                              1,
-		{name: "outpost.relay.client.connections", client: "other"}:                      0,
-		{name: "outpost.relay.websocket.messages", channel: "control", direction: "in"}:  2,
-		{name: "outpost.relay.websocket.messages", channel: "control", direction: "out"}: 2,
-		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}:    2,
-		{name: "outpost.relay.websocket.bytes", channel: "control", direction: "in"}:     int64(2 * len(ping)),
-		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "in"}:       8,
-		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "out"}:      8,
+		{name: "outpost.relay.client.users", client: "browser"}:                         1,
+		{name: "outpost.relay.client.users", client: "ios"}:                             1,
+		{name: "outpost.relay.client.connections", client: "other"}:                     0,
+		{name: "outpost.relay.websocket.messages", channel: "control", direction: "in"}: 2,
+		controlOut: 4,
+		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}: 2,
+		{name: "outpost.relay.websocket.bytes", channel: "control", direction: "in"}:  int64(2 * len(ping)),
+		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "in"}:    8,
+		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "out"}:   8,
 	} {
 		if got, ok := values[key]; !ok || got != want {
 			t.Errorf("%+v: got %d (present=%t), want %d", key, got, ok, want)

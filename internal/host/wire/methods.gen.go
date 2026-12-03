@@ -121,8 +121,16 @@ const (
 	MethodHostWakeClear = "host.wake.clear"
 	// MethodGithubToken: The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine asks for it only to clone or fetch a repository a session was started from on GitHub, passes it to Git in its environment and never stores it. 404 when the account has not connected GitHub.
 	MethodGithubToken = "github.token"
+	// MethodGithubList: The account's GitHub repositories (kind repos, filtered by query) or one repository's branches, default first (kind branches, with repo), as the web app lists them: for the machine's on-device Outpost MCP server, whose named agents have no sign-in of their own. 404 when the account has not connected GitHub.
+	MethodGithubList = "github.list"
 	// MethodHostWakeDue: Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
 	MethodHostWakeDue = "host.wake.due"
+	// MethodHostProve: Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info "outpost-host-prove/1") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.
+	MethodHostProve = "host.prove"
+	// MethodDirectorySnapshot: The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
+	MethodDirectorySnapshot = "directory.snapshot"
+	// MethodHostAccess: What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.
+	MethodHostAccess = "host.access"
 	// MethodAuthToken: Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
 	MethodAuthToken = "auth.token"
 	// MethodHostInfo: Who the client is talking to and what its key may do. host (the full host.hello, naming the machine, its user and its tools) is only included for a key with view.
@@ -264,7 +272,11 @@ var Methods = []MethodInfo{
 	{Name: MethodHostWakeSet, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},
 	{Name: MethodGithubToken, Direction: "agent", Notification: false},
+	{Name: MethodGithubList, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeDue, Direction: "plane", Notification: true},
+	{Name: MethodHostProve, Direction: "plane", Notification: false},
+	{Name: MethodDirectorySnapshot, Direction: "plane", Notification: true},
+	{Name: MethodHostAccess, Direction: "agent", Notification: true},
 	{Name: MethodAuthToken, Direction: "plane", Notification: false},
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},
 	{Name: MethodGrantsList, Direction: "plane", Notification: false},

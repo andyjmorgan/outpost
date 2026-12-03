@@ -12,10 +12,13 @@ import { Input } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
+import { AccessActivity, LevelControl } from './MachineAccess'
+import { useFeature } from '../features'
 import { pinnedHosts } from '../outpost/keystore'
 import { cn, relativeTime, absoluteTime } from '../lib'
 
 const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px 72px'
+const LEVEL_COLS = 'minmax(0,1.6fr) 130px 150px minmax(0,1fr) 150px 72px'
 
 interface Row extends RelayHost {
   label: string
@@ -36,6 +39,9 @@ export function MachinesPage() {
   const [removeError, setRemoveError] = useState<string>()
   const seen = useRef<Set<string> | null>(null)
   const navigate = useNavigate()
+  const showLevels = useFeature('machine_levels')
+  const cols = showLevels ? LEVEL_COLS : COLS
+  const [tab, setTab] = useState<'Machines' | 'Activity'>('Machines')
 
   useEffect(() => {
     let live = true
@@ -102,6 +108,9 @@ export function MachinesPage() {
       setBusy(false)
     }
   }
+  const level = (row: Row) => (
+    <LevelControl row={row} label={row.label} onChanged={(next) => setRows((all) => all?.map((r) => (r.hostId === row.hostId ? { ...r, level: next, access: r.access === 'changed' ? 'applied' : r.access } : r)) ?? null)} />
+  )
   const actions = (row: Row) => (
     // The row opens the machine on a click or Enter; the buttons' own presses stop here.
     <div className="flex shrink-0 items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -124,13 +133,28 @@ export function MachinesPage() {
         }
       />
       {error && <Callout tone="danger">Your machines could not be loaded. Trying again.</Callout>}
+      {showLevels && (
+        <div role="tablist" aria-label="Machines" className="mb-3 flex gap-4 border-b border-border">
+          {(['Machines', 'Activity'] as const).map((name) => (
+            <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
+              className={cn('relative cursor-pointer py-2 text-[13px] font-medium', tab === name ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+              {name}
+              {tab === name && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent" />}
+            </button>
+          ))}
+        </div>
+      )}
+      {showLevels && tab === 'Activity' ? (
+        <AccessActivity names={new Map((rows ?? []).map((r) => [r.hostId, r.label]))} />
+      ) : (
       <ListCard>
         <ListBar>
           <span>{rows ? (rows.length === 0 ? 'No machines' : `${online} of ${rows.length} online`) : 'Loading…'}</span>
         </ListBar>
-        <ListHead cols={COLS}>
+        <ListHead cols={cols}>
           <span>Machine</span>
           <span>Status</span>
+          {showLevels && <span>Access</span>}
           <span>System</span>
           <span>Added</span>
           <span />
@@ -169,10 +193,11 @@ export function MachinesPage() {
                     {row.online ? 'Online' : 'Offline'}
                   </span>
                 </button>
+                {showLevels && level(row)}
                 {actions(row)}
               </div>,
               <div key={row.hostId} className="hidden md:block">
-                <ListRow cols={COLS} onClick={() => open(row)}>
+                <ListRow cols={cols} onClick={() => open(row)}>
                   <div className="flex min-w-0 items-center gap-3">
                     <IconTile icon={Server} tone={tile} />
                     <Primary title={row.label} subtitle={[row.displayName && row.own !== row.displayName ? row.own : '', row.agentVersion ? `Agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ') || undefined} />
@@ -180,6 +205,11 @@ export function MachinesPage() {
                   <Cell label="Status">
                     <StatusPill tone={row.online ? 'success' : 'muted'}>{row.online ? 'Online' : 'Offline'}</StatusPill>
                   </Cell>
+                  {showLevels && (
+                    <Cell label="Access">
+                      {level(row)}
+                    </Cell>
+                  )}
                   <Cell label="System">
                     <span className="text-sm text-muted-foreground">{system(row)}</span>
                   </Cell>
@@ -195,6 +225,7 @@ export function MachinesPage() {
           })}
         </ListRows>
       </ListCard>
+      )}
       {adding && <AddMachineDialog onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}

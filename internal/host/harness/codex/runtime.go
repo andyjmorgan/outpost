@@ -101,6 +101,24 @@ func (p Policy) sandboxPolicy(cwd string) map[string]any {
 	return map[string]any{"type": "dangerFullAccess"}
 }
 
+// mcpArgs configures the Outpost MCP servers of a named agent, added to the user's own (from
+// their config.toml): the public one, and the on-device one over stdio.
+func mcpArgs(s session.Session) []string {
+	var args []string
+	if s.MCPURL != "" {
+		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`)
+	}
+	if len(s.LocalMCP) > 0 {
+		quoted := make([]string, len(s.LocalMCP)-1)
+		for i, a := range s.LocalMCP[1:] {
+			quoted[i] = strconv.Quote(a)
+		}
+		args = append(args, "-c", "mcp_servers.outpost-local.command="+strconv.Quote(s.LocalMCP[0]),
+			"-c", "mcp_servers.outpost-local.args=["+strings.Join(quoted, ",")+"]")
+	}
+	return args
+}
+
 // start runs an app-server in dir and initialises it. Nothing is opened in it yet.
 func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	env := a.environment()
@@ -113,10 +131,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 			}
 		}
 	}
-	args := []string{"app-server"}
-	if s.MCPURL != "" {
-		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`)
-	}
+	args := append([]string{"app-server"}, mcpArgs(s)...)
 	cmd := exec.Command(binary, args...)
 	cmd.Dir, cmd.Env = dir, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

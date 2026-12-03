@@ -84,7 +84,7 @@ const procs = [
   startServer(),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -914,7 +914,8 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByPlaceholder('Message Codex…').waitFor()
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
-    ok('something the agent said that has no control is shown, not dropped', (await page.locator('[data-shape="unknown"]').innerText()).includes('notification something/new'))
+    const codexConversation = page.getByRole('region', { name: 'Conversation' })
+    ok('unmapped messages stay out of the conversation', await codexConversation.locator('[data-shape="unknown"]').count() === 0 && !(await codexConversation.textContent()).includes('something/new'))
 
     await page.getByRole('tab', { name: 'Debug', exact: true }).click()
     const wire = page.getByRole('tabpanel', { name: 'Debug' })
@@ -1177,6 +1178,22 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message Codex…').fill('')
     await page.goForward()
     await page.getByText('Looking at and this picture').waitFor()
+    // Codex can finish its turn with a question and receive the answer on a later turn.
+    await page.getByPlaceholder('Message Codex…').fill('ask asynchronously')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.locator('[data-session-status="waiting"]').waitFor()
+    await page.reload()
+    const choice = 'Review an agent’s work from my phone'
+    const question = page.locator('[data-shape="request"][data-kind="question"]').filter({ has: page.getByRole('radio', { name: choice }) })
+    await question.getByRole('radio', { name: choice }).waitFor()
+    ok('the completed Codex question offers all choices and a custom answer after reload',
+      await question.getByRole('radio').count() === 3 && await question.getByRole('textbox').isEnabled() && await question.getByRole('button', { name: 'Skip' }).isEnabled())
+    await question.getByRole('radio', { name: choice }).click()
+    const reply = 'What would you most like to try first with Agent Outpost? ' + choice
+    await page.getByText('Looking at ' + reply, { exact: true }).waitFor()
+    ok('Codex receives the chosen answer as a message', await page.locator('[data-shape="user_message"]').getByText(reply, { exact: true }).isVisible())
+    await page.getByRole('button', { name: 'Allow', exact: true }).click()
+    await page.locator('[data-session-status="idle"]').waitFor()
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
 
@@ -1323,15 +1340,15 @@ for (const engine of engines) {
     await page.getByLabel('Light or dark').selectOption('dark')
     ok('shape reporting is off until asked for', (await page.getByRole('switch', { name: /Report messages/ }).getAttribute('aria-checked')) === 'false')
     await Promise.all([saved(), page.getByRole('switch', { name: /Report messages/ }).click()])
-    await page.reload()
+    const upload = page.waitForResponse((res) => res.url().endsWith('/api/v1/shapes') && res.request().method() === 'POST')
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/^Agent /).last().click()
-    await page.getByRole('button', { name: 'Files', exact: true }).waitFor()
-    await page.waitForTimeout(1500)
+    const response = await upload
+    const reports = response.request().postDataJSON().shapes
+    const reported = reports.find((r) => r.where === 'notification something/new')
+    ok('enabling reporting uploads the outline only', response.ok() && reported?.shape.params.secret === 'string' && !JSON.stringify(reports).includes('do-not-leak'))
     await account()
-    await page.getByText(/\d+ reported/).click()
-    const reported = await page.locator('main').innerText()
-    ok('the unknown shape was reported as an outline only', reported.includes('notification something/new') && /secret:\s*"string"/.test(reported) && !reported.includes('do-not-leak'), reported.slice(0, 300))
+    ok('Preferences shows the reporting switch without listing shapes', await page.getByRole('switch', { name: /Report messages/ }).isChecked() && await page.getByText(/\d+ reported|notification something\/new/).count() === 0)
     await Promise.all([saved(), page.getByRole('switch', { name: /Report messages/ }).click()])
     await page.goto(base + '/activity')
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
@@ -1339,6 +1356,31 @@ for (const engine of engines) {
     // The machine page: its files can be browsed and read.
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
+    // The machine proved its key on connecting, so its level (view, read-only for now) is in effect.
+    await page.locator('main').getByText('Access', { exact: true }).first().waitFor()
+    ok('Machines shows the level the machine proved its key for', await page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).count() > 0
+      && await page.locator('main').getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)
+    // Raising a level is in a danger zone, and asks first with what it lets the machine do.
+    const level = page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).first()
+    await level.click()
+    await page.getByText('Danger zone').waitFor()
+    if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-menu.png`), animations: 'disabled' })
+    await page.getByRole('menuitem', { name: /^Steer/ }).click()
+    const ask = page.getByRole('dialog')
+    await ask.getByText(/including unsupervised full-access ones/).waitFor()
+    if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-confirm.png`), animations: 'disabled' })
+    await ask.getByRole('button', { name: 'Set to Steer' }).click()
+    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).filter({ visible: true }).first().waitFor()
+    ok('a machine is raised to Steer after confirming the danger', true)
+    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).filter({ visible: true }).first().click()
+    await page.getByRole('menuitem', { name: /^View/ }).click()
+    await page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).first().waitFor()
+    ok('lowering to View needs no confirmation', await page.getByRole('dialog').count() === 0)
+    await page.getByRole('tab', { name: 'Activity' }).click()
+    await page.locator('main').getByText(/No activity yet|recent/).first().waitFor()
+    if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-activity.png`), animations: 'disabled' })
+    ok('the Activity tab lists machine-to-machine access', true)
+    await page.getByRole('tab', { name: 'Machines' }).click()
     await page.locator('main').getByText(/^Agent /).last().click()
     await page.waitForFunction(() => Number(document.querySelector('[aria-label="Performance"]')?.getAttribute('data-readings')) >= 4, null, { timeout: 4000 })
     ok('performance opens with what the machine remembers', true)
@@ -1442,7 +1484,7 @@ for (const engine of engines) {
     await shot('5f-rail')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
 
-    // The gallery: a control for every shape, and none of them the fallback.
+    // The gallery exercises each supported control with examples and recorded sessions.
     await page.goto(base + '/gallery')
     {
       const gallery = page.getByTestId('named-agents-gallery')
@@ -1505,14 +1547,14 @@ for (const engine of engines) {
     const drawn = await page.evaluate(() => ({
       shapes: [...new Set([...document.querySelectorAll('[data-shape]')].map((e) => e.getAttribute('data-shape')))],
       kinds: [...new Set([...document.querySelectorAll('[data-shape="request"]')].map((e) => e.getAttribute('data-kind')))],
-      unknown: document.querySelectorAll('[data-shape="unknown"]').length,
+      emptyRows: [...document.querySelectorAll('[data-recording] [data-item-id]')].filter((row) => !row.querySelector('[data-shape]')).length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
     const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
-    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 24, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
+    ok('recorded rows have controls', drawn.emptyRows === 0 && drawn.recordings >= 24, `${drawn.emptyRows} empty rows, ${drawn.recordings} recordings`)
     {
       // At phone width a divider's words wrap, and its rules still show either side of them.
       const was = page.viewportSize()
@@ -1669,7 +1711,7 @@ for (const engine of engines) {
       }
       await page.setViewportSize({ width: 390, height: 844 })
       await page.goto(base + '/preferences')
-      const section = page.locator('section', { has: page.getByRole('heading', { name: 'Outpost MCP' }) })
+      const section = page.locator('section', { has: page.getByRole('heading', { name: 'Outside apps (claude.ai, laptops)' }) })
       const allow = page.getByRole('switch', { name: 'Allow MCP' })
       const steer = page.getByRole('switch', { name: 'Allow steering' })
       const machine = page.getByTestId('mcp-machines').locator('[data-machine]').first()

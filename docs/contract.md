@@ -119,7 +119,7 @@ Session {
   model: string | null, effort: string | null
   mode: 'ask' | 'accept-edits' | 'auto' | 'full-access'      // section 7
   plan: boolean                                              // plan-only interaction
-  status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // of the latest turn; waiting with no turn for a question a restart left open
+  status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // can also wait between turns for a question answered by message
   activeTurnId: string | null
   pendingRequest: { id, kind, createdAt } | null             // what "needs you" is
   backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output? }[]   // output: a command's latest line
@@ -182,12 +182,11 @@ type / body:
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
     | 'conversation_reset' { trigger? }                                       // Claude's /clear started a new conversation; trigger: what cleared it ('clear')
     | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
-    | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
+    | 'unknown'        { where, sample, count }                                  // legacy item, hidden
 ```
 
 The type-specific fields are in `body`, not on the item itself. A body bigger than 256 KiB is stored
-as `{ omitted: true, bytes }` instead. A client draws an item type or body field it does not know as
-best it can and never fails on it.
+as `{ omitted: true, bytes }` instead. The conversation skips unsupported item types and ignores unfamiliar body fields.
 
 - `notice`: Claude's notices carry `level` (`info` or `warning`). Notices from Codex and from the host
   itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
@@ -206,8 +205,7 @@ Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates n
 Hosts advertising `session.subagent.control` accept `subagent.send { itemId, text, images? }` and `subagent.stop { itemId }` through the usual steer-scoped `command`. The item must belong to that Outpost session. A send targets the active Codex child turn or starts a turn on the same addressable child thread. A refused send leaves the draft available for retry. Claude task Stop uses `task.stop { taskId }`. The view-scoped `claude.sessions.agentHistory` reads one native session and agent by ID, with a `before` UUID for older pages.
 
 `parentItemId` nests a sub-agent's items under its `subagent` item. An adapter that meets a native
-shape it cannot map draws it as `tool` or `unknown`, and records the shape (Fabric's unknown-shape
-capture, section 13), so nothing is silently dropped.
+shape it cannot map records its outline for the flywheel (section 13).
 
 ### Request
 
@@ -244,6 +242,9 @@ Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
 - A `detail` bigger than 256 KiB is stored as `{ omitted: true, bytes }`.
 - `answer` (T3's `responseCapability`) makes restart behaviour explicit. `live`: an in-memory callback
   in the running process. `message`: reply by sending a normal message. `none`: cannot be answered.
+  Codex can include questions in a completed agent message. These take a `message` answer.
+  The turn can keep working while the question is open. An answer from the card goes to the
+  thread that asked it, during the current turn or in a new turn if it has finished.
 - First answer wins. A second answer gets `conflict` with the recorded resolution in the error's
   `data.resolution`.
 - No automatic timeout. Fabric auto-declined Claude approvals after ten minutes and Codex never; a
@@ -788,8 +789,8 @@ The adapters are written from what Fabric's workspaces already handle, T3 Code's
 and Codex schema (MIT licensed), and the Claude SDK's type definitions. They will meet shapes none of
 those cover. That is expected, and handled as a flywheel, not by trying to capture everything first:
 
-- An adapter never drops or guesses at a shape it does not know. It emits a `tool` or `unknown` item so
-  the session carries on, and records the shape locally.
+- An adapter records the outline of an unmapped message locally and skips its conversation row.
+  Preferences has a switch for sharing these outlines. The reports stay out of the interface.
 - **Shape telemetry is an account preference, off by default.** When on, the server receives a
   redacted outline of each new shape: where it appeared, the agent's version, and the key paths
   with value types. Never values. `{"command":"rm -rf x","cwd":"/home/a"}` is reported as

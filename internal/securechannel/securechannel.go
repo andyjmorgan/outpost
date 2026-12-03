@@ -23,7 +23,14 @@ const (
 	KindHandshake byte = 2 // Noise handshake message
 	KindTransport byte = 3 // Noise transport record
 	KindClose     byte = 4 // cleartext reason code
+	// KindDial is a machine asking the relay for a channel to another of its owner's machines
+	// (host -> relay, cleartext JSON {"target": deviceId}). Machines from before it drop it.
+	KindDial byte = 5
 )
+
+// DialBit marks the channel ids a machine picks for the channels it dials: the relay numbers
+// the channels it opens to a machine from 1 up, so the two never meet.
+const DialBit uint32 = 1 << 31
 
 // Close reasons a host gives.
 const (
@@ -37,6 +44,12 @@ const (
 	ReasonRevoked          = "revoked"
 	ReasonGrantExpired     = "grant_expired"
 	ReasonHostGone         = "host_gone"
+	// Sibling channels (machine to machine).
+	ReasonSiblingOff     = "sibling_access_off" // the server's siblingAccess switch is off
+	ReasonNotAllowed     = "not_allowed"        // the relay refused the dial (CHECK 1)
+	ReasonTargetOffline  = "target_offline"
+	ReasonUnknownSibling = "unknown_sibling" // the target does not know the caller's key
+	ReasonLevelChanged   = "level_changed"
 )
 
 const (
@@ -70,6 +83,17 @@ func ClientID(pub []byte) string {
 func Prologue(pattern, hostID, clientID string) []byte {
 	var b []byte
 	for _, f := range []string{"outpost/1", pattern, hostID, clientID} {
+		b = binary.BigEndian.AppendUint16(b, uint16(len(f)))
+		b = append(b, f...)
+	}
+	return b
+}
+
+// SiblingPrologue binds a machine-to-machine channel to both machines' device ids, under a
+// label no browser channel uses, so neither kind of handshake can stand in for the other.
+func SiblingPrologue(source, target string) []byte {
+	var b []byte
+	for _, f := range []string{"outpost-sibling/1", "IK", source, target} {
 		b = binary.BigEndian.AppendUint16(b, uint16(len(f)))
 		b = append(b, f...)
 	}

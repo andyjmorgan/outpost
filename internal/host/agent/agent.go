@@ -55,6 +55,11 @@ type Options struct {
 	// StablePromptURL is the control plane's shared prompt for named agents.
 	StablePromptURL string
 	MCPURL          string
+	// LocalMCP is the command line a named agent's harness adds to reach outpost-local, or nil
+	// while it is off. Set before sessions are recovered, so recovered agents get it too.
+	LocalMCP func() []string
+	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
+	PublicMCP func() bool
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
 	// negative: never).
 	TerminalIdle time.Duration
@@ -268,6 +273,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		svc.GitHubFolder = a.git.GitHubFolder
 		svc.DiscardGitHub = a.git.DiscardGitHub
 	}
+	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
 	}

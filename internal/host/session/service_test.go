@@ -278,6 +278,52 @@ func TestATurnFromPromptToAnswerToEnd(t *testing.T) {
 	}
 }
 
+func TestQueuedQuestionAnswerLeavesOtherRequestsOpen(t *testing.T) {
+	r := newRig(t, true)
+	id := r.start("work")
+	rt := r.untilCalls(1)
+	apply := func(ev AdapterEvent) {
+		t.Helper()
+		if err := r.svc.apply(r.ctx, id, rt, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(AdapterEvent{Kind: EventTurnStarted})
+	open := func(key, answer string) *Request {
+		t.Helper()
+		apply(AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: key, Kind: "question", Answer: answer,
+			Questions: []Question{{ID: "q", Text: key + "?"}}}})
+		req, err := r.store.RequestByNative(r.ctx, id, key)
+		if err != nil || req == nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		return req
+	}
+	first := open("First", AnswerMessage)
+	second := open("Second", AnswerMessage)
+	live := open("Live", AnswerLive)
+	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": first.ID, "decision": "accept", "answers": map[string][]string{"q": {"Yes"}}}))
+	if queued, _ := r.store.TurnsWithStatus(r.ctx, id, TurnQueued); len(queued) != 1 {
+		t.Fatalf("queued answers: %v", queued)
+	}
+	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": live.ID, "decision": "decline"}))
+	apply(AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted})
+	s := r.until(id, "queued answer to start", func(s *Session) bool { return s.Status == StatusStarting })
+	if s.PendingRequest == nil || s.PendingRequest.ID != second.ID {
+		t.Fatalf("delivering the answer to First also settled Second: %+v", s)
+	}
+	if calls := r.untilCalls(3).Calls(); calls[2] != "start:First? Yes" {
+		t.Fatalf("answer: %v", calls)
+	}
+	apply(AdapterEvent{Kind: EventTurnStarted})
+	apply(AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted})
+	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": second.ID, "decision": "decline"}))
+	s, _ = r.store.Session(r.ctx, id)
+	if s.Status != StatusIdle || s.PendingRequest != nil || s.ActiveTurnID != nil {
+		t.Fatalf("skip started another turn: %+v", s)
+	}
+}
+
 func TestARetriedCommandDoesNothingTwice(t *testing.T) {
 	r := newRig(t, false)
 	id := newID("ses")

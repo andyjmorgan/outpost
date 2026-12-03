@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 )
 
@@ -194,4 +195,40 @@ func (s *Service) Verify(peer int, token string) (string, []int, error) {
 		return sp.hint, chain, nil
 	}
 	return "", chain, fmt.Errorf("%w: the caller was not started by a session the agent spawned", ErrRefused)
+}
+
+// PeerOf is the pid of the process at the other end of a unix socket, from the kernel (or the
+// Peer hook).
+func (s *Service) PeerOf(c net.Conn) (int, error) {
+	if s != nil && s.Peer != nil {
+		return s.Peer(c)
+	}
+	return peerPID(c)
+}
+
+// Attribute finds the spawned process the process pid descends from (the nearest one), with no
+// token: the caller's ancestry alone, as the kernel reports it. It returns that spawn's hint and
+// the caller's ancestry. Nil-safe (refused).
+func (s *Service) Attribute(pid int) (string, []int, error) {
+	if s == nil {
+		return "", nil, fmt.Errorf("%w: no spawns are tracked", ErrRefused)
+	}
+	if pid <= 0 {
+		return "", nil, fmt.Errorf("%w: the caller's process is unknown", ErrRefused)
+	}
+	chain := s.Ancestry(pid)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked()
+	for _, p := range chain {
+		sp := s.byPID[p]
+		if sp == nil {
+			continue
+		}
+		if _, start, err := s.parent(p); err != nil || start != sp.start {
+			continue // a reused pid
+		}
+		return sp.hint, chain, nil
+	}
+	return "", chain, fmt.Errorf("%w: the caller was not started by a process the agent spawned", ErrRefused)
 }

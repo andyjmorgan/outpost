@@ -1,4 +1,4 @@
-package mcpserver
+package mcptools
 
 import (
 	"context"
@@ -32,8 +32,8 @@ type AgentCreated struct {
 	Error     string `json:"error,omitempty"`
 }
 
-func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in AgentCreateInput) (*mcp.CallToolResult, AgentCreated, error) {
-	u, err := userOf(req)
+func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in AgentCreateInput) (*mcp.CallToolResult, AgentCreated, error) {
+	u, err := s.b.Caller(req)
 	if err != nil {
 		return nil, AgentCreated{}, err
 	}
@@ -73,5 +73,5 @@ func (s *Server) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in A
 		}
 		return nil, AgentCreated{}, err
 	}
-	return nil, AgentCreated{MachineID: h.ID, SessionID: created.ID, Name: in.Name, ChatURL: strings.TrimRight(s.cfg.WebURL, "/") + "/agents/" + url.PathEscape(h.ID) + "/" + url.PathEscape(created.ID)}, nil
+	return nil, AgentCreated{MachineID: h.ID, SessionID: created.ID, Name: in.Name, ChatURL: strings.TrimRight(s.WebURL, "/") + "/agents/" + url.PathEscape(h.ID) + "/" + url.PathEscape(created.ID)}, nil
 }

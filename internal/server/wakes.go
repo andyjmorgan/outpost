@@ -59,6 +59,14 @@ func (s *Server) deliverWakes(h *hostConn) {
 	if !h.wakesEnabled {
 		return
 	}
+	// Only to the device's registered connection: one still waiting to prove its key may be
+	// refused, and must not learn the device's wake ids.
+	s.mu.Lock()
+	registered := s.hosts[h.id] == h
+	s.mu.Unlock()
+	if !registered {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	ids, err := s.Devices.dueWakes(ctx, h.owner, h.id, time.Now().UTC())

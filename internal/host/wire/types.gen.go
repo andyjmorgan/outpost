@@ -4,6 +4,8 @@ package wire
 
 import "encoding/json"
 
+type GithubListResult map[string]interface{}
+
 type EmptyResult map[string]interface{}
 
 type HostPingParams struct {
@@ -819,6 +821,71 @@ type HostWakeDueParams struct {
 	IDS []string `json:"ids"`
 }
 
+type HostProveParams struct {
+	// Hex, the control plane's ephemeral X25519 public key (32 bytes).
+	Ephemeral string `json:"ephemeral"`
+	// Hex, 32 random bytes, fresh for this proof.
+	Nonce string `json:"nonce"`
+}
+
+type HostProveResult struct {
+	// Hex, the HMAC-SHA256 described in host.prove.
+	MAC string `json:"mac"`
+	// Hex, the machine's Noise static public key (32 bytes).
+	PublicKey string `json:"publicKey"`
+}
+
+type DirectorySnapshotParams struct {
+	// The account; an agent enrolled to another refuses the snapshot.
+	Owner string `json:"owner"`
+	// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
+	Revision int64 `json:"revision"`
+	// Named agents may use the on-device Outpost MCP server (the server's kill switch).
+	LocalMCP bool `json:"localMcp"`
+	// Machines may reach each other directly (the server's kill switch).
+	SiblingAccess bool `json:"siblingAccess"`
+	// This server bridges machine-to-machine channels (relay.dial) and answers github.list.
+	// Older servers leave it out; a machine then treats siblingAccess as off and keeps its
+	// agents' public Outpost entry.
+	Relay *bool `json:"relay,omitempty"`
+	// Every other machine on the account with a proven key.
+	Siblings []DirectorySibling `json:"siblings"`
+}
+
+type DirectorySibling struct {
+	DeviceID string `json:"deviceId"`
+	// What the owner calls the machine.
+	Name string `json:"name"`
+	// Hex, the machine's proven Noise static public key.
+	NoisePub string       `json:"noisePub"`
+	Level    MachineLevel `json:"level"`
+}
+
+type HostAccessParams struct {
+	Events []AccessEvent `json:"events"`
+}
+
+type AccessEvent struct {
+	// The start of the minute.
+	At string `json:"at"`
+	// The calling machine's device id.
+	Source string       `json:"source"`
+	Class  MachineLevel `json:"class"`
+	// The method, or command:<op> for a session command.
+	Method string `json:"method"`
+	// allowed, or refused:<reason>.
+	Outcome string `json:"outcome"`
+	Count   int64  `json:"count"`
+}
+
+type GithubListParams struct {
+	Kind Kind `json:"kind"`
+	// With repos: a substring of owner/name, at most 100 bytes.
+	Query *string `json:"query,omitempty"`
+	// With branches: owner/name.
+	Repo *string `json:"repo,omitempty"`
+}
+
 type AuthTokenParams struct {
 	// An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
 	// key.
@@ -1085,8 +1152,8 @@ type SessionItem struct {
 	Ordinal      int64   `json:"ordinal"`
 	// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
 	// subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
-	// session's CLI opened) or unknown (a native message no adapter maps); a client draws a
-	// type it does not know as best it can.
+	// session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported
+	// item types.
 	Type      string     `json:"type"`
 	Status    ItemStatus `json:"status"`
 	StartedAt string     `json:"startedAt"`
@@ -1630,6 +1697,23 @@ type RPCError struct {
 	Message string      `json:"message"`
 }
 
+// What a machine's agents may do to the owner's other machines: view (list and read), steer
+// (start and drive sessions) or terminal (terminals and files too).
+type MachineLevel string
+
+const (
+	MachineLevelSteer    MachineLevel = "steer"
+	MachineLevelTerminal MachineLevel = "terminal"
+	MachineLevelView     MachineLevel = "view"
+)
+
+type Kind string
+
+const (
+	KindBranches Kind = "branches"
+	KindRepos    Kind = "repos"
+)
+
 // The coding agent a session runs.
 type Harness string
 
@@ -1675,9 +1759,8 @@ const (
 	PreparationPhasePreparing  PreparationPhase = "preparing"
 )
 
-// A session's status: that of its latest turn. waiting is on the user, for an approval or
-// an answer; also, with no active turn, while a question a restart left open (answer:
-// message) is pending.
+// The status of the latest turn. A session can also be waiting between turns for a question
+// answered by message.
 type SessionStatus string
 
 const (

@@ -1,4 +1,4 @@
-package mcpserver
+package mcptools
 
 import (
 	"context"
@@ -51,9 +51,9 @@ type AgentScheduleResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-func (s *Server) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in AgentScheduleInput) (*mcp.CallToolResult, AgentScheduleResult, error) {
+func (s *Tools) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in AgentScheduleInput) (*mcp.CallToolResult, AgentScheduleResult, error) {
 	var result AgentScheduleResult
-	u, err := userOf(req)
+	u, err := s.b.Caller(req)
 	if err != nil {
 		return nil, result, err
 	}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -631,4 +632,53 @@ func (s *Server) githubToken(h *hostConn, msg *wire.Message) {
 		res, _ := wire.NewResult(msg.ID, wire.GithubTokenResult{Token: a.Token, Login: a.Login})
 		h.reply(res)
 	}
+}
+
+// githubList answers a machine's github.list: the web app's GitHub listing, for the account the
+// machine is enrolled to, for its on-device MCP server. Off the socket's read loop: it waits on
+// GitHub.
+func (s *Server) githubList(h *hostConn, msg *wire.Message) {
+	if !msg.IsRequest() {
+		return
+	}
+	var p wire.GithubListParams
+	if json.Unmarshal(msg.Params, &p) != nil {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "bad params")))
+		return
+	}
+	q := url.Values{}
+	var list func(http.ResponseWriter, *http.Request, string) error
+	switch p.Kind {
+	case wire.KindRepos:
+		list = s.githubRepos
+		q.Set("q", wire.Val(p.Query, ""))
+	case wire.KindBranches:
+		list = s.githubBranches
+		q.Set("repo", wire.Val(p.Repo, ""))
+	default:
+		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "kind is repos or branches")))
+		return
+	}
+	if !s.Features.On(FeatureGitHub) || s.GitHub == nil || s.githubStore() == nil {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not set up on this server")))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/?"+q.Encode(), nil)
+		rec := httptest.NewRecorder()
+		err := s.withGitHubToken(ctx, h.owner, func(token string) error { return list(rec, r, token) })
+		switch {
+		case errors.Is(err, errGitHubNotConnected), errors.Is(err, errGitHubUnauthorized):
+			h.reply(wire.NewError(msg.ID, wire.Errorf(404, "connect GitHub in Outpost Preferences → Integrations, then try again")))
+		case err != nil:
+			s.logf("github: %v", err)
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not load data from GitHub")))
+		case rec.Code != http.StatusOK:
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "%s", strings.TrimSpace(rec.Body.String()))))
+		default:
+			h.reply(&wire.Message{JSONRPC: wire.Version, ID: msg.ID, Result: json.RawMessage(rec.Body.Bytes())})
+		}
+	}()
 }

@@ -49,8 +49,6 @@ type Translator struct {
 	usage       *session.Usage
 	failure     *session.Failure
 	limits      json.RawMessage // the account's last reported limits, for when a quota runs out
-	strays      []session.AdapterEvent
-	unknowns    map[string]int
 }
 
 // agent is a sub-agent: a thread of its own on the same app-server, drawn as one card in the
@@ -135,26 +133,11 @@ type Result struct {
 	Response *Response // an answer to a call the runtime made
 }
 
-// unknown reports a shape this code has no mapping for. It is recorded for the flywheel and
-// also put in the conversation, so nothing the app-server said disappears: one card per kind
-// of shape, counting how often it has come.
+// unknown passes unmapped input to the shape recorder.
 func (t *Translator) unknown(where string, raw []byte) {
 	if t.OnUnknown != nil {
 		t.OnUnknown(where, append(json.RawMessage(nil), raw...))
 	}
-	if strings.HasPrefix(where, "item ") {
-		return // an unknown item is already drawn, as a tool call by its own name
-	}
-	if t.unknowns == nil {
-		t.unknowns = map[string]int{}
-	}
-	t.unknowns[where]++
-	sample := string(raw)
-	if len(sample) > 4096 {
-		sample = sample[:4096] + "…"
-	}
-	body, _ := json.Marshal(map[string]any{"where": where, "sample": sample, "count": t.unknowns[where]})
-	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 // ThreadID is the native id of the conversation.
@@ -223,12 +206,6 @@ var quiet = map[string]bool{
 
 // Frame handles one line from the app-server.
 func (t *Translator) Frame(raw []byte) (res Result) {
-	// Whatever was not understood goes out with this frame's events, so it is never held back
-	// waiting for a frame that may not come (the last line before the process ends).
-	defer func() {
-		res.Events = append(res.Events, t.strays...)
-		t.strays = nil
-	}()
 	var f frame
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.unknown("not json", raw)
@@ -406,7 +383,12 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 				body, _ := json.Marshal(map[string]any{"text": strings.Join(text, "\n"), "images": images, "intent": "agent"})
 				return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: told.ID, ParentKey: ag.key, Type: "user_message", Status: session.ItemCompleted, Body: body}}}
 			}
-			if ev, ok = t.item(p.Item, f.Method == "item/completed"); ok && ev.Item.Type == "assistant_message" && f.Method == "item/completed" {
+			ev, ok = t.item(p.Item, f.Method == "item/completed")
+			if ok && ev.Request != nil {
+				ev.Request.ParentKey = ag.key
+				return []session.AdapterEvent{ev}
+			}
+			if ok && ev.Item.Type == "assistant_message" && f.Method == "item/completed" {
 				var said struct {
 					Text string `json:"text"`
 				}
@@ -768,12 +750,13 @@ func itemStatus(native string, completed bool) string {
 // item maps a thread item to the contract's item for what it does.
 func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
 	var it struct {
-		Type    string          `json:"type"`
-		ID      string          `json:"id"`
-		Text    string          `json:"text"`
-		Summary json.RawMessage `json:"summary"`
-		Content json.RawMessage `json:"content"`
-		Status  string          `json:"status"`
+		Type      string          `json:"type"`
+		ID        string          `json:"id"`
+		Text      string          `json:"text"`
+		Questions json.RawMessage `json:"questions"`
+		Summary   json.RawMessage `json:"summary"`
+		Content   json.RawMessage `json:"content"`
+		Status    string          `json:"status"`
 		// commandExecution
 		Command string `json:"command"`
 		Actions []struct {
@@ -818,8 +801,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		Model         string `json:"model"`
 	}
 	if err := json.Unmarshal(raw, &it); err != nil {
-		// A field of a shape this code does not expect. The item is still shown, as a tool
-		// call by its own name, and reported.
+		// Keep the native type in the report when only its fields have changed.
 		var head struct {
 			Type string `json:"type"`
 			ID   string `json:"id"`
@@ -829,14 +811,7 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 			return session.AdapterEvent{}, false
 		}
 		t.unknown("item "+head.Type, raw)
-		var whole any
-		_ = json.Unmarshal(raw, &whole)
-		b, _ := json.Marshal(map[string]any{"name": cmp.Or(head.Type, "item"), "server": nil, "input": whole, "output": "", "isError": false})
-		status := session.ItemRunning
-		if completed {
-			status = session.ItemCompleted
-		}
-		return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: head.ID, Type: "tool", Status: status, Body: b}}, true
+		return session.AdapterEvent{}, false
 	}
 	if it.ID == "" && it.Type == "" {
 		return session.AdapterEvent{}, false
@@ -857,6 +832,12 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		// The service recorded the message when it was sent; the rest is plumbing.
 		return session.AdapterEvent{}, false
 	case "agentMessage", "plan":
+		if completed && it.Type == "agentMessage" && it.ID != "" {
+			if request := messageQuestion(it.ID, it.Text, it.Questions); request != nil {
+				delete(t.text, it.ID)
+				return session.AdapterEvent{Kind: session.EventRequestOpened, Request: request}, true
+			}
+		}
 		text := it.Text
 		if !completed && text == "" {
 			if b := t.text[it.ID]; b != nil {
@@ -1015,12 +996,8 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		name := "Generate an image"
 		return emit("tool", done, map[string]any{"name": name, "server": nil, "input": map[string]any{}, "output": "", "isError": false})
 	}
-	// A kind of item this code has not met. It is shown as a tool call by its own name, and
-	// reported, rather than dropped.
 	t.unknown("item "+it.Type, raw)
-	var whole map[string]any
-	_ = json.Unmarshal(raw, &whole)
-	return emit("tool", done, map[string]any{"name": it.Type, "server": nil, "input": whole, "output": "", "isError": false})
+	return session.AdapterEvent{}, false
 }
 
 // texts reads a list that holds strings, or parts with a text field.
@@ -1062,6 +1039,48 @@ func contentText(parts []json.RawMessage) string {
 }
 
 // ---- requests: the app-server waiting on the user ----
+
+// A question delivered as an agent message has no RPC id. Its answer is a new
+// user message, even if Codex is still working on the turn that asked it.
+func messageQuestion(id, text string, raw json.RawMessage) *session.RequestOpen {
+	var fields []struct {
+		Title   string   `json:"title"`
+		Options []string `json:"options"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil {
+		return nil
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	request := &session.RequestOpen{Key: id, Kind: "question", Title: "Codex has a question", Answer: session.AnswerMessage, Options: questionActions()}
+	var rendered []string
+	for i, field := range fields {
+		if strings.TrimSpace(field.Title) == "" {
+			return nil // show the original message if its questions cannot be presented
+		}
+		q := session.Question{ID: fmt.Sprintf("q%d", i), Text: field.Title, FreeText: true}
+		lines := []string{field.Title}
+		for _, label := range field.Options {
+			if strings.TrimSpace(label) != "" {
+				q.Options = append(q.Options, session.QuestionOption{Label: label})
+				lines = append(lines, "- "+label)
+			}
+		}
+		request.Questions = append(request.Questions, q)
+		rendered = append(rendered, strings.Join(lines, "\n"))
+	}
+	// Codex also renders the questions into text for plain-text clients. Keep any
+	// accompanying prose without showing the same questions twice.
+	if context := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), strings.Join(rendered, "\n\n"))); context != "" {
+		request.Detail, _ = json.Marshal(map[string]string{"message": context})
+	}
+	return request
+}
+
+func questionActions() []session.Option {
+	return []session.Option{{Decision: "accept", Label: "Answer"}, {Decision: "decline", Label: "Skip"}}
+}
 
 // request turns a server request into a request for the user. False means this client has no
 // way to satisfy it.
@@ -1186,7 +1205,7 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 			open.Questions = append(open.Questions, sq)
 		}
 		p.questions = open.Questions
-		open.Options = []session.Option{{Decision: "accept", Label: "Answer"}, {Decision: "decline", Label: "Skip"}}
+		open.Options = questionActions()
 	case "mcpServer/elicitation/request":
 		var a struct {
 			Server  string          `json:"serverName"`

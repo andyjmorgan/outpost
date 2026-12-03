@@ -1,12 +1,9 @@
-import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { LogOut } from 'lucide-react'
 import { isDev, logout, me } from '../auth'
 import { cn, initials } from '../lib'
 import { Button } from '../ui/components/button'
-import { listReportedShapes, type ReportedShape } from '../outpost/shapes'
 import { FormSection } from '../components/FormField'
-import { JsonTree } from '../components/JsonTree'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
 import { savePreferences, usePreferences, type Preferences } from '../preferences'
@@ -46,10 +43,6 @@ export function PreferencesPage() {
   const account = me()
   const prefs = usePreferences()
   const mode = useTheme()
-  const [shapes, setShapes] = useState<ReportedShape[] | null>(null)
-  useEffect(() => {
-    void listReportedShapes().then(setShapes, () => {})
-  }, [])
   const save = (patch: Partial<Preferences>) => savePreferences(patch).catch(() => toast.error('That could not be saved.'))
 
   return (
@@ -130,19 +123,6 @@ export function PreferencesPage() {
             title="Report messages Outpost cannot show"
             hint="Field names and types only, never what was said."
           />
-          {shapes !== null && shapes.length > 0 && (
-            <details className="px-4 py-2.5 text-xs text-muted-foreground">
-              <summary className="cursor-pointer">{shapes.length} reported</summary>
-              <ul className="mt-2 max-h-96 space-y-3 overflow-y-auto">
-                {shapes.map((s) => (
-                  <li key={s.id}>
-                    <p className="font-mono text-foreground">{s.where}</p>
-                    <JsonTree value={s.shape} className="mt-1" />
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
         </div>
       </FormSection>
     </div>

@@ -67,16 +67,33 @@ type Server struct {
 	// TestHooks allows ?tamper= on client sockets. Never set outside tests.
 	TestHooks bool
 	Stats     Stats
+	// LocalMCP and SiblingAccess are the switches every directory snapshot carries: whether
+	// named agents may use the on-device Outpost MCP server, and whether machines may reach
+	// each other directly. Turning one off reaches every machine in its next snapshot; they
+	// are how the on-device MCP and machine-to-machine access are rolled back, since machines
+	// refuse to downgrade.
+	LocalMCP      bool
+	SiblingAccess bool
+	// ProveTimeout is how long a machine has to answer host.prove (default
+	// DefaultProveTimeout).
+	ProveTimeout time.Duration
+	// AccessFlush is how often access events are written (default a minute; tests).
+	AccessFlush time.Duration
 
 	traffic *relayTraffic
+	access  accessAgg
 
 	// prefsMu makes each preference change one read and write, so two at once cannot take the
 	// same Outpost MCP revision. One server process serves an account's preferences.
 	prefsMu sync.Mutex
 
-	mu      sync.Mutex
-	hosts   map[string]*hostConn
-	tickets map[string]ticket
+	mu       sync.Mutex
+	hosts    map[string]*hostConn
+	tickets  map[string]ticket
+	dirLocks map[string]*sync.Mutex
+	// dirDirty and dirPushing are each account's pending directory push (directoryChanged).
+	dirDirty   map[string]bool
+	dirPushing map[string]bool
 }
 
 // ticket lets a browser open its socket without putting a bearer token in a URL: short-lived,
@@ -99,9 +116,28 @@ type hostConn struct {
 	key          atomic.Pointer[string] // the machine's Noise public key (hex), as it announced it
 	connectedAt  time.Time
 
+	// proof is where this connection stands with host.prove (proofPending, …); provenKey is
+	// the key it proved.
+	proof     atomic.Int32
+	provenKey atomic.Pointer[[]byte]
+	// snapshotSent is set once the machine has been sent its directory on this connection, at
+	// revision snapshotRev.
+	snapshotSent atomic.Bool
+	snapshotRev  atomic.Int64
+
+	pmu     sync.Mutex
+	pending map[string]chan *wire.Message // the server's requests awaiting the machine's answer
+
+	// gone is set, under Server.mu, once the socket's handler has cleaned up: a connection
+	// still waiting to prove its key must not be registered after that.
+	gone bool
+
 	mu      sync.Mutex
 	clients map[uint32]*clientConn
-	nextID  uint32
+	// links are this machine's ends of machine-to-machine channels (sibling.go): the ones it
+	// dialled under ids with sc.DialBit, and the ones dialled to it under ids from nextID.
+	links  map[uint32]*link
+	nextID uint32
 }
 
 // safeHello is the part of host.hello the control plane keeps. Hostname, user and home are
@@ -241,13 +277,23 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		ws.Close(websocket.StatusPolicyViolation, "device belongs to another account")
 		return
 	}
-	s.hosts[id] = h
+	// A live connection that has proved its key (or is still proving it) is only replaced by
+	// one that proves the same key: until then the new one waits, unregistered, so another
+	// machine cannot take the device id over. Otherwise the newer connection wins at once, as
+	// it always has, and proves its key alongside.
+	var waitingOn *hostConn
+	if old != nil && old.holdsProof() {
+		waitingOn = old
+	} else {
+		s.hosts[id] = h
+	}
 	s.mu.Unlock()
-	if old != nil {
+	if old != nil && waitingOn == nil {
 		old.ws.Close(closeReplaced, "replaced by a newer connection")
 	}
 	defer func() {
 		s.mu.Lock()
+		h.gone = true
 		if s.hosts[id] == h {
 			delete(s.hosts, id)
 		}
@@ -259,6 +305,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		for _, c := range clients {
 			c.close([]byte(sc.ReasonHostGone))
 		}
+		h.dropLinks()
 		s.logf("host %s disconnected", id)
 	}()
 	// Look again now that the socket is registered. A removal that landed between the first
@@ -266,17 +313,20 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	// stay reachable after its owner was told it was gone. removeDevice deletes the row before
 	// it looks in the map, and this looks at the row after the socket is in the map, so one of
 	// the two always sees the other.
-	dev, err = s.Devices.Get(r.Context(), id)
-	switch {
-	case err != nil:
-		// Not a removal: a storage hiccup must not tell the agent to stop for good.
-		ws.Close(websocket.StatusTryAgainLater, "storage error")
-		return
-	case dev == nil || dev.Owner != owner:
-		s.revoke(h)
-		return
+	if waitingOn == nil {
+		dev, err = s.Devices.Get(r.Context(), id)
+		switch {
+		case err != nil:
+			// Not a removal: a storage hiccup must not tell the agent to stop for good.
+			ws.Close(websocket.StatusTryAgainLater, "storage error")
+			return
+		case dev == nil || dev.Owner != owner:
+			s.revoke(h)
+			return
+		}
 	}
 	s.logf("host %s connected", id)
+	go s.proveHost(r.Context(), h, waitingOn)
 	for {
 		typ, data, err := ws.Read(r.Context())
 		if err != nil {
@@ -294,6 +344,14 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ch, kind, payload := binary.BigEndian.Uint32(data), data[4], data[5:]
+		if kind == sc.KindDial {
+			s.dial(h, ch, payload)
+			continue
+		}
+		if h.relayLink(ch, kind, payload) {
+			s.Observe(kind, payload)
+			continue
+		}
 		h.mu.Lock()
 		c := h.clients[ch]
 		h.mu.Unlock()
@@ -333,7 +391,11 @@ func (s *Server) revoke(h *hostConn) {
 // nothing else.
 func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	var msg wire.Message
-	if json.Unmarshal(data, &msg) != nil || msg.JSONRPC != wire.Version || msg.IsResponse() {
+	if json.Unmarshal(data, &msg) != nil || msg.JSONRPC != wire.Version {
+		return true
+	}
+	if msg.IsResponse() {
+		h.answered(&msg)
 		return true
 	}
 	switch msg.Method {
@@ -354,6 +416,10 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		s.changeWake(h, &msg)
 	case wire.MethodGithubToken:
 		s.githubToken(h, &msg)
+	case wire.MethodGithubList:
+		s.githubList(h, &msg)
+	case wire.MethodHostAccess:
+		s.hostAccess(h, &msg)
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			res, _ := wire.NewResult(msg.ID, wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)})

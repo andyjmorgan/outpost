@@ -55,6 +55,7 @@ type TurnInput struct {
 	MessageID string
 	Text      string
 	Images    []string // paths on this machine
+	replyTo   string   // request answered by this message, including when queued
 	// TurnsEnded (for Steer) is how many turns the service had seen this runtime end when it
 	// chose the turn to steer into. A harness that has ended more since refuses the steer as
 	// one that missed its turn, rather than put it into a turn the service does not yet know.
@@ -146,7 +147,7 @@ type ItemUpdate struct {
 // RequestOpen describes something the harness is waiting for.
 type RequestOpen struct {
 	ParentKey string // a request opened by a child agent
-	Key       string
+	Key       string // for AnswerMessage, the native message item being completed
 	Kind      string
 	Title     string
 	Detail    json.RawMessage

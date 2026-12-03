@@ -72,7 +72,7 @@ public enum SessionMode: Codable, Hashable, Sendable {
     }
 }
 
-/// A session's status: that of its latest turn. waiting is on the user, for an approval or an answer; also, with no active turn, while a question a restart left open (answer: message) is pending.
+/// The status of the latest turn. A session can also be waiting between turns for a question answered by message.
 public enum SessionStatus: Codable, Hashable, Sendable {
     case idle
     case starting
@@ -4470,6 +4470,342 @@ public struct HostWakeDueParams: Codable, Hashable, Sendable {
     }
 }
 
+public struct HostProveParams: Codable, Hashable, Sendable {
+    /// Hex, 32 random bytes, fresh for this proof.
+    public var nonce: String
+    /// Hex, the control plane's ephemeral X25519 public key (32 bytes).
+    public var ephemeral: String
+
+    enum CodingKeys: String, CodingKey {
+        case nonce
+        case ephemeral
+    }
+
+    public init(nonce: String, ephemeral: String) {
+        self.nonce = nonce
+        self.ephemeral = ephemeral
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.nonce = try c.decode(String.self, forKey: .nonce)
+        self.ephemeral = try c.decode(String.self, forKey: .ephemeral)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(nonce, forKey: .nonce)
+        try c.encode(ephemeral, forKey: .ephemeral)
+    }
+}
+
+public struct HostProveResult: Codable, Hashable, Sendable {
+    /// Hex, the machine's Noise static public key (32 bytes).
+    public var publicKey: String
+    /// Hex, the HMAC-SHA256 described in host.prove.
+    public var mac: String
+
+    enum CodingKeys: String, CodingKey {
+        case publicKey
+        case mac
+    }
+
+    public init(publicKey: String, mac: String) {
+        self.publicKey = publicKey
+        self.mac = mac
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.publicKey = try c.decode(String.self, forKey: .publicKey)
+        self.mac = try c.decode(String.self, forKey: .mac)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(publicKey, forKey: .publicKey)
+        try c.encode(mac, forKey: .mac)
+    }
+}
+
+public struct DirectorySibling: Codable, Hashable, Sendable {
+    public var deviceId: String
+    /// What the owner calls the machine.
+    public var name: String
+    /// Hex, the machine's proven Noise static public key.
+    public var noisePub: String
+    public var level: MachineLevel
+
+    enum CodingKeys: String, CodingKey {
+        case deviceId
+        case name
+        case noisePub
+        case level
+    }
+
+    public init(deviceId: String, name: String, noisePub: String, level: MachineLevel) {
+        self.deviceId = deviceId
+        self.name = name
+        self.noisePub = noisePub
+        self.level = level
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.deviceId = try c.decode(String.self, forKey: .deviceId)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.noisePub = try c.decode(String.self, forKey: .noisePub)
+        self.level = try c.decode(MachineLevel.self, forKey: .level)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(deviceId, forKey: .deviceId)
+        try c.encode(name, forKey: .name)
+        try c.encode(noisePub, forKey: .noisePub)
+        try c.encode(level, forKey: .level)
+    }
+}
+
+/// What a machine's agents may do to the owner's other machines: view (list and read), steer (start and drive sessions) or terminal (terminals and files too).
+public enum MachineLevel: Codable, Hashable, Sendable {
+    case view
+    case steer
+    case terminal
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "view": self = .view
+        case "steer": self = .steer
+        case "terminal": self = .terminal
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .view: "view"
+        case .steer: "steer"
+        case .terminal: "terminal"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
+    /// The account; an agent enrolled to another refuses the snapshot.
+    public var owner: String
+    /// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
+    public var revision: Int
+    /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
+    public var localMcp: Bool
+    /// Machines may reach each other directly (the server's kill switch).
+    public var siblingAccess: Bool
+    /// This server bridges machine-to-machine channels (relay.dial) and answers github.list. Older servers leave it out; a machine then treats siblingAccess as off and keeps its agents' public Outpost entry.
+    public var relay: Bool?
+    /// Every other machine on the account with a proven key.
+    public var siblings: [DirectorySibling]
+
+    enum CodingKeys: String, CodingKey {
+        case owner
+        case revision
+        case localMcp
+        case siblingAccess
+        case relay
+        case siblings
+    }
+
+    public init(owner: String, revision: Int, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+        self.owner = owner
+        self.revision = revision
+        self.localMcp = localMcp
+        self.siblingAccess = siblingAccess
+        self.relay = relay
+        self.siblings = siblings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.owner = try c.decode(String.self, forKey: .owner)
+        self.revision = try c.decode(Int.self, forKey: .revision)
+        self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
+        self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
+        self.relay = try c.decodeIfPresent(Bool.self, forKey: .relay)
+        self.siblings = try c.decodeLossyArray(DirectorySibling.self, forKey: .siblings) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(owner, forKey: .owner)
+        try c.encode(revision, forKey: .revision)
+        try c.encode(localMcp, forKey: .localMcp)
+        try c.encode(siblingAccess, forKey: .siblingAccess)
+        try c.encodeIfPresent(relay, forKey: .relay)
+        try c.encode(siblings, forKey: .siblings)
+    }
+}
+
+public struct AccessEvent: Codable, Hashable, Sendable {
+    /// The start of the minute.
+    public var at: String
+    /// The calling machine's device id.
+    public var source: String
+    public var `class`: MachineLevel
+    /// The method, or command:<op> for a session command.
+    public var method: String
+    /// allowed, or refused:<reason>.
+    public var outcome: String
+    public var count: Int
+
+    enum CodingKeys: String, CodingKey {
+        case at
+        case source
+        case `class`
+        case method
+        case outcome
+        case count
+    }
+
+    public init(at: String, source: String, `class`: MachineLevel, method: String, outcome: String, count: Int) {
+        self.at = at
+        self.source = source
+        self.`class` = `class`
+        self.method = method
+        self.outcome = outcome
+        self.count = count
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.source = try c.decode(String.self, forKey: .source)
+        self.`class` = try c.decode(MachineLevel.self, forKey: .`class`)
+        self.method = try c.decode(String.self, forKey: .method)
+        self.outcome = try c.decode(String.self, forKey: .outcome)
+        self.count = try c.decode(Int.self, forKey: .count)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(at, forKey: .at)
+        try c.encode(source, forKey: .source)
+        try c.encode(`class`, forKey: .`class`)
+        try c.encode(method, forKey: .method)
+        try c.encode(outcome, forKey: .outcome)
+        try c.encode(count, forKey: .count)
+    }
+}
+
+public struct HostAccessParams: Codable, Hashable, Sendable {
+    public var events: [AccessEvent]
+
+    enum CodingKeys: String, CodingKey {
+        case events
+    }
+
+    public init(events: [AccessEvent]) {
+        self.events = events
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.events = try c.decodeLossyArray(AccessEvent.self, forKey: .events) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(events, forKey: .events)
+    }
+}
+
+public enum GithubListParamsKind: Codable, Hashable, Sendable {
+    case repos
+    case branches
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "repos": self = .repos
+        case "branches": self = .branches
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .repos: "repos"
+        case .branches: "branches"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct GithubListParams: Codable, Hashable, Sendable {
+    public var kind: GithubListParamsKind
+    /// With repos: a substring of owner/name, at most 100 bytes.
+    public var query: String?
+    /// With branches: owner/name.
+    public var repo: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case query
+        case repo
+    }
+
+    public init(kind: GithubListParamsKind, query: String? = nil, repo: String? = nil) {
+        self.kind = kind
+        self.query = query
+        self.repo = repo
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try c.decode(GithubListParamsKind.self, forKey: .kind)
+        self.query = try c.decodeIfPresent(String.self, forKey: .query)
+        self.repo = try c.decodeIfPresent(String.self, forKey: .repo)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(query, forKey: .query)
+        try c.encodeIfPresent(repo, forKey: .repo)
+    }
+}
+
+/// The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.
+public struct GithubListResult: Codable, Hashable, Sendable {
+
+    public init() {
+    }
+
+    public init(from decoder: Decoder) throws {
+    }
+
+    public func encode(to encoder: Encoder) throws {
+    }
+}
+
 /// An empty object: {}.
 public struct EmptyResult: Codable, Hashable, Sendable {
 
@@ -5785,7 +6121,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
     public var turnId: String
     public var parentItemId: String?
     public var ordinal: Int
-    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can.
+    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported item types.
     public var type: String
     public var status: ItemStatus
     public var startedAt: String

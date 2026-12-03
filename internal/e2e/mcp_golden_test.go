@@ -17,6 +17,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
+	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
 
 // goldenDuration is a run-dependent "in N minutes" phrase some answers carry.
@@ -107,8 +108,8 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "unknown machine", "sessions_list", map[string]any{"machine": "nope"})
 
 	// A named agent, its schedule and its wake.
-	created := g.tool(cs, "", "agent_create", mcpserver.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Releases", Harness: "claude", Prompt: "Coordinate."})
-	var agent mcpserver.AgentCreated
+	created := g.tool(cs, "", "agent_create", mcptools.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Releases", Harness: "claude", Prompt: "Coordinate."})
+	var agent mcptools.AgentCreated
 	raw, _ := json.Marshal(created.StructuredContent)
 	must(t, json.Unmarshal(raw, &agent))
 	named := map[string]any{"machine": r.hostID, "session": agent.SessionID}
@@ -122,7 +123,7 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "set", "agent_wake", map[string]any{"machine": r.hostID, "session": agent.SessionID, "at": "2099-01-02T03:04:05+01:00"})
 	g.tool(cs, "cancel", "agent_wake", map[string]any{"machine": r.hostID, "session": agent.SessionID, "cancel": true})
 	got := g.tool(cs, "get", "agent_profile", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "get"})
-	var profile mcpserver.AgentProfileResult
+	var profile mcptools.AgentProfileResult
 	raw, _ = json.Marshal(got.StructuredContent)
 	must(t, json.Unmarshal(raw, &profile))
 	g.tool(cs, "set", "agent_profile", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "set", "prompt": "Coordinate releases.", "revision": profile.Revision})
@@ -133,7 +134,7 @@ func TestMCPGolden(t *testing.T) {
 	work := filepath.Join(r.home, "work")
 	// What session_start answers depends on how far the session got in its first moments, so it
 	// is not recorded; the session is found by its name.
-	_, _ = cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_start", Arguments: mcpserver.SessionStartInput{
+	_, _ = cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_start", Arguments: mcptools.SessionStartInput{
 		Machine: r.hostID, Agent: "claude", Folder: work, Prompt: "hello", Name: "Golden"}})
 	var id string
 	read := func(what string, ok func(*mcp.CallToolResult, error) bool) {
@@ -143,7 +144,7 @@ func TestMCPGolden(t *testing.T) {
 			if id == "" {
 				list, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "sessions_list", Arguments: machine})
 				must(t, err)
-				var ss mcpserver.Sessions
+				var ss mcptools.Sessions
 				raw, _ := json.Marshal(list.StructuredContent)
 				must(t, json.Unmarshal(raw, &ss))
 				for _, row := range ss.Sessions {
@@ -169,7 +170,7 @@ func TestMCPGolden(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		var s mcpserver.SessionRead
+		var s mcptools.SessionRead
 		raw, _ := json.Marshal(res.StructuredContent)
 		return json.Unmarshal(raw, &s) == nil && s.WaitingOn != nil
 	})
@@ -188,7 +189,7 @@ func TestMCPGolden(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		var s mcpserver.SessionRead
+		var s mcptools.SessionRead
 		raw, _ := json.Marshal(res.StructuredContent)
 		return json.Unmarshal(raw, &s) == nil && s.Session.Status == "idle" && s.WaitingOn == nil
 	})

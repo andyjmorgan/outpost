@@ -23,18 +23,3 @@ export async function reportShapes(hostId: string, conn: HostConnection): Promis
     sent.delete(hostId) // an older agent, or the link dropped; try again next time
   }
 }
-
-export interface ReportedShape {
-  id: string
-  where: string
-  shape: unknown
-  agentVersion?: string
-  count: number
-  firstSeen: string
-  lastSeen: string
-}
-
-export async function listReportedShapes(): Promise<ReportedShape[]> {
-  const res = await api('/api/v1/shapes')
-  return res.ok ? ((await res.json()).shapes ?? []) : []
-}

@@ -1,6 +1,4 @@
 // A control for every shape the session contract can send (docs/contract.md, docs/ux.md).
-// Each item type and request kind has one here; anything else falls to <Unknown>, which the
-// gallery's test treats as a failure, so a shape cannot be added without a control.
 
 import { Diagram } from './Diagram'
 import { CodeBlock } from './CodeBlock'
@@ -678,9 +676,6 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     }
     case 'link':
       return <LoginLink body={b} ctx={ctx} />
-    case 'unknown':
-      // Something the agent said that Outpost has no control for yet: shown as it arrived.
-      return <Unknown what={`${str(b.where)}${b.count > 1 ? `, ${b.count} times` : ''}`} value={pretty(b.sample)} />
     case 'compaction': {
       const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
       // Running while the agent summarises; completed once the earlier conversation was replaced;
@@ -718,7 +713,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       )
     }
     default:
-      return <Unknown what={`item type "${item.type}"`} value={item} />
+      return null
   }
 }, sameRow)
 
@@ -927,6 +922,7 @@ export function RequestControl({
   }, [keys])
   const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
   const isQuestion = r.kind === 'question'
+  const canAnswerHere = r.answer === 'live' || (r.answer === 'message' && isQuestion && r.questions.length > 0)
   // A tool server's form (Codex MCP): its fields arrive as questions, filled in as a whole.
   const isForm = r.kind === 'elicitation' && !isURLRequest && r.questions.length > 0
   const asks = isQuestion || isForm
@@ -1045,7 +1041,7 @@ export function RequestControl({
   const yes = !asks && !isURLRequest ? r.options.find((o) => o.decision === 'accept') : undefined
   const no = !asks ? (r.options.find((o) => o.decision === 'decline') ?? r.options.find((o) => o.decision === 'cancel')) : undefined
   const numbered = keys && shown.length === 1 && !shown[0].multi ? shown[0] : undefined
-  if (keys && canSteer && !sent && r.answer === 'live')
+  if (keys && canSteer && !sent && canAnswerHere)
     onKey.current = (e) => {
       const k = e.key.toLowerCase()
       const o = k === 'y' ? yes : k === 'n' ? no : undefined
@@ -1078,6 +1074,7 @@ export function RequestControl({
           <Prose text={str(d.plan)} />
         </div>
       )}
+      {isQuestion && d.message && <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{str(d.message)}</p>}
       {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
         <>
           {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
@@ -1250,8 +1247,9 @@ export function RequestControl({
         </ul>
       )}
 
-      {r.answer === 'live' ? (
+      {canAnswerHere ? (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+          {keys && canSteer && r.answer === 'message' && <span className="mr-auto text-xs text-muted-foreground">Reply with a message below to answer.</span>}
           {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
           {[...r.options].reverse().map((o) => {
             const positive = o.decision === 'accept'
@@ -1316,24 +1314,4 @@ export function TurnNote({ turn }: { turn: Turn }) {
       </p>
     )
   return null
-}
-
-/** A raw sample as readable JSON where it is JSON. */
-function pretty(sample: unknown): unknown {
-  if (typeof sample !== 'string') return sample
-  try {
-    return JSON.parse(sample)
-  } catch {
-    return sample
-  }
-}
-
-/** The fallback for a shape with no control yet: it shows what arrived instead of hiding it. */
-export function Unknown({ what, value, demo = false }: { what: string; value: unknown; demo?: boolean }) {
-  return (
-    <details data-shape={demo ? 'unknown-demo' : 'unknown'} className="rounded-xl border border-dashed border-border-strong text-xs">
-      <summary className="cursor-pointer px-3 py-2.5 text-muted-foreground">Outpost does not know how to show this yet ({what}).</summary>
-      <Code className="m-3 mt-0">{str(value)}</Code>
-    </details>
-  )
 }
