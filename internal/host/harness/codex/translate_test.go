@@ -618,16 +618,27 @@ func TestUnknownShapesAreNeverDropped(t *testing.T) {
 	if len(res.Events) != 1 || res.Events[0].Item.Type != "tool" || res.Events[0].Item.Key != "x1" {
 		t.Fatalf("an item of another shape: %+v", res.Events)
 	}
-	tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","item":{"type":"subAgentActivity","id":"a1","kind":"started","agentThreadId":"child","agentPath":"/root/x"}}}`))
+	started := tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"main","item":{"type":"subAgentActivity","id":"a1","kind":"started","agentThreadId":"child","agentPath":"/root/x"}}}`))
+	card := ""
+	for _, e := range started.Events {
+		if e.Item != nil && e.Item.Type == "subagent" {
+			card = e.Item.Key
+		}
+	}
+	// A child's unknown notification goes under its card, counted apart from the main thread's.
 	res = tr.Frame([]byte(`{"method":"child/novelty","params":{"threadId":"child","depth":2}}`))
-	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
-		t.Fatalf("a child's unknown notification: %+v", res.Events)
+	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" || card == "" || res.Events[0].Item.ParentKey != card {
+		t.Fatalf("a child's unknown notification: %+v (card %q)", res.Events, card)
+	}
+	top := tr.Frame([]byte(`{"method":"child/novelty","params":{"threadId":"main","depth":1}}`))
+	if len(top.Events) != 1 || top.Events[0].Item.ParentKey != "" || top.Events[0].Item.Key == res.Events[0].Item.Key || body(t, top.Events[0].Item.Body)["count"] != float64(1) {
+		t.Fatalf("the main thread's same notification: %+v", top.Events)
 	}
 	res = tr.Frame([]byte(`{"method":"turn/compl`))
 	if len(res.Events) != 1 || res.Events[0].Item.Type != "unknown" {
 		t.Fatalf("a malformed line: %+v", res.Events)
 	}
-	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,not json" {
+	if strings.Join(seen, ",") != "item agentMessage,notification child/novelty,notification child/novelty,not json" {
 		t.Fatalf("reported: %v", seen)
 	}
 }

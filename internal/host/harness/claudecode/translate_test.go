@@ -527,6 +527,15 @@ func TestAnUnknownLineIsShown(t *testing.T) {
 	if b["where"] != "claude system/hologram_ready" || b["count"] != float64(1) {
 		t.Fatalf("the card: %v", b)
 	}
+	// A sub-agent's unknown line goes under its card, counted apart from the main thread's.
+	res = tr.Line([]byte(`{"type":"system","subtype":"hologram_ready","parent_tool_use_id":"task1"}`))
+	if len(res.Events) != 1 || res.Events[0].Item.ParentKey != "tool:task1" || res.Events[0].Item.Key == "unknown:claude system/hologram_ready" {
+		t.Fatalf("a sub-agent's unknown line: %+v", res.Events)
+	}
+	_ = json.Unmarshal(res.Events[0].Item.Body, &b)
+	if b["count"] != float64(1) {
+		t.Fatalf("the sub-agent's card: %v", b)
+	}
 }
 
 // A command sent to the background keeps saying it runs until its task ends, the way a

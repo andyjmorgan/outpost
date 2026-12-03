@@ -139,7 +139,11 @@ type Result struct {
 // unknown reports a shape this code has no mapping for. It is recorded for the flywheel and
 // also put in the conversation, so nothing the app-server said disappears: one card per kind
 // of shape, counting how often it has come.
-func (t *Translator) unknown(where string, raw []byte) {
+func (t *Translator) unknown(where string, raw []byte) { t.unknownUnder("", where, raw) }
+
+// unknownUnder is unknown for a shape a sub-agent's thread sent: its card goes under that
+// sub-agent's, and is counted apart from the same shape elsewhere.
+func (t *Translator) unknownUnder(parent, where string, raw []byte) {
 	if t.OnUnknown != nil {
 		t.OnUnknown(where, append(json.RawMessage(nil), raw...))
 	}
@@ -149,13 +153,17 @@ func (t *Translator) unknown(where string, raw []byte) {
 	if t.unknowns == nil {
 		t.unknowns = map[string]int{}
 	}
-	t.unknowns[where]++
+	key := "unknown:" + where
+	if parent != "" {
+		key = "unknown:" + parent + ":" + where
+	}
+	t.unknowns[key]++
 	sample := string(raw)
 	if len(sample) > 4096 {
 		sample = sample[:4096] + "…"
 	}
-	body, _ := json.Marshal(map[string]any{"where": where, "sample": sample, "count": t.unknowns[where]})
-	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": sample, "count": t.unknowns[key]})
+	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 // ThreadID is the native id of the conversation.
@@ -437,7 +445,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		case "thread/tokenUsage/updated", "error", "turn/plan/updated", "thread/name/updated", "model/rerouted", "thread/compacted":
 			// The sub-agent's own totals, retries, plan and name: its card does not show them.
 		default:
-			t.unmapped(f.Method, raw)
+			t.unmapped(ag.key, f.Method, raw)
 		}
 		if !ok || ev.Item == nil || ev.Item.Type == "subagent" {
 			return t.adriftIf(nil)
@@ -565,17 +573,18 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 	case "thread/closed", "thread/archived", "thread/deleted", "thread/unarchived", "thread/reverted":
 		// The conversation changed under us from another client; nothing to draw.
 	default:
-		t.unmapped(f.Method, raw)
+		t.unmapped("", f.Method, raw)
 	}
 	return nil
 }
 
 // unmapped reports a notification this code has no mapping for, unless it is one known to say
 // nothing a session shows.
-func (t *Translator) unmapped(method string, raw []byte) {
+// parent is the sub-agent's item key when the notification came from its thread.
+func (t *Translator) unmapped(parent, method string, raw []byte) {
 	if !quiet[method] && !strings.HasPrefix(method, "thread/realtime/") && !strings.HasPrefix(method, "windows") &&
 		!strings.HasPrefix(method, "fuzzyFileSearch/") && !strings.HasPrefix(method, "externalAgentConfig/") && !strings.HasPrefix(method, "thread/search/") {
-		t.unknown("notification "+method, raw)
+		t.unknownUnder(parent, "notification "+method, raw)
 	}
 }
 

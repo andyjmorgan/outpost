@@ -62,6 +62,7 @@ type Translator struct {
 	turnSeq  int        // names the turns the CLI starts by itself, which have no prompt
 	rejected *time.Time // when a limit the CLI said it hit this turn resets
 	strays   []session.AdapterEvent
+	parent   string // the sub-agent item the line being translated belongs to, if any
 	unknowns map[string]int
 	// The compaction under way: its item's key, from the status that started it until the
 	// boundary that ends it.
@@ -298,6 +299,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 	defer func() {
 		res.Events = append(res.Events, t.strays...)
 		t.strays = nil
+		t.parent = ""
 	}()
 	var l line
 	if err := json.Unmarshal(raw, &l); err != nil {
@@ -312,6 +314,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 	if l.ParentToolUseID != nil && *l.ParentToolUseID != "" {
 		parent = "tool:" + *l.ParentToolUseID
 	}
+	t.parent = parent
 	emit := func(e session.AdapterEvent) {
 		if e.Request != nil {
 			e.Request.ParentKey = parent
@@ -826,13 +829,17 @@ func (t *Translator) unknown(where string, raw json.RawMessage) {
 	if t.unknowns == nil {
 		t.unknowns = map[string]int{}
 	}
-	t.unknowns[where]++
+	key := "unknown:" + where
+	if t.parent != "" {
+		key = "unknown:" + t.parent + ":" + where
+	}
+	t.unknowns[key]++
 	sample := raw
 	if len(sample) > 4096 {
 		sample = append(append(json.RawMessage{}, raw[:4096]...), []byte("…")...)
 	}
-	body, _ := json.Marshal(map[string]any{"where": where, "sample": string(sample), "count": t.unknowns[where]})
-	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "unknown:" + where, Type: "unknown", Status: session.ItemCompleted, Body: body}})
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": string(sample), "count": t.unknowns[key]})
+	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: t.parent, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 // failureClass sorts a failed turn by what it says. An HTTP 429 alone is not a quota: the
