@@ -59,11 +59,12 @@ struct RouteScreen: View {
         Group {
             switch route {
             case .session(let hostId, let sessionId), .agentChat(let hostId, let sessionId):
-                SessionScreen(app: app, hostId: hostId, sessionId: sessionId)
+                // A replaced path reuses the screen on top unless its id changes.
+                SessionScreen(app: app, hostId: hostId, sessionId: sessionId).id("\(hostId)/\(sessionId)")
             case .machine(let hostId):
-                MachineScreen(app: app, navigation: navigation, hostId: hostId)
+                MachineScreen(app: app, navigation: navigation, hostId: hostId).id(hostId)
             case .terminal(let hostId):
-                MachineTerminalScreen(app: app, hostId: hostId)
+                MachineTerminalScreen(app: app, hostId: hostId).id(hostId)
             case .canvasGallery:
                 CanvasGallery(app: app)
             case .machinesGallery:

@@ -153,6 +153,19 @@ final class SessionScreenModel {
         }
     }
 
+    /// Sends one of a reply's suggested answers as the next message, leaving the draft alone.
+    func reply(_ text: String) async {
+        guard canSteer, session != nil, !sending else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            _ = try await commands.send(text, messageId: SessionCommands.mint("msg"), images: [],
+                                        delivery: followUp == "queue" ? .queue : .steer, commandId: UUID().uuidString.lowercased())
+        } catch {
+            self.error = Self.describe(error)
+        }
+    }
+
     func send() async {
         guard canSend else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
