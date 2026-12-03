@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -41,6 +42,8 @@ const (
 	// are dropped (and counted under one "dropped" entry), so a noisy machine cannot fill the
 	// table.
 	accessPerHost = 200
+	// accessMaxCount bounds one reported count.
+	accessMaxCount = 1_000_000
 )
 
 // accessKey is one aggregated entry.
@@ -53,13 +56,15 @@ type accessKey struct {
 type accessAgg struct {
 	mu      sync.Mutex
 	counts  map[accessKey]int
-	perHost map[string]int // target device -> distinct entries this round
+	perHost map[string]int // reporting machine -> distinct entries this round
 	started bool
 	pruned  time.Time
 }
 
-// recordAccess adds events seen for owner's machine target.
-func (s *Server) recordAccess(owner, target string, events []AccessEvent) {
+// recordAccess adds events seen for owner's machine target, charged to the connected machine
+// by (the one reporting, or the one whose dial the relay refused): the target of a refused
+// dial is the caller's choice, so it never earns its own share.
+func (s *Server) recordAccess(owner, by, target string, events []AccessEvent) {
 	if _, ok := s.Devices.(AccessLog); !ok {
 		return
 	}
@@ -76,14 +81,15 @@ func (s *Server) recordAccess(owner, target string, events []AccessEvent) {
 		}
 		k := accessKey{owner: owner, source: e.Source, target: target, class: e.Class, method: e.Method, outcome: e.Outcome, at: e.At.UTC().Truncate(time.Minute)}
 		if _, seen := a.counts[k]; !seen {
-			if a.perHost[target] >= accessPerHost {
+			if a.perHost[by] >= accessPerHost {
 				// One bucket per machine and minute, whatever the report said.
-				k = accessKey{owner: owner, source: "*", target: target, method: "*", outcome: "dropped", at: time.Now().UTC().Truncate(time.Minute)}
+				k = accessKey{owner: owner, source: "*", target: by, method: "*", outcome: "dropped", at: time.Now().UTC().Truncate(time.Minute)}
 			} else {
-				a.perHost[target]++
+				a.perHost[by]++
 			}
 		}
-		a.counts[k] += e.Count
+		// The stored count is a 32-bit integer.
+		a.counts[k] = int(min(int64(a.counts[k])+int64(min(e.Count, accessMaxCount)), math.MaxInt32))
 	}
 }
 
@@ -157,7 +163,7 @@ func (s *Server) hostAccess(h *hostConn, msg *wire.Message) {
 		}
 		events = append(events, AccessEvent{At: at, Source: e.Source, Class: string(e.Class), Method: e.Method, Outcome: e.Outcome, Count: int(e.Count)})
 	}
-	s.recordAccess(h.owner, h.id, events)
+	s.recordAccess(h.owner, h.id, h.id, events)
 }
 
 // listAccess answers GET /api/v1/access-events?before=<RFC 3339>&limit=<n>: the signed-in

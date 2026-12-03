@@ -119,11 +119,11 @@ type Peer struct {
 	pub      []byte
 	rec      atomic.Pointer[Record] // nil until the key is approved
 	// sibling is the machine on the other end of a machine-to-machine channel ("" for a
-	// browser's or a grant's), at level when it opened.
-	sibling, level string
-	sess           *sc.Session
-	wmu            sync.Mutex
-	ep             *rpc.Endpoint
+	// browser's or a grant's). Set under Table.mu.
+	sibling string
+	sess    *sc.Session
+	wmu     sync.Mutex
+	ep      *rpc.Endpoint
 }
 
 func (t *Table) logf(format string, args ...any) {

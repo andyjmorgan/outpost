@@ -102,10 +102,10 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 	refuse := func(target, reason string) {
 		_ = h.frame(ch, sc.KindClose, []byte(reason))
 		if target != "" {
-			s.recordAccess(h.owner, target, []AccessEvent{{At: time.Now(), Source: h.id, Method: "relay.dial", Outcome: "refused:" + reason, Count: 1}})
+			s.recordAccess(h.owner, h.id, target, []AccessEvent{{At: time.Now(), Source: h.id, Method: "relay.dial", Outcome: "refused:" + reason, Count: 1}})
 		}
 	}
-	if ch&sc.DialBit == 0 || json.Unmarshal(payload, &p) != nil || p.Target == "" {
+	if ch&sc.DialBit == 0 || json.Unmarshal(payload, &p) != nil || p.Target == "" || len(p.Target) > 128 {
 		refuse("", sc.ReasonProtocolError)
 		return
 	}

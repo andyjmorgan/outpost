@@ -42,6 +42,11 @@ func (p *Peer) runSibling(source string) string {
 	if err != nil {
 		return sc.ReasonUnknownSibling
 	}
+	// Named before the handshake, under the table lock, so a directory change that lands
+	// while it runs closes this channel too (SiblingsChanged).
+	t.mu.Lock()
+	p.sibling, p.clientID = source, rpc.CallerSibling+":"+source
+	t.mu.Unlock()
 	hs, err := sc.NewHandshake(sc.HandshakeConfig{Pattern: "IK", Static: t.Static, Prologue: sc.SiblingPrologue(source, t.HostID)})
 	if err != nil {
 		return sc.ReasonHandshakeFailed
@@ -63,8 +68,13 @@ func (p *Peer) runSibling(source string) string {
 		t.access.add(source, sib.Level, "relay.dial", "refused:unknown_key")
 		return sc.ReasonUnknownSibling
 	}
-	p.pub, p.sibling, p.level = hs.PeerStatic(), source, sib.Level
-	p.clientID = rpc.CallerSibling + ":" + source
+	// And still the key, and the switch still on, now that the handshake is done.
+	if _, on := d.Switches(); !on {
+		return sc.ReasonSiblingOff
+	}
+	if now := d.SiblingByID(source); now == nil || now.NoisePub != sib.NoisePub {
+		return sc.ReasonLevelChanged
+	}
 	msg2, cs1, cs2, err := hs.WriteMessage(nil, nil)
 	if err != nil || cs1 == nil {
 		return sc.ReasonHandshakeFailed

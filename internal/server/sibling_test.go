@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -351,7 +353,7 @@ func TestAccessEventsAreKeptPerAccount(t *testing.T) {
 	for i := range many {
 		many[i] = AccessEvent{At: now, Source: "box2", Method: "m" + string(rune('A'+i%26)) + string(rune('a'+i/26)), Outcome: "allowed", Count: 1}
 	}
-	r.s.recordAccess("alice", "box9", many)
+	r.s.recordAccess("alice", "box9", "box9", many)
 	r.s.access.mu.Lock()
 	n, dropped := 0, 0
 	for k, c := range r.s.access.counts {
@@ -365,6 +367,38 @@ func TestAccessEventsAreKeptPerAccount(t *testing.T) {
 	r.s.access.mu.Unlock()
 	if n != accessPerHost+1 || dropped != 50 {
 		t.Fatalf("%d entries, %d dropped", n, dropped)
+	}
+	// Refused dials are charged to the caller, whatever target each names.
+	for i := range accessPerHost + 10 {
+		r.s.recordAccess("alice", "box8", fmt.Sprintf("t%d", i), []AccessEvent{{At: now, Source: "box8", Method: "relay.dial", Outcome: "refused:not_allowed", Count: 1}})
+	}
+	// A huge count is bounded per report, and a total to what the column holds.
+	big := AccessEvent{At: now, Source: "box2", Method: "big", Outcome: "allowed", Count: math.MaxInt64}
+	r.s.recordAccess("alice", "box7", "box7", []AccessEvent{big})
+	r.s.access.mu.Lock()
+	for k, c := range r.s.access.counts {
+		if k.method == "big" && c != accessMaxCount {
+			t.Errorf("one report counted %d", c)
+		}
+		if k.method == "big" {
+			r.s.access.counts[k] = math.MaxInt32 - 1
+		}
+	}
+	r.s.access.mu.Unlock()
+	r.s.recordAccess("alice", "box7", "box7", []AccessEvent{big})
+	r.s.access.mu.Lock()
+	n = 0
+	for k, c := range r.s.access.counts {
+		if k.source == "box8" || (k.outcome == "dropped" && k.target == "box8") {
+			n++
+		}
+		if k.method == "big" && c != math.MaxInt32 {
+			t.Errorf("big count %d", c)
+		}
+	}
+	r.s.access.mu.Unlock()
+	if n != accessPerHost+1 {
+		t.Fatalf("refused dials made %d entries", n)
 	}
 }
 
