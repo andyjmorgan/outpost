@@ -181,6 +181,8 @@ struct DetailsBody: View {
                                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                                 SessionPullRequestChip(pull: pull)
                                                 Text(verbatim: pull.title).opFont(.footnote).foregroundStyle(c.foreground)
+                                                    .multilineTextAlignment(.leading)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
                                             }
                                         }
                                         .padding(.leading, 12)

@@ -887,6 +887,9 @@ struct RequestCard: View {
 
     private var resolved: Bool { request.status != "pending" }
 
+    /// A sub-agent's question: a message typed below would go to this session, not to the sub-agent.
+    private var fromChild: Bool { model.view.state.items.first { $0.id == request.itemId }?.parentItemId != nil }
+
     private var link: String? { request.kind == "elicitation" ? request.detail["url"]?.stringValue : nil }
 
     private var webLink: URL? {
@@ -1303,14 +1306,16 @@ struct RequestCard: View {
             }
             .accessibilityElement(children: .contain)
         } else if request.answer == "message" && (request.kind != "question" || request.questions.isEmpty) {
-            Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            if !fromChild {
+                Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
         } else if request.answer == "none" {
             Text("This can only be answered on the machine.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 if !canAct {
                     Text("This device can only view this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                } else if pinned && request.answer == "message" {
+                } else if pinned && request.answer == "message" && !fromChild {
                     Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                 }
                 ViewThatFits(in: .horizontal) {
