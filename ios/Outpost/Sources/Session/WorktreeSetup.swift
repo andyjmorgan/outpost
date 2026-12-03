@@ -59,6 +59,16 @@ struct WorktreeSetup: View {
     private var stopped: Bool { ["cancelled", "failed"].contains(prep.phase) }
     private var published: Bool { prep.from.hasPrefix("published ") }
     private var upstream: String { String(prep.from.dropFirst("published ".count)) }
+    private var branchTaken: Bool { prep.phase == "failed" && (prep.error ?? "").contains("already a worktree") }
+
+    /// `name-2`, or the next number when the name already ends in one.
+    static func nextBranch(_ name: String) -> String {
+        if let dash = name.lastIndex(of: "-"), let n = Int(name[name.index(after: dash)...]), n > 0 {
+            return "\(name[..<dash])-\(n + 1)"
+        }
+        return name + "-2"
+    }
+
     private var canAct: Bool { (model.canSteer || preview) && !busy }
 
     private var title: String {
@@ -82,7 +92,10 @@ struct WorktreeSetup: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Worktree setup")
-        .onAppear { branch = prep.branch; source = prep.from }
+        .onAppear {
+            branch = branchTaken ? Self.nextBranch(prep.branch) : prep.branch
+            source = prep.from
+        }
         .task(id: prep.attempt + prep.phase.rawValue) { await loadDraft() }
         .onChange(of: prep.phase) { _, phase in
             if phase == "failed" { UINotificationFeedbackGenerator().notificationOccurred(.error) }
@@ -246,6 +259,9 @@ struct WorktreeSetup: View {
             Text("Setup cancelled. Your first prompt is saved.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else if !reviewed, let error = prep.error {
             Text(error).opFont(.footnote).foregroundStyle(c.danger)
+            if branchTaken {
+                Text("Retry uses a new branch name.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
         }
         VStack(alignment: .leading, spacing: 0) {
             field("Branch") {

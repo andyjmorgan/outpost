@@ -37,6 +37,7 @@ private struct SessionContent: View {
     @State private var open: Set<String> = []
     @State private var pinnedToBottom = true
     @State private var sent = 0
+    @State private var userScrolling = false
     @State private var available: CGFloat = 800
     @State private var showsJump = false
     @State private var renaming = false
@@ -711,11 +712,14 @@ private struct SessionContent: View {
             .onChange(of: toLatest) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
             .onTapGesture { composerFocused = false }
-            // Content can grow under the reader (a diagram drawing, an image loading): only an upward move unpins.
+            .onChange(of: model.view.state.items.count) { _, _ in if pinnedToBottom { Self.toEnd(proxy) } }
+            .onScrollPhaseChange { _, phase in userScrolling = phase.isScrolling }
+            // Content can grow under the reader (a diagram drawing, an image loading), and the keyboard or an inset
+            // can shift the offset: only the reader's own upward scroll unpins.
             .onScrollGeometryChange(for: ScrollSpot.self) { g in
                 ScrollSpot(offset: g.contentOffset.y, distance: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
             } action: { old, new in
-                if new.distance < 80 { pinnedToBottom = true } else if new.offset < old.offset - 0.5 { pinnedToBottom = false }
+                if new.distance < 80 { pinnedToBottom = true } else if userScrolling, new.offset < old.offset - 0.5 { pinnedToBottom = false }
                 showsJump = new.distance > 240
             }
 

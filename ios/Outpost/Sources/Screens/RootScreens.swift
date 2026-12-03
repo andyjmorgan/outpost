@@ -15,9 +15,7 @@ struct RootScreen: View {
             .background(c.background)
             .navigationTitle(destination.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if regular { ToolbarItem(placement: .principal) { Color.clear } }
-            }
+            .toolbar(regular ? .hidden : .automatic, for: .navigationBar)
             .toolbarBackground(c.background, for: .navigationBar)
     }
 

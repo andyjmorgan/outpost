@@ -41,7 +41,12 @@ struct NewSessionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .navigationDestination(for: String.self) { page in
-                if page == "github" {
+                if page == "branches" {
+                    BranchPicker(branches: model.githubBranches ?? [], chosen: model.githubBase) { branch in
+                        model.githubBase = branch
+                        path.removeLast()
+                    }
+                } else if page == "github" {
                     GitHubRepoPicker(model: model) { repo in
                         model.choose(repo: repo)
                         path.removeLast()
@@ -303,16 +308,18 @@ struct NewSessionSheet: View {
             if !model.githubRepo.isEmpty {
                 hairline
                 line("Start from", hint: model.githubBranchError, hintDanger: true) {
-                    if let branches = model.githubBranches {
-                        Menu {
-                            Picker("Start from", selection: $model.githubBase) {
-                                ForEach(branches, id: \.self) { Text($0).tag($0) }
+                    if model.githubBranches != nil {
+                        Button { path.append("branches") } label: {
+                            HStack(spacing: 4) {
+                                Text(model.githubBase.isEmpty ? "—" : model.githubBase).opFont(.monoSmall).foregroundStyle(c.foreground)
+                                    .lineLimit(1).truncationMode(.middle)
+                                OPIcon.chevronRight.view(size: 11).foregroundStyle(c.faintForeground)
                             }
-                            .pickerStyle(.inline)
-                        } label: {
-                            menuValue(model.githubBase.isEmpty ? "—" : model.githubBase, mono: true)
+                            .contentShape(Rectangle().inset(by: -8))
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Start from")
+                        .accessibilityValue(model.githubBase)
                     } else if model.githubBranchError == nil {
                         ProgressView().controlSize(.mini)
                     }

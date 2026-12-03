@@ -228,6 +228,7 @@ struct CanvasGallery: View {
         ("cancelled", preparation("cancelled"), true),
         ("fetch failed", preparation("failed", error: "Git could not fetch the branch. Check the connection and remote address.", fetchFailed: true), true),
         ("failed", preparation("failed", from: "main", error: "branch claude/session-67d3d7 already exists"), true),
+        ("worktree taken", preparation("failed", from: "main", error: "there is already a worktree at /home/me/outpost/.claude/worktrees/session-67d3d7; choose another branch name"), true),
     ]
 
     static let pending: [SessionRequest] = [
@@ -357,6 +358,11 @@ struct CanvasGallery: View {
         |:--|--:|--:|
         | IK | 96 | 48 |
         | KK | 48 | 48 |
+
+        | Provider | Identity available | Subscription level observed |
+        |---|---|---|
+        | Claude Code | `claude auth status --json` returned email and `orgId`. The initialization response also contains account data. | Auth status reported `max` with tier `max_20x`. The initialization response Outpost uses calls it **Claude Ultra**. |
+        | Codex | `account/read` returned `userId` and email. `account/rateLimits/read` returned an `accountId` alongside the usage. | Both calls reported `prolite`. Outpost's plan-name mapping drops that value. |
 
         ---
 
