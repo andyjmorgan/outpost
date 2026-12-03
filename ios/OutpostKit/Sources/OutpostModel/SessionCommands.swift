@@ -23,6 +23,10 @@ public struct SessionCommands: Sendable {
         ])
     }
 
+    public func reload(commandId: String) async throws -> Int {
+        try await run("session.reload", id: commandId, timeout: .seconds(300), [:])
+    }
+
     public func interrupt() async throws -> Int {
         try await run("turn.interrupt", [:])
     }
@@ -85,13 +89,13 @@ public struct SessionCommands: Sendable {
     }
 
     /// Resends with the same id across a dropped channel, up to three times; a refusal from the machine is final.
-    func run(_ op: String, id: String = UUID().uuidString.lowercased(), _ args: [String: JSONValue]) async throws -> Int {
+    func run(_ op: String, id: String = UUID().uuidString.lowercased(), timeout: Duration = .seconds(30), _ args: [String: JSONValue]) async throws -> Int {
         let command = Command(id: id, sessionId: sessionId, op: op, args: .object(args))
         var lastError: Error = ChannelClosed(.known(.closed))
         for _ in 0..<3 {
             do {
                 let conn = try await connection()
-                return try await conn.call(HostMethods.command, command).seq
+                return try await conn.call(HostMethods.command, command, timeout: timeout).seq
             } catch let error as ChannelClosed {
                 lastError = error
                 if error.reason.isFinal { throw error }

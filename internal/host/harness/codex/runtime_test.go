@@ -542,3 +542,12 @@ func TestTheProcessDyingMidTurn(t *testing.T) {
 		t.Fatalf("the exit: %+v %+v", exit, exit.Failure)
 	}
 }
+
+func TestMissingRolloutCannotReplaceEstablishedThread(t *testing.T) {
+	r := newCLIRig(t)
+	native := "unborn-1" // the stand-in reports a missing rollout for this ID
+	_, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk, NativeID: &native, RequireResume: true})
+	if err == nil || !strings.Contains(err.Error(), "rollout") || len(r.sent("thread/start")) != 0 {
+		t.Fatalf("opened an empty thread after losing history: %v", err)
+	}
+}

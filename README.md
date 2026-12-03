@@ -18,6 +18,8 @@ Start a change in its own Git worktree, close the tab and come back when the age
 3. Follow the installer’s sign-in link using the same account. The host agent runs as your user and connects outward to the relay.
 4. Under **Activity**, choose **New session**. Pick your machine, agent and project folder, then send your first prompt.
 
+After adding an MCP server, skill, or plugin on the machine, choose **Reload harness** from the session menu. Once the session is idle, Outpost restarts Claude Code or Codex with the current settings and resumes the same conversation.
+
 ## Start a session from GitHub
 
 Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → Integrations**. Then in **New session**, set **Work in** to **A GitHub repository**, pick the repository and branch, and name the new branch. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.

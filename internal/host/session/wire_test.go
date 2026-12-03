@@ -26,7 +26,7 @@ func fullSession() *Session {
 			{ID: "t2", Kind: "command", Title: "sleep"},
 		},
 		LastError:    &Failure{Class: "usage_limit", Message: "m", ResetAt: &local},
-		ContextUsage: &ContextUsage{Used: 1, Window: 2}, External: true, CreatedAt: at, UpdatedAt: local, ArchivedAt: &at,
+		ContextUsage: &ContextUsage{Used: 1, Window: 2}, External: true, CreatedAt: at, UpdatedAt: local, ArchivedAt: &at, ReloadedAt: &at,
 		ForkedFrom: &ForkedFrom{SessionID: "ses_0", Title: "src", ItemID: "itm_0", TurnID: "trn_0", NativeID: "n0", NativeTurnID: "nt", Inexact: true},
 		MCPURL:     "hidden", Instructions: "hidden",
 	}

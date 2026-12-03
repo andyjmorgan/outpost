@@ -350,6 +350,7 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'worktree.cancel' { attempt }
   | 'worktree.retry' { attempt, branch?, from?, text? }
   | 'session.configure' { mode?, plan?, model?, effort? }
+  | 'session.reload' {}
   | 'session.archive' { archived? }       // archived: false un-archives
   | 'session.delete'
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
@@ -394,7 +395,14 @@ publishes the new session folder and records the first turn together.
 - A steer that reaches the harness after its turn ended is not lost: the message moves to a turn of
   its own (`intent: 'queued'`), which starts once nothing else is running. Any other steer failure
   marks the message `failed` and adds a notice saying why.
-- Acknowledged means "recorded", not "done".
+- Hosts advertising `session.reload` accept that command for ordinary sessions and named agents.
+  The host waits for the old process to exit and reopens the native conversation in its current
+  folder with the saved settings. A dormant session opens immediately. Reload sends no prompt.
+  Worktree preparation, a live turn, an open request, or background work returns a conflict.
+  A missing established transcript returns an error. Once the replacement is ready, the host
+  publishes `session.updated` with `reloadedAt` and acknowledges the command. Clients use
+  that timestamp to refresh open details panes across devices.
+- Other asynchronous commands acknowledge recording the instruction, ahead of completing its effects.
 - A refusal is a JSON-RPC error: `invalid` 422, `not_found` 404, `conflict` 409, `forbidden` 403,
   `unavailable` 503.
 - `command` needs the `steer` scope. Some arguments need more, and are refused with a 403 otherwise:

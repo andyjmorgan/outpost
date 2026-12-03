@@ -88,6 +88,16 @@ private struct SessionContent: View {
                 let next = !quiet
                 Task { try? await app.preferences.save(["quiet": .bool(next)]) }
             }
+            if model.canSteer, model.capabilities.contains("session.reload"), model.session?.preparation == nil {
+                Button(model.reloading ? "Reloading…" : "Reload harness", systemImage: "arrow.clockwise") {
+                    Task {
+                        if await model.reloadHarness() {
+                            app.toasts.show(OPToast(id: "harness-reloaded", kind: .success, title: "Harness reloaded"))
+                        }
+                    }
+                }
+                .disabled(model.reloading)
+            }
             if let agent, agent.canEdit {
                 Button("Edit agent", systemImage: "pencil") { editingAgent = true }
             }
@@ -105,11 +115,17 @@ private struct SessionContent: View {
                 }
             }
         } label: {
-            OPIcon.symbol("ellipsis").view(size: 14).foregroundStyle(c.mutedForeground)
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+            Group {
+                if model.reloading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    OPIcon.symbol("ellipsis").view(size: 14).foregroundStyle(c.mutedForeground)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
         }
-        .accessibilityLabel("Session menu")
+        .accessibilityLabel(model.reloading ? "Reloading harness…" : "Session menu")
     }
     @State private var showsAgents = false
     @State private var agentsTab: SideTab = .agents
@@ -390,6 +406,7 @@ private struct SessionContent: View {
             switch tab {
             case .details:
                 DetailsSheet(panes: panes, model: model, workspace: workspace(session), inline: true)
+                    .id(session.reloadedAt)
             case .changes:
                 ChangesSheet(panes: panes, cwd: session.cwd, inline: true)
             case .files:
@@ -455,6 +472,7 @@ private struct SessionContent: View {
         switch which {
         case .details:
             DetailsSheet(panes: panes, model: model, workspace: workspace(session))
+                .id(session.reloadedAt)
                 .presentationDetents([.medium, .large])
         case .changes:
             ChangesSheet(panes: panes, cwd: session.cwd)

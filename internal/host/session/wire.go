@@ -15,7 +15,7 @@ func (s *Session) Wire() wire.Session {
 		Mode: wire.SessionMode(s.Mode), Plan: s.Plan, Status: wire.SessionStatus(s.Status), ActiveTurnID: s.ActiveTurnID, PendingRequest: s.PendingRequest.wire(),
 		BackgroundTasks: wire.Each(s.BackgroundTasks, BackgroundTask.wire), LastError: s.LastError.wire(),
 		ContextUsage: s.ContextUsage.wire(), External: s.External, CreatedAt: wire.Time(s.CreatedAt),
-		UpdatedAt: wire.Time(s.UpdatedAt), ArchivedAt: wire.TimePtr(s.ArchivedAt), ForkedFrom: s.ForkedFrom.wire(),
+		UpdatedAt: wire.Time(s.UpdatedAt), ArchivedAt: wire.TimePtr(s.ArchivedAt), ReloadedAt: wire.TimePtr(s.ReloadedAt), ForkedFrom: s.ForkedFrom.wire(),
 	}
 }
 

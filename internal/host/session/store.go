@@ -461,6 +461,17 @@ func (s *Store) Requests(ctx context.Context, sessionID string, onlyPending bool
 	return out, nil
 }
 
+// hasNativeHistory distinguishes an empty harness opened by inspection from one that has
+// worked on a prompt. A first launch that failed before acquiring a native ID is retryable.
+func (s *Store) hasNativeHistory(ctx context.Context, sess *Session) (bool, error) {
+	var history bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM turns WHERE session_id = ? AND (status = 'completed' OR (? AND status IN ('failed', 'interrupted')))
+	) OR EXISTS (SELECT 1 FROM items WHERE session_id = ? AND native_id IS NOT NULL)`,
+		sess.ID, sess.NativeID != nil, sess.ID).Scan(&history)
+	return history, err
+}
+
 // MaxOrdinals returns the highest turn and item ordinals in a session.
 func (s *Store) MaxOrdinals(ctx context.Context, sessionID string) (turn, item int, err error) {
 	var t, i sql.NullInt64

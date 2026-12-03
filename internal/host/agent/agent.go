@@ -350,6 +350,9 @@ func (a *Agent) Capabilities() []string {
 	if a.git != nil && a.git.GitHubToken != nil && a.Sessions2 != nil {
 		methods = append(methods, GitHubCapability)
 	}
+	if a.Sessions2 != nil {
+		methods = append(methods, session.ReloadCapability)
+	}
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,
 		metrics.Capability, session.InspectIfRunningCapability, session.SubagentControlCapability}, methods...)

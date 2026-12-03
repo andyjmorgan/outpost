@@ -220,9 +220,14 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		if f.NativeTurnID != "" {
 			params["lastTurnId"] = f.NativeTurnID
 		}
+	} else if s.RequireResume {
+		return fail("could not resume the conversation", errors.New("the Codex thread ID is missing"))
 	}
 	res, err := rt.call(method, params, 90*time.Second)
 	if err != nil && method == "thread/resume" && strings.Contains(err.Error(), "no rollout found") {
+		if s.RequireResume {
+			return fail("could not resume the conversation", errors.New("the Codex rollout for this conversation is missing"))
+		}
 		// Codex names a thread when it is started but writes nothing down until its first
 		// turn, so a thread opened and never prompted is gone after a restart. Nothing was said
 		// in it; a new one takes its place, and the service is told the new id below.
@@ -242,6 +247,9 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	}
 	if json.Unmarshal(res.Result, &opened) != nil || opened.Thread.ID == "" {
 		return fail("could not open the conversation", errors.New("it did not say which conversation it opened"))
+	}
+	if method == "thread/resume" && opened.Thread.ID != *s.NativeID {
+		return fail("could not resume the conversation", errors.New("the app-server returned a different thread ID"))
 	}
 	rt.mu.Lock()
 	rt.tr.SetThread(opened.Thread.ID)
@@ -315,6 +323,8 @@ type runtime struct {
 	terminals      []session.BackgroundTask
 	checkTerminals chan struct{}
 }
+
+func (rt *runtime) Done() <-chan struct{} { return rt.done }
 
 func (rt *runtime) Events() <-chan session.AdapterEvent { return rt.out.Events() }
 

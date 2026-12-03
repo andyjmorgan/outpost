@@ -148,12 +148,13 @@ type Session struct {
 	MCPURL      string        `json:"-"` // filled only when opening a named agent
 	// LocalMCP is the command line of the on-device Outpost MCP server (outpost-local), filled
 	// only when opening a named agent while it is on.
-	LocalMCP     []string `json:"-"`
-	Instructions string   `json:"-"` // filled only when opening a named agent
-	Harness      string   `json:"harness"`
-	Profile      string   `json:"profile,omitempty"`
-	NativeID     *string  `json:"nativeId"`
-	Title        *string  `json:"title"`
+	LocalMCP      []string `json:"-"`
+	RequireResume bool     `json:"-"` // a missing transcript would lose an established conversation
+	Instructions  string   `json:"-"` // filled only when opening a named agent
+	Harness       string   `json:"harness"`
+	Profile       string   `json:"profile,omitempty"`
+	NativeID      *string  `json:"nativeId"`
+	Title         *string  `json:"title"`
 	// TitleBy says where the title came from: "prompt" (the first thing asked), "harness" (the
 	// agent named the conversation) or "user" (renamed by hand, which nothing overrides).
 	TitleBy         string                    `json:"titleBy,omitempty"`
@@ -175,6 +176,7 @@ type Session struct {
 	CreatedAt       time.Time                 `json:"createdAt"`
 	UpdatedAt       time.Time                 `json:"updatedAt"`
 	ArchivedAt      *time.Time                `json:"archivedAt"`
+	ReloadedAt      *time.Time                `json:"reloadedAt,omitempty"`
 	// ForkedFrom is set on a session that was branched off another one.
 	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
 }
