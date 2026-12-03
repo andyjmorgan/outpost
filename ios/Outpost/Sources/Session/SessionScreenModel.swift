@@ -228,7 +228,7 @@ final class SessionScreenModel {
         guard let harness = session?.harness, models.isEmpty else { return }
         do {
             let conn = try await manager.connect(hostId)
-            models = try await conn.call(HostMethods.modelsList, HarnessParams(harness: harness), timeout: .seconds(60)).models
+            models = try await conn.call(HostMethods.modelsList, HarnessParams(harness: harness, profile: session?.profile), timeout: .seconds(60)).models
         } catch {
             models = []
         }

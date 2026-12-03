@@ -170,14 +170,28 @@ const (
 
 // Machine is one row of machines_list.
 type Machine struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	OS           string   `json:"os,omitempty"`
-	AgentVersion string   `json:"agentVersion,omitempty"`
-	Online       bool     `json:"online"`
-	Access       string   `json:"access" jsonschema:"granted, not_enabled, offline or error"`
-	Scopes       []string `json:"scopes,omitempty" jsonschema:"what this connection may do on the machine"`
-	Error        string   `json:"error,omitempty"`
+	Profiles     map[string][]string `json:"profiles,omitempty" jsonschema:"additional subscription profile names by coding agent"`
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	OS           string              `json:"os,omitempty"`
+	AgentVersion string              `json:"agentVersion,omitempty"`
+	Online       bool                `json:"online"`
+	Access       string              `json:"access" jsonschema:"granted, not_enabled, offline or error"`
+	Scopes       []string            `json:"scopes,omitempty" jsonschema:"what this connection may do on the machine"`
+	Error        string              `json:"error,omitempty"`
+}
+
+func hostProfiles(host *wire.HostHelloParams) map[string][]string {
+	if host == nil {
+		return nil
+	}
+	profiles := make(map[string][]string)
+	for name, tool := range map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex} {
+		if tool != nil && len(tool.Profiles) > 0 {
+			profiles[name] = tool.Profiles
+		}
+	}
+	return profiles
 }
 
 // Machines is machines_list's answer.
@@ -231,6 +245,7 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 				m.Access, m.Error = AccessError, err.Error()
 			}
 			m.Scopes = info.Scopes
+			m.Profiles = hostProfiles(info.Host)
 		}
 		return m
 	})}
@@ -273,6 +288,7 @@ type Session struct {
 	MachineID   string     `json:"machineId"`
 	ID          string     `json:"id"`
 	Harness     string     `json:"harness"`
+	Profile     string     `json:"profile,omitempty"`
 	Title       string     `json:"title,omitempty"`
 	Cwd         string     `json:"cwd"`
 	Branch      string     `json:"branch,omitempty"`
@@ -481,7 +497,7 @@ type SessionRead struct {
 }
 
 func sessionRow(h relayHost, hs hostSession) Session {
-	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: string(hs.Harness), Cwd: hs.Cwd, Status: string(hs.Status), UpdatedAt: hs.updated,
+	row := Session{Machine: h.Name, MachineID: h.ID, ID: hs.ID, Harness: string(hs.Harness), Profile: wire.Val(hs.Profile, ""), Cwd: hs.Cwd, Status: string(hs.Status), UpdatedAt: hs.updated,
 		ArchivedAt: hs.archived, BackgroundN: len(hs.BackgroundTasks)}
 	if hs.Title != nil {
 		row.Title = *hs.Title
@@ -825,6 +841,7 @@ func (s *Tools) foldersList(ctx context.Context, req *mcp.CallToolRequest, in Fo
 
 // SessionStartInput is session_start's request.
 type SessionStartInput struct {
+	Profile     string `json:"profile,omitempty" jsonschema:"subscription profile for this agent on this machine from machines_list; omit for its default sign-in"`
 	Machine     string `json:"machine" jsonschema:"the machine id or name, from machines_list"`
 	Agent       string `json:"agent" jsonschema:"claude (Claude Code) or codex"`
 	Folder      string `json:"folder,omitempty" jsonschema:"the full path of the folder to work in, such as one from folders_list; required unless github is given; do not combine with github"`
@@ -887,18 +904,24 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 		return nil, early, err
 	}
 	defer c.Close()
-	if in.GitHub != "" {
+	if in.Profile != "" || in.GitHub != "" {
 		var info wire.HostInfoResult
 		if err := c.Call(ctx, wire.MethodHostInfo, nil, &info); err != nil {
 			return nil, SessionRead{}, err
 		}
-		if info.Host == nil || !slices.Contains(info.Host.Capabilities, "session.github") {
+		if in.Profile != "" && !slices.Contains(hostProfiles(info.Host)[in.Agent], in.Profile) {
+			return nil, SessionRead{}, fmt.Errorf("unknown %s subscription profile %q on %s", in.Agent, in.Profile, h.Name)
+		}
+		if in.GitHub != "" && (info.Host == nil || !slices.Contains(info.Host.Capabilities, "session.github")) {
 			return nil, SessionRead{}, fmt.Errorf("update Outpost on %s to start sessions from GitHub", h.Name)
 		}
 	}
 	id := "ses_mcp-" + hex.EncodeToString(randomBytes(12))
 	args := map[string]any{"sessionId": id, "harness": in.Agent, "cwd": in.Folder, "mode": in.Permissions, "plan": in.Plan,
 		"prompt": in.Prompt, "messageId": "msg-mcp-" + hex.EncodeToString(randomBytes(12))}
+	if in.Profile != "" {
+		args["profile"] = in.Profile
+	}
 	if in.Name = strings.TrimSpace(in.Name); in.Name != "" {
 		args["title"] = in.Name
 	}

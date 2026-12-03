@@ -85,6 +85,8 @@ public enum HostMethods {
     public static let hostMetricsUnsubscribe = HostMethod<HostMetricsUnsubscribeParams, OkResult>("host.metrics.unsubscribe", scope: "view")
     /// One metrics sample now (CPU percentages measured over 250 ms).
     public static let hostMetricsSnapshot = HostMethod<NoParams, HostMetrics>("host.metrics.snapshot", scope: "view")
+    /// Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info "outpost-host-prove/1") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.
+    public static let hostProve = HostMethod<HostProveParams, HostProveResult>("host.prove")
     /// Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
     public static let authToken = HostMethod<AuthTokenParams, AuthTokenResult>("auth.token")
     /// Who the client is talking to and what its key may do. host (the full host.hello, naming the machine, its user and its tools) is only included for a key with view.
@@ -174,6 +176,8 @@ public enum HostNotifications {
     public static let hostKey = HostNotification<HostKeyParams>("host.key")
     /// Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
     public static let hostWakeReady = HostNotification<NoParams>("host.wake.ready")
+    /// What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.
+    public static let hostAccess = HostNotification<HostAccessParams>("host.access")
     /// Changes to the list of sessions for a sessions.watch subscription, in seq order, up to 64 per notification.
     public static let sessionsEvents = HostNotification<SessionEventsParams>("sessions.events")
     /// Changes inside one session for a session.subscribe subscription, in seq order, up to 64 per notification.
@@ -193,6 +197,8 @@ public enum ClientNotifications {
     public static let streamAck = HostNotification<StreamAckParams>("stream.ack")
     /// Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
     public static let hostWakeDue = HostNotification<HostWakeDueParams>("host.wake.due")
+    /// The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
+    public static let directorySnapshot = HostNotification<DirectorySnapshotParams>("directory.snapshot")
 }
 
 extension HostMethods {
@@ -239,6 +245,7 @@ extension HostMethods {
         "host.metrics.subscribe": MethodCodec(HostMethods.hostMetricsSubscribe),
         "host.metrics.unsubscribe": MethodCodec(HostMethods.hostMetricsUnsubscribe),
         "host.metrics.snapshot": MethodCodec(HostMethods.hostMetricsSnapshot),
+        "host.prove": MethodCodec(HostMethods.hostProve),
         "auth.token": MethodCodec(HostMethods.authToken),
         "host.info": MethodCodec(HostMethods.hostInfo),
         "grants.list": MethodCodec(HostMethods.grantsList),
@@ -288,6 +295,7 @@ extension HostNotifications {
         "host.metrics": NotificationCodec(HostNotifications.hostMetrics),
         "host.key": NotificationCodec(HostNotifications.hostKey),
         "host.wake.ready": NotificationCodec(HostNotifications.hostWakeReady),
+        "host.access": NotificationCodec(HostNotifications.hostAccess),
         "sessions.events": NotificationCodec(HostNotifications.sessionsEvents),
         "session.events": NotificationCodec(HostNotifications.sessionEvents),
         "subscription.closed": NotificationCodec(HostNotifications.subscriptionClosed),

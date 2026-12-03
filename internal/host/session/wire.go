@@ -10,7 +10,7 @@ import "github.com/andyjmorgan/outpost/internal/host/wire"
 // Wire is the session as the contract sends it.
 func (s *Session) Wire() wire.Session {
 	return wire.Session{
-		Preparation: s.Preparation.wire(), ID: s.ID, Agent: s.Agent.wire(), Harness: wire.Harness(s.Harness), NativeID: s.NativeID,
+		Preparation: s.Preparation.wire(), ID: s.ID, Agent: s.Agent.wire(), Harness: wire.Harness(s.Harness), Profile: wire.Opt(s.Profile), NativeID: s.NativeID,
 		Title: s.Title, TitleBy: wire.Opt(s.TitleBy), Cwd: s.Cwd, Git: s.Git.wire(), Model: s.Model, Effort: s.Effort,
 		Mode: wire.SessionMode(s.Mode), Plan: s.Plan, Status: wire.SessionStatus(s.Status), ActiveTurnID: s.ActiveTurnID, PendingRequest: s.PendingRequest.wire(),
 		BackgroundTasks: wire.Each(s.BackgroundTasks, BackgroundTask.wire), LastError: s.LastError.wire(),

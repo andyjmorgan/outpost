@@ -9,3 +9,8 @@ it('merges the same seat across hosts and plan changes, using the freshest readi
   expect(groupUsage([older, another])).toHaveLength(2)
   expect(groupUsage([older, newer].map(r => ({ ...r, usage: { ...r.usage, accountKey: undefined } })))).toHaveLength(2)
 })
+
+it('keeps unidentified profiles on the same host separate', () => {
+  const reading = { harness: 'claude' as const, hostId: 'host-a', machine: 'A', usage: { limits: [], fetchedAt: '2026-01-01T10:00:00Z' } }
+  expect(groupUsage([reading, { ...reading, profile: 'Work' }])).toHaveLength(2)
+})

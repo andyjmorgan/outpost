@@ -965,7 +965,7 @@
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
         "type": "object",
-        "properties": { "version": { "type": "string" } },
+        "properties": { "version": { "type": "string" }, "profiles": { "type": "array", "items": { "type": "string" }, "description": "Additional named subscription profiles on this host." } },
         "required": ["version"],
         "additionalProperties": false
       },
@@ -2473,6 +2473,7 @@
           "id": { "type": "string" },
           "agent": { "$ref": "#/components/schemas/SessionAgent" },
           "harness": { "$ref": "#/components/schemas/Harness" },
+          "profile": { "type": "string", "description": "Named local subscription profile, absent for the default sign-in." },
           "nativeId": { "type": ["string", "null"] },
           "title": { "type": ["string", "null"] },
           "titleBy": { "type": "string", "description": "prompt, harness or user." },
@@ -2867,7 +2868,7 @@
       },
       "HarnessParams": {
         "type": "object",
-        "properties": { "harness": { "$ref": "#/components/schemas/Harness" } },
+        "properties": { "harness": { "$ref": "#/components/schemas/Harness" }, "profile": { "type": "string" } },
         "required": ["harness"]
       },
       "CatalogModel": {

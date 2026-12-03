@@ -128,22 +128,25 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
         {accounts.map((a) => (
           <div key={a.key} data-testid="usage-card" className="flex items-center gap-2.5 px-1">
             <UsageIcon harness={a.harness} px={24} />
-            <ul className="min-w-0 flex-1 space-y-1.5" title={[a.usage.plan, several(a) ? a.machines.join(', ') : ''].filter(Boolean).join(' · ') || undefined}>
-              {a.usage.limits.map((l) => {
-                const p = clamp(l.usedPercent)
-                return (
-                  <li key={l.id} title={resetsIn(l.resetsAt, now) || undefined}>
-                    <div className="flex items-baseline justify-between gap-2 text-[11px] leading-4">
-                      <span className="min-w-0 truncate text-muted-foreground">{l.label}</span>
-                      <span className="shrink-0 font-mono tabular-nums">{Math.round(p)}%</span>
-                    </div>
-                    <div className="h-[3px] overflow-hidden rounded-full bg-border" role="meter" aria-label={l.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)}>
-                      <div className={cn('h-full rounded-full transition-[width] duration-300', bar(p))} style={{ width: `${p}%` }} />
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
+            <div className="min-w-0 flex-1" title={a.usage.plan}>
+              {several(a) && <p className="mb-1 truncate text-[11px] font-medium">{a.machines.join(', ')}</p>}
+              <ul className="space-y-1.5">
+                {a.usage.limits.map((l) => {
+                  const p = clamp(l.usedPercent)
+                  return (
+                    <li key={l.id} title={resetsIn(l.resetsAt, now) || undefined}>
+                      <div className="flex items-baseline justify-between gap-2 text-[11px] leading-4">
+                        <span className="min-w-0 truncate text-muted-foreground">{l.label}</span>
+                        <span className="shrink-0 font-mono tabular-nums">{Math.round(p)}%</span>
+                      </div>
+                      <div className="h-[3px] overflow-hidden rounded-full bg-border" role="meter" aria-label={l.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)}>
+                        <div className={cn('h-full rounded-full transition-[width] duration-300', bar(p))} style={{ width: `${p}%` }} />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
           </div>
         ))}
       </div>

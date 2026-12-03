@@ -296,8 +296,8 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
 | `session.worktreeDraft { sessionId }` | A worktree draft's first prompt ("Commands", below). |
 | `command { id, sessionId?, op, args }` | Every mutation. Returns `{ seq }`. |
-| `models.list { harness }` | Section 10. |
-| `usage.read { harness }` | Section 10. |
+| `models.list { harness, profile? }` | Section 10. |
+| `usage.read { harness, profile? }` | Section 10. |
 | `host.info` | Who the machine is, its CLIs and their versions, and what this agent answers. |
 | `agents.*` | Named agents (section 3). |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
@@ -675,7 +675,7 @@ Lifecycle { v: 1, sessionId, seq, at,
 
 ## 10. Models and limits
 
-**Models** come from each CLI (`models.list { harness }`), cached for ten minutes:
+**Models** come from each CLI (`models.list { harness, profile? }`), cached for ten minutes:
 
 - Codex: `model/list` (paged) gives `id`, `displayName`, `description`, `supportedReasoningEfforts`,
   `defaultReasoningEffort`, `serviceTiers`, `isDefault`, `hidden`.
@@ -688,7 +688,9 @@ Model { id, label, description?, efforts?: string[], default?: boolean,
         resolved? }   // resolved: the full model name an alias id stands for
 ```
 
-**Limits** (`usage.read { harness }`, after T3's normalised shape):
+The optional `profile` selects one of the local sign-ins advertised in `host.info` under `host.claude.profiles` or `host.codex.profiles`. Omit it for the default sign-in. `session.start` takes the same name and saves it in the session for resume and fork. An unknown profile is an error.
+
+**Limits** (`usage.read { harness, profile? }`, after T3's normalised shape):
 
 ```ts
 UsageResult { limits: { id, label, usedPercent /* 0-100 */, resetsAt?, windowSeconds? }[],

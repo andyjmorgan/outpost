@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
+	"github.com/andyjmorgan/outpost/internal/host/profiles"
 )
 
 // Error is a command or query refused, with a code a client can act on.
@@ -49,7 +50,7 @@ type Service struct {
 	PublicMCP func() bool
 	store     *Store
 	hub       *Hub
-	adapters  map[string]Adapter
+	adapters  map[profiles.Ref]Adapter
 	Logf      func(format string, args ...any)
 	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
 	// its localhost callback be replayed from another device. Nil: the item alone.
@@ -184,11 +185,20 @@ func (k *keyed) lock(key string) func() {
 	}
 }
 
+// AddProfile registers a session adapter at host startup.
+func (s *Service) AddProfile(name string, adapter Adapter) {
+	s.adapters[profiles.Ref{Harness: adapter.Harness(), Name: name}] = adapter
+}
+
+func (s *Service) adapter(harness, profile string) Adapter {
+	return s.adapters[profiles.Ref{Harness: harness, Name: profile}]
+}
+
 // New returns a service over store. Call Recover before serving clients.
 func New(store *Store, adapters ...Adapter) *Service {
-	s := &Service{store: store, hub: newHub(), adapters: map[string]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
+	s := &Service{store: store, hub: newHub(), adapters: map[profiles.Ref]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
 	for _, a := range adapters {
-		s.adapters[a.Harness()] = a
+		s.AddProfile("", a)
 	}
 	return s
 }
@@ -517,6 +527,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	var a struct {
 		SessionID string   `json:"sessionId"`
 		Harness   string   `json:"harness"`
+		Profile   string   `json:"profile"`
 		Cwd       string   `json:"cwd"`
 		Mode      string   `json:"mode"`
 		Plan      bool     `json:"plan"`
@@ -543,8 +554,11 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	if err := json.Unmarshal(cmd.Args, &a); err != nil {
 		return 0, errf("invalid", "bad arguments")
 	}
-	adapter := s.adapters[a.Harness]
+	adapter := s.adapter(a.Harness, a.Profile)
 	if adapter == nil {
+		if a.Profile != "" {
+			return 0, errf("unavailable", "%s profile %q is unavailable", a.Harness, a.Profile)
+		}
 		return 0, errf("unavailable", "%q is not available on this machine", a.Harness)
 	}
 	github := ""
@@ -617,7 +631,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	}
 	l.loaded = true
 	now := time.Now().UTC()
-	sess := &Session{ID: a.SessionID, Harness: a.Harness, Title: a.Title, Cwd: a.Cwd, Git: a.Git, Model: a.Model, Effort: a.Effort,
+	sess := &Session{ID: a.SessionID, Harness: a.Harness, Profile: a.Profile, Title: a.Title, Cwd: a.Cwd, Git: a.Git, Model: a.Model, Effort: a.Effort,
 		Mode: a.Mode, Plan: a.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External,
 		CreatedAt: now, UpdatedAt: now}
 	if sess.Title != nil && strings.TrimSpace(*sess.Title) != "" {
@@ -770,7 +784,11 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 			StartedAt: now, EndedAt: &now, Body: body(b)}
 	}
 	if isActive(sess) {
-		caps := s.adapters[sess.Harness].Capabilities()
+		adapter := s.adapter(sess.Harness, sess.Profile)
+		if adapter == nil {
+			return nil, errf("unavailable", "%s subscription profile %q is unavailable", sess.Harness, sess.Profile)
+		}
+		caps := adapter.Capabilities()
 		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
 		if steer && s.canSteer(l, sess) {
 			if err := s.answerParked(ctx, sess, w, in); err != nil {
@@ -813,7 +831,8 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 
 // canSteer: a message can go into the turn running now.
 func (s *Service) canSteer(l *live, sess *Session) bool {
-	return s.adapters[sess.Harness].Capabilities().Steer && sess.Status == StatusRunning && sess.ActiveTurnID != nil && l.rt != nil
+	adapter := s.adapter(sess.Harness, sess.Profile)
+	return l.rt != nil && adapter != nil && adapter.Capabilities().Steer && sess.Status == StatusRunning && sess.ActiveTurnID != nil
 }
 
 // steerEffect hands a message to the running turn once the write is committed.
@@ -1062,9 +1081,9 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 	if sess == nil {
 		return nil, errf("not_found", "no such session")
 	}
-	adapter := s.adapters[sess.Harness]
+	adapter := s.adapter(sess.Harness, sess.Profile)
 	if adapter == nil {
-		return nil, errf("unavailable", "%q is not available on this machine", sess.Harness)
+		return nil, errf("unavailable", "%s subscription profile %q is unavailable on this machine", sess.Harness, sess.Profile)
 	}
 	effort := ""
 	if sess.Effort != nil {

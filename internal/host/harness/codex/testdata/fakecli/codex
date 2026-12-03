@@ -24,6 +24,9 @@ def out(o):
 def note(method, params=None, **more):
     out({'method': method, 'params': params or more})
 
+work_home = os.environ.get('FAKE_CODEX_WORK_HOME')
+work = bool(work_home) and os.environ.get('CODEX_HOME') == work_home
+workspace = 'work-seat' if work else 'workspace'
 child_turn = None
 terminals = []
 id_prefix = ''
@@ -32,7 +35,7 @@ for line in sys.stdin:
     if not line.strip():
         continue
     m = json.loads(line)
-    log.write(json.dumps(m) + '\n'); log.flush()
+    log.write(json.dumps({**m, 'workProfile': work}) + '\n'); log.flush()
     method = m.get('method')
     if method == 'initialize':
         out({'id': m['id'], 'result': {'userAgent': 'fake', 'codexHome': '/nowhere'}})
@@ -97,10 +100,10 @@ for line in sys.stdin:
             {'name': 'github', 'runtimeStatus': 'connected', 'tools': {'a': {}, 'b': {}, 'c': {}}, 'toolsError': None, 'authStatus': 'oAuth'},
             {'name': 'drive', 'runtimeStatus': 'authenticationRequired', 'tools': {}, 'toolsError': None, 'authStatus': 'notLoggedIn'}], 'nextCursor': None}})
     elif method == 'account/rateLimits/read':
-        out({'id': m['id'], 'result': {'accountId': 'workspace', 'rateLimits': {'limitId': 'codex', 'primary': {'usedPercent': 39, 'windowDurationMins': 300, 'resetsAt': 1796079836},
+        out({'id': m['id'], 'result': {'accountId': workspace, 'rateLimits': {'limitId': 'codex', 'primary': {'usedPercent': 24 if work else 39, 'windowDurationMins': 300, 'resetsAt': 1796079836},
                                                        'secondary': {'usedPercent': 12, 'windowDurationMins': 10080, 'resetsAt': 1796579836}, 'planType': 'pro'}}})
     elif method == 'account/read':
-        out({'id': m['id'], 'result': {'userId': 'user', 'workspaceRouting': {'chatgptAccountId': 'workspace'}, 'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': False}})
+        out({'id': m['id'], 'result': {'userId': 'user', 'workspaceRouting': {'chatgptAccountId': workspace}, 'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': False}})
     elif method == 'turn/start':
         n += 1
         key = id_prefix + str(n)
