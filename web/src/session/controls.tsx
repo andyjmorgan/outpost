@@ -368,6 +368,19 @@ function GeneratedImage({ item, load }: { item: Item; load?: (path: string) => P
   const running = item.status === 'running'
   const failed = item.status === 'failed' || item.status === 'blocked'
   const label = running ? 'Generating an image' : failed ? 'The image was not generated' : item.status === 'completed' ? 'Generated an image' : 'Image generation'
+  // Once there is a picture, it takes the step's place: the image, and the prompt under it.
+  if (path && !running && !failed)
+    return (
+      <div data-shape="image_generation" data-status={item.status} className="space-y-1.5">
+        <SentImage path={path} load={load} label={revised || 'Generated image'} wide />
+        {revised && (
+          <p className="text-xs leading-5 text-muted-foreground">
+            <span className="italic text-faint-foreground">Revised prompt: </span>
+            {revised}
+          </p>
+        )}
+      </div>
+    )
   return (
     <div data-shape="image_generation" data-status={item.status}>
       <div className="-mx-1.5 flex items-center gap-2 px-1.5 py-1">
@@ -377,8 +390,7 @@ function GeneratedImage({ item, load }: { item: Item; load?: (path: string) => P
       </div>
       <div className="mb-1.5 ml-[6px] mt-1 space-y-1.5 border-l border-border pl-3">
         {running && <div data-shape-part="placeholder" aria-label="The image is being generated" className="h-40 w-full max-w-sm animate-pulse rounded-md border border-border bg-elevated" />}
-        {path && <SentImage path={path} load={load} label={revised || 'Generated image'} wide />}
-        {!running && !failed && !path && <p className="text-xs text-faint-foreground">The image is not on this machine.</p>}
+        {!running && !failed && <p className="text-xs text-faint-foreground">The image is not on this machine.</p>}
         {revised && (
           <p className="text-xs leading-5 text-muted-foreground">
             <span className="italic text-faint-foreground">Revised prompt: </span>

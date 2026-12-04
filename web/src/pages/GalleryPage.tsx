@@ -29,6 +29,20 @@ const galleryImage = async (path: string) => (path.includes('/generated_images/'
 const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {}, loopback: async () => 200, fork: () => () => {}, queued: (i) => i.body?.intent === 'queued', onQueued: () => {}, image: galleryImage }
 
 let n = 0
+
+/** One image generation, running and then done, over and over: the same item, updated in place. */
+const GENERATING = { id: 'g-arriving-image', type: 'image_generation', parentItemId: null }
+function ArrivingImage() {
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setDone((d) => !d), done ? 5000 : 2500)
+    return () => clearTimeout(t)
+  }, [done])
+  const it: Item = done
+    ? { ...GENERATING, status: 'completed', body: { path: '/home/user/.codex/generated_images/thread/ig_1.png', revisedPrompt: 'A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.', failure: null } }
+    : { ...GENERATING, status: 'running', body: { path: null, revisedPrompt: null, failure: null } }
+  return <ItemControl item={it} ctx={noCtx} />
+}
 const item = (type: string, status: ItemStatus, body: unknown, parentItemId: string | null = null): Item => ({ id: `g${n++}`, type, status, body, parentItemId })
 
 const git = (status: ItemStatus, command: string, output: string) =>
@@ -170,14 +184,8 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'Generated images',
-    note: 'image_generation: generating, generated with the prompt it was made from, generated where the file is not on the machine, and failed.',
+    note: 'image_generation: generated where the file is not on the machine, and failed. Generating and generated are one item, drawn live below.',
     items: [
-      item('image_generation', 'running', { path: null, revisedPrompt: null, failure: null }),
-      item('image_generation', 'completed', {
-        path: '/home/user/.codex/generated_images/thread/ig_1.png',
-        revisedPrompt: 'A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.',
-        failure: null,
-      }),
       item('image_generation', 'completed', { path: null, revisedPrompt: 'A flywheel logo.', failure: null }),
       item('image_generation', 'failed', { path: null, revisedPrompt: null, failure: 'The image generation limit was reached. It resets at 17:30 UTC on 4 December.' }),
     ],
@@ -491,6 +499,10 @@ export function GalleryPage() {
             ))}
           </Section>
         ))}
+
+        <Section title="A generated image, as it arrives" note="image_generation: one item, running and then completed. The placeholder is replaced by the image, with the prompt it was made from; it loops so the change can be watched.">
+          <ArrivingImage />
+        </Section>
 
         <Section title="Sub-agents" note="subagent: working (with what it is doing now), completed, failed and stopped. Open one for its own steps.">
           {SUBAGENTS.map(({ parent, kids }) => (
