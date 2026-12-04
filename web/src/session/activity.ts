@@ -31,6 +31,14 @@ const ACTIVE = new Set(['waiting', 'running', 'starting'])
 const isActive = (s: Session) => ACTIVE.has(s.status) || needsYou(s)
 const keyOf = (r: ActivityRow) => r.hostId + '/' + r.session.id
 
+/** Named agents in the sidebar, alphabetical within the active and idle groups. */
+export function sidebarAgents(rows: ActivityRow[]): ActivityRow[] {
+  const busy = (s: Session) => isActive(s) || !!s.backgroundTasks?.length
+  return rows
+    .filter(({ session }) => session.agent && !session.archivedAt)
+    .sort((a, b) => Number(busy(b.session)) - Number(busy(a.session)) || a.title.localeCompare(b.title))
+}
+
 /**
  * Orders the rows without letting active ones shuffle. A session that becomes active lands at
  * the top of the active group once and then stays put, however often it moves or flips between
