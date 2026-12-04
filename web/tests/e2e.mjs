@@ -2114,6 +2114,9 @@ for (const engine of engines) {
     await createSession.click()
     await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
     ok('a mobile Gemini session delivers the first reply through the host', true)
+    await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
+    await page.getByTestId('mcp-servers').getByText('outpost-local', { exact: true }).waitFor()
+    ok('regular Gemini chats receive the local Outpost server', true)
 
     await page.goto(base + '/agents')
     await page.getByRole('button', { name: 'Create agent' }).click()

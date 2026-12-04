@@ -1,8 +1,7 @@
 // Package localmcp is the machine's on-device Outpost MCP server, outpost-local: the same tool
-// registry as the public MCP service (internal/mcptools), served on this machine to its named
-// agents, with no sign-in.
+// registry as the public MCP service (internal/mcptools), served to sessions on this machine, with no sign-in.
 //
-// A named agent's harness starts `outpost-host mcp --socket <path>`, a stdio bridge to a
+// A session's harness starts `outpost-host mcp --socket <path>`, a stdio bridge to a
 // per-user unix socket (mode 0600 in a 0700 directory) the running agent serves. Nothing secret
 // is passed in its arguments or environment: who is calling comes from the operating system.
 // The caller guard is best effort: the socket's peer must descend from a session process this
@@ -134,7 +133,7 @@ func (s *Server) Listen(path string) error {
 	return nil
 }
 
-// Launch is the command line a named agent's harness adds to reach this server (binary is this
+// Launch is the command line a session's harness adds to reach this server (binary is this
 // agent's executable), or nil while the server's switch is off: the harness then keeps today's
 // configuration.
 func (s *Server) Launch(binary string) []string {
@@ -261,7 +260,7 @@ func (s *Server) tools(who string) *mcptools.Tools {
 // backend serves the tools on this machine.
 type backend struct{ s *Server }
 
-// local is the one caller: a named agent on this machine.
+// local is the one caller: a session on this machine.
 type local struct{}
 
 func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return local{}, nil }
