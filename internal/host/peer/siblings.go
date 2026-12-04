@@ -25,7 +25,7 @@ var SiblingView = set(
 // SiblingSteer adds starting, sending to, answering and stopping sessions (including full-access
 // ones: an accepted risk) and the agent tools.
 var SiblingSteer = set(
-	wire.MethodCommand, wire.MethodSessionRead, wire.MethodSessionWorktreeDraft,
+	wire.MethodCommand, wire.MethodSessionRead, wire.MethodSessionCommands, wire.MethodSessionWorktreeDraft,
 	wire.MethodClaudeSessionsHistory, wire.MethodClaudeSessionsAgentHistory,
 	wire.MethodAgentsGetSchedule, wire.MethodAgentsSetSchedule, wire.MethodAgentsSetWake, wire.MethodAgentsCreate,
 	wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition,

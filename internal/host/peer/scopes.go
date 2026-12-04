@@ -48,8 +48,9 @@ var methodScope = map[string]string{
 	wire.MethodSessionRecent:        ScopeView,
 	wire.MethodSessionRead:          ScopeSteer,
 	// Raw CLI traffic can include private agent instructions and tool credentials.
-	wire.MethodSessionDebug:   ScopeAdmin,
-	wire.MethodSessionInspect: ScopeView,
+	wire.MethodSessionDebug:    ScopeAdmin,
+	wire.MethodSessionInspect:  ScopeView,
+	wire.MethodSessionCommands: ScopeSteer,
 	// Signing a session's tool server in acts on the machine: its CLI keeps the credential.
 	wire.MethodSessionMcpSignIn:     ScopeSteer,
 	wire.MethodSessionMcpReconnect:  ScopeSteer,

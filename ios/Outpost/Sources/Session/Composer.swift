@@ -12,6 +12,12 @@ struct ComposerBar: View {
     @Binding var choosingPhotos: Bool
     let onSend: () -> Void
     @State private var source: ImageSource?
+    @State private var selection = NSRange(location: 0, length: 0)
+    @State private var caret: PromptField.CaretRequest?
+    @State private var dismissed = false
+    @State private var commands: [ComposerCommand] = []
+    @State private var selected = 0
+    @State private var status = "Loading commands…"
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -23,6 +29,7 @@ struct ComposerBar: View {
         VStack(alignment: .leading, spacing: 0) {
             if !model.attachments.isEmpty { strip.padding(.bottom, 6) }
             if model.session != nil { StatusLine(model: model).padding(.horizontal, 2).padding(.bottom, 4) }
+            if showCommands { commandMenu }
             box
         }
         .padding(.horizontal, regular ? 32 : 16)
@@ -39,11 +46,121 @@ struct ComposerBar: View {
                 Task { try? await Task.sleep(for: .milliseconds(350)); source = chosen }
             }
         }
+        .onChange(of: model.draft) { _, _ in dismissed = false; selected = 0 }
+        .onChange(of: focused) { _, _ in dismissed = false }
+        .task(id: showCommands) {
+            guard showCommands else { return }
+            commands = []
+            status = "Loading commands…"
+            while !Task.isCancelled {
+                do {
+                    let result = try await model.composerCommands()
+                    guard !Task.isCancelled else { return }
+                    commands = result
+                    status = "No matching commands"
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    status = "Commands unavailable"
+                }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+        }
         .task(id: model.session?.harness) { await model.loadModels() }
         .onChange(of: choosingPhotos) { _, choosing in
             if choosing, source == nil { source = .photos }
         }
         .onChange(of: source) { _, source in choosingPhotos = source != nil }
+    }
+
+    private var token: (range: Range<String.Index>, query: String, skillsOnly: Bool)? {
+        let draft = model.draft
+        guard selection.length == 0, let cursor = Range(selection, in: draft)?.lowerBound else { return nil }
+        let before = draft[..<cursor]
+        let start = before.lastIndex(where: { $0.isWhitespace }).map { draft.index(after: $0) } ?? draft.startIndex
+        guard start < cursor else { return nil }
+        let sigil = draft[start]
+        guard sigil == "/" && start == draft.startIndex || sigil == "$" && model.session?.harness.rawValue == "codex" else { return nil }
+        let end = draft[cursor...].firstIndex(where: { $0.isWhitespace }) ?? draft.endIndex
+        let name = draft[draft.index(after: start)..<end]
+        guard !name.contains("/"), !name.contains("$"), !(sigil == "$" && name.first?.isNumber == true) else { return nil }
+        return (start..<end, String(draft[draft.index(after: start)..<cursor]).lowercased(), sigil == "$")
+    }
+
+    private var showCommands: Bool {
+        focused && !dismissed && model.canSteer && model.capabilities.contains("session.commands")
+            && model.session?.preparation == nil && !model.sending && token != nil
+    }
+
+    private var matches: [ComposerCommand] {
+        guard let token else { return [] }
+        return commands.filter {
+            (!token.skillsOnly || $0.token.hasPrefix("$")) && $0.token.dropFirst().lowercased().hasPrefix(token.query)
+        }.sorted { a, b in
+            if a.token.first != b.token.first { return a.token.first == "/" }
+            return a.token < b.token
+        }
+    }
+
+    private var commandMenu: some View {
+        let rows = matches
+        return ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if rows.isEmpty { Text(status).font(.caption).foregroundStyle(c.mutedForeground).padding(8) }
+                    ForEach(Array(rows.enumerated()), id: \.element.token) { index, command in
+                        Button { choose(command) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(command.token).font(.system(.caption, design: .monospaced))
+                                    if !command.argumentHint.isEmpty { Text(command.argumentHint).font(.caption).foregroundStyle(c.mutedForeground) }
+                                }
+                                if !command.description.isEmpty { Text(command.description).font(.caption).foregroundStyle(c.mutedForeground).lineLimit(1) }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(index == min(selected, rows.count - 1) ? c.elevated : c.card)
+                        }
+                        .buttonStyle(.plain)
+                        .id(index)
+                    }
+                }
+            }
+            .onChange(of: selected) { _, index in reader.scrollTo(index) }
+        }
+        .frame(height: min(160, CGFloat(max(1, rows.count)) * 44))
+        .opBorder(c.border, radius: OPRadius.md)
+        .padding(.bottom, 4)
+    }
+
+    private func choose(_ command: ComposerCommand) {
+        guard let token else { return }
+        var draft = model.draft
+        let space = draft[token.range.upperBound...].prefix(1).prefix(while: { $0.isWhitespace })
+        let insert = command.token + (space.isEmpty ? " " : "")
+        let offset = draft[..<token.range.lowerBound].utf16.count + insert.utf16.count + space.utf16.count
+        draft.replaceSubrange(token.range, with: insert)
+        model.draft = draft
+        selection = NSRange(location: offset, length: 0)
+        caret = .init(offset: offset)
+        dismissed = true
+    }
+
+    private func completionKey(_ key: UIKeyboardHIDUsage) -> Bool {
+        guard showCommands else { return false }
+        if key == .keyboardEscape { dismissed = true; return true }
+        let rows = matches
+        guard !rows.isEmpty else { return false }
+        let active = min(selected, rows.count - 1)
+        switch key {
+        case .keyboardDownArrow: selected = (active + 1) % rows.count
+        case .keyboardUpArrow: selected = (active + rows.count - 1) % rows.count
+        case .keyboardTab: choose(rows[active])
+        case .keyboardReturnOrEnter, .keypadEnter:
+            guard let token, model.draft[token.range] != rows[active].token else { return false }
+            choose(rows[active])
+        default: return false
+        }
+        return true
     }
 
     // MARK: Box
@@ -77,7 +194,7 @@ struct ComposerBar: View {
                     submit: .onReturn(send), onEscape: { focused = false },
                     onImages: model.canAttach ? { images in
                         for (data, type) in images { Task { await model.attach(data, type: type) } }
-                    } : nil)
+                    } : nil, onSelection: { selection = $0 }, caretRequest: caret, onCompletionKey: completionKey)
             .padding(.vertical, 4).padding(.horizontal, 6)
             .frame(minHeight: 28, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -155,6 +155,8 @@ const (
 	MethodSessionRecent = "session.recent"
 	// MethodSessionRead: session.recent with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Reachable by the Outpost MCP key.
 	MethodSessionRead = "session.read"
+	// MethodSessionCommands: The active harness's composer commands in this session's workspace and profile. Opens a dormant session without sending a prompt. Tokens include the slash or dollar prefix used to invoke them.
+	MethodSessionCommands = "session.commands"
 	// MethodSessionInspect: What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).
 	MethodSessionInspect = "session.inspect"
 	// MethodSessionDebug: The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.
@@ -291,6 +293,7 @@ var Methods = []MethodInfo{
 	{Name: MethodSessionPage, Direction: "plane", Notification: false},
 	{Name: MethodSessionRecent, Direction: "plane", Notification: false},
 	{Name: MethodSessionRead, Direction: "plane", Notification: false},
+	{Name: MethodSessionCommands, Direction: "plane", Notification: false},
 	{Name: MethodSessionInspect, Direction: "plane", Notification: false},
 	{Name: MethodSessionDebug, Direction: "plane", Notification: false},
 	{Name: MethodSessionMcpSignIn, Direction: "plane", Notification: false},

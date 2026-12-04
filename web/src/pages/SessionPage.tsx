@@ -30,6 +30,7 @@ import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
+import { CommandField } from '../session/CommandField'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
 import { PinnedRequest } from '../session/PinnedRequest'
@@ -719,14 +720,16 @@ function SessionPage() {
             ref={box}
             className="relative flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1"
           >
-            <textarea
+            <CommandField
+              key={sessionId}
+              conn={machine?.capabilities?.includes('session.commands') ? conn : undefined}
+              sessionId={sessionId} codex={session?.harness === 'codex'} setDraft={setDraft}
               rows={1}
               value={draft}
               disabled={!canSteer || !session || preparing}
               readOnly={sending}
               placeholder={!online ? 'Waiting for the machine…' : preparing ? 'Setting up the worktree…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'claude' ? 'Claude' : session ? harnessNames[session.harness] : 'agent'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
-              onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
                 const files = imagesIn(e.clipboardData.files)
                 if (!files.length) return

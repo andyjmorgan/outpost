@@ -725,6 +725,16 @@
       "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "session.commands",
+      "summary": "The active harness's composer commands in this session's workspace and profile. Opens a dormant session without sending a prompt. Tokens include the slash or dollar prefix used to invoke them.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionIdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionCommandsResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "session.inspect",
       "summary": "What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).",
       "x-direction": "plane",
@@ -2715,6 +2725,22 @@
           "hasMore": { "type": "boolean" }
         },
         "required": ["session", "waitingOn", "entries", "hasMore"]
+      },
+      "ComposerCommand": {
+        "type": "object",
+        "properties": {
+          "token": { "type": "string" },
+          "description": { "type": "string" },
+          "argumentHint": { "type": "string" }
+        },
+        "required": ["token", "description", "argumentHint"]
+      },
+      "SessionCommandsResult": {
+        "type": "object",
+        "properties": {
+          "commands": { "type": "array", "items": { "$ref": "#/components/schemas/ComposerCommand" } }
+        },
+        "required": ["commands"]
       },
       "SessionDetails": {
         "type": "object",

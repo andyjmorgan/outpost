@@ -456,6 +456,12 @@ for (const engine of engines) {
     await shot('5-done')
 
     // The host resumes the same native conversation while its page and draft stay open.
+    const claudeComposer = page.getByPlaceholder('Message Claude…')
+    await claudeComposer.fill('/con')
+    await page.getByRole('option', { name: /context.*Context usage/ }).waitFor()
+    await claudeComposer.press('Tab')
+    ok('Claude completes a discovered command', await claudeComposer.inputValue() === '/context ')
+    await claudeComposer.fill('')
     const chatUrl = page.url()
     const firstLaunch = JSON.parse(readFileSync(join(home, 'cli.log'), 'utf8').trim().split('\n').findLast((line) => JSON.parse(line).argv?.includes('--session-id')))
     const nativeId = firstLaunch.argv[firstLaunch.argv.indexOf('--session-id') + 1]
@@ -1087,6 +1093,18 @@ for (const engine of engines) {
     await page.getByText('Allowed', { exact: true }).waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByPlaceholder('Message Codex…').waitFor()
+    const skillField = page.getByPlaceholder('Message Codex…')
+    for (const [prefix, expected] of [['/check-w', '$check-worktree '], ['Please use $check-w', 'Please use $check-worktree ']]) {
+      await skillField.fill(prefix)
+      await page.getByRole('option', { name: /check-worktree/ }).waitFor()
+      await skillField.press('Tab')
+      ok('Codex inserts its native skill token for ' + prefix, await skillField.inputValue() === expected)
+    }
+    await skillField.fill('$')
+    await page.getByRole('option', { name: /check-worktree/ }).waitFor()
+    ok('the dollar menu contains only enabled skills', await page.getByRole('listbox', { name: 'Composer commands' }).getByRole('option').count() === 1)
+    await skillField.press('Escape')
+    await skillField.fill('')
     const codexCalls = readFileSync(join(home, 'codex.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
     ok('the first turn runs in the selected subscription', codexCalls.some(call =>
       call.method === 'turn/start' && call.params.input[0]?.text === 'the codex files' && call.workProfile))
@@ -2239,6 +2257,10 @@ for (const engine of engines) {
     await createSession.click()
     await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
     ok('a mobile Gemini session delivers the first reply through the host', true)
+    const geminiComposer = page.getByPlaceholder('Message Gemini…')
+    await geminiComposer.fill('/com')
+    await page.getByRole('option', { name: /compact.*Compact the conversation/ }).click()
+    ok('the mobile composer inserts a command advertised by Gemini', await geminiComposer.inputValue() === '/compact ')
     await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
     await page.getByTestId('mcp-servers').getByText('outpost-local', { exact: true }).waitFor()
     ok('regular Gemini chats receive the local Outpost server', true)

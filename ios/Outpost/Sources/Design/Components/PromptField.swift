@@ -21,6 +21,15 @@ struct PromptField: UIViewRepresentable {
     var onEscape: (() -> Void)?
     var onImages: (([(Data, UTType?)]) -> Void)?
 
+    var onSelection: ((NSRange) -> Void)?
+    var caretRequest: CaretRequest?
+    var onCompletionKey: ((UIKeyboardHIDUsage) -> Bool)?
+
+    struct CaretRequest: Equatable {
+        let id = UUID()
+        let offset: Int
+    }
+
     @Environment(\.op) private var c
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isEnabled) private var isEnabled
@@ -49,6 +58,8 @@ struct PromptField: UIViewRepresentable {
 
     func updateUIView(_ view: PromptTextView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.updating = true
+        defer { context.coordinator.updating = false }
         let enabled = enabled && isEnabled
         let uiFont = font.uiFont(for: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize)))
         let lineHeight = (font.spec.lineHeight * uiFont.pointSize / font.spec.size).rounded()
@@ -76,6 +87,10 @@ struct PromptField: UIViewRepresentable {
             view.selectedRange = NSRange(location: min(selection.location, length), length: 0)
             view.invalidateIntrinsicContentSize()
         }
+        if let request = caretRequest, context.coordinator.appliedCaret != request.id {
+            context.coordinator.appliedCaret = request.id
+            view.selectedRange = NSRange(location: min(request.offset, (text as NSString).length), length: 0)
+        }
         if placeholderChanged {
             let truncating = paragraph.mutableCopy() as! NSMutableParagraphStyle
             truncating.lineBreakMode = .byTruncatingTail
@@ -101,6 +116,7 @@ struct PromptField: UIViewRepresentable {
         view.placeholder.isHidden = !text.isEmpty
         view.accessibilityLabel = placeholder
 
+        view.onCompletionKey = onCompletionKey
         view.submit = submit
         view.onEscape = onEscape
         view.onImages = onImages
@@ -144,6 +160,13 @@ struct PromptField: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var parent: PromptField
         var seen = false
+        var appliedCaret: UUID?
+        var updating = false
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard !updating, textView.isFirstResponder else { return }
+            parent.onSelection?(textView.selectedRange)
+        }
 
         init(_ parent: PromptField) { self.parent = parent }
 
@@ -171,6 +194,7 @@ final class PromptTextView: UITextView {
     var submit: PromptField.Submit?
     var onEscape: (() -> Void)?
     var onImages: (([(Data, UTType?)]) -> Void)?
+    var onCompletionKey: ((UIKeyboardHIDUsage) -> Bool)?
     private var swallowed: Set<UIPress> = []
 
     init() {
@@ -220,6 +244,8 @@ final class PromptTextView: UITextView {
     }
 
     private func handle(_ key: UIKey) -> Bool {
+        if markedTextRange == nil, key.modifierFlags.intersection([.shift, .alternate, .control, .command]).isEmpty,
+           onCompletionKey?(key.keyCode) == true { return true }
         if key.keyCode == .keyboardEscape, let onEscape {
             onEscape()
             return true

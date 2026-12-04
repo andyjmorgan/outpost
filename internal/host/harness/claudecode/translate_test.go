@@ -937,3 +937,37 @@ func TestAPermissionDeniedCallIsBlocked(t *testing.T) {
 		t.Fatalf("unmatched denial: %+v", res.Events)
 	}
 }
+
+func TestComposerCommandUpdatesAndOutput(t *testing.T) {
+	rt := &runtime{tr: NewTranslator()}
+	rt.tr.Line([]byte(`{"type":"system","subtype":"init","slash_commands":["old"]}`))
+	rt.initCommands(json.RawMessage(`{"commands":[{"name":"inspect","argumentHint":"target"}]}`))
+	if list, _ := rt.ComposerCommands(); len(list) != 1 || list[0].ArgumentHint != "target" {
+		t.Fatal(list)
+	}
+	rt.tr.Line([]byte(`{"type":"system","subtype":"commands_changed","commands":[{"name":"fresh","description":"Latest"}]}`))
+	rt.initCommands(json.RawMessage(`{"commands":[]}`))
+	if !rt.HasSlashCommand("/fresh") || rt.HasSlashCommand("/inspect") {
+		t.Fatal("stale catalog")
+	}
+
+	for _, local := range []bool{false, true} {
+		rt.tr.Prompted("turn")
+		rt.tr.commandPrompt = "turn"
+		if local {
+			rt.tr.Line([]byte(`{"type":"system","subtype":"local_command_output","content":"Command result"}`))
+		}
+		res := rt.tr.Line([]byte(`{"type":"result","subtype":"success","result":"Command result"}`))
+		if len(res.Events) != 2 || res.Events[0].Item == nil || !strings.Contains(string(res.Events[0].Item.Body), "Command result") || res.Events[1].Kind != session.EventTurnEnded {
+			t.Fatal(res.Events)
+		}
+	}
+	rt.tr.Prompted("turn-with-text")
+	rt.tr.commandPrompt = "turn-with-text"
+	rt.tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Command result"}]}}`))
+	rt.tr.Line([]byte(`{"type":"system","subtype":"local_command_output","content":"Command result"}`))
+	res := rt.tr.Line([]byte(`{"type":"result","subtype":"success","result":"Command result"}`))
+	if len(res.Events) != 1 || res.Events[0].Kind != session.EventTurnEnded {
+		t.Fatalf("assistant output repeated: %v", res.Events)
+	}
+}

@@ -46,6 +46,7 @@ for line in sys.stdin:
         assert p["cwd"] == os.getcwd() and p["_meta"]["antigravity"]["systemPrompt"]["append"]
         if method == "session/resume": sid = "wrong" if os.getenv("WRONG_RESUME") else p["sessionId"]
         if method == "session/fork": sid = p["sessionId"]+"-fork"
+        update("available_commands_update",availableCommands=[{"name":"compact","description":"Compact the conversation"}])
         send(id=id,result={"sessionId":sid,"configOptions":options()})
     elif method == "session/set_config_option":
         config[p["configId"]] = p["value"]
