@@ -116,37 +116,43 @@ struct NavigationContent: View {
         navigation.usageOpen = true
     }
 
-    /// The phone drawer's foot: Machines and Preferences behind the cog, a new session on the right.
+    /// The phone drawer's foot, as the system draws a toolbar: Machines and Preferences grouped on the left, a new session on the right.
     private var drawerBar: some View {
         HStack {
-            Menu {
+            HStack(spacing: 0) {
                 ForEach([Destination.machines, .preferences], id: \.self) { destination in
-                    Button { go(destination) } label: { Label { Text(destination.title) } icon: { destination.icon.view(size: 14) } }
+                    let active = navigation.selection == destination && litSession == nil && !terminalShown
+                    Button { go(destination) } label: {
+                        destination.icon.view(size: OPSize.icon)
+                            .foregroundStyle(active ? c.foreground : c.mutedForeground)
+                            .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(destination.title)
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
-            } label: {
-                OPIcon.settings.view(size: 16)
-                    .foregroundStyle([.machines, .preferences].contains(navigation.selection) ? c.foreground : c.mutedForeground)
-                    .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
-                    .contentShape(Rectangle())
             }
-            .accessibilityLabel("Machines and preferences")
+            .padding(.horizontal, 4)
+            .drawerGlass(Capsule())
             Spacer()
             if (app.activity.machines?.online ?? 0) > 0 {
                 Button {
                     close()
                     navigation.newSession = NewSessionModel(app: app)
                 } label: {
-                    OPIcon.plus.view(size: 16).foregroundStyle(c.mutedForeground)
+                    OPIcon.plus.view(size: OPSize.icon).foregroundStyle(c.foreground)
                         .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
-                        .contentShape(Rectangle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .drawerGlass(Circle())
                 .accessibilityLabel("New session")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     private var footer: some View {
@@ -477,5 +483,15 @@ private struct SidebarTerminals: View {
         .help(machine)
         .accessibilityLabel(machine)
         .accessibilityAddTraits(current ? .isSelected : [])
+    }
+}
+
+private extension View {
+    @ViewBuilder func drawerGlass<S: Shape>(_ shape: S) -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(.regular.interactive(), in: shape)
+        } else {
+            background(.regularMaterial, in: shape)
+        }
     }
 }
