@@ -9,6 +9,7 @@ struct FilesSheet: View {
     let read: (String) async -> FileText
     var inline = false
     var stamp = 0
+    var title = "Files"
     @State private var file: String?
 
     var body: some View {
@@ -26,7 +27,7 @@ struct FilesSheet: View {
         } else {
             NavigationStack {
                 FilesBrowser(start: start, home: home, list: list)
-                    .navigationTitle("Files")
+                    .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -108,9 +109,9 @@ struct FilesBrowser: View {
     private func tool(_ icon: OPIcon, _ label: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             icon.view(size: OPSize.icon)
-                .foregroundStyle(on ? c.accent : c.mutedForeground)
+                .foregroundStyle(on ? c.foreground : c.mutedForeground)
                 .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
-                .background(on ? c.accent.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                .background(on ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
                 .opHitTarget()
         }
         .buttonStyle(.plain)
