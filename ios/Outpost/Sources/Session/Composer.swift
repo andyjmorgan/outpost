@@ -99,7 +99,7 @@ struct ComposerBar: View {
         Button { send() } label: {
             Group {
                 if model.sending { ProgressView().controlSize(.mini).tint(c.accent) } else {
-                    OPIcon.arrowUp.view(size: 14)
+                    OPIcon.sendHorizontal.view(size: 14)
                 }
             }
             .foregroundStyle(c.accent)

@@ -96,6 +96,7 @@ extension OPIcon {
     static let refreshCw = OPIcon.symbol("arrow.clockwise")
     static let rotateCcw = OPIcon.symbol("arrow.counterclockwise")
     static let scissors = OPIcon.symbol("scissors")
+    static let sendHorizontal = OPIcon.asset("lucide.send-horizontal")
     static let server = OPIcon.symbol("server.rack")
     static let settings = OPIcon.symbol("gearshape")
     static let shieldAlert = OPIcon.symbol("exclamationmark.shield")
