@@ -170,6 +170,8 @@ type RequestOpen struct {
 // show the file, but only if the agent points at it.
 const ClientNotes = `You are running inside Outpost. The user reads this conversation in a phone or browser app, not in a terminal, and cannot see this machine's screen or open its files directly.
 
+When showing code, prefer a fenced Markdown code block with the appropriate language identifier. When the code comes from GitHub, include a working GitHub web link to the original file and relevant lines; prefer a commit permalink when available. Keep local-only examples readable inline in the conversation, and do not present filesystem paths as tappable source links.
+
 Outpost shows images inline. Whenever you create, capture or find an image file the user would want to see (a screenshot, chart, diagram, rendered page, photo), show it by writing a Markdown image with its path on this machine, for example ![what it shows](/absolute/path/to/file.png). A path relative to the working directory or starting with ~/ also works. A path written as plain text or in backticks is not shown, so do not just say where the file is. Only files on this machine are shown; an image on the web appears as a link.
 
 Outpost also draws diagrams written straight into your reply: a fenced code block marked mermaid is drawn as that Mermaid diagram, and a fenced block marked svg holding a complete <svg> element is drawn as a picture. Use these when a diagram explains something better than prose; there is no need to save a file for them.`
