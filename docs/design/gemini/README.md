@@ -22,7 +22,7 @@ On wider layouts, keep the three agents visible for one-tap switching when their
 
 ### Usage
 
-The expanded menu shows labeled usage bars for one or two subscriptions. Adding a third switches the menu to one horizontal row of icon-and-wheel buttons. In the 256 px drawer mock the usage section measures 123 px high with two subscriptions and 53 px with three. Gemini counts once even though its subscription has four windows.
+The expanded menu shows labeled usage bars for one or two subscriptions. With three or more subscriptions, group the icon-and-wheel buttons at the left of the row. Leave 4 px between an icon and its wheel and 8 px between subscriptions. Each pair has a tap target of at least 44 × 44 px. In the 256 px drawer mock the usage section measures 123 px high with two subscriptions and 53 px with three. Gemini counts once even though its subscription has four windows.
 
 ![Expanded menu with two subscriptions in bars and three subscriptions in a single row of wheels](subscription-wheels.png)
 
