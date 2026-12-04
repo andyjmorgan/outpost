@@ -198,7 +198,8 @@ struct FilesBrowser: View {
         listing.insert(path)
         defer { listing.remove(path) }
         do {
-            let entries = try await list(path)
+            // A sheet restarts its view tasks while presenting; the duplicate guard would leave that cancel as the answer.
+            let entries = try await Task { try await list(path) }.value
             children[path] = entries.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
             errors[path] = nil
         } catch {

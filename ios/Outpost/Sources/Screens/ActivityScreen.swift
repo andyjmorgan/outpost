@@ -79,7 +79,7 @@ struct ActivityScreen: View {
             } else if app.activity.machines?.total == 0 {
                 OPListCard {
                     OPListEmpty(icon: .server, title: "Add a machine to get started") {
-                        Button("Add a machine") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
+                        Button("Add") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
                     }
                 }
             } else if sessions.isEmpty {

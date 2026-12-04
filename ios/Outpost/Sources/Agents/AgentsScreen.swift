@@ -80,8 +80,9 @@ struct AgentsList: View {
         PageScroll {
             if regular {
                 OPPageHeader(title: "Agents") {
-                    Button(action: onCreate) { Label("Create agent", systemImage: "plus") }
+                    Button(action: onCreate) { Label("Create", systemImage: "plus") }
                         .opStyle(.accentOutline).disabled(createDisabled)
+                        .accessibilityLabel("Create agent")
                 }
             }
             OPListCard {
@@ -140,7 +141,7 @@ struct AgentsList: View {
             OPListEmpty(icon: .bot, title: "Loading agents…") { EmptyView() }
         } else if canCreate {
             OPListEmpty(icon: .bot, title: "No agents yet") {
-                Button("Create agent", action: onCreate).opStyle(.accentOutline, size: .small).disabled(createDisabled)
+                Button("Create", action: onCreate).opStyle(.accentOutline, size: .small).disabled(createDisabled)
             }
         } else {
             OPListEmpty(icon: .bot, title: "No available home machine") {
