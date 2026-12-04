@@ -27,17 +27,15 @@ export function PinnedRequest({ request, count, onAnswer, className }: { request
       className={cn('grid shrink-0 grid-rows-[1fr] bg-background', leaving ? 'animate-pinned-out' : 'animate-pinned-in')}
     >
       <div className="min-h-0 overflow-hidden">
-        <div className={cn('pb-2 pt-1', className)}>
-          <div className="max-h-[calc(var(--app-height,100dvh)*0.42)] overflow-y-auto overscroll-contain rounded-lg">
-            <RequestControl
-              key={shown.id}
-              request={shown}
-              canSteer
-              keys={!leaving}
-              onAnswer={(a) => onAnswer(shown.id, a)}
-              aside={count > 1 && <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-warning">1 of {count}</span>}
-            />
-          </div>
+        <div className={cn('pb-2 pt-1 [--request-max-height:max(9rem,calc(var(--app-height,100dvh)*0.42))]', className)}>
+          <RequestControl
+            key={shown.id}
+            request={shown}
+            canSteer
+            keys={!leaving}
+            onAnswer={(a) => onAnswer(shown.id, a)}
+            aside={count > 1 && <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-warning">1 of {count}</span>}
+          />
         </div>
       </div>
     </div>

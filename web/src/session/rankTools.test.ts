@@ -25,8 +25,9 @@ describe('rankTools', () => {
     expect(rankTools([step('reasoning'), step('plan'), step('request')], keyOf)).toEqual([])
   })
 
-  it('marks a tool failed once any of its calls failed', () => {
-    const [command] = rankTools([step('command', 'failed'), step('command')], keyOf)
-    expect(command).toMatchObject({ key: 'command', count: 2, failed: true })
+  it('keeps the five most-used tools in a run summary regardless of failure', () => {
+    const items = ['read', 'search', 'edit', 'git', 'go', 'shell'].map(kind => step(kind))
+    items.push(step('shell', 'failed'))
+    expect(rankTools(items, item => item.type, 5).map(tool => tool.key)).toEqual(['shell', 'read', 'search', 'edit', 'git'])
   })
 })
