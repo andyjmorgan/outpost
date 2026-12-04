@@ -33,7 +33,11 @@ struct NavigationContent: View {
 
     private var agents: [ActivityRow] {
         app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent != nil }
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            .sorted { a, b in
+                let aLive = a.session.activityRank <= 1, bLive = b.session.activityRank <= 1
+                if aLive != bLive { return aLive }
+                return a.title.localizedStandardCompare(b.title) == .orderedAscending
+            }
     }
 
     var body: some View {
