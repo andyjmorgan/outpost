@@ -2184,6 +2184,55 @@ for (const engine of engines) {
     ok('the resumed harness takes the edited model and permissions', resume?.params.model === undefined && resume?.params.sandbox === 'workspace-write')
     const sidebarIcon = page.getByRole('link', { name: renamed, exact: true }).locator('img')
     ok('the sidebar renders the 18px SVG', await sidebarIcon.evaluate((img) => img.naturalWidth > 0 && img.getBoundingClientRect().width === 18))
+    // A server restart moves this browser's path (docs/relay-ha.md): the server says relay_moved
+    // and closes it, and the machine never left. The sidebar keeps its agents and the Activity
+    // page its sessions, frame by frame, and nothing says it reconnected.
+    {
+      const paths = new Set()
+      let dialled = 0
+      const drained = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+      await drained.routeWebSocket(/\/api\/v1\/clients\/connect/, (ws) => {
+        dialled++
+        const server = ws.connectToServer()
+        const path = { ws, server }
+        paths.add(path)
+        ws.onMessage((m) => server.send(m))
+        server.onMessage((m) => ws.send(m))
+        ws.onClose(() => (paths.delete(path), server.close()))
+        server.onClose(() => (paths.delete(path), ws.close()))
+      })
+      const dp = await drained.newPage()
+      dp.on('pageerror', (e) => errors.push(e.stack ?? e.message))
+      await dp.goto(base + '/activity')
+      const agentLink = dp.locator('#app-navigation').getByRole('link', { name: renamed, exact: true })
+      await agentLink.waitFor()
+      await dp.locator('[data-group]').first().waitFor()
+      const href = await agentLink.getAttribute('href')
+      const rows = await dp.locator('main .session-summary').count()
+      await dp.evaluate(({ href, rows }) => {
+        window.__flicker = []
+        const look = () => {
+          const n = document.querySelectorAll('main .session-summary').length
+          if (![...document.querySelectorAll('#app-navigation a')].some((a) => a.getAttribute('href') === href)) window.__flicker.push('agent gone')
+          if (n < rows) window.__flicker.push(`rows ${n} of ${rows}`)
+          if (/Reconnect/.test(document.body.innerText)) window.__flicker.push('reconnect notice')
+          window.__look = requestAnimationFrame(look)
+        }
+        look()
+      }, { href, rows })
+      const before = dialled
+      for (const { ws, server } of [...paths]) {
+        ws.send(Buffer.concat([Buffer.from([4]), Buffer.from('relay_moved')]))
+        server.close()
+        ws.close()
+      }
+      for (let i = 0; i < 100 && dialled === before; i++) await dp.waitForTimeout(50)
+      await dp.waitForTimeout(2500)
+      const flicker = await dp.evaluate(() => (cancelAnimationFrame(window.__look), [...new Set(window.__flicker)]))
+      ok('a server restart that moves the path leaves the sidebar agents and sessions in place, unannounced',
+        dialled > before && flicker.length === 0 && await agentLink.isVisible(), `${dialled - before} new paths; ${flicker.join(', ')}`)
+      await drained.close()
+    }
     // A shutdown between the profile commit and file publication is repaired at startup.
     writeFileSync(doc, originalDoc)
     // The connection drops (the agent restarts): a toast says so, and it comes back by itself.
