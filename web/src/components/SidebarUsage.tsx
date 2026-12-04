@@ -5,6 +5,7 @@ import { resetsIn } from '../session/Limits'
 import { useAccounts, type Account } from '../session/usage'
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { HarnessGlyph, harnessNames } from './HarnessIcon'
+import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 
 const clamp = (p: number) => Math.max(0, Math.min(100, p))
 const bar = (p: number) => (p >= 90 ? 'bg-danger' : p >= 75 ? 'bg-warning' : 'bg-accent')
@@ -92,6 +93,7 @@ function UsageDetails({ a, now, ref }: { a: Account; now: number; ref?: Ref<HTML
 
 export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
   const accounts = useAccounts()
+  const [folded, toggle] = useSidebarCollapsed('outpost-sidebar-usage-collapsed')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000)
@@ -109,13 +111,16 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
   const overflow = !collapsed && accounts.length > 4
   const visible = overflow ? accounts.slice(0, 3) : accounts
   return <section aria-label="Usage" className={cn('relative shrink-0 border-t border-border px-3 py-1', collapsed && 'max-h-[35%] overflow-y-auto px-1')}>
-    {!collapsed && <h2>
-      <button type="button" aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}
-        className="sidebar-heading block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left hover:bg-elevated hover:text-foreground focus-visible:outline-accent">
-        Usage
-      </button>
-    </h2>}
-    <div className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1', collapsed && 'flex-col')}>
+    {!collapsed && <div className="flex items-center">
+      <h2 className="min-w-0 flex-1">
+        <button type="button" aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}
+          className="sidebar-heading block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left hover:bg-elevated hover:text-foreground focus-visible:outline-accent">
+          Usage
+        </button>
+      </h2>
+      <SidebarDisclosure title="Usage" folded={folded} toggle={toggle} />
+    </div>}
+    <div hidden={!collapsed && folded} className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1', collapsed && 'flex-col')}>
       {visible.map(a => {
         const label = accountLabel(a)
         return <button key={a.key} type="button" aria-label={`${label} usage`} title={label} aria-haspopup="dialog"

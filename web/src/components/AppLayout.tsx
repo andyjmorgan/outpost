@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, X } from 'lucide-react'
-import { Logo } from './Logo'
+import { Activity, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
@@ -15,6 +14,7 @@ import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { SessionIcon } from './HarnessIcon'
 import { SidebarUsage } from './SidebarUsage'
+import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
 import { NewSessionButton } from '../pages/NewSessionDialog'
@@ -23,7 +23,6 @@ import { NewSessionButton } from '../pages/NewSessionDialog'
 const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-elevated/50 aria-[current=page]:bg-elevated'
 const ROW_REST = 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground'
 
-const RING: Record<string, string> = { warning: 'outline outline-1 outline-offset-1 outline-warning', danger: 'outline outline-1 outline-offset-1 outline-danger' }
 const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors'
 
 function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: boolean; named?: boolean; onOpen: () => void }) {
@@ -43,12 +42,14 @@ function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: bool
 function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapsed: boolean; onOpen: () => void }) {
   const st = sessionState(r.session, r.stale)
   const busyAgent = !!r.session.agent && isBusyAgent(r.session)
+  const needsAttention = !busyAgent && (st.tone === 'warning' || st.tone === 'danger')
   const { handlers, peek } = useSessionPeek(r)
   return (
     <>
       <NavLink
         to={chatPath(r.hostId, r.session)}
         aria-label={r.title}
+        aria-description={needsAttention ? st.label : undefined}
         {...handlers}
         onClick={() => {
           handlers.onClick()
@@ -57,10 +58,13 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
         data-state={r.session.status}
         className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
-        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'}
-          working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
-          count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
-          dim={!busyAgent && st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', !busyAgent && RING[st.tone])} />
+        <span className="relative shrink-0">
+          <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'}
+            working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
+            count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
+            dim={!busyAgent && st.tone === 'muted'} className="size-6 bg-transparent" />
+          {needsAttention && <span aria-hidden="true" className={cn('absolute bottom-0 right-0 size-1.5 rounded-full', st.tone === 'danger' ? 'bg-danger' : 'bg-warning')} />}
+        </span>
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}
@@ -74,14 +78,15 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [hint, setHint] = useState<HTMLButtonElement | null>(null)
+  const [folded, toggle] = useSidebarCollapsed('outpost-sidebar-terminals-collapsed')
   const machines = new Map(windows.map((w) => [w.hostId, w.machine]))
   for (const t of tmux) machines.set(t.hostId, t.machine)
   if (!machines.size) return null
   const anchor = collapsed && hint?.isConnected ? hint.getBoundingClientRect() : null
   return (
     <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 py-2 md:block', collapsed && 'md:px-2')}>
-      {!collapsed && <h2 className="sidebar-heading px-2 pb-1">Terminals</h2>}
-      {[...machines].sort((a, b) => a[1].localeCompare(b[1])).map(([hostId, machine]) => {
+      {!collapsed && <h2 aria-label="Terminals"><SidebarDisclosure title="Terminals" folded={folded} toggle={toggle} showTitle /></h2>}
+      {(collapsed || !folded) && [...machines].sort((a, b) => a[1].localeCompare(b[1])).map(([hostId, machine]) => {
         const win = windows.find((w) => w.hostId === hostId)
         const current = win?.mode === 'docked' && pathname === terminalPath(hostId)
         return (
@@ -119,29 +124,6 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
   )
 }
 
-const COLLAPSED_KEY = 'outpost-sidebar-collapsed'
-
-/** The desktop sidebar's collapsed state, remembered per browser (storage may be unavailable). */
-function useCollapsed() {
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(COLLAPSED_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
-  const toggle = () =>
-    setCollapsed((value) => {
-      try {
-        localStorage.setItem(COLLAPSED_KEY, value ? '0' : '1')
-      } catch {
-        // A private window: the choice lasts for this page only.
-      }
-      return !value
-    })
-  return [collapsed, toggle] as const
-}
-
 // The iOS keyboard shrinks the visual viewport and Safari can then pan it to the focused
 // field. Position the shell within the layout viewport using both visible bounds.
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
@@ -177,12 +159,14 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   }, [])
   const [open, setOpen] = useState(false)
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
-  const [collapsed, toggleCollapsed] = useCollapsed()
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed('outpost-sidebar-collapsed')
+  const [agentsFolded, toggleAgents] = useSidebarCollapsed('outpost-sidebar-agents-collapsed')
   const tmux = useTmux()
   useKeyboardViewport()
   // Below md the sidebar is a drawer moved off screen when closed: it must then be out of the tab
   // order and hidden from assistive technology, and opening it puts focus inside it.
   const desktop = useMedia(DESKTOP)
+  const rail = desktop && collapsed
   const stowed = !desktop && !open
   const drawer = useRef<HTMLElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
@@ -214,13 +198,6 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           collapsed && 'md:w-16',
         )}
       >
-        <div className={cn('flex h-11 items-center justify-between border-b border-border px-4', collapsed && 'md:justify-center md:px-0')}>
-          <Logo className={cn(collapsed && 'md:hidden')} />
-          {collapsed && <Logo compact className="hidden md:flex" />}
-          <Button variant="ghost" size="icon" className="md:hidden" aria-label="Close navigation" onClick={() => setOpen(false)}>
-            <X className="size-5" />
-          </Button>
-        </div>
         <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-label="Main">
           <div className={cn('min-h-14 flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')}>
             <div className="flex items-center gap-1">
@@ -239,17 +216,20 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           </div>
           <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
-            <h2 className="shrink-0">
-              <NavLink to="/agents" end onClick={() => setOpen(false)}
-                className={cn('sidebar-heading block min-h-6 rounded-md px-2 py-1 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground', collapsed && 'md:px-0 md:text-center')}>
-                Agents
-              </NavLink>
-            </h2>
-            <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />
+            <div className="flex shrink-0 items-center">
+              <h2 className="min-w-0 flex-1">
+                <NavLink to="/agents" end onClick={() => setOpen(false)}
+                  className={cn('sidebar-heading block min-h-6 rounded-md px-2 py-1 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground', collapsed && 'md:px-0 md:text-center')}>
+                  Agents
+                </NavLink>
+              </h2>
+              {!rail && <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} />}
+            </div>
+            {(rail || !agentsFolded) && <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />}
           </section>
         </nav>
         <Terminals collapsed={collapsed} tmux={tmux} />
-        <SidebarUsage collapsed={desktop && collapsed} />
+        <SidebarUsage collapsed={rail} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
           <NavLink
             to="/machines" end={fill}
@@ -287,7 +267,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       </aside>
 
       <MobileMenuContext.Provider value={
-        <Button ref={opener} variant="ghost" size="icon" className="-my-1.5 -ml-2 size-11 shrink-0 md:hidden" aria-label="Open navigation" aria-controls="app-navigation" aria-expanded={open} onClick={() => setOpen(true)}>
+        <Button ref={opener} variant="outline" size="icon" className="-my-1.5 -ml-2 size-11 shrink-0 md:hidden" aria-label="Open navigation" aria-controls="app-navigation" aria-expanded={open} onClick={() => setOpen(true)}>
           <Menu className="size-4" />
         </Button>
       }>

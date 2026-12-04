@@ -55,7 +55,7 @@ export function AgentsPage() {
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>
-      <PageHeader title="Agents" actions={<Button variant="navigation" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())}><Plus /><span>Create agent</span></Button>} />
+      <PageHeader title="Agents" actions={<Button variant="outline" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())}><Plus /><span>Create agent</span></Button>} />
       <ListCard className="@container/agents bg-transparent">
         {!agents.length && <ListEmpty icon={Bot} title={!loaded ? 'Loading agents…' : choices.length ? 'No agents yet' : 'No available home machine'}
           hint={!loaded ? undefined : choices.length ? 'Create an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />}
