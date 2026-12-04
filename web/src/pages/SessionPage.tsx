@@ -744,8 +744,8 @@ function SessionPage() {
                   <Square className="fill-current" />
                 </Button>
               )}
-              <Button variant="solid" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
-                {sending ? <LoaderCircle className="animate-spin" /> : <SendHorizontal />}
+              <Button variant="send" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
+                {sending ? <LoaderCircle className="animate-spin" /> : <SendHorizontal fill="currentColor" stroke="var(--card)" strokeWidth={1.5} />}
               </Button>
             </div>
           </div>

@@ -6,7 +6,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary: 'border border-current bg-transparent text-accent hover:text-accent-strong',
-        solid: 'bg-accent text-on-accent hover:bg-accent-strong',
+        send: 'text-accent hover:text-accent-strong [&_svg]:size-4',
         navigation: 'border border-current bg-transparent text-foreground hover:bg-elevated',
         secondary: 'border border-current bg-transparent text-muted-foreground hover:text-foreground',
         outline: 'border border-border bg-transparent text-foreground hover:bg-elevated',
