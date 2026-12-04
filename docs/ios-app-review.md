@@ -1,0 +1,36 @@
+# Submitting the iOS app for App Review
+
+The app itself is ready for review: it has a privacy manifest, a purpose string for every permission it can ask for, push for production, and no debug screens in Release. Four things are still missing before a submission can pass, and only the owner can supply them.
+
+## What blocks approval
+
+1. **Sign in with Apple, or another private sign-in (guideline 4.8).** The app signs in only through Google, GitHub and Microsoft. An app that uses a third-party sign-in must also offer one that limits data to name and email and lets people hide their email. Sign in with Apple meets that. The app already has an `apple` provider, so it needs Keycloak's Apple identity provider to be set up, and `Auth.Provider.offered` to include `.apple`.
+2. **Deleting an account from inside the app (guideline 5.1.1(v)).** Signing in creates an account, so the app must offer a way to delete it. The server has no account deletion endpoint yet. The proposal: `DELETE /api/v1/account` removes the user, their devices, push installations and GitHub link, and revokes their tokens. Then Preferences → Account gets a Delete account button behind a confirmation.
+3. **A way for the reviewer to use the app (guideline 2.1).** The app does nothing without a signed-in account and an online machine. The reviewer needs a demo account whose sign-in works without a code sent to a phone, and at least one machine left online during review, with a session or two in it.
+4. **A privacy policy URL.** App Store Connect requires one, and the site has no privacy page yet.
+
+## App Store Connect answers
+
+App Privacy: data collected, all linked to the user, none used for tracking, all for app functionality:
+
+- name and email address, from the sign-in provider
+- user ID
+- device ID: the push installation ID and its APNs token
+- other user content: messages and photos the person sends to their own machines pass through the relay. List this only if the relay stores them. If it only forwards them, leave it out
+
+Export compliance: `ITSAppUsesNonExemptEncryption` is `false`. That fits if the machine channel uses only standard algorithms, through Apple's frameworks or TLS, to authenticate and protect the connection. If the channel is a custom end-to-end protocol, check whether a yearly self-classification report is needed.
+
+Other fields:
+
+- Category: Developer Tools.
+- Age rating: 4+. There is no user-generated content shared between people, and the browser is limited to the person's own machines.
+- Support URL: the site's home page or the GitHub repository.
+- Screenshots: iPhone 6.9-inch and iPad 13-inch.
+
+## Notes for the reviewer
+
+> Outpost lets you watch and steer coding agents (Claude Code, Codex, Gemini) that run on your own computers. Sign in with the demo account below. The machine "review-box" stays online during review and has sessions to open. Tap a session to read it, send a message from the composer, and open Machines to see the computer's status, terminal and files.
+>
+> Demo account: <email> / <password>
+>
+> The terminal and files views connect only to the person's own machines, through an agent they install themselves. The app downloads no code.

@@ -11,6 +11,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to attach to a message.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save an image from a session to your photos.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>IBMPlexSans-Regular.ttf</string>
