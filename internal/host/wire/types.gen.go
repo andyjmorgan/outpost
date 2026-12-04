@@ -1636,7 +1636,7 @@ type ToolStatus struct {
 }
 
 type ToolsUpdateParams struct {
-	// claude | codex
+	// claude | codex | antigravity
 	Tool string `json:"tool"`
 }
 

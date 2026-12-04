@@ -8,6 +8,10 @@ On phones, tap the Agent row to open the native picker. On desktop, select an ag
 
 Gemini is available for manual selection. Automatic selection under Most headroom still compares direct Claude and Codex accounts. Comparing Google against them would require knowing which Google pool a model consumes.
 
+## Machine software
+
+Open a machine in the web dashboard to see its installed Gemini CLI version. The host checks Google's Antigravity release manifest for its platform. When a newer version is available, the Update button runs `agy update` on that machine and shows the version the CLI reports afterward.
+
 ## Sidebar usage
 
 Click Usage in the expanded sidebar or phone drawer to see every subscription together. One or two subscriptions have labeled bars. Three or four have a single centered row of provider icons and wheels. Each 18 px provider icon sits 4 px from its 26 px wheel, with 8 px between subscriptions. Three subscriptions span 160 px. From five subscriptions, the fourth button shows how many are hidden and opens the complete list. The collapsed desktop rail stacks the accounts vertically.
