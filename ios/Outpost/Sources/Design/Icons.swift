@@ -60,7 +60,7 @@ extension OPIcon {
     static let plug = OPIcon.asset("lucide.plug")
     static let unplug = OPIcon.asset("lucide.unplug")
     static let gitMerge = OPIcon.asset("lucide.git-merge")
-    static let send = OPIcon.asset("lucide.send-horizontal")
+    static let send = OPIcon.asset("lucide.corner-down-left")
     static let gitPullRequestArrow = OPIcon.asset("lucide.git-pull-request")
     static let gitPullRequestClosed = OPIcon.asset("lucide.git-pull-request-closed")
     static let gitPullRequestDraft = OPIcon.asset("lucide.git-pull-request-draft")
