@@ -20,6 +20,8 @@ struct CanvasGallery: View {
         ScrollView {
             if let model {
                 VStack(alignment: .leading, spacing: 12) {
+                    GalleryLabel("request · pinned, long")
+                    RequestCard(request: Self.longQuestion, model: model, pinned: true, preview: true, maxBody: 220)
                     GalleryLabel("run · live, scripted, spicy")
                     ScriptedRun(model: model, open: $open)
                     if let plain {
@@ -231,6 +233,15 @@ struct CanvasGallery: View {
         ("failed", preparation("failed", from: "main", error: "branch claude/session-67d3d7 already exists"), true),
         ("worktree taken", preparation("failed", from: "main", error: "there is already a worktree at /home/me/outpost/.claude/worktrees/session-67d3d7; choose another branch name"), true),
     ]
+
+    static let longQuestion = request("rl", "question", "Claude has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+        ["id": "q0", "header": "Monitor",
+         "text": "Both pods are ready, all three machines connected and no mesh opens failed. But the host offline monitor now compares registered machines with one pod's connected count, so expect a false alert within about 20 minutes. Fix it by summing connected machines across pods? Please answer either way: my hourly check runs on the hour.",
+         "options": [["label": "Sum across pods (Recommended)", "description": "Registered minus the sum of connected, at least 1 for 15 minutes."],
+                     ["label": "Leave it", "description": "Keep the monitor as it is and expect one false email."],
+                     ["label": "Mute it until morning", "description": "Silence it until 09:00; I check hosts hourly."]],
+         "multi": false, "freeText": true],
+    ])
 
     static let pending: [SessionRequest] = [
         request("r1", "command", "Run a command", detail: ["command": "rm -rf build && make release", "cwd": "~/src/outpost"]),

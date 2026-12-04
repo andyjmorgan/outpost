@@ -209,11 +209,9 @@ private struct SessionContent: View {
             if model.session?.preparation == nil {
             VStack(spacing: 0) {
                 if let pinned = model.pinnedRequest {
-                    ScrollView { RequestCard(request: pinned, model: model, pinned: true,
-                                             pendingCount: model.view.state.pendingRequests.count) }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: max(140, available * 0.42))
-                        .fixedSize(horizontal: false, vertical: true)
+                    RequestCard(request: pinned, model: model, pinned: true,
+                                pendingCount: model.view.state.pendingRequests.count,
+                                maxBody: max(120, available * 0.6 - 120))
                         .padding(.horizontal, regular ? 32 : 16)
                         .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .offset(y: 6)))

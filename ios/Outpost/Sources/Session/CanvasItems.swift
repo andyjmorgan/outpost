@@ -928,6 +928,7 @@ struct RequestCard: View {
     let pinned: Bool
     var pendingCount = 1
     var preview = false
+    var maxBody: CGFloat? = nil
     @State private var browsing: BrowsedLink?
     @State private var copied = false
     @State private var showsChanges = false
@@ -977,17 +978,42 @@ struct RequestCard: View {
     var body: some View {
         let sent = model.answering.contains(request.id) || resolved
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestIcon.of(request.kind).view(size: 14).foregroundStyle(resolved ? c.faintForeground : c.warning)
-                Text(request.title).opFont(.bodyStrong).foregroundStyle(c.foreground)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if pinned && pendingCount > 1 {
-                    Text("1 of \(pendingCount)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(c.warning.opacity(0.15), in: Capsule())
-                }
+            heading
+            if let maxBody {
+                ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading) }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: maxBody)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                content(sent: sent)
             }
+            footer(sent: sent)
+        }
+        .padding(12)
+        .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
+        .opBorder(c.border, radius: OPRadius.md)
+        .accessibilityElement(children: .contain)
+        .sheet(item: $browsing) { link in
+            RequestSafariView(url: link.url).ignoresSafeArea()
+        }
+    }
+
+    private var heading: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            RequestIcon.of(request.kind).view(size: 14).foregroundStyle(resolved ? c.faintForeground : c.warning)
+            Text(request.title).opFont(.bodyStrong).foregroundStyle(c.foreground)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if pinned && pendingCount > 1 {
+                Text("1 of \(pendingCount)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(c.warning.opacity(0.15), in: Capsule())
+            }
+        }
+    }
+
+    @ViewBuilder private func content(sent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let command = request.detail["command"]?.stringValue {
                 CodeBlock(text: command).padding(.top, 12)
             }
@@ -1032,19 +1058,15 @@ struct RequestCard: View {
             if let blocked = request.detail["blockedPath"]?.stringValue {
                 Text("Needs access to \(blocked)").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 8)
             }
-            buttons(sent: sent).padding(.top, 12)
-            if resolved, let note = request.resolution?.feedback, !note.isEmpty {
-                Text(note).opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
-            } else if !resolved, canChat, canAct {
-                chatAbout(sent: sent).padding(.top, 10)
-            }
         }
-        .padding(12)
-        .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
-        .opBorder(c.border, radius: OPRadius.md)
-        .accessibilityElement(children: .contain)
-        .sheet(item: $browsing) { link in
-            RequestSafariView(url: link.url).ignoresSafeArea()
+    }
+
+    @ViewBuilder private func footer(sent: Bool) -> some View {
+        buttons(sent: sent).padding(.top, 12)
+        if resolved, let note = request.resolution?.feedback, !note.isEmpty {
+            Text(note).opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
+        } else if !resolved, canChat, canAct {
+            chatAbout(sent: sent).padding(.top, 10)
         }
     }
 
