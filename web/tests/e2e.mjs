@@ -435,11 +435,19 @@ for (const engine of engines) {
     const badge = '[data-attention="warning"]:visible'
     ok('a session awaiting approval has an exclamation badge in the sidebar', await page.locator('#app-navigation').locator(badge).innerText() === '!')
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click()
-    await page.getByRole('main').locator(badge).waitFor()
+    const approvalRow = page.getByRole('main').getByRole('button').filter({ hasText: 'Approval' }).filter({ has: page.locator(badge) })
+    const checkListBadge = async (list) => {
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
+        await approvalRow.waitFor()
+        ok(`${list} shows the approval exclamation at ${width}px`, await approvalRow.locator(badge).innerText() === '!')
+        if (shots) await approvalRow.screenshot({ path: join(shots, `${engine}-${list}-approval-${width}.png`) })
+      }
+    }
+    await checkListBadge('Activity')
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/^Agent /).last().click()
-    await page.getByRole('main').locator(badge).waitFor()
-    ok('Activity and the machine session list identify the session waiting for approval', true)
+    await checkListBadge('Machine')
     await page.goto(approvalUrl)
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
@@ -1247,8 +1255,10 @@ for (const engine of engines) {
 
     await page.setViewportSize({ width: 390, height: 844 })
     await composer.fill('short')
+    await page.locator('div:not([data-open]) > textarea').and(composer).waitFor()
     ok('a short phone draft fits between the controls', !(await controlsBelowDraft()))
     await composer.fill('a message that is far too long to sit on one line between the attach button and the send button of the box, '.repeat(4))
+    await page.locator('div[data-open] > textarea').and(composer).waitFor()
     ok('a long phone draft puts the controls on a second row', await controlsBelowDraft())
     await composer.fill('')
     await settingsCog.click()
