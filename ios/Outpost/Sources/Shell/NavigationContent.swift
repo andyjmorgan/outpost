@@ -26,6 +26,8 @@ struct NavigationContent: View {
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var peeking: String?
+    @AppStorage("outpost.sidebar.agentsCollapsed") private var agentsCollapsed = false
+    @AppStorage("outpost.sidebar.usageCollapsed") private var usageCollapsed = false
 
     private var sessions: [ActivityRow] {
         Array(app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }.prefix(10))
@@ -57,15 +59,7 @@ struct NavigationContent: View {
 
             VStack(alignment: rail ? .center : .leading, spacing: 4) {
                 destinationRow(.agents, badge: app.badge(agents: true))
-                if agents.count > Self.pinnedAgents {
-                    ScrollView {
-                        VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
-                    }
-                    .frame(height: CGFloat(Self.pinnedAgents) * ((rail ? OPSize.hitTarget : 30) + 1))
-                    .scrollIndicators(.automatic)
-                } else {
-                    VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
-                }
+                if rail || !agentsCollapsed { agentList }
             }
             .padding(.vertical, 8)
             .padding(.horizontal, rail ? 8 : 16)
@@ -82,35 +76,100 @@ struct NavigationContent: View {
                         UsageRailItem(accounts: accounts) { navigation.usageOpen = true }
                             .padding(.horizontal, 4)
                     } else {
-                        UsageNavItem(accounts: accounts) {
-                            if inDrawer { close() }
-                            navigation.usageOpen = true
+                        VStack(alignment: .leading, spacing: 4) {
+                            sectionHeading("Usage", active: false, collapsed: $usageCollapsed, open: openUsage)
+                            if !usageCollapsed {
+                                UsageNavItem(accounts: accounts, open: openUsage).padding(.horizontal, 4)
+                            }
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 16)
                     }
                 }
                 .help("Usage")
-                .padding(.vertical, 6)
+                .padding(.vertical, rail ? 6 : 8)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
             }
 
-            VStack(spacing: 1) {
-                destinationRow(.machines, badge: 0)
-                if rail {
+            if inDrawer {
+                drawerBar
+            } else {
+                footer
+            }
+        }
+    }
+
+    @ViewBuilder private var agentList: some View {
+        if agents.count > Self.pinnedAgents {
+            ScrollView {
+                VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+            }
+            .frame(height: CGFloat(Self.pinnedAgents) * ((rail ? OPSize.hitTarget : 30) + 1))
+            .scrollIndicators(.automatic)
+        } else {
+            VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+        }
+    }
+
+    private func openUsage() {
+        if inDrawer { close() }
+        navigation.usageOpen = true
+    }
+
+    /// The phone drawer's foot: Machines and Preferences behind the cog, a new session on the right.
+    private var drawerBar: some View {
+        HStack {
+            Menu {
+                ForEach([Destination.machines, .preferences], id: \.self) { destination in
+                    Button { go(destination) } label: { Label { Text(destination.title) } icon: { destination.icon.view(size: 14) } }
+                }
+            } label: {
+                OPIcon.settings.view(size: 16)
+                    .foregroundStyle([.machines, .preferences].contains(navigation.selection) ? c.foreground : c.mutedForeground)
+                    .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Machines and preferences")
+            Spacer()
+            if (app.activity.machines?.online ?? 0) > 0 {
+                Button {
+                    close()
+                    navigation.newSession = NewSessionModel(app: app)
+                } label: {
+                    OPIcon.plus.view(size: 16).foregroundStyle(c.mutedForeground)
+                        .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New session")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 1) {
+            destinationRow(.machines, badge: 0)
+            if rail {
+                destinationRow(.preferences, badge: 0)
+                toggleButton.padding(.top, 4)
+            } else {
+                HStack(spacing: 4) {
                     destinationRow(.preferences, badge: 0)
-                    toggleButton.padding(.top, 4)
-                } else {
-                    HStack(spacing: 4) {
-                        destinationRow(.preferences, badge: 0)
-                        if toggle != nil { toggleButton }
-                    }
+                    if toggle != nil { toggleButton }
                 }
             }
-            .padding(.horizontal, rail ? 8 : 16)
-            .padding(.vertical, 8)
-            .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
         }
+        .padding(.horizontal, rail ? 8 : 16)
+        .padding(.vertical, 8)
+        .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+    }
+
+    private func go(_ destination: Destination) {
+        if navigation.selection == destination { navigation.path = [] } else { navigation.selection = destination }
+        if inDrawer { close() }
     }
 
     @ViewBuilder private var toggleButton: some View {
@@ -151,13 +210,16 @@ struct NavigationContent: View {
 
     private func heading(_ destination: Destination, badge: Int) -> some View {
         let active = navigation.selection == destination && litSession == nil && !terminalShown
-        return HStack(spacing: 6) {
-            Button {
-                if navigation.selection == destination { navigation.path = [] } else { navigation.selection = destination }
-                if inDrawer { close() }
-            } label: {
+        return sectionHeading(destination.title, active: active, badge: badge,
+                              collapsed: destination == .agents ? $agentsCollapsed : nil) { go(destination) }
+    }
+
+    private func sectionHeading(_ title: String, active: Bool, badge: Int = 0, collapsed: Binding<Bool>?,
+                                open: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            Button(action: open) {
                 HStack(spacing: 6) {
-                    Text(destination.title).opFont(.overline)
+                    Text(title).opFont(.overline)
                         .foregroundStyle(active ? c.foreground : c.faintForeground)
                     if badge > 0 {
                         Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
@@ -172,9 +234,19 @@ struct NavigationContent: View {
             }
             .buttonStyle(.plain)
             .hoverEffect(.highlight)
-            .accessibilityLabel(destination.title)
+            .accessibilityLabel(title)
             .accessibilityAddTraits(.isHeader)
-            if destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
+            if let collapsed {
+                Button { withAnimation(OPMotion.menuIn) { collapsed.wrappedValue.toggle() } } label: {
+                    (collapsed.wrappedValue ? OPIcon.chevronRight : OPIcon.chevronDown).view(size: 10)
+                        .foregroundStyle(c.faintForeground)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(collapsed.wrappedValue ? "Show \(title)" : "Hide \(title)")
+            }
+            if title == Destination.activity.title, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
                 Button { navigation.newSession = NewSessionModel(app: app) } label: {
                     OPIcon.plus.view(size: 10).foregroundStyle(c.mutedForeground)
                         .frame(width: 20, height: 20)
@@ -196,10 +268,7 @@ struct NavigationContent: View {
         case .activity, .agents, .machines: c.accent
         case .preferences: active ? c.foreground : c.mutedForeground
         }
-        return Button {
-            if navigation.selection == destination { navigation.path = [] } else { navigation.selection = destination }
-            if inDrawer { close() }
-        } label: {
+        return Button { go(destination) } label: {
             HStack(spacing: 12) {
                 destination.icon.view(size: OPSize.icon).foregroundStyle(iconColor)
                     .overlay(alignment: .topTrailing) {
