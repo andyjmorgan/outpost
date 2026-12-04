@@ -18,6 +18,7 @@ const k = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n >= 10_00
 const TINTS = ['bg-accent', 'bg-info', 'bg-plum', 'bg-success', 'bg-warning', 'bg-danger']
 
 const SERVER: Record<string, { label: string; tone: string }> = {
+  configured: { label: 'Configured', tone: 'text-muted-foreground' },
   connected: { label: 'Connected', tone: 'text-success' },
   connecting: { label: 'Connecting', tone: 'text-info' },
   needs_auth: { label: 'Needs sign-in', tone: 'text-warning' },
@@ -322,9 +323,9 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
             )}
 
             {details && !details.dormant && (
-              <Section title="Tool servers" aside={details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
+              <Section title="Tool servers" aside={session.harness !== 'antigravity' && details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
                 {details.mcpServers.length === 0 ? (
-                  <p className="text-xs text-faint-foreground">None.</p>
+                  <p className="text-xs text-faint-foreground">{session.harness === 'antigravity' ? 'Gemini does not report its tool server list.' : 'None.'}</p>
                 ) : (
                   <ul className="space-y-1 text-[13px]" data-testid="mcp-servers">
                     {details.mcpServers.map((s) => {

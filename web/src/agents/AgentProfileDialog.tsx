@@ -1,7 +1,7 @@
 import type { AgentProfile as WireProfile } from '@wire/hostWire'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
-import { HarnessLabel, type Harness } from '../components/HarnessIcon'
+import { HarnessLabel, harnessNames, type Harness } from '../components/HarnessIcon'
 import { Pick, Row, plain } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
@@ -12,7 +12,6 @@ import { effortLabel } from '../session/SessionSettings'
 import { ScheduleFields } from './ScheduleFields'
 import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
 import { MODES } from '../session/modes'
-import type { Mode } from '../outpost/sessions'
 import { AgentIcon } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
 import { cn } from '../lib'
@@ -26,7 +25,7 @@ export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'rev
 export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose }: {
   profile?: AgentProfile
   schedule?: ScheduleState
-  machines: { id: string; name: string }[]
+  machines: { id: string; name: string; gemini?: boolean }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
   /** removedWakes are the ids of pending wakes to cancel. */
   onSave: (profile: AgentProfile, schedule?: AgentSchedule | null, removedWakes?: string[]) => void | Promise<void>
@@ -60,12 +59,20 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     }, () => live && setCatalog({ key: catalogKey, models: [] }))
     return () => { live = false }
   }, [catalogKey, draft.machine, draft.harness, profile, loadModels, scheduleOnly])
-  const modes = MODES.filter((m) => draft.harness === 'claude' || !m.plan)
-  const permission = modes.find((m) => m.id === (draft.plan ? 'plan' : draft.mode))!
+  const gemini = draft.harness === 'antigravity'
+  const offersGemini = machines.some((m) => m.id === draft.machine && m.gemini)
+  const harnesses: Harness[] = offersGemini ? ['codex', 'claude', 'antigravity'] : ['codex', 'claude']
+  const [geminiFullAccess, setGeminiFullAccess] = useState(profile?.harness === 'antigravity' && profile.mode === 'full-access')
+  const chooseHarness = (harness: Harness) => {
+    setGeminiFullAccess(false)
+    change({ harness, model: '', plan: false })
+  }
+  const modes = MODES.filter((m) => gemini ? m.id === 'full-access' : draft.harness === 'claude' || !m.plan)
+  const permission = gemini ? (geminiFullAccess ? modes[0] : undefined) : modes.find((m) => m.id === (draft.plan ? 'plan' : draft.mode))
   const efforts = modelOf(models, draft.model)?.efforts ?? []
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const valid = scheduleOnly || (draft.machine && draft.name.trim() && draft.job.trim() && draft.prompt.trim())
+  const valid = scheduleOnly || (draft.machine && draft.name.trim() && draft.job.trim() && draft.prompt.trim() && permission && (!gemini || profile || offersGemini))
   const [expanded, setExpanded] = useState(false)
   const promptId = useId()
   const promptRef = useRef<HTMLTextAreaElement>(null)
@@ -118,7 +125,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           setSaving(true)
           setError('')
           try {
-            await onSave({ ...draft, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() }, changedSchedule, removedWakes)
+            await onSave({ ...draft, mode: permission?.mode ?? draft.mode, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() }, changedSchedule, removedWakes)
           } catch (e) {
             setError(refusal(e))
           } finally {
@@ -131,19 +138,26 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 <Row label="Name"><input aria-label="Name" className={plain} autoFocus={!editing} required value={draft.name} placeholder="Navi" onChange={(e) => change({ name: e.target.value })} /></Row>
                 <Row label="Job"><input aria-label="Job" className={plain} required value={draft.job} placeholder="Release coordinator" onChange={(e) => change({ job: e.target.value })} /></Row>
                 <Row label="Home machine">
-                  <Pick label="Home machine" value={draft.machine} disabled={!!profile} options={machines.map((m) => [m.id, m.name])} onChange={(machine) => change({ machine, model: '' })} />
+                  <Pick label="Home machine" value={draft.machine} disabled={!!profile} options={machines.map((m) => [m.id, m.name])} onChange={(machine) => {
+                    setGeminiFullAccess(false)
+                    const harness = gemini && !machines.find((m) => m.id === machine)?.gemini ? 'codex' : draft.harness
+                    change({ machine, harness, model: '' })
+                  }} />
                 </Row>
                 <Row label="Harness">
-                  {profile ? <HarnessLabel harness={draft.harness} /> : <div role="radiogroup" aria-label="Harness" className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
-                    {(['codex', 'claude'] as const).map((harness) => (
-                      <label key={harness} className="relative cursor-pointer">
-                        <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => change({ harness, model: '', plan: false })} />
-                        <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
-                          <HarnessLabel harness={harness} />
-                        </span>
-                      </label>
-                    ))}
-                  </div>}
+                  {profile ? <HarnessLabel harness={draft.harness} /> : <>
+                    <span className="sm:hidden"><Pick label="Harness" value={draft.harness} options={harnesses.map((h) => [h, harnessNames[h]])} onChange={(h) => chooseHarness(h as Harness)} /></span>
+                    <div role="radiogroup" aria-label="Harness" className="hidden items-center rounded-lg border border-border bg-background p-0.5 sm:inline-flex">
+                      {harnesses.map((harness) => (
+                        <label key={harness} className="relative cursor-pointer">
+                          <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => chooseHarness(harness)} />
+                          <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
+                            <HarnessLabel harness={harness} />
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </>}
               </Row>
               <Row label="Model">
                 {models?.length === 0
@@ -154,9 +168,16 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
               {profile && efforts.length > 0 && <Row label="Reasoning"><Pick label="Reasoning" value={draft.effort ?? ''} options={[
                 ['', 'Harness default'], ...[...new Set([...(draft.effort ? [draft.effort] : []), ...efforts])].map((e): [string, string] => [e, effortLabel(e)]),
               ]} onChange={(effort) => change({ effort })} /></Row>}
-              <Row label="Permissions">
-                <Pick label="Permissions" value={permission.id} danger={permission.yolo} options={modes.map((m) => [m.id, m.label])}
+              <Row label="Permissions" hint={gemini && permission?.hint}>
+                <Pick label="Permissions" value={permission?.id ?? ''} danger={permission?.yolo} options={[
+                  ...(gemini && !profile ? [['', 'Choose permissions'] as [string, string]] : []),
+                  ...modes.map((m): [string, string] => [m.id, m.label]),
+                ]}
                   onChange={(id) => {
+                    if (gemini) {
+                      setGeminiFullAccess(id === 'full-access')
+                      return
+                    }
                     const selected = modes.find((m) => m.id === id)!
                     change({ mode: selected.mode, plan: !!selected.plan })
                   }} />

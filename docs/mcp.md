@@ -243,7 +243,9 @@ own machine, with no sign-in. The harness runs `outpost-host mcp --socket <path>
 to a per-user socket (0600). Only processes under a session the agent started may connect; any
 other caller is refused and logged (`outpost-local: refused a caller`). Calls on the machine itself
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
-The user's own MCP servers are left as they are.
+This applies to named agents using Claude Code, Codex or Gemini. To give Gemini these tools
+in the web app, choose **Agents → Create agent → Gemini** on a machine that offers it, then
+select **Full access**. Regular chats use the harness's own MCP configuration.
 
 A named agent can call `notify_operator {"message":"Nightly backup finished. All checks passed."}`
 over stdio. The optional message is a single line of up to 200 Unicode code points. Choose

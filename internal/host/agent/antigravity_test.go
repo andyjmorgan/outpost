@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/agent"
+	"github.com/andyjmorgan/outpost/internal/host/localmcp"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -264,6 +266,77 @@ func TestLiveAntigravitySteer(t *testing.T) {
 			}
 			t.Log("steer dispatched during held MCP call; one call, one completed turn, both words in the answer")
 			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// The model can only learn this synthetic subject from the guarded stdio server.
+// Use the same profile-save and turn handlers as the web client's agent editor.
+func TestLiveGeminiNamedAgentLocalMCP(t *testing.T) {
+	if os.Getenv("OUTPOST_LIVE_GEMINI") != "1" {
+		t.Skip("requires a signed-in Antigravity CLI and outpost-host on PATH")
+	}
+	bin, err := exec.LookPath("outpost-host")
+	must(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	state := t.TempDir()
+	local := &localmcp.Server{Owner: "fixture-" + wire.NewUUID(), DeviceID: "test-machine"}
+	must(t, local.Listen(localmcp.SocketPath(state)))
+	base := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"prompt": "You are an Outpost agent."})
+	}))
+	defer base.Close()
+	a := agent.New(agent.Options{Home: t.TempDir(), StateDir: state, Env: os.Environ, DeviceID: local.DeviceID,
+		Binary: bin, OpenURLDir: filepath.Join(state, "links"), StablePromptURL: base.URL,
+		LocalMCP: func() []string { return local.Launch(bin) }, PublicMCP: func() bool { return false }})
+	defer a.Shutdown(2 * time.Second)
+	local.Router, local.Hello, local.Spawns = a.Router, a.Hello, a.OpenURL
+	go local.Serve(ctx)
+	if local.Spawns == nil {
+		t.Fatal("missing process ancestry guard")
+	}
+	call := func(method string, args any) {
+		t.Helper()
+		handler, _, ok := a.Router.Lookup(method)
+		if !ok {
+			t.Fatalf("missing method %s", method)
+		}
+		raw, err := json.Marshal(args)
+		must(t, err)
+		_, err = handler(&rpc.Call{Ctx: ctx, Method: method, Params: raw, Caller: rpc.Caller{Scopes: []string{"admin", "steer", "terminal"}}})
+		must(t, err)
+	}
+	id := "ses_google_local"
+	call(wire.MethodAgentsSaveProfile, wire.AgentProfile{ID: &id, Name: wire.Ptr("MCP check"), Job: wire.Ptr("Check the local connection"),
+		Harness: wire.Ptr(wire.HarnessAntigravity), Mode: wire.Ptr(wire.SessionModeFullAccess), Prompt: "Answer using the requested tool."})
+	prompt, _ := json.Marshal(map[string]string{"text": "Call the outpost-local whoami MCP tool. Reply only with the subject it returns. Use no other tools."})
+	call(wire.MethodCommand, wire.Command{ID: wire.NewUUID(), SessionID: &id, Op: "turn.send", Args: prompt})
+	for {
+		sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
+		must(t, err)
+		sub.Close()
+		if len(snap.Turns) == 1 && snap.Turns[0].Status == session.TurnCompleted {
+			var tool, reply bool
+			for _, i := range snap.Items {
+				if !strings.Contains(string(i.Body), local.Owner) {
+					continue
+				}
+				tool = tool || i.Type == "tool" && i.Status == session.ItemCompleted
+				reply = reply || i.Type == "assistant_message"
+			}
+			if !tool || !reply {
+				t.Fatalf("missing whoami subject in completed tool result (%v) or Gemini reply (%v)", tool, reply)
+			}
+			return
+		}
+		if snap.Session.LastError != nil {
+			t.Fatalf("session failed: %+v", snap.Session.LastError)
 		}
 		select {
 		case <-ctx.Done():
