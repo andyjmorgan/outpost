@@ -8,7 +8,7 @@ import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
-import { sidebarAgents, useActivity, type ActivityRow } from '../session/activity'
+import { isBusyAgent, sidebarAgents, useActivity, type ActivityRow } from '../session/activity'
 import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
@@ -42,6 +42,7 @@ function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: bool
 /** One session in the sidebar; resting the mouse on it shows what it is in full. */
 function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapsed: boolean; onOpen: () => void }) {
   const st = sessionState(r.session, r.stale)
+  const busyAgent = !!r.session.agent && isBusyAgent(r.session)
   const { handlers, peek } = useSessionPeek(r)
   return (
     <>
@@ -56,7 +57,10 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
         data-state={r.session.status}
         className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
-        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'} working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', RING[st.tone])} />
+        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'}
+          working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
+          count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
+          dim={!busyAgent && st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', !busyAgent && RING[st.tone])} />
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}

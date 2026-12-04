@@ -31,12 +31,13 @@ const ACTIVE = new Set(['waiting', 'running', 'starting'])
 const isActive = (s: Session) => ACTIVE.has(s.status) || needsYou(s)
 const keyOf = (r: ActivityRow) => r.hostId + '/' + r.session.id
 
+export const isBusyAgent = (s: Session) => isActive(s) || !!s.backgroundTasks?.length
+
 /** Named agents in the sidebar, alphabetical within the active and idle groups. */
 export function sidebarAgents(rows: ActivityRow[]): ActivityRow[] {
-  const busy = (s: Session) => isActive(s) || !!s.backgroundTasks?.length
   return rows
     .filter(({ session }) => session.agent && !session.archivedAt)
-    .sort((a, b) => Number(busy(b.session)) - Number(busy(a.session)) || a.title.localeCompare(b.title))
+    .sort((a, b) => Number(isBusyAgent(b.session)) - Number(isBusyAgent(a.session)) || a.title.localeCompare(b.title))
 }
 
 /**
