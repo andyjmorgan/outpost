@@ -880,7 +880,7 @@ for (const engine of engines) {
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
     const detailsTab = side.getByRole('tab', { name: 'Details' })
-    const hintFor = name => page.locator('[data-side]').filter({ has: page.getByRole('tooltip').filter({ hasText: name }) })
+    const hintFor = name => page.getByRole('tooltip', { name, exact: true })
     await detailsTab.hover()
     const detailsHint = hintFor('Details')
     await detailsHint.waitFor()
@@ -1777,8 +1777,15 @@ for (const engine of engines) {
     await formSubmit.click()
     ok('a form is sent with what was filled in, and nothing for what was left empty', (await page.getByTestId('gallery-answer').innerText()).includes('{"decision":"accept","answers":{"environment":["Production"],"replicas":["3"],"notify":["Yes"],"regions":["eu-west"]}}'), await page.getByTestId('gallery-answer').innerText())
     ok('an answered form shows what was sent', /Submitted[\s\S]*Which environment should this deploy to\?[\s\S]*Production/.test(await page.locator('[data-kind="elicitation"][data-status="resolved"]').filter({ hasText: 'Submitted' }).innerText()))
-    // A folded run ends with its most used tools as icons; one whose call failed is red.
-    ok('a run shows its most used tools, a failed one in red', (await page.locator('[data-shape="work"] [data-tool="go"][data-failed]').count()) >= 1)
+    const failedRun = page.locator('[data-shape="work"] > button').filter({ hasText: '1 failed' }).filter({ has: page.locator('[data-tool="read"]') }).first()
+    const toolChips = failedRun.locator('[data-tool]')
+    ok('a run shows five 28px tools with the same neutral styling after a failed call', await toolChips.count() === 5
+      && await toolChips.first().getAttribute('data-tool') === 'go'
+      && await toolChips.evaluateAll(chips => chips.every(chip => {
+        const style = getComputedStyle(chip)
+        return style.width === '28px' && style.height === '28px' && style.color === getComputedStyle(chips[0]).color
+          && style.backgroundColor === getComputedStyle(chips[0]).backgroundColor
+      })))
     await page.waitForFunction(() => (document.querySelector('[data-shape-part="work-phrase"]')?.textContent ?? '').endsWith('…'), null, { timeout: 10000 })
     ok('a working run types a cheeky line beneath itself', true)
     await page.locator('[data-shape-part="work-phrase"]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))

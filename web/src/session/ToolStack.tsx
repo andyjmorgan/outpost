@@ -5,28 +5,27 @@ import { PHRASES } from './phrases'
 import { rankTools } from './rankTools'
 import { toolIcon } from './toolIcons'
 
-/** How far apart the overlapping chips sit; a chip is 18px across. */
-const STEP = 11
-const CHIP = 18
-
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const T = (x: number, y = 0, r = 0, sx = 1, sy = sx) => `translate(${x}px, ${y}px) rotate(${r}deg) scale(${sx}, ${sy})`
 
-type Seen = { order: string[]; counts: Map<string, number>; failed: Set<string>; at: Map<string, number> }
+type Seen = { order: string[]; counts: Map<string, number>; at: Map<string, number> }
 
 /**
- * The three tools a run used most, as overlapping icons, most used in front. They move as the run
+ * The tools a run used most, as overlapping icons, most used in front. They move as the run
  * goes: a new tool flies in and knocks the others, a change of rank shuffles them like lotto balls,
- * another call to a tool hops its icon, and a tool turns red when a call to it fails. Nothing moves
+ * and another call to a tool hops its icon. Nothing moves
  * on the first draw, so a finished run in the history sits still.
  */
-export function ToolStack({ items, serverIcons }: { items: Item[]; serverIcons?: Map<string, string> }) {
-  const ranked = useMemo(() => rankTools(items, (i) => toolIcon(i, serverIcons)?.key ?? null), [items, serverIcons])
+export function ToolStack({ items, serverIcons, compact = false }: { items: Item[]; serverIcons?: Map<string, string>; compact?: boolean }) {
+  const chip = compact ? 18 : 28
+  const step = compact ? 11 : 17
+  const limit = compact ? 3 : 5
+  const ranked = useMemo(() => rankTools(items, (i) => toolIcon(i, serverIcons)?.key ?? null, limit), [items, serverIcons, limit])
   const box = useRef<HTMLSpanElement>(null)
   const chips = useRef(new Map<string, HTMLSpanElement>())
   const seen = useRef<Seen | null>(null)
-  const key = ranked.map((t) => `${t.key}:${t.count}:${t.failed ? 1 : 0}`).join(',')
+  const key = ranked.map((t) => `${t.key}:${t.count}`).join(',')
 
   useLayoutEffect(() => {
     const right = box.current?.getBoundingClientRect().right ?? 0
@@ -37,7 +36,7 @@ export function ToolStack({ items, serverIcons }: { items: Item[]; serverIcons?:
       if (el) at.set(t.key, el.getBoundingClientRect().left - right)
     }
     const prev = seen.current
-    seen.current = { order: ranked.map((t) => t.key), counts: new Map(ranked.map((t) => [t.key, t.count])), failed: new Set(ranked.filter((t) => t.failed).map((t) => t.key)), at }
+    seen.current = { order: ranked.map((t) => t.key), counts: new Map(ranked.map((t) => [t.key, t.count])), at }
     if (!prev || still()) return
 
     const order = ranked.map((t) => t.key)
@@ -51,7 +50,6 @@ export function ToolStack({ items, serverIcons }: { items: Item[]; serverIcons?:
       if (!el) return
       const was = prev.order.indexOf(t.key)
       const dx = (prev.at.get(t.key) ?? 0) - (at.get(t.key) ?? 0)
-      const newlyFailed = t.failed && !prev.failed.has(t.key) && was >= 0
 
       if (was < 0) {
         // A new tool flies in from the right, overshoots into the stack, and settles.
@@ -112,10 +110,6 @@ export function ToolStack({ items, serverIcons }: { items: Item[]; serverIcons?:
         )
         return
       }
-      if (newlyFailed) {
-        el.animate([{ transform: T(0) }, { transform: T(-2) }, { transform: T(2) }, { transform: T(-2) }, { transform: T(0) }], { duration: 300 })
-        return
-      }
       if (t.count > (prev.counts.get(t.key) ?? 0)) {
         // Called again with no change of rank: a little hop.
         el.animate(
@@ -141,7 +135,7 @@ export function ToolStack({ items, serverIcons }: { items: Item[]; serverIcons?:
 
   if (ranked.length === 0) return null
   return (
-    <span ref={box} aria-hidden className="relative block h-[18px] shrink-0" style={{ width: CHIP + (ranked.length - 1) * STEP }}>
+    <span ref={box} aria-hidden className="relative block shrink-0" style={{ height: chip, width: chip + (ranked.length - 1) * step }}>
       {ranked.map((t, i) => {
         const Icon = toolIcon(t.item, serverIcons)?.Icon ?? (() => null)
         return (
@@ -152,14 +146,10 @@ export function ToolStack({ items, serverIcons }: { items: Item[]; serverIcons?:
               else chips.current.delete(t.key)
             }}
             data-tool={t.key}
-            data-failed={t.failed || undefined}
-            className={cn(
-              'absolute top-0 grid size-[18px] place-items-center rounded-full border ring-2 ring-background transition-colors duration-200',
-              t.failed ? 'border-danger/45 bg-danger/10 text-danger' : 'border-border bg-card text-faint-foreground',
-            )}
-            style={{ right: (ranked.length - 1 - i) * STEP, zIndex: 10 - i }}
+            className="absolute top-0 grid place-items-center rounded-full border border-border bg-card text-faint-foreground ring-2 ring-background"
+            style={{ width: chip, height: chip, right: (ranked.length - 1 - i) * step, zIndex: 10 - i }}
           >
-            <Icon className="size-2.5" />
+            <Icon className={compact ? 'size-2.5' : 'size-4'} />
           </span>
         )
       })}
@@ -257,7 +247,7 @@ export function WorkPhrase({ live, turn = '', turnRunning }: { live: boolean; tu
 
   if (!text) return null
   return (
-    <div aria-hidden data-shape-part="work-phrase" className={cn('pl-[22px] text-[11px] leading-4 text-faint-foreground italic transition-opacity duration-300', gone && 'opacity-0')}>
+    <span aria-hidden data-shape-part="work-phrase" className={cn('block text-[11px] leading-4 text-faint-foreground italic transition-opacity duration-300', gone && 'opacity-0')}>
       <span className="relative inline-block max-w-full truncate align-top">
         {text}
         {typing && <span className="ml-px inline-block h-2.5 w-px animate-pulse bg-current align-[-1px]" />}
@@ -265,6 +255,6 @@ export function WorkPhrase({ live, turn = '', turnRunning }: { live: boolean; tu
           className={cn('absolute inset-x-0 top-1/2 h-px origin-left bg-current transition-transform duration-[380ms] ease-out', struck ? 'scale-x-100' : 'scale-x-0')}
         />
       </span>
-    </div>
+    </span>
   )
 }
