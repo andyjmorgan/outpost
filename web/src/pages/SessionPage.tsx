@@ -189,6 +189,16 @@ function SessionPage() {
   }, [])
   const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const [boxWidth, setBoxWidth] = useState(320)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || wide) return
+    const update = () => setBoxWidth(el.clientWidth)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [wide])
   // The model by the name its agent gives it ("Opus 5.5"), not its id.
   const [modelNames, setModelNames] = useState<Record<string, string>>({})
   const harness = snap.session?.harness
@@ -366,12 +376,12 @@ function SessionPage() {
   const open = useMemo(() => {
     if (wide || draft.includes('\n')) return true
     if (!draft) return false
-    const room = (box.current?.clientWidth ?? 320) - (stopShown ? 142 : 108)
+    const room = boxWidth - (stopShown ? 142 : 108)
     const ctx = (measure.current ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return draft.length > 34
     ctx.font = `13px ${getComputedStyle(box.current ?? document.body).fontFamily}`
     return ctx.measureText(draft).width > room
-  }, [wide, draft, stopShown])
+  }, [wide, draft, stopShown, boxWidth])
   const uploading = attachments.some((a) => !a.path && !a.error)
   const sendable = attachments.filter((a) => a.path)
   const canSend = canSteer && !!session && !session.preparation && !uploading && !sending && (draft.trim() !== '' || sendable.length > 0)
