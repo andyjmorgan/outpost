@@ -2,7 +2,7 @@
 // showing it. The Activity page and the sidebar read the same watch.
 
 import { useSyncExternalStore } from 'react'
-import { connect, FINAL, listRelayHosts, machineLabel, reasonOf, type HostInfo, type RelayHost } from '../outpost/hosts'
+import { connect, FINAL, listRelayHosts, machineLabel, reasonOf, supportsGemini, type HostInfo, type RelayHost } from '../outpost/hosts'
 import { needsYou, watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
@@ -23,7 +23,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; manageAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; manageAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
 }
 
 const RANK: Record<string, number> = { failed: 0, idle: 1 }
@@ -108,7 +108,7 @@ function start(): () => void {
       hostnames.set(hostId, info.host.hostname ?? '')
       const machine = machineLabel(relay, info.host.hostname)
       known = { ...known, [hostId]: {
-        hostId, machine,
+        hostId, machine, gemini: supportsGemini(info.host),
         manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')),
         deleteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.delete')),
         manageSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.getSchedule')),

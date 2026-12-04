@@ -96,7 +96,7 @@ func main() {
 	case "unenrol", "unenroll":
 		err = cmdUnenrol(args)
 	case "mcp":
-		// The on-device Outpost MCP server, as a named agent's harness starts it (internal).
+		// The on-device Outpost MCP server, as a session's harness starts it (internal).
 		err = cmdMCP(args)
 	case "open-url":
 		// What BROWSER and the xdg-open shim run in a child of the agent (internal).
@@ -471,7 +471,7 @@ func cmdRun(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	// outpost-local listens before the agent starts, so named agents it recovers get it too.
+	// outpost-local listens before the agent starts, so sessions it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
@@ -580,12 +580,12 @@ func cmdRun(args []string) error {
 	return err
 }
 
-// localMCP is outpost-local, the on-device MCP server for this machine's named agents (nil when
+// localMCP is outpost-local, the on-device MCP server for this machine's sessions (nil when
 // its socket could not be opened: they keep today's configuration).
 type localMCP struct{ srv *localmcp.Server }
 
 // listenLocalMCP opens outpost-local's socket. It serves once the agent is up (serve); callers
-// that connect sooner wait in the socket's queue. Named agents get it while the server's switch
+// that connect sooner wait in the socket's queue. Sessions get it while the server's switch
 // (localMcp) is on.
 func listenLocalMCP(dir string, binErr error, deviceID, webURL string, directory *peer.Directory) *localMCP {
 	if binErr != nil {
@@ -603,7 +603,7 @@ func listenLocalMCP(dir string, binErr error, deviceID, webURL string, directory
 	return &localMCP{srv}
 }
 
-// launcher is what a named agent's harness adds, or nil while it is off.
+// launcher is what a session's harness adds, or nil while it is off.
 func (l *localMCP) launcher(bin string) func() []string {
 	if l == nil {
 		return nil

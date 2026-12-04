@@ -41,6 +41,9 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	if strings.TrimSpace(in.Machine) == "" || in.Name == "" || strings.TrimSpace(in.Job) == "" || strings.TrimSpace(in.Prompt) == "" {
 		return nil, AgentCreated{}, errors.New("pass a home machine, name, job and standing prompt")
 	}
+	if in.Harness == string(wire.HarnessAntigravity) || in.Harness == "gemini" {
+		return nil, AgentCreated{}, errors.New("agent_create starts agents in Ask mode. Create the Gemini agent under Agents in the Outpost web app and choose Full access")
+	}
 	if in.Harness != "claude" && in.Harness != "codex" {
 		return nil, AgentCreated{}, errors.New("harness must be claude or codex")
 	}

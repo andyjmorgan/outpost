@@ -102,7 +102,7 @@ func (p Policy) sandboxPolicy(cwd string) map[string]any {
 	return map[string]any{"type": "dangerFullAccess"}
 }
 
-// mcpArgs configures the Outpost MCP servers of a named agent, added to the user's own (from
+// mcpArgs configures the Outpost MCP servers of a session, added to the user's own (from
 // their config.toml): the public one, and the on-device one over stdio.
 func mcpArgs(s session.Session) []string {
 	var args []string

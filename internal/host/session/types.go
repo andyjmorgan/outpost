@@ -149,7 +149,7 @@ type Session struct {
 	Agent       *AgentProfile `json:"agent,omitempty"`
 	MCPURL      string        `json:"-"` // filled only when opening a named agent
 	// LocalMCP is the command line of the on-device Outpost MCP server (outpost-local), filled
-	// only when opening a named agent while it is on.
+	// when opening the session while it is on.
 	LocalMCP      []string `json:"-"`
 	RequireResume bool     `json:"-"` // a missing transcript would lose an established conversation
 	Instructions  string   `json:"-"` // filled only when opening a named agent
