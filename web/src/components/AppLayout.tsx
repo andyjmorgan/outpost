@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, X } from 'lucide-react'
+import { Activity, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
@@ -80,7 +80,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
   const anchor = collapsed && hint?.isConnected ? hint.getBoundingClientRect() : null
   return (
     <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 py-2 md:block', collapsed && 'md:px-2')}>
-      {!collapsed && <h2 className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-faint-foreground">Terminals</h2>}
+      {!collapsed && <h2 className="sidebar-heading px-2 pb-1">Terminals</h2>}
       {[...machines].sort((a, b) => a[1].localeCompare(b[1])).map(([hostId, machine]) => {
         const win = windows.find((w) => w.hostId === hostId)
         const current = win?.mode === 'docked' && pathname === terminalPath(hostId)
@@ -238,12 +238,13 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             </div>
             <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           </div>
-          <section aria-label="Agents" className={cn('flex min-h-0 flex-col gap-1 border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
-            <NavLink to="/agents" end onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
-              className={cn(ROW, 'shrink-0 py-2', collapsed && 'md:justify-center md:px-0')}>
-              <Bot className="size-5 shrink-0" />
-              <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
-            </NavLink>
+          <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
+            <h2 className="shrink-0">
+              <NavLink to="/agents" end onClick={() => setOpen(false)}
+                className={cn('sidebar-heading block min-h-6 rounded-md px-2 py-1 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground', collapsed && 'md:px-0 md:text-center')}>
+                Agents
+              </NavLink>
+            </h2>
             <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />
           </section>
         </nav>
