@@ -147,6 +147,24 @@ jobs:
           printf 'FROM scratch\nCOPY web /web\n' > "$prev/Dockerfile"
           docker build -t outpost-web-previous:ci "$prev"
           docker build -f Dockerfile.web --build-arg VERSION=ci-2 --build-arg PREVIOUS=outpost-web-previous:ci -t outpost-web:ci-2 .
+      # Production builds this with kaniko in the cluster, which fails on things Docker allows
+      # (copying / from a stage: it snapshots its own /proc). Same flags, from a local registry.
+      - name: Build with kaniko, as production does
+        run: |
+          docker run -d --name registry -p 5000:5000 registry:2
+          docker tag outpost-web-previous:ci localhost:5000/previous:ci
+          docker push -q localhost:5000/previous:ci
+          docker run --rm --network host -v "$PWD:/workspace:ro" gcr.io/kaniko-project/executor:latest \
+            --context=dir:///workspace --dockerfile=/workspace/Dockerfile.web \
+            --build-arg=VERSION=ci-kaniko --build-arg=PREVIOUS=localhost:5000/previous:ci \
+            --destination=localhost:5000/web:kaniko \
+            --insecure-pull --insecure-registry=localhost:5000 --insecure --skip-tls-verify
+          docker pull -q localhost:5000/web:kaniko
+          id=$(docker create localhost:5000/web:kaniko)
+          docker export "$id" | tar -t > files
+          grep -qx 'web/assets/old-chunk-ci.js' files || { echo "kaniko image did not carry the previous build"; exit 1; }
+          grep -q '^web-builds/.*-ci_kaniko\.list$' files || { echo "kaniko image has no build list"; exit 1; }
+          docker rm "$id"
       - name: Serve
         run: |
           docker run -d --name web -p 8080:8080 outpost-web:ci-2

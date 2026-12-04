@@ -63,7 +63,27 @@ reload. It lasts while old and new pods overlap (a few seconds with the settings
 
 ## Build and push
 
-From the workstation, as with the server image (`docs/releases.md`). The tag is the commit.
+Production images are built in the cluster with kaniko: a Job in the `outpost` namespace
+(`build-outpost-web-<sha>`) builds `Dockerfile.web` from the commit on GitHub and pushes to
+Nexus. Its arguments are the same build args as below:
+
+```
+--context=git://github.com/andyjmorgan/outpost.git#refs/heads/main#<commit>
+--dockerfile=Dockerfile.web
+--build-arg=VERSION=v0.1.<commits on main>
+--build-arg=PREVIOUS=<the web image running now>
+--destination=192.168.0.140:5555/outpost/web:<sha>
+--insecure-pull --insecure-registry=192.168.0.140:5555 --insecure --skip-tls-verify
+```
+
+Kaniko builds in its own container's file system, so `Dockerfile.web` must not copy `/` from
+another stage: kaniko would try to snapshot its own `/proc` and fail (`read
+/proc/1/clear_refs: invalid argument`). It copies only `/web` and `/web-builds` from
+`PREVIOUS`, by name, and gives every `PREVIOUS` a `/web-builds` first so a server image works
+too. Keep it that way, and test a change to the Dockerfile with kaniko as well as Docker.
+`VERSION` only names the build in `/web-builds`, so it need not be a published release.
+
+From the workstation, Docker builds the same image. The tag is the commit.
 
 ```sh
 sha=$(git rev-parse --short HEAD)

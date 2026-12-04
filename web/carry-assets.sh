@@ -27,7 +27,7 @@ mkdir -p "$out/web/assets"
 lists=$(mktemp -d)
 
 # The builds before this one, oldest first, by sequence number.
-if [ -d "$prev/web-builds" ] && [ -n "$(ls "$prev/web-builds")" ]; then
+if ls "$prev/web-builds/"*.list >/dev/null 2>&1; then
   cp "$prev/web-builds/"*.list "$lists/"
 elif [ -d "$prev/web/assets" ] && [ -n "$(ls "$prev/web/assets")" ]; then
   ls "$prev/web/assets" > "$lists/000000-previous.list"
