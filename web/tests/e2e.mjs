@@ -2066,16 +2066,6 @@ for (const engine of engines) {
     ok('startup repairs the local instruction file from the saved revision', readFileSync(doc, 'utf8').endsWith(revised))
     await page.goto(base + '/activity')
     await page.locator('[data-group]').first().waitFor()
-    await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await mobileAgent.selectOption('antigravity')
-    await permission.selectOption('full-access')
-    await page.getByLabel('First prompt').fill('test the Gemini session')
-    await createSession.click()
-    await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
-    ok('a mobile Gemini session delivers the first reply through the host', true)
-    await page.goto(base + '/activity')
-    await page.setViewportSize({ width: 1280, height: 800 })
     if (engine === 'chromium') {
       // A machine that stays away: five tries, then it stops and offers to try again.
       agent.kill()
@@ -2088,6 +2078,15 @@ for (const engine of engines) {
       await page.locator('[data-group]').first().waitFor()
       ok('and it is connected again once the machine is back', true)
     }
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await mobileAgent.selectOption('antigravity')
+    await permission.selectOption('full-access')
+    await page.getByLabel('First prompt').fill('test the Gemini session')
+    await createSession.click()
+    await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
+    ok('a mobile Gemini session delivers the first reply through the host', true)
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).
