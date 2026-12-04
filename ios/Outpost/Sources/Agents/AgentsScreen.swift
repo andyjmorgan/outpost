@@ -228,7 +228,7 @@ struct HarnessName: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(harness == .claude ? "HarnessClaude" : "HarnessCodex").resizable().scaledToFit().frame(width: 14, height: 14)
+            Image(harness.mark).resizable().scaledToFit().frame(width: 14, height: 14)
             Text(harness.displayName).opFont(.footnoteMedium).lineLimit(1)
         }
         .foregroundStyle(c.mutedForeground)

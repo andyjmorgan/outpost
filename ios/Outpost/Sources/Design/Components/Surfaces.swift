@@ -265,12 +265,29 @@ struct OPListEmpty<Action: View>: View {
 
 // MARK: - Harness and session marks
 
-enum Harness: String, Sendable {
+enum Harness: String, CaseIterable, Sendable {
     case claude, codex
+    case gemini = "antigravity"
 
-    init(_ raw: String) { self = raw == "codex" ? .codex : .claude }
+    init(_ raw: String) { self = Harness(rawValue: raw) ?? .claude }
 
-    var displayName: String { self == .claude ? "Claude Code" : "Codex" }
+    var displayName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
+    }
+
+    var shortName: String { self == .claude ? "Claude" : displayName }
+
+    var mark: String {
+        switch self {
+        case .claude: "HarnessClaude"
+        case .codex: "HarnessCodex"
+        case .gemini: "HarnessGemini"
+        }
+    }
 }
 
 enum OPMarkSize {
@@ -422,7 +439,7 @@ struct OPSessionIcon: View {
                 if let agent {
                     OPAgentIcon(name: agent.name, url: agent.iconURL, side: min(size.mark * 1.35, size.frame.width))
                 } else {
-                    Image(harness == .claude ? "HarnessClaude" : "HarnessCodex")
+                    Image(harness.mark)
                         .resizable().scaledToFit()
                         .frame(width: size.mark, height: size.mark)
                         .opacity(dim ? 0.6 : 1)
