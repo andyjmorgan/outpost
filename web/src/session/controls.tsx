@@ -19,6 +19,7 @@ import {
   FilePen,
   GitFork,
   Globe,
+  ImageIcon,
   Info,
   KeyRound,
   Brain,
@@ -354,6 +355,42 @@ function MessageMeta({
   )
 }
 
+/**
+ * An image the agent generated. While it runs, a placeholder holds its place; once done, the
+ * picture (a file on the machine, read like any other image here) with the prompt it was made
+ * from; if it failed, why. The image's data is never in the item.
+ */
+function GeneratedImage({ item, load }: { item: Item; load?: (path: string) => Promise<string> }) {
+  const b = item.body ?? {}
+  const path = typeof b.path === 'string' && b.path ? b.path : ''
+  const revised = typeof b.revisedPrompt === 'string' ? b.revisedPrompt.trim() : ''
+  const failure = typeof b.failure === 'string' ? b.failure : ''
+  const running = item.status === 'running'
+  const failed = item.status === 'failed' || item.status === 'blocked'
+  const label = running ? 'Generating an image' : failed ? 'The image was not generated' : item.status === 'completed' ? 'Generated an image' : 'Image generation'
+  return (
+    <div data-shape="image_generation" data-status={item.status}>
+      <div className="-mx-1.5 flex items-center gap-2 px-1.5 py-1">
+        <ImageIcon className={cn('size-3.5 shrink-0', failed ? 'text-danger' : 'text-faint-foreground')} />
+        <span className={cn('min-w-0 flex-1 truncate text-xs font-medium', failed ? 'text-danger' : 'text-foreground')}>{label}</span>
+        <State status={item.status} />
+      </div>
+      <div className="mb-1.5 ml-[6px] mt-1 space-y-1.5 border-l border-border pl-3">
+        {running && <div data-shape-part="placeholder" aria-label="The image is being generated" className="h-40 w-full max-w-sm animate-pulse rounded-md border border-border bg-elevated" />}
+        {path && <SentImage path={path} load={load} label={revised || 'Generated image'} wide />}
+        {!running && !failed && !path && <p className="text-xs text-faint-foreground">The image is not on this machine.</p>}
+        {revised && (
+          <p className="text-xs leading-5 text-muted-foreground">
+            <span className="italic text-faint-foreground">Revised prompt: </span>
+            {revised}
+          </p>
+        )}
+        {failure && <p className="whitespace-pre-wrap text-xs text-danger">{failure}</p>}
+      </div>
+    </div>
+  )
+}
+
 /** How an item's state reads at the end of its row. Running is the spinner; done says nothing. */
 function State({ status }: { status: ItemStatus }) {
   switch (status) {
@@ -641,6 +678,8 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         </Step>
       )
     }
+    case 'image_generation':
+      return <GeneratedImage item={item} load={ctx.image} />
     case 'plan': {
       const steps: { text: string; status: string }[] = Array.isArray(b.steps) ? b.steps : []
       const done = steps.filter((s) => s.status === 'completed').length
@@ -832,6 +871,8 @@ export function describe(item: Item): string {
       return 'Searching for ' + str(b.query)
     case 'tool':
       return 'Using ' + str(b.name)
+    case 'image_generation':
+      return 'Generating an image'
     case 'reasoning':
       return 'Thinking'
     case 'assistant_message':

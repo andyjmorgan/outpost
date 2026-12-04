@@ -108,6 +108,7 @@ func recentEntry(item *Item, full bool) (RecentEntry, bool) {
 		Result  string          `json:"result"`
 		Error   string          `json:"error"`
 		Input   json.RawMessage `json:"input"`
+		Path    string          `json:"path"`
 		Changes []struct {
 			Path string `json:"path"`
 			Diff string `json:"diff"`
@@ -143,6 +144,11 @@ func recentEntry(item *Item, full bool) (RecentEntry, bool) {
 		e.Kind, e.Status, e.Text = "step", item.Status, "Searched for "+firstLine(b.Query)
 	case "tool":
 		e.Kind, e.Status, e.Text = "step", item.Status, "Used "+firstLine(b.Name)
+	case "image_generation":
+		e.Kind, e.Status, e.Text = "step", item.Status, "Generated an image"
+		if b.Path != "" {
+			e.Text += ": " + b.Path
+		}
 	case "subagent":
 		e.Kind, e.Status, e.Text = "step", item.Status, firstLine("Sub-agent: "+b.Title)
 	case "compaction":

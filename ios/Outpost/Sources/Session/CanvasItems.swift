@@ -46,6 +46,8 @@ struct CanvasItemView: View {
             }
         case "tool":
             ToolStepView(item: item, serverIcons: serverIcons, open: $open)
+        case "image_generation":
+            GeneratedImageView(item: item, open: $open)
         case "plan":
             PlanStepView(item: item, open: $open)
         case "request":
@@ -631,6 +633,46 @@ struct StepDiff: View {
         if line.hasPrefix("+") { return "added " + line.dropFirst() }
         if line.hasPrefix("-") { return "removed " + line.dropFirst() }
         return "context " + line
+    }
+}
+
+/// An image the agent generated. While it runs, a placeholder holds its place; once done, the picture (a file on the
+/// machine, read like any other image here) with the prompt it was made from; if it failed, why. Its data is never in the item.
+struct GeneratedImageView: View {
+    let item: SessionItem
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let path = item.text("path") ?? ""
+        let revised = (item.text("revisedPrompt") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let failure = item.text("failure") ?? ""
+        let running = item.status == "running"
+        let failed = item.status == "failed" || item.status == "blocked"
+        let label = running ? "Generating an image" : failed ? "The image was not generated"
+            : item.status == "completed" ? "Generated an image" : "Image generation"
+        StepRow(item: item, icon: .icon(.image), label: label, summary: "", mono: false, open: $open, startsOpen: true,
+                copies: revised.isEmpty ? [] : [("Copy prompt", revised)]) {
+            if running {
+                RoundedRectangle(cornerRadius: OPRadius.sm).fill(c.elevated)
+                    .frame(maxWidth: 320).frame(height: 160)
+                    .opBorder(c.border, radius: OPRadius.sm)
+                    .pulsing()
+                    .accessibilityLabel("The image is being generated")
+            }
+            if !path.isEmpty {
+                MachineImage(path: path, label: revised.isEmpty ? "Generated image" : revised, wide: true)
+            } else if !running && !failed {
+                Text("The image is not on this machine.").opFont(.footnote).foregroundStyle(c.faintForeground)
+            }
+            if !revised.isEmpty {
+                (Text("Revised prompt: ").italic().foregroundStyle(c.faintForeground) + Text(verbatim: revised))
+                    .opFont(.footnote).foregroundStyle(c.mutedForeground).textSelection(.enabled)
+            }
+            if !failure.isEmpty {
+                Text(verbatim: failure).opFont(.footnote).foregroundStyle(c.danger).textSelection(.enabled)
+            }
+        }
     }
 }
 

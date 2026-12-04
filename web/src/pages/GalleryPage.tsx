@@ -17,12 +17,16 @@ import { toolIcon } from '../session/toolIcons'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
 import recordedClaude from '../session/recorded.json'
 import recordedCodex from '../session/recorded-codex.json'
+import generatedImage from './gallery-generated-image.png'
 import { SESSION_STATUS } from './SessionPage'
 import { NamedAgentsGallery } from './NamedAgentsGallery'
 
 // Every reply here shows the fork button, so it is seen beside copy; in a session it is only
 // offered where the agent can branch.
-const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {}, loopback: async () => 200, fork: () => () => {}, queued: (i) => i.body?.intent === 'queued', onQueued: () => {} }
+// A generated image is a file on the machine; here every one is the same picture, and other
+// images (those sent with a message) are not found, as on a machine that has lost them.
+const galleryImage = async (path: string) => (path.includes('/generated_images/') ? generatedImage : Promise.reject(new Error('not in the gallery')))
+const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {}, loopback: async () => 200, fork: () => () => {}, queued: (i) => i.body?.intent === 'queued', onQueued: () => {}, image: galleryImage }
 
 let n = 0
 const item = (type: string, status: ItemStatus, body: unknown, parentItemId: string | null = null): Item => ({ id: `g${n++}`, type, status, body, parentItemId })
@@ -162,6 +166,20 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
         ],
       }),
       item('web_search', 'failed', { query: 'something the provider refused', results: [] }),
+    ],
+  },
+  {
+    title: 'Generated images',
+    note: 'image_generation: generating, generated with the prompt it was made from, generated where the file is not on the machine, and failed.',
+    items: [
+      item('image_generation', 'running', { path: null, revisedPrompt: null, failure: null }),
+      item('image_generation', 'completed', {
+        path: '/home/user/.codex/generated_images/thread/ig_1.png',
+        revisedPrompt: 'A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.',
+        failure: null,
+      }),
+      item('image_generation', 'completed', { path: null, revisedPrompt: 'A flywheel logo.', failure: null }),
+      item('image_generation', 'failed', { path: null, revisedPrompt: null, failure: 'The image generation limit was reached. It resets at 17:30 UTC on 4 December.' }),
     ],
   },
   {
