@@ -44,17 +44,6 @@ struct NavigationContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if inDrawer {
-                HStack {
-                    Spacer()
-                    Button { close() } label: { OPIcon.x.view(size: 14) }
-                        .opStyle(.ghost, size: .icon)
-                        .accessibilityLabel("Close navigation")
-                        .help("Close navigation")
-                }
-                .padding(.horizontal, 8)
-            }
-
             ScrollView {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
                     destinationRow(.activity, badge: app.badge(agents: false))
