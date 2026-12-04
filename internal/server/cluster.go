@@ -68,6 +68,27 @@ func (s *Server) Ready() bool { return !s.notReady.Load() }
 func (s *Server) housekeeping(ctx context.Context) {
 	// Read once: a process keeps the timings it started with.
 	beatEvery, checkEvery, presentEvery, presentFor := podHeartbeat, recheckEvery, presenceEvery, presenceTTL
+	// The heartbeat has a goroutine to itself: a slow check or presence write must not make a
+	// healthy process look dead to the others.
+	beating := make(chan struct{})
+	go func() {
+		defer close(beating)
+		beat := time.NewTicker(beatEvery)
+		defer beat.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-beat.C:
+				c, cancel := context.WithTimeout(ctx, beatEvery)
+				if err := s.Devices.Heartbeat(c, s.pod); err != nil {
+					s.logf("heartbeat: %v", err)
+				}
+				cancel()
+			}
+		}
+	}()
+	defer func() { <-beating }()
 	beat, check, present := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(presentEvery)
 	defer beat.Stop()
 	defer check.Stop()
@@ -79,11 +100,6 @@ func (s *Server) housekeeping(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-beat.C:
-			c, cancel := context.WithTimeout(ctx, beatEvery)
-			if err := s.Devices.Heartbeat(c, s.pod); err != nil {
-				s.logf("heartbeat: %v", err)
-			}
-			cancel()
 			s.mesh.sweep(ctx, beatEvery)
 		case <-check.C:
 			s.recheck(ctx, checkEvery)
@@ -157,7 +173,8 @@ func (s *Server) onEvent(e Event) {
 		h := s.hosts[e.ID]
 		s.mu.Unlock()
 		if h != nil {
-			s.revoke(h)
+			// Closing waits for the agent to answer: not on the goroutine every event comes through.
+			go s.revoke(h)
 		}
 	case EventDirectory:
 		s.mu.Lock()
@@ -207,8 +224,10 @@ func (s *Server) recheck(ctx context.Context, within time.Duration) {
 		gen := h.gen.Load()
 		switch {
 		case !enrolled:
-			s.revoke(h)
-		case c.Gen > gen || (c.Gen == gen && c.Pod != s.pod.ID):
+			go s.revoke(h)
+		// Any other claim than this socket's own: a machine removed and enrolled again starts
+		// its numbering afresh, so a lower number is as foreign as a higher one.
+		case c.Gen != gen || c.Pod != s.pod.ID:
 			s.fence(h)
 		}
 	}
@@ -245,6 +264,7 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	if s.notReady.Swap(true) {
 		return
 	}
+	settle, grace = max(settle, 0), max(grace, 0)
 	_ = s.Start()
 	s.logf("draining: waiting %s to stop receiving connections", settle)
 	time.Sleep(settle)

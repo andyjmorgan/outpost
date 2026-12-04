@@ -284,7 +284,8 @@ func (p *PostgresStore) SetPresence(ctx context.Context, pod string, owners []st
 
 func (p *PostgresStore) Present(ctx context.Context, owner string) (bool, error) {
 	var ok bool
-	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM relay_presence WHERE owner = $1 AND expires > now())`, owner).Scan(&ok)
+	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM relay_presence r JOIN relay_pods p ON p.id = r.pod
+		WHERE r.owner = $1 AND r.expires > now() AND p.heartbeat > now() - make_interval(secs => $2))`, owner, seconds(podStale)).Scan(&ok)
 	return ok, err
 }
 

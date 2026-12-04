@@ -388,7 +388,11 @@ func (m *MemoryStore) SetPresence(_ context.Context, pod string, owners []string
 func (m *MemoryStore) Present(_ context.Context, owner string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, set := range m.present {
+	for pod, set := range m.present {
+		// Only a process that is still running is believed: one that crashed left its word behind.
+		if p, ok := m.pods[pod]; !ok || time.Since(p.seen) >= podStale {
+			continue
+		}
 		if until, ok := set[owner]; ok && time.Now().Before(until) {
 			return true, nil
 		}

@@ -226,9 +226,18 @@ func (s *Server) admit(ctx context.Context, h *hostConn, gen int64) bool {
 		_ = s.Devices.Release(ctx, h.id, s.pod.ID, gen)
 		return false
 	}
+	// Registered under the lock the handler's cleanup takes: a socket that ends from here on
+	// finds itself in the map and removes itself.
 	h.gen.Store(gen)
+	if s.hosts == nil {
+		s.hosts = map[string]*hostConn{}
+	}
+	old := s.hosts[h.id]
+	s.hosts[h.id] = h
 	s.mu.Unlock()
-	s.register(h)
+	if old != nil && old != h {
+		s.fence(old)
+	}
 	// What it said about itself while it waited.
 	note := ConnNote{Hello: h.hello.Load(), Key: h.key.Load()}
 	if note.Hello != nil || note.Key != nil {

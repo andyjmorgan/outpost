@@ -681,13 +681,14 @@ func (c *clientConn) tamper(dir string, kind byte, payload []byte) [][]byte {
 
 func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	// Before the ticket is spent: the client tries again at another process with the same one.
+	if s.draining.Load() {
+		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
+		return
+	}
 	pass, ok := s.spend(r.Context(), q.Get("ticket"))
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if s.draining.Load() {
-		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
 		return
 	}
 	// One answer for "no such host" and "not your host", so ids cannot be probed.

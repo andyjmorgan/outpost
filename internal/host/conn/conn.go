@@ -406,10 +406,12 @@ func (c *Client) promote(s *session) {
 // successor is the socket that takes over from s, which has ended or is about to: the one
 // already promoted in its place, or the second socket waiting to be. Nil when there is none.
 func (c *Client) successor(s *session) *session {
+	// Under the lock takeOver promotes under, so a socket being promoted is seen either as the
+	// standby or as the current one, never as neither.
 	c.hmu.Lock()
+	defer c.hmu.Unlock()
 	standby := c.standby
 	c.standby = nil
-	c.hmu.Unlock()
 	if cur := c.current.Load(); cur != nil && cur != s {
 		return cur
 	}
@@ -430,9 +432,9 @@ func (c *Client) takeOver(s *session) {
 		return
 	}
 	c.standby = nil
-	c.hmu.Unlock()
 	old := c.current.Load()
 	c.promote(s)
+	c.hmu.Unlock()
 	s.activate()
 	if old != nil && old != s {
 		// The control plane closes the old socket, having told the clients on it that the
@@ -496,7 +498,12 @@ func (c *Client) relocate(from *session, within time.Duration) {
 			}
 			c.standby = s
 			c.hmu.Unlock()
-			if err = s.open(true); err == nil {
+			if err = s.open(true); err != nil {
+				// Run may already be waiting on this socket: tell it that it has ended.
+				s.err = err
+				s.cancel()
+				close(s.done)
+			} else {
 				select {
 				case <-s.done:
 					err = s.result()
