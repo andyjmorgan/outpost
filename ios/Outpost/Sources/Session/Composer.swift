@@ -98,16 +98,14 @@ struct ComposerBar: View {
             .accessibilityLabel("Stop")
             .padding(.trailing, 4)
         }
-        if !model.showsStop || model.canSend {
-            sendButton
-        }
+        sendButton
     }
 
     private var sendButton: some View {
         Button { send() } label: {
             Group {
                 if model.sending { ProgressView().controlSize(.mini).tint(c.accent) } else {
-                    OPIcon.arrowUp.view(size: 14)
+                    OPIcon.send.view(size: 14)
                 }
             }
             .foregroundStyle(c.accent)
