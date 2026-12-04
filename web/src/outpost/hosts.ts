@@ -38,6 +38,11 @@ export type MachineLevel = 'view' | 'steer' | 'terminal'
  */
 export type HostInfo = Omit<HostInfoResult, 'host'> & { host: Partial<HostHelloParams> }
 
+export function supportsGemini(host?: HostInfo['host']): boolean {
+  const cli = host?.antigravity
+  return !!cli?.version && !!cli.permissionModes?.includes('full-access')
+}
+
 /**
  * What to call a machine: the owner's rename, then the machine's own hostname, then the name it
  * enrolled with.

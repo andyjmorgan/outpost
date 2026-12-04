@@ -2114,6 +2114,25 @@ for (const engine of engines) {
     await createSession.click()
     await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
     ok('a mobile Gemini session delivers the first reply through the host', true)
+    await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
+    await page.getByTestId('mcp-servers').getByText('outpost-local', { exact: true }).waitFor()
+    ok('regular Gemini chats receive the local Outpost server', true)
+
+    await page.goto(base + '/agents')
+    await page.getByRole('button', { name: 'Create agent' }).click()
+    await agentDialog.getByRole('combobox', { name: 'Harness' }).selectOption('antigravity')
+    await agentDialog.getByLabel('Name', { exact: true }).fill('Gemini MCP check')
+    await agentDialog.getByLabel('Job', { exact: true }).fill('Check Outpost tools')
+    await agentDialog.getByLabel('Standing prompt').fill('Use the local tools when asked.')
+    ok('a named Gemini agent requires an explicit full-access choice', await agentDialog.getByRole('button', { name: 'Create agent' }).isDisabled())
+    await agentDialog.getByLabel('Permissions').selectOption('full-access')
+    await agentDialog.getByRole('button', { name: 'Create agent' }).click()
+    await page.getByPlaceholder('Message Gemini MCP check…').fill('Check the local tools')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
+    await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
+    await page.getByTestId('mcp-servers').getByText('outpost-local', { exact: true }).waitFor()
+    ok('Gemini details show the local server the host configured', await page.getByTestId('mcp-servers').getByText('Configured', { exact: true }).first().isVisible())
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).

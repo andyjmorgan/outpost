@@ -51,7 +51,7 @@ export function AgentsPage() {
     }
   }
   const navigate = useNavigate()
-  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine }))
+  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini }))
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>

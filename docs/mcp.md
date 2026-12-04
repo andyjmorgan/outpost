@@ -238,12 +238,15 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 
 ## On each machine: outpost-local
 
-Named agents reach Outpost through `outpost-local`, the same tools served by the agent on their
-own machine, with no sign-in. The harness runs `outpost-host mcp --socket <path>`, a stdio bridge
+Regular chats and named agents using Claude Code, Codex or Gemini reach Outpost through
+`outpost-local` on their home machine, with no sign-in. The harness runs
+`outpost-host mcp --socket <path>`, a stdio bridge
 to a per-user socket (0600). Only processes under a session the agent started may connect; any
 other caller is refused and logged (`outpost-local: refused a caller`). Calls on the machine itself
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
-The user's own MCP servers are left as they are.
+Outpost supplies the local server alongside the harness's own MCP configuration. Sessions pick
+up changes to the machine switch on their next idle turn. To create a named Gemini agent in the
+web app, choose **Agents → Create agent → Gemini** and select **Full access**.
 
 A named agent can call `notify_operator {"message":"Nightly backup finished. All checks passed."}`
 over stdio. The optional message is a single line of up to 200 Unicode code points. Choose

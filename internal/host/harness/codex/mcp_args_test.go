@@ -32,6 +32,6 @@ func TestCodexGetsTheOnDeviceServerBesideTheUsers(t *testing.T) {
 		}
 	}
 	if len(mcpArgs(session.Session{})) != 0 {
-		t.Fatal("an unnamed session got MCP servers")
+		t.Fatal("a session with no Outpost servers got MCP arguments")
 	}
 }

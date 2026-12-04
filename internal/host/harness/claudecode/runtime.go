@@ -166,7 +166,7 @@ func (a *Adapter) transcriptTitle(env []string, id string) string {
 	return title
 }
 
-// LocalMCPName is the on-device Outpost MCP server's name in a named agent's configuration
+// LocalMCPName is the on-device Outpost MCP server's name in a session's configuration
 // (mcptools.LocalName).
 const LocalMCPName = "outpost-local"
 
