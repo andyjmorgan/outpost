@@ -707,7 +707,7 @@ function SessionPage() {
           <div
             data-open={open || undefined}
             ref={box}
-            className="relative flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 has-[textarea:focus-visible]:border-faint-foreground"
+            className="relative flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1"
           >
             <textarea
               rows={1}

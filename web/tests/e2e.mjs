@@ -1168,10 +1168,13 @@ for (const engine of engines) {
     await page.keyboard.press('Escape')
     await sessionSettings.waitFor({ state: 'hidden' })
     await settingsCog.and(page.locator(':focus')).waitFor()
+    const composerBorder = () => composer.evaluate((field) => getComputedStyle(field.parentElement).borderColor)
+    const idleBorder = await composerBorder()
     await settingsCog.click()
     await composer.click()
     await sessionSettings.waitFor({ state: 'hidden' })
     ok('clicking the composer dismisses the popup and lets you type', await composer.evaluate((el) => el === document.activeElement))
+    ok('focusing the message box keeps its usual border', await composerBorder() === idleBorder)
 
     await page.setViewportSize({ width: 390, height: 844 })
     await composer.fill('short')
