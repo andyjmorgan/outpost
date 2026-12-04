@@ -44,20 +44,16 @@ struct NavigationContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                OPLogo(compact: rail)
-                if !rail { Spacer() }
-                if inDrawer {
+            if inDrawer {
+                HStack {
+                    Spacer()
                     Button { close() } label: { OPIcon.x.view(size: 14) }
                         .opStyle(.ghost, size: .icon)
                         .accessibilityLabel("Close navigation")
                         .help("Close navigation")
                 }
+                .padding(.horizontal, 8)
             }
-            .padding(.horizontal, rail ? 0 : 16)
-            .frame(maxWidth: .infinity)
-            .frame(height: OPSize.bar)
-            .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
 
             ScrollView {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
