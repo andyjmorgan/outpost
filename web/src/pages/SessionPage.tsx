@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, SendHorizontal, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -745,7 +745,7 @@ function SessionPage() {
                 </Button>
               )}
               <Button variant="send" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
-                {sending ? <LoaderCircle className="animate-spin" /> : <SendHorizontal fill="currentColor" stroke="var(--card)" strokeWidth={1.5} />}
+                {sending ? <LoaderCircle className="animate-spin" /> : <CornerDownLeft />}
               </Button>
             </div>
           </div>

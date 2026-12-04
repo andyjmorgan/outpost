@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { ArrowLeft, ArrowUp, ListCollapse, Plus, X } from 'lucide-react'
+import { ArrowLeft, CornerDownLeft, ListCollapse, Plus, X } from 'lucide-react'
 import type { ClaudeHistoryMessage } from '@wire/hostWire'
 import type { HostConnection } from '../outpost/connection'
 import { refusal, type Item, type Request } from '../outpost/sessions'
@@ -346,7 +346,7 @@ export function SubagentCanvas({
             className="max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-[13px] leading-5 outline-none [field-sizing:content]"
           />
           <Button type="submit" variant="send" size="iconSm" aria-label={'Send to ' + title} disabled={!ready}>
-            <ArrowUp />
+            <CornerDownLeft />
           </Button>
         </div>
       </form>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Bot, Monitor, Plus, Square } from 'lucide-react'
+import { Bot, CornerDownLeft, Monitor, Plus, Square } from 'lucide-react'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import type { AgentWake } from '@wire/hostWire'
 import type { AgentSchedule } from '../agents/schedule'
@@ -135,7 +135,7 @@ export function NamedAgentsGallery() {
             <input aria-label={`Message ${agent.name}`} placeholder={`Message ${agent.name}…`} value={draft} onChange={(e) => setDrafts({ ...drafts, [selected]: e.target.value })}
               className="min-w-0 flex-1 bg-transparent px-1 text-[13px] outline-none placeholder:text-muted-foreground" />
             {agent.working && <Button variant="danger" size="iconSm" aria-label="Stop current turn" title="Stop current turn" onClick={() => update({ working: false })}><Square className="fill-current" /></Button>}
-            <Button type="submit" variant="send" size="iconSm" aria-label="Send message" disabled={!draft.trim()}><ArrowUp /></Button>
+            <Button type="submit" variant="send" size="iconSm" aria-label="Send message" disabled={!draft.trim()}><CornerDownLeft /></Button>
           </form>
         </section>
       </div>
