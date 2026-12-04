@@ -1,4 +1,4 @@
-package server
+package webapp
 
 // themeScriptHash is the SHA-256 of the one inline script in web/index.html (it sets the theme
 // before first paint). TestThemeScriptHash fails when the script changes without this.

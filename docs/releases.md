@@ -28,6 +28,10 @@ exactly the bytes CI built and signed.
 
     docker build --build-arg VERSION=v0.1.N .
 
+The web client also ships in its own image, `outpost/web`, from `Dockerfile.web`. It is
+deployed apart from the server, so a client change doesn't restart the server's pod. See
+[Deploying the web client on its own](web-deploy.md).
+
 ## Signed releases
 
 The release job signs each release with an Ed25519 key. The signature covers this message, so a

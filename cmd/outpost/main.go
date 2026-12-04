@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/server"
+	"github.com/andyjmorgan/outpost/internal/webapp"
 )
 
 // version is set at build time: -ldflags "-X main.version=<sha>".
@@ -94,7 +95,7 @@ func main() {
 		s.APNS = apns
 	}
 	if *web != "" {
-		s.Web = server.WebApp(*web)
+		s.Web = webapp.Handler(*web)
 	}
 	if *githubClient != "" {
 		secret := os.Getenv("OUTPOST_GITHUB_CLIENT_SECRET")

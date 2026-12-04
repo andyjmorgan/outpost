@@ -1,0 +1,55 @@
+# The Outpost web client on its own (outpost-web), deployed apart from the server so a client
+# change doesn't restart the pod that holds every machine's and browser's socket. docs/web-deploy.md.
+#
+#   docker build -f Dockerfile.web \
+#     --build-arg VERSION=v0.1.N \
+#     --build-arg PREVIOUS=192.168.0.140:5555/outpost/web:<the tag running now> .
+#
+# PREVIOUS is the image this one replaces. Its earlier builds' hashed assets are carried into
+# this one (the last KEEP_BUILDS builds'), so a tab opened before the deploy can still load its
+# lazy chunks. For the first web image, give the server image that is running now: its single
+# build is carried the same way. Left out, nothing is carried (fine for development).
+ARG PREVIOUS=no-previous
+
+# What PREVIOUS means when it is not given: no earlier builds.
+FROM alpine:3.22 AS no-previous
+RUN mkdir -p /web
+
+FROM ${PREVIOUS} AS previous
+
+FROM node:22-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+# The generated wire types the web client type-checks against (@wire/hostWire).
+COPY wire/gen/ts/ /src/wire/gen/ts/
+RUN npm run build
+
+# Only the standard library: no module download.
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/outpost-web cmd/outpost-web
+COPY internal/webapp internal/webapp
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/outpost-web ./cmd/outpost-web
+
+FROM alpine:3.22 AS assemble
+ARG VERSION=dev
+ARG KEEP_BUILDS=10
+# The whole previous image: the server image and earlier web images keep the client in /web,
+# and only web images have /web-builds, so the script looks for both.
+COPY --from=previous / /previous/
+COPY --from=web /src/web/dist /dist
+COPY web/carry-assets.sh /usr/local/bin/carry-assets
+RUN sh /usr/local/bin/carry-assets /dist /previous /out "$VERSION" "$KEEP_BUILDS"
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/outpost-web /outpost-web
+COPY --from=assemble /out/web /web
+# Which assets each kept build used; read by the next image's build, never served.
+COPY --from=assemble /out/web-builds /web-builds
+ENV OUTPOST_WEB_ADDR=0.0.0.0:8080 OUTPOST_WEB=/web
+EXPOSE 8080
+ENTRYPOINT ["/outpost-web"]
