@@ -1493,6 +1493,9 @@ type WorktreeDraft struct {
 
 type AgentIDParams struct {
 	ID string `json:"id"`
+	// agents.delete only: the profile revision the caller read. Required without the admin
+	// scope.
+	Revision *string `json:"revision,omitempty"`
 }
 
 // A named agent's profile. name and job are required for agents.create and

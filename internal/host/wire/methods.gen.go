@@ -173,15 +173,15 @@ const (
 	MethodSessionEvents = "session.events"
 	// MethodSubscriptionClosed: The host ended a subscription (reason resume_required: the client fell more than 1,000 events or 8 MiB behind). Subscribe again from the last seq held.
 	MethodSubscriptionClosed = "subscription.closed"
-	// MethodAgentsCreate: Create a named agent's idle permanent session (Ask mode, home directory). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, mode, plan and model. Reachable by the Outpost MCP key.
+	// MethodAgentsCreate: Create a named agent's idle permanent session (home directory). mode is optional (default ask); full-access needs the terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, plan and model. Reachable by the Outpost MCP key.
 	MethodAgentsCreate = "agents.create"
-	// MethodAgentsSaveProfile: Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
+	// MethodAgentsSaveProfile: Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt and name, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
 	MethodAgentsSaveProfile = "agents.saveProfile"
 	// MethodAgentsSaveDefinition: Save a standalone definition (id and prompt only). Refused for a named agent's id (409).
 	MethodAgentsSaveDefinition = "agents.saveDefinition"
 	// MethodAgentsReadDefinition: A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt. A caller without the admin scope (the Outpost MCP key) reads named agents only.
 	MethodAgentsReadDefinition = "agents.readDefinition"
-	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile and pending timers.
+	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.
 	MethodAgentsDelete = "agents.delete"
 	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
 	MethodAgentsSetWake = "agents.setWake"

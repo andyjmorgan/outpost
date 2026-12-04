@@ -149,7 +149,7 @@
 -> {"harness":"claude","iconUrl":"https://example.com/navi.png","job":"Release coordinator","name":"Navi","prompt":"Coordinate releases.","requestKey":"navi"}
 <- {"id":"<agent>","agent":{"job":"Release coordinator","iconUrl":"https://example.com/navi.png","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":null,"effort":null,"mode":"ask","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}
 == agents.create (run settings)
--> {"harness":"claude","job":"x","mode":"auto","name":"Navi","prompt":"x","requestKey":"other"}
+-> {"harness":"claude","job":"x","name":"Navi","plan":true,"prompt":"x","requestKey":"other"}
 <- error {"code":422,"message":"agent run settings belong to the profile editor"}
 == agents.readDefinition (profile)
 -> {"id":"<agent>"}

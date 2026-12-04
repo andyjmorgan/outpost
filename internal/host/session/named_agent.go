@@ -141,8 +141,9 @@ func (s *Service) ReadAgent(ctx context.Context, id string) (*Session, string, e
 // DeleteAgent removes a named agent: its permanent chat, profile document, pending wake and
 // schedule commit away together, then its process is let go and the cloud timers cancelled. unpublish
 // runs first, under the lock: if the commit then fails, or the machine stops, the surviving
-// document restores the file on the next start.
-func (s *Service) DeleteAgent(ctx context.Context, id string, unpublish func() error, restore func(document string) error) error {
+// document restores the file on the next start. A non-empty revision must be the profile's
+// current one, checked under the lock.
+func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublish func() error, restore func(document string) error) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	l := s.session(id)
@@ -154,6 +155,9 @@ func (s *Service) DeleteAgent(ctx context.Context, id string, unpublish func() e
 	}
 	if sess == nil || sess.Agent == nil {
 		return errf("not_found", "this agent no longer exists")
+	}
+	if revision != "" && sess.Agent.Revision != revision {
+		return errf("conflict", "the profile changed; read it again before deleting")
 	}
 	if sess.Preparation != nil && !sess.Preparation.stopped() {
 		return errf("conflict", "cancel worktree setup first")
