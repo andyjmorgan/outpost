@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bot, LoaderCircle, Pencil, Plus } from 'lucide-react'
+import { Bot, LoaderCircle, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import { chatPath, refusal } from '../outpost/sessions'
@@ -8,7 +8,7 @@ import { cancelWake, deleteAgent, readProfile, saveProfile, readSchedule, saveSc
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty } from '../components/ListCard'
-import { PageHeader } from '../components/PageHeader'
+import { PageAddButton, PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import { useActivity, type ActivityRow, type Activity } from '../session/activity'
 import { sessionState } from '../session/SessionRow'
@@ -55,10 +55,10 @@ export function AgentsPage() {
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>
-      <PageHeader title="Agents" actions={<Button variant="outline" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())}><Plus /><span>Create agent</span></Button>} />
+      <PageHeader title="Agents" actions={<PageAddButton label="Add an agent" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())} />} />
       <ListCard className="@container/agents bg-transparent">
         {!agents.length && <ListEmpty icon={Bot} title={!loaded ? 'Loading agents…' : choices.length ? 'No agents yet' : 'No available home machine'}
-          hint={!loaded ? undefined : choices.length ? 'Create an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />}
+          hint={!loaded ? undefined : choices.length ? 'Add an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />}
         <div className="divide-y divide-border">
           {agents.map((row) => {
             const { hostId, machine, title, session } = row
