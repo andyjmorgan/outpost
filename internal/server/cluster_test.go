@@ -73,6 +73,7 @@ func newCluster(t *testing.T, n int) *cluster {
 	for i := range n {
 		addr := freeAddr(t)
 		s := &Server{Auth: tokenAuth{}, Devices: stores[i], LocalMCP: true, SiblingAccess: true, ProveTimeout: 2 * time.Second,
+			Features:   Features{FeatureClientMux: true},
 			MeshListen: addr, MeshAdvertise: addr, Logf: func(f string, a ...any) { t.Logf("pod %d: "+f, append([]any{i}, a...)...) }}
 		if err := s.Start(); err != nil {
 			t.Fatal(err)

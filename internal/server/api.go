@@ -46,6 +46,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)
+	// API v2: one socket per client, a channel per machine (clientmux.go). v1 stays.
+	// Behind a switch while it is tried out: off, both paths are not found.
+	mux.HandleFunc("POST /api/v2/ws-ticket", s.ifFeature(FeatureClientMux, s.newTicket))
+	mux.HandleFunc("GET /api/v2/clients/connect", s.ifFeature(FeatureClientMux, s.muxSocket))
 	if s.Features.On(FeatureGitHub) {
 		s.registerGitHub(mux)
 	}

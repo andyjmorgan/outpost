@@ -120,6 +120,13 @@ type Server struct {
 	hosts map[string]*hostConn
 	// edges are the clients whose socket is here and whose machine is at another process.
 	edges map[*edge]struct{}
+	// MuxPingEvery and MuxPingTimeout override how a client's v2 socket is checked for life
+	// (tests). Zero: every 25 seconds, closed after 10 without an answer.
+	MuxPingEvery, MuxPingTimeout time.Duration
+	// drainUntil is when a drain's time is up (Unix nanoseconds), once one has begun.
+	drainUntil atomic.Int64
+	// muxes are the clients' v2 sockets at this process, each with channels to several machines.
+	muxes map[*muxSocket]struct{}
 	// dirDirty and dirPushing are each account's pending directory push (directoryChanged).
 	dirDirty   map[string]bool
 	dirPushing map[string]bool

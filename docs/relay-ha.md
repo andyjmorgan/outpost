@@ -142,5 +142,5 @@ of one stopping; a copy with a different key is still refused (1013).
   machines are listed offline for up to 20 seconds first.
 - A machine-to-machine channel open during a restart ends with `host_gone`; the caller dials
   again.
-- A client still needs one socket per machine. Carrying all of an account's machines on one
-  socket is a later change.
+- A v1 client needs one socket per machine. API v2 carries all of an account's machines on one
+  socket: see [relay-mux.md](relay-mux.md).

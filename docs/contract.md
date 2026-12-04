@@ -32,6 +32,8 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
   lock-screen message for Apple push (section 9).
 - The relay may run as several processes. What that adds to the wire (the `relay_moved` close reason,
   `host.relocate`, two close codes) is in [relay-ha.md](relay-ha.md).
+- A client may reach all its machines over one socket (API v2) where v1 took a socket per machine. The
+  contract for that socket is [relay-mux.md](relay-mux.md).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
