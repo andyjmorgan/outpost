@@ -16,9 +16,10 @@ App Privacy: data collected, all linked to the user, none used for tracking, all
 - name and email address, from the sign-in provider
 - user ID
 - device ID: the push installation ID and its APNs token
-- other user content: messages and photos the person sends to their own machines pass through the relay. List this only if the relay stores them. If it only forwards them, leave it out
 
-Export compliance: `ITSAppUsesNonExemptEncryption` is `false`. That fits if the machine channel uses only standard algorithms, through Apple's frameworks or TLS, to authenticate and protect the connection. If the channel is a custom end-to-end protocol, check whether a yearly self-classification report is needed.
+Messages and photos are not collected. The app sends them to the person's machine inside a Noise channel that is end-to-end encrypted, and the relay holds no keys (`internal/securechannel`). Sessions are stored only on the machine, and the server's tables hold no session content. Push alerts use fixed text and an opaque session ID. Machines that opt in send message outlines without values, and the app does not send them.
+
+Export compliance: `ITSAppUsesNonExemptEncryption` stays `false`. The channel is `Noise_IK_25519_ChaChaPoly_SHA256` and `Noise_KK_25519_ChaChaPoly_SHA256`, which use only standard algorithms. On iOS every primitive comes from CryptoKit, and the relay connection uses URLSession TLS. The app has no proprietary or non-standard cryptography and ships no crypto library of its own. That makes it a mass-market product, and since 2021 those need no yearly self-classification report.
 
 Other fields:
 
