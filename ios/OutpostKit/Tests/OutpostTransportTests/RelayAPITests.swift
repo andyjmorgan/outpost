@@ -83,12 +83,10 @@ private final class GitHubStub: URLProtocol, @unchecked Sendable {
     #expect(mine().last?.httpMethod == "DELETE")
 }
 
-@Test func machineLevelsAndAccessEventsDecode() throws {
+@Test func machineLevelsDecode() throws {
     let host = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h1","enrolledAt":"2026-12-01T00:00:00Z","online":true,"level":"steer","access":"changed"}"#.utf8))
     #expect(host.level == "steer")
     #expect(host.access == "changed")
     let plain = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h2","enrolledAt":"2026-12-01T00:00:00Z","online":false}"#.utf8))
     #expect(plain.level == nil)
-    let event = try JSONDecoder().decode(AccessEvent.self, from: Data(#"{"at":"2026-12-04T00:00:00Z","source":"a","target":"b","class":"steer","method":"session.list","outcome":"refused:level","count":3}"#.utf8))
-    #expect(event.outcome == "refused:level" && event.count == 3)
 }

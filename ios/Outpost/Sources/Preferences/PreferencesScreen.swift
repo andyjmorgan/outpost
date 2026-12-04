@@ -1,4 +1,3 @@
-import OutpostModel
 import OutpostTransport
 import SwiftUI
 
@@ -273,9 +272,6 @@ private struct DeviceSecuritySection: View {
                 }
             }
             Text("What each machine's agents can do on your other machines.").opFont(.footnote).foregroundStyle(c.faintForeground)
-            Text("Activity").opFont(.footnoteMedium).foregroundStyle(c.mutedForeground).accessibilityAddTraits(.isHeader)
-                .padding(.top, 8)
-            activity
         }
         .confirmationDialog(asking.map { "Give \(machineName($0.host)) \($0.level.name) access?" } ?? "",
                             isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
@@ -284,12 +280,6 @@ private struct DeviceSecuritySection: View {
             Button("Cancel", role: .cancel) {}
         } message: { ask in
             Text(ask.level.danger ?? "")
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(10))
-                await mcp.loadEvents()
-            }
         }
     }
 
@@ -325,51 +315,6 @@ private struct DeviceSecuritySection: View {
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 44)
-    }
-
-    @ViewBuilder private var activity: some View {
-        OPSettingsCard {
-            if let events = mcp.events, !events.isEmpty {
-                ForEach(Array(events.enumerated()), id: \.offset) { _, event in eventRow(event) }
-            } else if mcp.events != nil {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("No activity yet").opFont(.calloutMedium).foregroundStyle(c.foreground)
-                    Text("Calls between your machines show here.").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 10)
-            } else {
-                Text(mcp.eventsFailed ? "Could not load activity" : "Loading…").opFont(.callout)
-                    .foregroundStyle(mcp.eventsFailed ? c.danger : c.mutedForeground)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 16)
-            }
-        }
-    }
-
-    private func eventRow(_ event: AccessEvent) -> some View {
-        let allowed = event.outcome == "allowed"
-        let reason = event.outcome.hasPrefix("refused:") ? " (\(event.outcome.dropFirst(8)))" : ""
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text("\(name(event.source)) → \(name(event.target))").opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
-                Spacer(minLength: 8)
-                Text(RelativeTime.short(event.at)).opFont(.monoTiny).foregroundStyle(c.faintForeground)
-            }
-            HStack(spacing: 6) {
-                Text(event.method + (event.count > 1 ? " ×\(event.count)" : "")).opFont(.monoSmall).foregroundStyle(c.mutedForeground)
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 8)
-                Text(allowed ? "Allowed" : "Refused\(reason)").opFont(.caption)
-                    .foregroundStyle(allowed ? c.success : c.danger)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .overlay(Capsule().strokeBorder((allowed ? c.success : c.danger).opacity(0.5)))
-            }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func name(_ hostId: String) -> String {
-        mcp.hosts?.first { $0.hostId == hostId }.map(machineName) ?? hostId
     }
 
     private func choose(_ host: RelayHost, _ next: MachineLevel, from current: MachineLevel) {

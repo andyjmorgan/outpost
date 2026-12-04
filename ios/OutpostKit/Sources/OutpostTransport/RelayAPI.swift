@@ -32,27 +32,6 @@ public struct RelayHost: Codable, Equatable, Sendable {
     }
 }
 
-/// What one machine let another do, or refused, counted over a minute.
-public struct AccessEvent: Codable, Equatable, Hashable, Sendable {
-    public let at: String
-    public let source: String
-    public let target: String
-    /// The method, or command:<op> for a session command.
-    public let method: String
-    /// allowed, or refused:<reason>.
-    public let outcome: String
-    public let count: Int
-
-    public init(at: String, source: String, target: String, method: String, outcome: String, count: Int) {
-        self.at = at
-        self.source = source
-        self.target = target
-        self.method = method
-        self.outcome = outcome
-        self.count = count
-    }
-}
-
 private extension Array where Element == String {
     var splitQuery: (String, String?) { (first ?? "", count > 1 ? self[1] : nil) }
 }
@@ -227,12 +206,6 @@ public actor RelayAPI {
     public func setLevel(_ hostId: String, to level: String) async throws {
         let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
         _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level]))
-    }
-
-    /// Recent machine-to-machine access on the account, newest first.
-    public func accessEvents(limit: Int = 100) async throws -> [AccessEvent] {
-        struct Page: Decodable { let events: [AccessEvent] }
-        return try JSONDecoder().decode(Page.self, from: try await request("GET", "api/v1/access-events?limit=\(limit)")).events
     }
 
     public func removeDevice(_ hostId: String) async throws {

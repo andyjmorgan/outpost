@@ -38,7 +38,6 @@ final class MCPAccess {
         var apply: @Sendable (_ hostId: String, _ want: McpSetting?) async throws -> McpState?
         var levelsOn: @Sendable () async -> Bool = { false }
         var setLevel: @Sendable (_ hostId: String, _ level: String) async throws -> Void = { _, _ in }
-        var events: @Sendable () async throws -> [AccessEvent] = { [] }
     }
 
     private(set) var hosts: [RelayHost]?
@@ -47,8 +46,6 @@ final class MCPAccess {
     private(set) var busy = false
     /// Machine levels: the per-machine list moves to Device security, and only what failed to apply stays here.
     private(set) var levelsOn = false
-    private(set) var events: [AccessEvent]?
-    private(set) var eventsFailed = false
     @ObservationIgnored private var version = 0
     @ObservationIgnored private let backend: Backend
     @ObservationIgnored private let preferences: AccountPreferences
@@ -70,8 +67,7 @@ final class MCPAccess {
                 }
             },
             levelsOn: { (try? await relay.features())?["machine_levels"] == true },
-            setLevel: { try await relay.setLevel($0, to: $1) },
-            events: { try await relay.accessEvents() }))
+            setLevel: { try await relay.setLevel($0, to: $1) }))
     }
 
     var setting: McpSetting {
@@ -83,20 +79,10 @@ final class MCPAccess {
     /// If that read fails, the machines are only read: the defaults must never be applied in its place.
     func open() async {
         levelsOn = await backend.levelsOn()
-        if levelsOn { Task { await loadEvents() } }
         let before = version
         let fresh = await preferences.refresh()
         guard version == before else { return }
         await sync(fresh ? setting : nil)
-    }
-
-    func loadEvents() async {
-        do {
-            events = try await backend.events()
-            eventsFailed = false
-        } catch {
-            eventsFailed = true
-        }
     }
 
     /// Lowering never asks; the screen confirms a raise before calling this.
