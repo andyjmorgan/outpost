@@ -270,13 +270,9 @@ struct NavigationContent: View {
 
     private func iconRow(_ destination: Destination, badge: Int) -> some View {
         let active = navigation.selection == destination && litSession == nil && !terminalShown
-        let iconColor: Color = switch destination {
-        case .activity, .agents, .machines: c.accent
-        case .preferences: active ? c.foreground : c.mutedForeground
-        }
         return Button { go(destination) } label: {
             HStack(spacing: 12) {
-                destination.icon.view(size: OPSize.icon).foregroundStyle(iconColor)
+                destination.icon.view(size: OPSize.icon)
                     .overlay(alignment: .topTrailing) {
                         if rail, badge > 0 { Circle().fill(c.warning).frame(width: 6, height: 6).offset(x: 4, y: -3) }
                     }
