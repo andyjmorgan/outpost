@@ -361,16 +361,16 @@ struct OPAgentIcon: View {
     let name: String
     let url: URL?
     let side: CGFloat
+    var iconColor: String?
     @Environment(\.colorScheme) private var scheme
 
-    /// Outpost's green in every palette until agents carry their own colour.
-    private var green: Color { (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent }
+    private var ink: Color { Color(agentHex: iconColor) ?? (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent }
 
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
-                    .foregroundStyle(green)
+                Image(uiImage: image).renderingMode(url?.isAgentSVG == true ? .template : .original).resizable().scaledToFit()
+                    .foregroundStyle(ink)
                     .padding(side * 0.06)
             } else {
                 initial
@@ -388,7 +388,7 @@ struct OPAgentIcon: View {
     private var initial: some View {
         Text(name.trimmingCharacters(in: .whitespaces).first.map(String.init) ?? "")
             .font(.custom(OPFont.Face.sansSemiBold, fixedSize: (side * 0.75).rounded()))
-            .foregroundStyle(green)
+            .foregroundStyle(ink)
     }
 }
 
@@ -425,7 +425,7 @@ final class AgentIcons {
 /// A harness or named-agent mark, with working dots and a background-task count.
 struct OPSessionIcon: View {
     let harness: Harness
-    var agent: (name: String, iconURL: URL?)?
+    var agent: (name: String, iconURL: URL?, iconColor: String?)?
     var size: OPMarkSize = .md
     var tinted = true
     var dim = false
@@ -437,7 +437,7 @@ struct OPSessionIcon: View {
         ZStack {
             Group {
                 if let agent {
-                    OPAgentIcon(name: agent.name, url: agent.iconURL, side: min(size.mark * 1.35, size.frame.width))
+                    OPAgentIcon(name: agent.name, url: agent.iconURL, side: min(size.mark * 1.35, size.frame.width), iconColor: agent.iconColor)
                 } else {
                     Image(harness.mark)
                         .resizable().scaledToFit()

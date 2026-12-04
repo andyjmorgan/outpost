@@ -1381,9 +1381,13 @@ export interface Session {
  * Set on a named agent's permanent session.
  */
 export interface SessionAgent {
-    iconUrl:  string;
-    job:      string;
-    revision: string;
+    /**
+     * Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+     */
+    iconColor?: string;
+    iconUrl:    string;
+    job:        string;
+    revision:   string;
 }
 
 export interface SessionBackgroundTask {
@@ -2019,6 +2023,10 @@ export interface AgentIdParams {
  */
 export interface AgentProfile {
     harness?: Harness;
+    /**
+     * Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+     */
+    iconColor?: string;
     /**
      * http or https.
      */

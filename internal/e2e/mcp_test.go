@@ -442,7 +442,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if held.Prompt != newPrompt || wire.Val(held.Revision, "") != edited.Revision {
 		t.Fatalf("delegated read: %+v", held)
 	}
-	for _, change := range []map[string]any{{"mode": "full-access"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}} {
+	for _, change := range []map[string]any{{"mode": "full-access"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
 		change["id"], change["prompt"], change["revision"] = created.SessionID, "Run anything.", edited.Revision
 		if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, change, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("delegated key changed %v: %v", change, err)

@@ -23,6 +23,8 @@ import (
 
 var definitionID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 
+var rgbColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+
 const promptDivider = "\n\n## Standing prompt\n\n"
 
 type definitionRequest struct {
@@ -79,7 +81,7 @@ type profileRequest struct {
 func profileFromWire(p *wire.AgentProfile) *profileRequest {
 	return &profileRequest{
 		definitionRequest: definitionRequest{ID: wire.Val(p.ID, ""), Prompt: p.Prompt},
-		AgentSettings: session.AgentSettings{Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""),
+		AgentSettings: session.AgentSettings{Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""), IconColor: p.IconColor,
 			Harness: string(wire.Val(p.Harness, "")), Revision: wire.Val(p.Revision, ""), Mode: string(wire.Val(p.Mode, "")), Plan: p.Plan, Model: p.Model},
 		RequestKey: wire.Val(p.RequestKey, ""),
 	}
@@ -156,7 +158,7 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 		p.Name = *sess.Title
 	}
 	if !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
-		!keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
+		(p.IconColor != nil && *p.IconColor != sess.Agent.IconColor) || !keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
 		return wire.Errorf(403, "only the standing prompt and name can change without the admin scope; edit the rest of the profile in the Outpost web app")
 	}
 	return nil
@@ -179,6 +181,9 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			if p.Name == "" || p.Job == "" {
 				return nil, wire.Errorf(wire.CodeBadParams, "name and job are required")
 			}
+			if p.IconColor != nil && *p.IconColor != "" && !rgbColor.MatchString(*p.IconColor) {
+				return nil, wire.Errorf(wire.CodeBadParams, "use a six-digit hex icon color, such as #4f735d")
+			}
 			if p.IconURL != "" {
 				u, err := url.Parse(p.IconURL)
 				if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
@@ -200,7 +205,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			}
 			if existing != nil {
 				_, prompt, _ := strings.Cut(saved, promptDivider)
-				if *existing.Title != p.Name || existing.Harness != p.Harness || existing.Agent.Job != p.Job || existing.Agent.IconURL != p.IconURL || prompt != p.Prompt {
+				if *existing.Title != p.Name || existing.Harness != p.Harness || existing.Agent.Job != p.Job || existing.Agent.IconURL != p.IconURL || existing.Agent.IconColor != wire.Val(p.IconColor, "") || prompt != p.Prompt {
 					return nil, wire.Errorf(wire.CodeConflict, "this creation key already has an agent; open its chat or choose a new requestKey")
 				}
 				if err := restoreDocument(root, p.ID, saved); err != nil {
@@ -312,7 +317,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			}
 			if sess != nil {
 				_, prompt, _ := strings.Cut(doc, promptDivider)
-				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL,
+				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL, IconColor: wire.Opt(sess.Agent.IconColor),
 					Harness: wire.Ptr(wire.Harness(sess.Harness)), Revision: &sess.Agent.Revision, Mode: wire.Opt(wire.SessionMode(sess.Mode)), Plan: &sess.Plan, Model: sess.Model}, nil
 			}
 		}

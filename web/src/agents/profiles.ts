@@ -11,7 +11,7 @@ export async function readProfile(machine: string, session: Session) {
     Partial<Pick<AgentProfile, 'mode' | 'model' | 'plan'>> & { revision: string }
   // Earlier hosts return only the definition. Their session watch carries the run settings.
   const profile: AgentProfile = {
-    machine, name: data.name, job: data.job, harness: data.harness, iconUrl: data.iconUrl ?? '', prompt: data.prompt,
+    machine, name: data.name, job: data.job, harness: data.harness, iconUrl: data.iconUrl ?? '', iconColor: data.iconColor, prompt: data.prompt,
     mode: data.mode ?? session.mode, plan: data.plan ?? session.plan, model: (data.mode ? data.model : session.model) ?? '', effort: session.effort ?? '',
   }
   return { profile, revision: data.revision }

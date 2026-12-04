@@ -2048,6 +2048,8 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Job', { exact: true }).fill('Release coordinator')
     await agentDialog.getByLabel('Permissions').selectOption('ask')
     await agentDialog.getByLabel('Model', { exact: true }).selectOption('gpt-fake')
+    const colorPicker = agentDialog.getByLabel('Icon color', { exact: true })
+    await colorPicker.fill('#bc83d1')
     const standing = '  Follow the current release and report what shipped.\n'
     await agentDialog.getByLabel('Standing prompt').fill(standing)
     await agentDialog.getByRole('button', { name: 'Create agent' }).click()
@@ -2080,7 +2082,7 @@ for (const engine of engines) {
     const activeNavLink = page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]')
     ok('the directory selects only Agents in navigation', await activeNavLink.count() === 1 && await activeNavLink.getAttribute('href') === '/agents')
     await shot('named-agents')
-    ok('the live directory shows the accent initial and the job', await naviRow.getByText('N', { exact: true }).isVisible() && await naviRow.getByText('Release coordinator').isVisible())
+    ok('the directory restores the custom initial color and the job after reload', await naviRow.getByText('N', { exact: true }).evaluate(el => getComputedStyle(el).color) === 'rgb(188, 131, 209)' && await naviRow.getByText('Release coordinator').isVisible())
     await naviRow.click()
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
     ok('reopening after a reload returns to the same conversation', page.url() === permanentUrl)
@@ -2108,7 +2110,14 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Model', { exact: true }).selectOption('')
     const iconUrl = 'https://icons.example.test/compass.svg'
     await page.route(iconUrl, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="9"/></svg>' }))
+    const raster = 'https://icons.example.test/compass.png'
+    await page.route(raster, route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }))
+    await agentDialog.getByLabel('Icon URL').fill(raster)
+    const rasterPreview = agentDialog.locator('img[src="' + raster + '"]')
+    await rasterPreview.evaluate(img => img.decode())
+    ok('raster agent artwork keeps its original colors and hides the picker', await colorPicker.count() === 0 && await rasterPreview.evaluate(img => getComputedStyle(img).filter) === 'none')
     await agentDialog.getByLabel('Icon URL').fill(iconUrl)
+    await colorPicker.fill('#538ecd')
     await page.waitForFunction((url) => [...document.querySelectorAll('img')].some((img) => img.src === url && img.naturalWidth > 0), iconUrl)
     await agentDialog.getByLabel('Name', { exact: true }).fill(renamed)
     await agentDialog.getByLabel('Standing prompt').fill(revised)
@@ -2124,7 +2133,13 @@ for (const engine of engines) {
     await renamedRow.waitFor()
     ok('saving both tabs returns to the directory', new URL(page.url()).pathname === '/agents')
     const directoryIcon = renamedRow.locator('img').first()
+    await page.reload()
     await directoryIcon.evaluate((img) => img.decode())
+    const tint = await directoryIcon.evaluate(img => {
+      const match = getComputedStyle(img).filter.match(/#([^")]+)/)
+      return document.getElementById(match?.[1])?.querySelector('feFlood')?.getAttribute('flood-color')
+    })
+    ok('the reloaded SVG uses the saved tint', tint === '#538ecd', tint)
     ok('the agent directory renders the 24px SVG', await directoryIcon.evaluate((img) => img.getBoundingClientRect().width === 24))
     await page.setViewportSize({ width: 1280, height: 800 })
     await renamedRow.click()
@@ -2163,6 +2178,7 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Repeat').selectOption('off')
     await agentDialog.getByRole('button', { name: 'Cancel' }).click()
     await edit(renamed)
+    await agentDialog.getByRole('button', { name: 'Reset', exact: true }).click()
     await scheduleTab.click()
     ok('Cancel discards the schedule draft', await agentDialog.getByLabel('Repeat').inputValue() === 'daily')
     await agentDialog.getByLabel('Repeat').selectOption('interval')
@@ -2181,6 +2197,10 @@ for (const engine of engines) {
     await agentDialog.waitFor({ state: 'detached' })
     await page.reload()
     await edit(renamed)
+    const accent = await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--accent').trim())
+    ok('Reset restores the theme tint after save and reload', await colorPicker.inputValue() === accent &&
+      await agentDialog.getByRole('button', { name: 'Reset', exact: true }).count() === 0 &&
+      await agentDialog.locator('img[src="' + iconUrl + '"]').evaluate(img => getComputedStyle(img).filter.includes('#agent-icon-ink')))
     await scheduleTab.click()
     ok('the interval, calendar date and typed time survive a reload', await agentDialog.getByLabel('Interval in hours').inputValue() === '6'
       && await agentDialog.getByLabel('Time', { exact: true }).inputValue() === '14:00'
