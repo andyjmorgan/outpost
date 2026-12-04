@@ -912,7 +912,8 @@ type HostInfoResult struct {
 }
 
 type HostHelloParams struct {
-	AgentVersion string `json:"agentVersion"`
+	AgentVersion string       `json:"agentVersion"`
+	Antigravity  *ToolVersion `json:"antigravity,omitempty"`
 	// GOARCH: amd64, arm64
 	Arch string `json:"arch"`
 	// Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed
@@ -936,6 +937,8 @@ type HostHelloParams struct {
 }
 
 type ToolVersion struct {
+	// Supported permission modes, when restricted by the harness adapter.
+	PermissionModes []SessionMode `json:"permissionModes,omitempty"`
 	// Additional named subscription profiles on this host.
 	Profiles []string `json:"profiles,omitempty"`
 	Version  string   `json:"version"`
@@ -1611,6 +1614,8 @@ type UsageReadResult struct {
 type CatalogLimit struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	// Provider label for the model pool sharing this quota.
+	Group *string `json:"group,omitempty"`
 	// 0 to 100.
 	UsedPercent   float64 `json:"usedPercent"`
 	ResetsAt      *string `json:"resetsAt,omitempty"`
@@ -1761,15 +1766,7 @@ const (
 	KindRepos    Kind = "repos"
 )
 
-// The coding agent a session runs.
-type Harness string
-
-const (
-	HarnessClaude Harness = "claude"
-	HarnessCodex  Harness = "codex"
-)
-
-// A session's permission mode, the same four for both harnesses.
+// A session's permission mode, subject to the harness's supported modes.
 type SessionMode string
 
 const (
@@ -1777,6 +1774,15 @@ const (
 	SessionModeAsk         SessionMode = "ask"
 	SessionModeAuto        SessionMode = "auto"
 	SessionModeFullAccess  SessionMode = "full-access"
+)
+
+// The coding agent a session runs.
+type Harness string
+
+const (
+	HarnessAntigravity Harness = "antigravity"
+	HarnessClaude      Harness = "claude"
+	HarnessCodex       Harness = "codex"
 )
 
 // What a request asks the user for.

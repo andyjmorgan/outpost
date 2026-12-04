@@ -16,8 +16,9 @@ import (
 
 // Harnesses.
 const (
-	HarnessClaude = "claude"
-	HarnessCodex  = "codex"
+	HarnessAntigravity = "antigravity"
+	HarnessClaude      = "claude"
+	HarnessCodex       = "codex"
 )
 
 // Session status: the state of its latest turn. Whether a CLI process is alive is not status.
@@ -63,7 +64,7 @@ const (
 	AnswerNone    = "none"
 )
 
-// Permission modes, the same four for both harnesses.
+// Permission modes understood by the host. An adapter may restrict them.
 const (
 	ModeAsk         = "ask"
 	ModeAcceptEdits = "accept-edits"

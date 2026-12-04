@@ -475,6 +475,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		if a.Effort != nil {
 			sess.Effort = a.Effort
 		}
+		if err := checkPolicy(s.adapter(sess.Harness, sess.Profile), sess.Mode, sess.Plan); err != nil {
+			return 0, err
+		}
 		w.Changes = append(w.Changes, touch(sess))
 		if rt := l.rt; rt != nil {
 			cfg := Config{Mode: sess.Mode, Plan: sess.Plan, Model: sess.Model, Effort: sess.Effort}
@@ -613,6 +616,9 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 			return 0, err
 		}
 		a.Cwd = cwd
+	}
+	if err := checkPolicy(adapter, a.Mode, a.Plan); err != nil {
+		return 0, err
 	}
 	if a.Mode == "" {
 		a.Mode = ModeFullAccess

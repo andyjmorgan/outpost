@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""ACP peer for host tests. Reads only its process environment and stdio."""
+import json
+import os
+import sys
+
+def send(**msg):
+    print(json.dumps({"jsonrpc": "2.0", **msg}), flush=True)
+
+if sys.argv[1:] == ["--version"]:
+    print("1.5.24")
+    sys.exit()
+if sys.argv[1:] == ["models"]:
+    print("gemini-fixture-low\tGemini Fixture (Low)\ngemini-fixture-high\tGemini Fixture (High)\npartner\tPartner")
+    sys.exit()
+if sys.argv[1:] == ["usage", "--json"]:
+    groups = []
+    for group, prefix in [("Gemini Models", "gemini"), ("Claude and GPT models", "3p")]:
+        buckets = [{"id": prefix+"-"+window, "name": window, "window": window,
+                    "remaining_fraction": 0.875, "reset_time": "1970-01-01T00:00:00Z"} for window in ["5h", "weekly"]]
+        groups.append({"name":group, "buckets":buckets})
+    print(json.dumps({"status":"SUCCESS","command":{"data":{"groups":groups}}}))
+    sys.exit()
+assert sys.argv[1:] == ["acp","--dangerously-skip-permissions"]
+sid = "google-native"
+config = {"model": "gemini-fixture", "thought_level": "high"}
+def options():
+    return [{"id": k, "currentValue": v} for k, v in config.items()]
+def update(kind, **fields):
+    send(method="session/update", params={"sessionId":sid,"update":{"sessionUpdate":kind, **fields}})
+def finish(id, reason="end_turn"):
+    send(id=id, result={"stopReason":reason, "usage":{"inputTokens":17,"outputTokens":6}})
+def text(value):
+    update("agent_message_chunk", content={"type":"text","text":value})
+held = None
+for line in sys.stdin:
+    msg = json.loads(line)
+    id, method, p = msg.get("id"), msg.get("method"), msg.get("params", {})
+    if method == "initialize":
+        send(id=id,result={"protocolVersion":1,"agentInfo":{"version":"1.5.24"},"agentCapabilities":{
+            "sessionCapabilities":{"resume":{},"fork":{}},"_meta":{"antigravity":{"systemPrompt":{"append":True}}}}})
+    elif method == "authenticate":
+        assert p["methodId"] == "oauth-personal"
+        send(id=id,result={})
+    elif method in ("session/new","session/resume","session/fork"):
+        assert p["cwd"] == os.getcwd() and p["_meta"]["antigravity"]["systemPrompt"]["append"]
+        if method == "session/resume": sid = "wrong" if os.getenv("WRONG_RESUME") else p["sessionId"]
+        if method == "session/fork": sid = p["sessionId"]+"-fork"
+        send(id=id,result={"sessionId":sid,"configOptions":options()})
+    elif method == "session/set_config_option":
+        config[p["configId"]] = p["value"]
+        send(id=id,result={"configOptions":options()})
+    elif method == "session/cancel":
+        finish(held,"cancelled")
+        held = None
+    elif method == "session/prompt":
+        assert p["sessionId"] == sid
+        word = p["prompt"][0]["text"]
+        if word == "hold":
+            held = id
+            update("tool_call",toolCallId="t1",name="checkpoint",status="in_progress",rawInput={"n":1})
+        elif word == "steer":
+            finish(held)
+            held=id
+            send(id="q1",method="elicitation/create",params={"message":"Choose the word","mode":"form",
+                 "requestedSchema":{"type":"object","properties":{"word":{"type":"string"}},"required":["word"]}})
+        elif word == "crash":
+            sys.exit(4)
+        else:
+            update("usage_update",used=25,size=100)
+            text("OUTPOST-GREEN-482")
+            finish(id)
+    elif method is None and id=="q1":
+        assert msg["result"] == {"action":"accept","content":{"word":"blue"}}
+        update("tool_call_update",toolCallId="t1",status="completed",rawOutput={"result":"ok"})
+        text("steered ")
+        text("blue")
+        finish(held)
+        held=None
+    else:
+        raise ValueError(method)

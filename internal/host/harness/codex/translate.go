@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpform"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -121,7 +122,7 @@ type pending struct {
 	// app-server did not list its decisions and the four plain ones are taken as named.
 	decisions map[string]json.RawMessage
 	grant     json.RawMessage // the permissions asked for, granted as asked on accept
-	form      *form           // an MCP form, when its schema could be put as questions
+	form      *mcpform.Form   // an MCP form, when its schema could be put as questions
 	unmapped  bool            // an MCP form whose schema could not be: it can only be refused
 }
 
@@ -1410,8 +1411,8 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 			break
 		}
 		// A form: its fields become questions, and the answers become what is sent back.
-		if fm, ok := parseForm(a.Schema); ok {
-			p.form, open.Questions, p.questions = fm, fm.questions, fm.questions
+		if fm, ok := mcpform.Parse(a.Schema); ok {
+			p.form, open.Questions, p.questions = fm, fm.Questions, fm.Questions
 			open.Options = []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}
 			break
 		}
@@ -1491,7 +1492,7 @@ func (t *Translator) Answer(key string, a session.Answer) (any, bool) {
 		case action == "accept" && p.unmapped:
 			action = "decline" // never an accept with nothing in it
 		case action == "accept" && p.form != nil:
-			content = p.form.content(a.Answers)
+			content = p.form.Content(a.Answers)
 		}
 		result = map[string]any{"action": action, "content": content, "_meta": nil}
 	case "item/permissions/requestApproval":

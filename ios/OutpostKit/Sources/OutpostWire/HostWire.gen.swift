@@ -6,12 +6,14 @@ import Foundation
 public enum Harness: Codable, Hashable, Sendable {
     case claude
     case codex
+    case antigravity
     case unknown(String)
 
     public init(rawValue: String) {
         switch rawValue {
         case "claude": self = .claude
         case "codex": self = .codex
+        case "antigravity": self = .antigravity
         default: self = .unknown(rawValue)
         }
     }
@@ -20,6 +22,7 @@ public enum Harness: Codable, Hashable, Sendable {
         switch self {
         case .claude: "claude"
         case .codex: "codex"
+        case .antigravity: "antigravity"
         case .unknown(let value): value
         }
     }
@@ -34,7 +37,7 @@ public enum Harness: Codable, Hashable, Sendable {
     }
 }
 
-/// A session's permission mode, the same four for both harnesses.
+/// A session's permission mode, subject to the harness's supported modes.
 public enum SessionMode: Codable, Hashable, Sendable {
     case ask
     case acceptEdits
@@ -387,27 +390,33 @@ public struct ToolVersion: Codable, Hashable, Sendable {
     public var version: String
     /// Additional named subscription profiles on this host.
     public var profiles: [String]?
+    /// Supported permission modes, when restricted by the harness adapter.
+    public var permissionModes: [SessionMode]?
 
     enum CodingKeys: String, CodingKey {
         case version
         case profiles
+        case permissionModes
     }
 
-    public init(version: String, profiles: [String]? = nil) {
+    public init(version: String, profiles: [String]? = nil, permissionModes: [SessionMode]? = nil) {
         self.version = version
         self.profiles = profiles
+        self.permissionModes = permissionModes
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.version = try c.decode(String.self, forKey: .version)
         self.profiles = try c.decodeLossyArray(String.self, forKey: .profiles)
+        self.permissionModes = try c.decodeLossyArray(SessionMode.self, forKey: .permissionModes)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(version, forKey: .version)
         try c.encodeIfPresent(profiles, forKey: .profiles)
+        try c.encodeIfPresent(permissionModes, forKey: .permissionModes)
     }
 }
 
@@ -431,6 +440,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
     public var capabilities: [String]
     public var codex: ToolVersion?
     public var claude: ToolVersion?
+    public var antigravity: ToolVersion?
     public var python: ToolVersion?
 
     enum CodingKeys: String, CodingKey {
@@ -447,10 +457,11 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         case capabilities
         case codex
         case claude
+        case antigravity
         case python
     }
 
-    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, python: ToolVersion? = nil) {
+    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, python: ToolVersion? = nil) {
         self.deviceId = deviceId
         self.instanceId = instanceId
         self.startedAt = startedAt
@@ -464,6 +475,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.capabilities = capabilities
         self.codex = codex
         self.claude = claude
+        self.antigravity = antigravity
         self.python = python
     }
 
@@ -482,6 +494,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.capabilities = try c.decodeLossyArray(String.self, forKey: .capabilities) ?? []
         self.codex = try c.decodeIfPresent(ToolVersion.self, forKey: .codex)
         self.claude = try c.decodeIfPresent(ToolVersion.self, forKey: .claude)
+        self.antigravity = try c.decodeIfPresent(ToolVersion.self, forKey: .antigravity)
         self.python = try c.decodeIfPresent(ToolVersion.self, forKey: .python)
     }
 
@@ -500,6 +513,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         try c.encode(capabilities, forKey: .capabilities)
         try c.encodeIfPresent(codex, forKey: .codex)
         try c.encodeIfPresent(claude, forKey: .claude)
+        try c.encodeIfPresent(antigravity, forKey: .antigravity)
         try c.encodeIfPresent(python, forKey: .python)
     }
 }
@@ -7929,6 +7943,8 @@ public struct ModelsListResult: Codable, Hashable, Sendable {
 public struct CatalogLimit: Codable, Hashable, Sendable {
     public var id: String
     public var label: String
+    /// Provider label for the model pool sharing this quota.
+    public var group: String?
     /// 0 to 100.
     public var usedPercent: Double
     public var resetsAt: String?
@@ -7937,14 +7953,16 @@ public struct CatalogLimit: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id
         case label
+        case group
         case usedPercent
         case resetsAt
         case windowSeconds
     }
 
-    public init(id: String, label: String, usedPercent: Double, resetsAt: String? = nil, windowSeconds: Int? = nil) {
+    public init(id: String, label: String, group: String? = nil, usedPercent: Double, resetsAt: String? = nil, windowSeconds: Int? = nil) {
         self.id = id
         self.label = label
+        self.group = group
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
         self.windowSeconds = windowSeconds
@@ -7954,6 +7972,7 @@ public struct CatalogLimit: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(String.self, forKey: .id)
         self.label = try c.decode(String.self, forKey: .label)
+        self.group = try c.decodeIfPresent(String.self, forKey: .group)
         self.usedPercent = try c.decode(Double.self, forKey: .usedPercent)
         self.resetsAt = try c.decodeIfPresent(String.self, forKey: .resetsAt)
         self.windowSeconds = try c.decodeIfPresent(Int.self, forKey: .windowSeconds)
@@ -7963,6 +7982,7 @@ public struct CatalogLimit: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(label, forKey: .label)
+        try c.encodeIfPresent(group, forKey: .group)
         try c.encode(usedPercent, forKey: .usedPercent)
         try c.encodeIfPresent(resetsAt, forKey: .resetsAt)
         try c.encodeIfPresent(windowSeconds, forKey: .windowSeconds)
