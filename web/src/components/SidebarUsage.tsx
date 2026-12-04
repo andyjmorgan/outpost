@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import { cn } from '../lib'
 import { quotaGroups, type Limit } from '../outpost/catalog'
 import { resetsIn } from '../session/Limits'
@@ -74,8 +74,8 @@ function LimitBar({ limit, now, details = false }: { limit: Limit; now: number; 
   </li>
 }
 
-function UsageDetails({ a, now }: { a: Account; now: number }) {
-  return <section aria-label={accountLabel(a)} data-testid="usage-detail" className="space-y-3">
+function UsageDetails({ a, now, ref }: { a: Account; now: number; ref?: Ref<HTMLElement> }) {
+  return <section ref={ref} tabIndex={-1} aria-label={accountLabel(a)} data-testid="usage-detail" className="scroll-mt-4 space-y-3">
     <div className="flex items-center gap-2.5">
       <HarnessGlyph harness={a.harness} px={28} />
       <div className="min-w-0">
@@ -99,6 +99,7 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
   }, [])
   const [selected, setSelected] = useState<string | null>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
+  const selectedDetail = useRef<HTMLElement>(null)
   function show(button: HTMLButtonElement, key: string) {
     trigger.current = button
     setSelected(key)
@@ -107,9 +108,13 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
   const wheels = collapsed || accounts.length > 2
   const overflow = !collapsed && accounts.length > 4
   const visible = overflow ? accounts.slice(0, 3) : accounts
-  const detail = selected === 'all' ? accounts : accounts.filter(a => a.key === selected)
   return <section aria-label="Usage" className={cn('relative shrink-0 border-t border-border px-3 py-1', collapsed && 'max-h-[35%] overflow-y-auto px-1')}>
-    {!collapsed && <h2 className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-widest text-faint-foreground">Usage</h2>}
+    {!collapsed && <h2>
+      <button type="button" aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}
+        className="block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left text-[10px] font-semibold uppercase tracking-widest text-faint-foreground hover:bg-elevated hover:text-foreground focus-visible:outline-accent">
+        Usage
+      </button>
+    </h2>}
     <div className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1', collapsed && 'flex-col')}>
       {visible.map(a => {
         const label = accountLabel(a)
@@ -131,10 +136,17 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
         className="size-11 cursor-pointer rounded-md text-xs font-medium tabular-nums text-muted-foreground hover:bg-elevated"
         onClick={e => show(e.currentTarget, 'all')}>+{accounts.length - visible.length}</button>}
     </div>
-    {detail.length > 0 && <Dialog open onOpenChange={open => !open && setSelected(null)}>
-      <DialogContent className="max-w-md" aria-describedby={undefined} onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus() }}>
+    {selected !== null && <Dialog open onOpenChange={open => !open && setSelected(null)}>
+      <DialogContent className="max-w-md" aria-describedby={undefined}
+        onOpenAutoFocus={e => {
+          if (!selectedDetail.current) return
+          e.preventDefault()
+          selectedDetail.current.focus({ preventScroll: true })
+          selectedDetail.current.scrollIntoView({ block: 'start' })
+        }}
+        onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus() }}>
         <DialogHeader><DialogTitle>Usage</DialogTitle></DialogHeader>
-        <DialogBody>{detail.map(a => <UsageDetails key={a.key} a={a} now={now} />)}</DialogBody>
+        <DialogBody>{accounts.map(a => <UsageDetails key={a.key} a={a} now={now} ref={a.key === selected ? selectedDetail : undefined} />)}</DialogBody>
       </DialogContent>
     </Dialog>}
   </section>

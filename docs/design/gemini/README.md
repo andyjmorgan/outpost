@@ -10,11 +10,11 @@ Gemini is available for manual selection. Automatic selection under Most headroo
 
 ## Sidebar usage
 
-The expanded sidebar and phone drawer label the section Usage. One or two subscriptions have labeled bars. Three or four have a single centered row of provider icons and wheels. Each 18 px provider icon sits 4 px from its 26 px wheel, with 8 px between subscriptions. Three subscriptions span 160 px. From five subscriptions, the fourth button shows how many are hidden and opens the complete list. The collapsed desktop rail stacks the accounts vertically.
+Click Usage in the expanded sidebar or phone drawer to see every subscription together. One or two subscriptions have labeled bars. Three or four have a single centered row of provider icons and wheels. Each 18 px provider icon sits 4 px from its 26 px wheel, with 8 px between subscriptions. Three subscriptions span 160 px. From five subscriptions, the fourth button shows how many are hidden and opens the complete list. The collapsed desktop rail stacks the accounts vertically.
 
 ![Centered Claude, Codex and Gemini subscription buttons in the mobile drawer, captured from the running app with test subscriptions](centered-subscriptions-mobile.png)
 
-Each button opens that account’s measured windows and reset times. Google contributes one button on each machine that reports its subscription. The outer ring shows the higher usage of the five-hour and weekly Gemini windows. The inner ring does the same for the partner-model windows. A shared seat is grouped across machines when the provider supplies an account ID.
+Each provider button moves to that subscription in the same list, with its measured windows and reset times. Google contributes one button on each machine that reports its subscription. The outer ring shows the higher usage of the five-hour and weekly Gemini windows. The inner ring does the same for the partner-model windows. A shared seat is grouped across machines when the provider supplies an account ID.
 
 The earlier [mobile picker](mobile-agent-dropdown.png), [desktop picker](harness-picker.png), [usage dialog](usage.png) and [spacing comparison](three-subscriptions-spacing-comparison.png) are design studies.
 
