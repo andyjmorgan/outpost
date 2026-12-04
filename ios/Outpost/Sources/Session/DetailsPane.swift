@@ -174,7 +174,13 @@ struct DetailsBody: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(repositories, id: \.self) { repo in
                             VStack(alignment: .leading, spacing: 6) {
-                                SessionRepositoryChip(repository: repo, full: true)
+                                if let github = repo.github, let url = URL(string: "https://github.com/\(github)") {
+                                    Link(destination: url) { SessionRepositoryChip(repository: repo, full: true).contentShape(Rectangle()) }
+                                        .buttonStyle(.plain)
+                                        .accessibilityHint("Opens on GitHub")
+                                } else {
+                                    SessionRepositoryChip(repository: repo, full: true)
+                                }
                                 ForEach(pullRequests.filter { $0.repo.lowercased() == repo.github?.lowercased() }, id: \.self) { pull in
                                     if let url = URL(string: "https://github.com/\(pull.repo)/pull/\(pull.number)") {
                                         Link(destination: url) {
