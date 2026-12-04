@@ -55,6 +55,7 @@ const STATE: Record<string, { word: string; tone: string; dot: string }> = {
   failed: { word: 'Failed', tone: 'text-danger', dot: 'bg-danger' },
   interrupted: { word: 'Stopped', tone: 'text-muted-foreground', dot: 'bg-faint-foreground' },
   declined: { word: 'Denied', tone: 'text-muted-foreground', dot: 'bg-faint-foreground' },
+  blocked: { word: 'Blocked', tone: 'text-danger', dot: 'bg-danger' },
 }
 
 export function Agents({

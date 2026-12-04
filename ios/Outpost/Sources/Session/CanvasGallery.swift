@@ -527,6 +527,9 @@ private struct StepGallery: View {
             "command": "npm run build", "output": "error TS2339: Property 'seal' does not exist", "exitCode": 1], status: "failed")),
         ("command · interrupted, no output", true, CanvasGallery.item(313, "command", ["command": "sleep 30"], status: "interrupted")),
         ("command · declined", false, CanvasGallery.item(314, "command", ["command": "rm -rf build"], status: "declined")),
+        ("command · blocked by a permission rule", true, CanvasGallery.item(326, "command", [
+            "command": "rm -rf dist/", "output": "Not allowed by the permission rules: deleting files outside the working tree needs approval."],
+            status: "blocked")),
         ("command · background", false, CanvasGallery.item(315, "command", [
             "command": "npm run dev -- --port 5173", "background": true], status: "running")),
         ("command · cut output", true, CanvasGallery.item(316, "command", [
@@ -557,6 +560,9 @@ private struct StepGallery: View {
             "changes": [["path": "/etc/hosts", "kind": "update"]], "error": "Permission denied: /etc/hosts is outside the workspace."], status: "failed")),
         ("file change · declined", false, CanvasGallery.item(335, "file_change", [
             "changes": [["path": "README.md", "kind": "update"]]], status: "declined")),
+        ("file change · blocked by a hook", true, CanvasGallery.item(336, "file_change", [
+            "changes": [["path": ".env", "kind": "update"]], "error": "A PreToolUse hook refused the write: .env is never edited by an agent."],
+            status: "blocked")),
         ("tool · running Grep", true, CanvasGallery.item(340, "tool", [
             "name": "Grep", "input": ["pattern": "seal\\(", "path": "OutpostKit/Sources"]], status: "running")),
         ("tool · Read", true, CanvasGallery.item(341, "tool", [
@@ -569,6 +575,10 @@ private struct StepGallery: View {
         ("tool · failed WebFetch", true, CanvasGallery.item(344, "tool", [
             "name": "WebFetch", "input": ["url": "https://noiseprotocol.org/noise.html"], "output": "Request failed with status 503", "isError": true],
             status: "failed")),
+        ("tool · blocked WebFetch", true, CanvasGallery.item(346, "tool", [
+            "name": "WebFetch", "input": ["url": "https://paste.example.invalid/upload"],
+            "output": "The auto-mode classifier blocked sending workspace files to an unknown host.", "isError": true],
+            status: "blocked")),
         ("tool · no output", true, CanvasGallery.item(345, "tool", ["name": "Glob", "input": ["pattern": "**/*.proto"]])),
         ("notice · muted", false, CanvasGallery.item(350, "notice", ["text": "This machine restarted in the middle of a turn. Picking up where it left off.", "tone": "muted"])),
         ("notice · warning", false, CanvasGallery.item(351, "notice", ["text": "Approaching the context limit; older turns may be summarised.", "level": "warning"])),

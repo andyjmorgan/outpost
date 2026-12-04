@@ -367,6 +367,8 @@ function State({ status }: { status: ItemStatus }) {
       return <span className="shrink-0 text-xs font-semibold text-muted-foreground">Stopped</span>
     case 'declined':
       return <span className="shrink-0 text-xs font-semibold text-muted-foreground">Denied</span>
+    case 'blocked':
+      return <span className="shrink-0 text-xs font-semibold text-danger">Blocked</span>
     default:
       return null
   }
@@ -394,6 +396,8 @@ function Step({
 }) {
   const [open, setOpen] = useState(startOpen)
   const has = Children.toArray(children).length > 0
+  // A refused call reads like a failed one; the word at the end says which it was.
+  const red = status === 'failed' || status === 'blocked'
   // A step is a row, not a card: the turn it belongs to draws the rule down its left, and the
   // detail hangs off that rule when the row is opened.
   return (
@@ -405,8 +409,8 @@ function Step({
         onClick={() => setOpen((o) => !o)}
         className={cn('-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-1 text-left', has && 'cursor-pointer hover:bg-elevated/70')}
       >
-        <Icon className={cn('size-3.5 shrink-0', status === 'failed' ? 'text-danger' : 'text-faint-foreground')} />
-        <span className={cn('shrink-0 text-xs font-medium', status === 'failed' ? 'text-danger' : 'text-foreground')}>{label}</span>
+        <Icon className={cn('size-3.5 shrink-0', red ? 'text-danger' : 'text-faint-foreground')} />
+        <span className={cn('shrink-0 text-xs font-medium', red ? 'text-danger' : 'text-foreground')}>{label}</span>
         <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
         <State status={status} />
         {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
@@ -633,7 +637,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       return (
         <Step shape="tool" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
           {Object.keys(input).length > 0 && <Code>{str(input)}</Code>}
-          {str(b.output) ? <Code className={cn(b.isError && 'text-danger')}>{str(b.output)}</Code> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
+          {str(b.output) ? <Code className={cn(b.isError && item.status !== 'blocked' && 'text-danger')}>{str(b.output)}</Code> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
         </Step>
       )
     }
