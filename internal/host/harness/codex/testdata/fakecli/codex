@@ -29,6 +29,8 @@ work = bool(work_home) and os.environ.get('CODEX_HOME') == work_home
 workspace = 'work-seat' if work else 'workspace'
 child_turn = None
 terminals = []
+goal = None
+skill_reads = 0
 id_prefix = ''
 thread, turn, n, pending, shell, form = 'thr-1', None, 0, None, 'ls', None
 for line in sys.stdin:
@@ -39,6 +41,39 @@ for line in sys.stdin:
     method = m.get('method')
     if method == 'initialize':
         out({'id': m['id'], 'result': {'userAgent': 'fake', 'codexHome': '/nowhere'}})
+    elif method == 'skills/list':
+        cwd = m['params']['cwds'][0]
+        skill_reads += 1
+        out({'id':m['id'], 'result':{'data':[{'cwd':cwd,'skills':[
+            {'name':'check-worktree','description':'Check this worktree','enabled':True,'path':cwd+'/.agents/skills/check-worktree/SKILL.md'},
+            {'name':'disabled-skill','enabled':False,'path':cwd+'/disabled/SKILL.md'}]}]}})
+        if skill_reads == 1 and os.getenv('FAKE_SKILLS_CHANGED'):
+            note('skills/changed')
+    elif method == 'thread/goal/set':
+        args = m['params']
+        assert args['origin'] == 'user'
+        goal = {'objective':args.get('objective', (goal or {}).get('objective')), 'status':args['status']}
+        out({'id':m['id'], 'result':{'goal':goal}})
+        if goal['status'] == 'active':
+            n += 1
+            key = 'goal-' + str(n)
+            note('turn/started', threadId=thread, turn={'id':key})
+            note('turn/completed', threadId=thread, turn={'id':key,'status':'completed'})
+    elif method == 'thread/goal/get':
+        out({'id':m['id'], 'result':{'goal':goal}})
+    elif method == 'thread/goal/clear':
+        out({'id':m['id'], 'result':{'cleared':goal is not None}})
+        goal = None
+    elif method == 'thread/settings/update':
+        out({'id':m['id'], 'result':{}})
+    elif method == 'review/start':
+        n += 1
+        key = 'review-' + str(n)
+        assert m['params']['delivery'] == 'inline'
+        out({'id':m['id'],'result':{'turn':{'id':key},'reviewThreadId':thread}})
+        note('turn/started', threadId=thread, turn={'id':key})
+        note('item/completed', threadId=thread, turnId=key, item={'type':'exitedReviewMode','id':key+'-result','review':'Found a regression.'})
+        note('turn/completed', threadId=thread, turn={'id':key,'status':'completed'})
     elif method == 'thread/backgroundTerminals/list':
         out({'id':m['id'], 'result':{'data':terminals, 'nextCursor':None}})
     elif method == 'thread/backgroundTerminals/terminate':

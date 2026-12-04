@@ -25,6 +25,7 @@ import (
 // Translator turns app-server frames for one thread into adapter events. It is not safe for
 // concurrent use; the runtime holds a lock around it.
 type Translator struct {
+	skillRevision uint64
 	// OnUnknown is told about a frame or item this code has no mapping for.
 	OnUnknown func(where string, raw json.RawMessage)
 	// OnRateLimits is given the account's limits whenever the app-server reports them.
@@ -132,9 +133,10 @@ func NewTranslator() *Translator {
 
 // Response is the app-server's answer to one of our calls.
 type Response struct {
-	ID     string
-	Result json.RawMessage
-	Error  string
+	ID        string
+	Result    json.RawMessage
+	Error     string
+	ErrorCode int
 }
 
 // Result is what one frame amounted to.
@@ -228,7 +230,7 @@ var quiet = map[string]bool{
 	"mcpServer/startupStatus/updated": true, "mcpServer/oauthLogin/completed": true, "mcpServer/event/stream/notification": true,
 	"configWarning": true, "deprecationNotice": true, "warning": true, "guardianWarning": true,
 	"remoteControl/status/changed": true, "account/updated": true, "account/gatewayOAuth/changed": true, "account/login/completed": true,
-	"skills/changed": true, "app/list/updated": true, "fs/changed": true,
+	"app/list/updated": true, "fs/changed": true,
 	"hook/started": true, "hook/completed": true, "turn/diff/updated": true, "turn/moderationMetadata": true,
 	"item/fileChange/outputDelta": true, "item/fileChange/patchUpdated": true, "item/mcpToolCall/progress": true,
 	"item/reasoning/summaryPartAdded": true, "item/plan/delta": true, "item/commandExecution/terminalInteraction": true,
@@ -254,10 +256,13 @@ func (t *Translator) Frame(raw []byte) (res Result) {
 	emit := func(e session.AdapterEvent) { res.Events = append(res.Events, e) }
 	hasID := len(f.ID) > 0 && string(f.ID) != "null"
 	switch {
+	case f.Method == "skills/changed" && !hasID:
+		t.skillRevision++
 	case f.Method == "" && hasID:
 		r := &Response{ID: strings.Trim(string(f.ID), `"`), Result: f.Result}
 		if f.Error != nil {
 			r.Error = cmp.Or(f.Error.Message, "the request was refused")
+			r.ErrorCode = f.Error.Code
 		}
 		res.Response = r
 	case hasID:
@@ -1057,6 +1062,9 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 	case "enteredReviewMode", "exitedReviewMode":
 		text := "Review started."
 		if it.Type == "exitedReviewMode" {
+			if it.Review != "" {
+				return emit("assistant_message", done, map[string]any{"text": it.Review, "streaming": false})
+			}
 			text = "Review finished."
 		}
 		return emit("notice", session.ItemCompleted, map[string]any{"text": text, "tone": "muted"})

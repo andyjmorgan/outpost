@@ -1894,6 +1894,16 @@ export interface SessionRecentRequest {
     tool?:      string;
 }
 
+export interface SessionCommandsResult {
+    commands: ComposerCommand[];
+}
+
+export interface ComposerCommand {
+    argumentHint: string;
+    description:  string;
+    token:        string;
+}
+
 export interface SessionDetails {
     context: null | SessionContext;
     /**
@@ -2446,6 +2456,7 @@ export interface HostMethods {
     "session.page": { params: SessionPageParams; result: SessionPage };
     "session.recent": { params: SessionRecentParams; result: SessionRecent };
     "session.read": { params: SessionRecentParams; result: SessionRecent };
+    "session.commands": { params: SessionIdParams; result: SessionCommandsResult };
     "session.inspect": { params: SessionInspectParams; result: SessionDetails };
     "session.debug": { params: SessionDebugParams; result: SessionDebugPage | EmptyResult };
     "session.mcpSignIn": { params: SessionMcpServerParams; result: SessionMcpSignInResult };

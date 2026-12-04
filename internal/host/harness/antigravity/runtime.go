@@ -67,6 +67,8 @@ type runtime struct {
 	current                 map[string]string
 	defaults                map[string]string
 	configuredServers       []session.MCPServer
+	commands                []session.ComposerCommand
+	pendingCommands         map[string][]session.ComposerCommand
 }
 
 func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime, error) {
@@ -187,6 +189,8 @@ func (rt *runtime) open(ctx context.Context, s session.Session) error {
 	}
 	rt.mu.Lock()
 	rt.sid = result.ID
+	rt.commands = rt.pendingCommands[result.ID]
+	rt.pendingCommands = nil
 	rt.mu.Unlock()
 	rt.current = values(result.Options)
 	rt.defaults = values(result.Options)

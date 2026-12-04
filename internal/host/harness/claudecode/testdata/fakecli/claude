@@ -41,7 +41,7 @@ for line in sys.stdin:
     if t == 'control_request':
         sub = m['request']['subtype']
         if sub == 'initialize':
-            body = {'models': [{'value': 'm-1', 'displayName': 'Model One'}], 'commands': [], 'account': {}}
+            body = {'models': [{'value': 'm-1', 'displayName': 'Model One'}], 'commands': [{'name': 'context', 'description': 'Context usage', 'argumentHint': ''}], 'account': {}}
         elif sub == 'get_usage' and os.environ.get('FAKE_CLAUDE_USAGE') == 'old':
             out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'Unsupported control request subtype: get_usage', 'error_code': 'unsupported_request'}}); continue
         elif sub == 'get_usage':

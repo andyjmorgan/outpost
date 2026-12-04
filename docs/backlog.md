@@ -44,8 +44,7 @@ toast, and git commit and push cards in the conversation.
 10. Import a session started outside Outpost (the machine has `claude.sessions.import`; the web
     does not call it); pull request chips (GitHub integration, above).
 
-Slash commands are parked (researched 2026-11-30: a `/` menu from Claude's command list, command
-output, `/compact` for both agents, queueing, `/model` and `/clear` as Outpost's own, Codex skills).
+Outpost shortcuts for the model picker (`/model`) and a fresh conversation (`/clear`) are still open.
 
 ## Update the Outpost agent from the web (asked for 2026-11-30)
 

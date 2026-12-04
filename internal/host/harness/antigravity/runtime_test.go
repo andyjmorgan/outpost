@@ -210,3 +210,19 @@ func TestImageBlocks(t *testing.T) {
 		t.Fatal("accepted a non-image")
 	}
 }
+
+func TestStartupAndReplacementCommands(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Cwd: t.TempDir(), Mode: session.ModeFullAccess}).(*runtime)
+	if !rt.HasSlashCommand("/compact") {
+		t.Fatal("lost command update before session identity")
+	}
+	rt.receive(frame{Method: "session/update", Params: json.RawMessage(`{"sessionId":"other","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}`)})
+	if !rt.HasSlashCommand("/compact") {
+		t.Fatal("accepted another session's commands")
+	}
+	rt.receive(frame{Method: "session/update", Params: json.RawMessage(`{"sessionId":"google-native","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"plan","description":"Plan a task","input":{"hint":"topic"}}]}}`)})
+	list, _ := rt.ComposerCommands()
+	if len(list) != 1 || list[0].Token != "/plan" || list[0].ArgumentHint != "topic" {
+		t.Fatal(list)
+	}
+}

@@ -178,6 +178,12 @@ final class SessionScreenModel {
         }
     }
 
+    func composerCommands() async throws -> [ComposerCommand] {
+        let conn = try await manager.connect(hostId)
+        return try await conn.call(HostMethods.sessionCommands, SessionIdParams(sessionId: sessionId),
+                                   timeout: .seconds(60)).commands
+    }
+
     func send() async {
         guard canSend else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -323,6 +323,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
 | `session.inspect { sessionId, ifRunning? }` | "Session details", below. |
+| `session.commands { sessionId }` | Returns `{ commands: [{ token, description, argumentHint }] }` for the session's harness, profile and working directory. Scope `steer`. |
 | `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
 | `session.worktreeDraft { sessionId }` | A worktree draft's first prompt ("Commands", below). |
@@ -391,6 +392,13 @@ publishes the new session folder and records the first turn together.
   command returns the original result and does nothing (T3). This is what makes "the socket dropped
   after I pressed send" safe; Fabric sent the prompt twice.
 - The client mints `messageId`, so its optimistic bubble and the logged item are the same thing.
+- Typing `/` at the start of a message opens the session's command list. Claude supplies commands
+  during initialization and when its catalog changes. Gemini sends ACP available-command updates.
+  Codex supplies enabled workspace skills through `skills/list` and invalidates them on
+  `skills/changed`. A Codex skill inserts as `$name` and can also be completed inline by typing
+  `$`. Outpost maps the Codex shortcuts `/compact`, `/review` and `/goal` to app-server calls.
+- A recognized slash command sent during a turn waits for its own turn. An inline Codex skill
+  follows the message's normal delivery policy.
 - A reconnect never replays a mutation by itself. Retrying is the caller's job, and idempotency makes
   it safe (T3).
 - An unknown `op` is refused as `invalid`. Acknowledging `turn.interrupt` or `task.stop` writes no

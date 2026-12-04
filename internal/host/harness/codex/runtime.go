@@ -301,12 +301,15 @@ func (t *tailBuffer) String() string {
 }
 
 type runtime struct {
-	a      *Adapter
-	cmd    *exec.Cmd
-	stderr tailBuffer
-	gone   func()     // told when the process has exited
-	out    *feed.Feed // the only way events leave, and the only closer of the channel
-	done   chan struct{}
+	skillsMu       sync.Mutex
+	skills         []skill
+	skillsRevision uint64
+	a              *Adapter
+	cmd            *exec.Cmd
+	stderr         tailBuffer
+	gone           func()     // told when the process has exited
+	out            *feed.Feed // the only way events leave, and the only closer of the channel
+	done           chan struct{}
 
 	wmu   sync.Mutex // one line at a time on stdin
 	stdin io.WriteCloser
@@ -449,52 +452,9 @@ func (rt *runtime) StartTurn(in session.TurnInput) error {
 	thread, conf := rt.tr.ThreadID(), rt.conf
 	rt.tr.BeginStart()
 	rt.mu.Unlock()
-	policy := PolicyFor(conf.Mode)
-	params := map[string]any{"threadId": thread, "input": input(in), "approvalPolicy": policy.Approval, "sandboxPolicy": policy.sandboxPolicy(conf.Cwd)}
-	if policy.Reviewer != "" {
-		params["approvalsReviewer"] = policy.Reviewer
-	} else {
-		params["approvalsReviewer"] = "user"
-	}
-	if in.MessageID != "" {
-		params["clientUserMessageId"] = in.MessageID
-	}
-	if conf.Model != nil && *conf.Model != "" {
-		params["model"] = *conf.Model
-	}
-	if conf.Effort != nil && *conf.Effort != "" {
-		params["effort"] = *conf.Effort
-	}
-	method := "turn/start"
-	compacting := strings.TrimSpace(in.Text) == "/compact" && len(in.Images) == 0
-	if compacting {
-		// The app-server takes no slash commands. It compacts as a turn of its own, with the
-		// same turn/started and turn/completed as any other, but answers with no turn id.
-		method, params = "thread/compact/start", map[string]any{"threadId": thread}
-	}
+	id, err := rt.startInput(thread, conf, in)
 	rt.mu.Lock()
-	ended := rt.tr.LastEnded()
-	rt.mu.Unlock()
-	res, err := rt.call(method, params, 60*time.Second)
-	// turn/start answers with the turn's id before turn/started arrives. From here a stop or a
-	// steer can name the turn, and a stop that came while this was unanswered is sent now.
-	var started struct {
-		Turn struct {
-			ID string `json:"id"`
-		} `json:"turn"`
-	}
-	if err == nil {
-		_ = json.Unmarshal(res.Result, &started)
-	}
-	if err == nil && compacting {
-		// No id in the answer: the turn is still being started until turn/started names it, so
-		// a stop in the meantime is held and sent then, as for any other turn.
-		if started.Turn.ID = rt.awaitTurn(ended, 30*time.Second); started.Turn.ID == "" {
-			err = errors.New("Codex did not start compacting")
-		}
-	}
-	rt.mu.Lock()
-	rt.tr.Started(started.Turn.ID)
+	rt.tr.Started(id)
 	stop := rt.stopAsked && !rt.tr.Starting()
 	if stop {
 		rt.stopAsked = false
@@ -542,7 +502,7 @@ func (rt *runtime) Steer(in session.TurnInput) error {
 	if turn == "" {
 		return &session.TurnEndedError{Reason: "no turn is running"}
 	}
-	params := map[string]any{"threadId": thread, "expectedTurnId": turn, "input": input(in)}
+	params := map[string]any{"threadId": thread, "expectedTurnId": turn, "input": rt.skillInput(in)}
 	if in.MessageID != "" {
 		params["clientUserMessageId"] = in.MessageID
 	}

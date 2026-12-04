@@ -820,7 +820,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		}
 		caps := adapter.Capabilities()
 		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
-		if steer && s.canSteer(l, sess) {
+		if steer && s.canSteer(l, sess) && !commandTurn(l.rt, in) {
 			if err := s.answerParked(ctx, sess, w, in); err != nil {
 				return nil, err
 			}
@@ -946,7 +946,7 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 		return nil, errf("conflict", "this message has nothing left to send")
 	}
 	now := time.Now().UTC()
-	if s.canSteer(l, sess) {
+	if s.canSteer(l, sess) && !commandTurn(l.rt, in) {
 		if err := s.answerParked(ctx, sess, w, in); err != nil {
 			return nil, err
 		}

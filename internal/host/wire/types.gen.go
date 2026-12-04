@@ -1405,6 +1405,16 @@ type SessionRecentRequest struct {
 	CreatedAt string                 `json:"createdAt"`
 }
 
+type SessionCommandsResult struct {
+	Commands []ComposerCommand `json:"commands"`
+}
+
+type ComposerCommand struct {
+	ArgumentHint string `json:"argumentHint"`
+	Description  string `json:"description"`
+	Token        string `json:"token"`
+}
+
 type SessionDetails struct {
 	FetchedAt  string             `json:"fetchedAt"`
 	Context    *SessionContext    `json:"context"`
