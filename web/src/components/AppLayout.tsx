@@ -218,7 +218,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
               <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
             </div>
           </div>
-          <section aria-label="Agents" className={cn('flex shrink-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
+          <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
             <div className="flex shrink-0 items-center">
               <SidebarDestination title="Agents" to="/agents" icon={Bot} rail={rail} onOpen={() => setOpen(false)} />
               {!rail && <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} />}
