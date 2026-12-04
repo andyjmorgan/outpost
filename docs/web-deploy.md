@@ -16,7 +16,6 @@ path at the Cloudflare tunnel:
 | Path | Served by |
 | --- | --- |
 | `/api/…`, including the sockets `/api/v1/hosts/connect` and `/api/v1/clients/connect`, the token exchange, the GitHub callback and `/api/v1/agent/latest` | server |
-| `/healthz`, `/readyz` | server |
 | `/install.sh`, `/download/…` | server (the signed agent binaries of its release) |
 | everything else: `/`, the client's routes (`/grant`, `/preferences`, …), `/assets/…`, `/brand/…` | web |
 
@@ -32,8 +31,12 @@ the web pods drops nothing.
 the same CSP (with the inline theme script's hash), `Referrer-Policy`, `X-Frame-Options` and
 `nosniff`, `index.html` for the client's routes with `no-cache`, `/assets/` as immutable for a
 year. A miss under `/assets/` is a `404` with `no-store`, so the edge never keeps it. It answers
-`404` for the server's paths (`/api/`, `/healthz`, `/install.sh`, `/download/`) rather than
-`index.html`, so a routing mistake is obvious. Its own probes are `/livez` and `/readyz`.
+`404` for the server's paths (`/api/`, `/install.sh`, `/download/`) rather than `index.html`,
+so a routing mistake is obvious. Its own probes are `/livez` and `/readyz`.
+
+The server's `/healthz` and `/readyz` are for the cluster only: the kubelet probes the pod
+directly, and the tunnel does not route them to the server. Publicly they reach the web pods,
+where `/healthz` is a `404`.
 
 ## Old assets stay available
 
