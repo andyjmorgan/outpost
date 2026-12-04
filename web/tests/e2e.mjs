@@ -1627,7 +1627,7 @@ for (const engine of engines) {
     const rail = await pairs.evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().x))
     ok('the collapsed rail stacks each subscription', rail.length === 5 && rail.every(x => x === rail[0]) && await page.getByRole('region', { name: 'Usage' }).getByRole('heading').count() === 0)
     const railAgents = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents', exact: true })
-    ok('the collapsed rail keeps the text link to Agents', await railAgents.isVisible() && await railAgents.evaluate(el => el.scrollWidth <= el.clientWidth))
+    ok('the collapsed rail shows the Agents icon without its title', await railAgents.locator('svg').isVisible() && await railAgents.innerText() === '')
     ok('the Google wheel has one ring per model pool', await pairs.last().locator('[data-ring]').count() === 2)
     await page.waitForTimeout(300)
     await shot('5f-rail')

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal } from 'lucide-react'
+import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
@@ -218,9 +218,9 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
             <div className="flex shrink-0 items-center">
               <h2 className="min-w-0 flex-1">
-                <NavLink to="/agents" end onClick={() => setOpen(false)}
-                  className={cn('sidebar-heading block min-h-6 rounded-md px-2 py-1 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground', collapsed && 'md:px-0 md:text-center')}>
-                  Agents
+                <NavLink to="/agents" end onClick={() => setOpen(false)} aria-label="Agents" title={rail ? 'Agents' : undefined}
+                  className={rail ? cn(ROW, 'justify-center px-0 py-2') : 'sidebar-heading block min-h-6 rounded-md px-2 py-1 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground'}>
+                  {rail ? <Bot aria-hidden="true" className="size-4" /> : 'Agents'}
                 </NavLink>
               </h2>
               {!rail && <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} />}
