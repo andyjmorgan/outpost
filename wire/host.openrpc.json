@@ -619,15 +619,6 @@
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/DirectorySnapshotParams" } }]
     },
     {
-      "name": "host.access",
-      "summary": "What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.",
-      "x-direction": "agent",
-      "x-notification": true,
-      "x-transport": "socket",
-      "paramStructure": "by-name",
-      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostAccessParams" } }]
-    },
-    {
       "name": "auth.token",
       "summary": "Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.",
       "x-direction": "plane",
@@ -2200,25 +2191,6 @@
           "siblings": { "type": "array", "items": { "$ref": "#/components/schemas/DirectorySibling" }, "description": "Every other machine on the account with a proven key." }
         },
         "required": ["owner", "revision", "localMcp", "siblingAccess", "siblings"]
-      },
-      "AccessEvent": {
-        "type": "object",
-        "x-go-ordered": true,
-        "properties": {
-          "at": { "type": "string", "format": "date-time", "description": "The start of the minute." },
-          "source": { "type": "string", "description": "The calling machine's device id." },
-          "class": { "$ref": "#/components/schemas/MachineLevel" },
-          "method": { "type": "string", "description": "The method, or command:<op> for a session command." },
-          "outcome": { "type": "string", "description": "allowed, or refused:<reason>." },
-          "count": { "type": "integer" }
-        },
-        "required": ["at", "source", "class", "method", "outcome", "count"]
-      },
-      "HostAccessParams": {
-        "type": "object",
-        "x-go-ordered": true,
-        "properties": { "events": { "type": "array", "items": { "$ref": "#/components/schemas/AccessEvent" } } },
-        "required": ["events"]
       },
       "GithubListParams": {
         "type": "object",

@@ -97,7 +97,6 @@ type MemoryStore struct {
 	shapes    map[string]map[string]ReportedShape
 	sighted   map[string]map[string]map[string]bool // owner, shape id, host line (see ReportedShape.Sighting)
 	github    memoryGitHub
-	access    map[string][]AccessEvent
 	push      []pushRegistration
 }
 

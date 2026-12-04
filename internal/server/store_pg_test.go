@@ -21,7 +21,7 @@ func openTestPostgres(t *testing.T) *PostgresStore {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.pool.Close)
-	if _, err := p.pool.Exec(ctx, `TRUNCATE devices, directory, access_events CASCADE`); err != nil {
+	if _, err := p.pool.Exec(ctx, `TRUNCATE devices, directory CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -141,7 +141,7 @@ func TestPostgresUpgradesAnOlderDatabase(t *testing.T) {
 	}
 }
 
-func TestPostgresSetsLevelsAndKeepsAccessEvents(t *testing.T) {
+func TestPostgresSetsLevels(t *testing.T) {
 	p := openTestPostgres(t)
 	ctx := context.Background()
 	if err := p.Enrol(ctx, Device{ID: "box1", Owner: "alice", Name: "box1"}); err != nil {
@@ -165,23 +165,25 @@ func TestPostgresSetsLevelsAndKeepsAccessEvents(t *testing.T) {
 	if _, err := p.SetLevel(ctx, "alice", "box1", "admin"); err == nil {
 		t.Fatal("the CHECK let an unknown level in")
 	}
-	now := time.Now().UTC().Truncate(time.Minute)
-	events := []AccessEvent{
-		{At: now.Add(-time.Minute), Source: "box2", Target: "box1", Class: "view", Method: "sessions.watch", Outcome: "allowed", Count: 4},
-		{At: now, Source: "box2", Target: "box1", Class: "view", Method: "command:session.start", Outcome: "refused:level", Count: 1},
-		{At: now.Add(-31 * 24 * time.Hour), Source: "box2", Target: "box1", Class: "view", Method: "old", Outcome: "allowed", Count: 1},
-	}
-	if err := p.RecordAccess(ctx, "alice", events); err != nil {
+}
+
+func TestPostgresUpgradeErasesMachineAccessHistory(t *testing.T) {
+	p := openTestPostgres(t)
+	ctx := context.Background()
+	if _, err := p.pool.Exec(ctx, `CREATE TABLE access_events (id bigserial PRIMARY KEY, owner text, method text);
+		INSERT INTO access_events (owner, method) VALUES ('alice', 'sessions.watch'), ('bob', 'relay.dial')`); err != nil {
 		t.Fatal(err)
 	}
-	got, err := p.AccessEvents(ctx, "alice", now.Add(time.Hour), 2)
-	if err != nil || len(got) != 2 || got[0].Method != "command:session.start" || got[1].Count != 4 {
-		t.Fatalf("listed: %+v %v", got, err)
+	up, err := OpenPostgres(ctx, os.Getenv("OUTPOST_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if other, _ := p.AccessEvents(ctx, "bob", now.Add(time.Hour), 10); len(other) != 0 {
-		t.Fatalf("bob sees %+v", other)
+	defer up.pool.Close()
+	var gone bool
+	if err := up.pool.QueryRow(ctx, `SELECT to_regclass('access_events') IS NULL`).Scan(&gone); err != nil {
+		t.Fatal(err)
 	}
-	if n, err := p.PruneAccess(ctx, time.Now().Add(-accessRetention)); err != nil || n != 1 {
-		t.Fatalf("pruned %d %v", n, err)
+	if !gone {
+		t.Fatal("the legacy access history table survived the upgrade")
 	}
 }

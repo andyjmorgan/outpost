@@ -884,23 +884,6 @@ type DirectorySibling struct {
 	Level    MachineLevel `json:"level"`
 }
 
-type HostAccessParams struct {
-	Events []AccessEvent `json:"events"`
-}
-
-type AccessEvent struct {
-	// The start of the minute.
-	At string `json:"at"`
-	// The calling machine's device id.
-	Source string       `json:"source"`
-	Class  MachineLevel `json:"class"`
-	// The method, or command:<op> for a session command.
-	Method string `json:"method"`
-	// allowed, or refused:<reason>.
-	Outcome string `json:"outcome"`
-	Count   int64  `json:"count"`
-}
-
 type GithubListParams struct {
 	Kind Kind `json:"kind"`
 	// With repos: a substring of owner/name, at most 100 bytes.

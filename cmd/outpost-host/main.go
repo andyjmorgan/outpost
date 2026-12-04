@@ -529,7 +529,6 @@ func cmdRun(args []string) error {
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
-	peers.Report = client.Notify
 	local.serve(ctx, a, peers, owner, client)
 	a.SetGitHubToken(client.GitHubToken)
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.

@@ -66,28 +66,6 @@ export async function setMachineLevel(hostId: string, level: MachineLevel): Prom
   if (!res.ok) throw new Error(`the server answered ${res.status}`)
 }
 
-/** What one machine let another do, or refused, counted over a minute. */
-export interface AccessEvent {
-  at: string
-  source: string
-  target: string
-  class: MachineLevel | ''
-  /** The method, or command:<op> for a session command. */
-  method: string
-  /** allowed, or refused:<reason>. */
-  outcome: string
-  count: number
-}
-
-/** Recent machine-to-machine access on this account, newest first. */
-export async function listAccessEvents(before?: string): Promise<AccessEvent[]> {
-  const q = new URLSearchParams({ limit: '100' })
-  if (before) q.set('before', before)
-  const res = await api(`/api/v1/access-events?${q}`)
-  if (!res.ok) throw new Error(`the server answered ${res.status}`)
-  return ((await res.json()) as { events: AccessEvent[] }).events
-}
-
 /**
  * Removes a machine from this account: the server forgets it and disconnects it, and this
  * browser drops its connection and forgets the key it pinned.
