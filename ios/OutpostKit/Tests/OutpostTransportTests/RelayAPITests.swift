@@ -24,9 +24,8 @@ private final class Recorder: URLProtocol, @unchecked Sendable {
     config.protocolClasses = [Recorder.self]
     let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
     #expect(try await api.ticket() == "t1")
-    let request = try #require(Recorder.seen.last)
+    let request = try #require(Recorder.seen.last { $0.url?.path == "/api/v1/ws-ticket" })
     #expect(request.httpMethod == "POST")
-    #expect(request.url?.path == "/api/v1/ws-ticket")
     #expect(request.value(forHTTPHeaderField: "X-Outpost-Client") == "ios")
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")
 }
@@ -61,4 +60,33 @@ private final class GitHubStub: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+}
+
+@Test func pushInstallationsUseTheirOwnURL() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [Recorder.self]
+    let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
+    let id = UUID(uuidString: "6F1C0D8E-0000-4000-8000-00000000ABCD")!
+    try await api.registerPush(installation: id, token: "a1b2", environment: "production")
+    let path = "/api/v1/push/installations/6f1c0d8e-0000-4000-8000-00000000abcd"
+    let mine = { Recorder.seen.filter { $0.url?.path == path } }
+    let put = try #require(mine().last)
+    #expect(put.httpMethod == "PUT")
+    let stream = try #require(put.httpBodyStream)
+    stream.open()
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 512)
+    while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: 512); if n <= 0 { break }; data.append(buffer, count: n) }
+    let body = try JSONSerialization.jsonObject(with: data) as? [String: String]
+    #expect(body == ["token": "a1b2", "environment": "production"])
+    try await api.unregisterPush(installation: id)
+    #expect(mine().last?.httpMethod == "DELETE")
+}
+
+@Test func machineLevelsDecode() throws {
+    let host = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h1","enrolledAt":"2026-12-01T00:00:00Z","online":true,"level":"steer","access":"changed"}"#.utf8))
+    #expect(host.level == "steer")
+    #expect(host.access == "changed")
+    let plain = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h2","enrolledAt":"2026-12-01T00:00:00Z","online":false}"#.utf8))
+    #expect(plain.level == nil)
 }

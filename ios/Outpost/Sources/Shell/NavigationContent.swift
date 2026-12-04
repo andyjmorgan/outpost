@@ -31,43 +31,46 @@ struct NavigationContent: View {
         Array(app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }.prefix(10))
     }
 
+    private static let pinnedAgents = 5
+
     private var agents: [ActivityRow] {
         app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent != nil }
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            .sorted { a, b in
+                let aLive = a.session.activityRank <= 1, bLive = b.session.activityRank <= 1
+                if aLive != bLive { return aLive }
+                return a.title.localizedStandardCompare(b.title) == .orderedAscending
+            }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                OPLogo(compact: rail)
-                if !rail { Spacer() }
-                if inDrawer {
-                    Button { close() } label: { OPIcon.x.view(size: 14) }
-                        .opStyle(.ghost, size: .icon)
-                        .accessibilityLabel("Close navigation")
-                        .help("Close navigation")
-                }
-            }
-            .padding(.horizontal, rail ? 0 : 16)
-            .frame(maxWidth: .infinity)
-            .frame(height: OPSize.bar)
-            .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
-
             ScrollView {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
                     destinationRow(.activity, badge: app.badge(agents: false))
                     VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
-                    if rail, !sessions.isEmpty {
-                        Rectangle().fill(c.border).frame(width: 31, height: 1).padding(.vertical, 12)
-                    }
-                    destinationRow(.agents, badge: app.badge(agents: true))
-                    VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
                 }
-                .padding(.vertical, 16)
+                .padding(.vertical, 8)
                 .padding(.horizontal, rail ? 8 : 16)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
             .accessibilityLabel("Main")
+
+            VStack(alignment: rail ? .center : .leading, spacing: 4) {
+                destinationRow(.agents, badge: app.badge(agents: true))
+                if agents.count > Self.pinnedAgents {
+                    ScrollView {
+                        VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+                    }
+                    .frame(height: CGFloat(Self.pinnedAgents) * ((rail ? OPSize.hitTarget : 30) + 1))
+                    .scrollIndicators(.automatic)
+                } else {
+                    VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+                }
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, rail ? 8 : 16)
+            .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+            .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
 
             if !inDrawer {
                 SidebarTerminals(app: app, navigation: navigation, rail: rail)
@@ -137,14 +140,64 @@ struct NavigationContent: View {
         return false
     }
 
-    private func destinationRow(_ destination: Destination, badge: Int) -> some View {
+    /// Activity and Agents head their lists like Terminals does; only the rail keeps their icons.
+    @ViewBuilder private func destinationRow(_ destination: Destination, badge: Int) -> some View {
+        if !rail, destination == .activity || destination == .agents {
+            heading(destination, badge: badge)
+        } else {
+            iconRow(destination, badge: badge)
+        }
+    }
+
+    private func heading(_ destination: Destination, badge: Int) -> some View {
+        let active = navigation.selection == destination && litSession == nil && !terminalShown
+        return HStack(spacing: 6) {
+            Button {
+                if navigation.selection == destination { navigation.path = [] } else { navigation.selection = destination }
+                if inDrawer { close() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(destination.title).opFont(.overline)
+                        .foregroundStyle(active ? c.foreground : c.faintForeground)
+                    if badge > 0 {
+                        Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
+                            .padding(.horizontal, 5)
+                            .background(c.warning.opacity(0.15), in: Capsule())
+                            .accessibilityLabel("\(badge) need you")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityLabel(destination.title)
+            .accessibilityAddTraits(.isHeader)
+            if destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
+                Button { navigation.newSession = NewSessionModel(app: app) } label: {
+                    OPIcon.plus.view(size: 10).foregroundStyle(c.mutedForeground)
+                        .frame(width: 20, height: 20)
+                        .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border))
+                        .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New session")
+                .help("New session")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
+    }
+
+    private func iconRow(_ destination: Destination, badge: Int) -> some View {
         let active = navigation.selection == destination && litSession == nil && !terminalShown
         let iconColor: Color = switch destination {
         case .activity, .agents, .machines: c.accent
         case .preferences: active ? c.foreground : c.mutedForeground
         }
         return Button {
-            navigation.selection = destination
+            if navigation.selection == destination { navigation.path = [] } else { navigation.selection = destination }
             if inDrawer { close() }
         } label: {
             HStack(spacing: 12) {
@@ -156,13 +209,6 @@ struct NavigationContent: View {
                     Text(destination.title).opFont(.bodyMedium)
                     Spacer(minLength: 0)
                 }
-                if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
-                    Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }
-                        .opStyle(.outline, size: .iconSmall)
-                        .foregroundStyle(c.mutedForeground)
-                        .accessibilityLabel("New session")
-                        .help("New session")
-                }
                 if !rail, badge > 0 {
                     Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
                         .padding(.horizontal, 6).padding(.vertical, 1)
@@ -172,7 +218,7 @@ struct NavigationContent: View {
             }
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
             .padding(.horizontal, rail ? 0 : 12)
-            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: rail ? .center : .leading)
+            .frame(maxWidth: .infinity, minHeight: rail ? OPSize.hitTarget : 36, alignment: rail ? .center : .leading)
             .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             .contentShape(Rectangle())
         }
@@ -180,6 +226,16 @@ struct NavigationContent: View {
         .hoverEffect(.highlight)
         .help(rail ? destination.title : "")
         .accessibilityLabel(destination.title)
+        .overlay(alignment: .trailing) {
+            if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
+                Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }
+                    .opStyle(.outline, size: .iconSmall)
+                    .foregroundStyle(c.mutedForeground)
+                    .padding(.trailing, 8)
+                    .accessibilityLabel("New session")
+                    .help("New session")
+            }
+        }
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -243,7 +299,7 @@ private struct SidebarSessionRow: View {
             }
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
             .padding(.horizontal, rail ? 0 : 8)
-            .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget, alignment: rail ? .center : .leading)
+            .frame(maxWidth: .infinity, minHeight: rail ? OPSize.hitTarget : 30, alignment: rail ? .center : .leading)
             .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             .contentShape(Rectangle())
         }
@@ -289,7 +345,9 @@ private struct SidebarTerminals: View {
 
     var body: some View {
         let rows = store.listed
-        Group {
+        // An empty view never starts its task, so a zero-height placeholder keeps the tmux poll running.
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 0)
             if !rows.isEmpty {
                 ScrollView {
                     VStack(alignment: rail ? .center : .leading, spacing: 1) {

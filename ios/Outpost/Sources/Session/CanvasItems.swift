@@ -297,6 +297,59 @@ struct UserMessageView: View {
     }
 }
 
+/// Suggested answers a reply ends with (Codex's `questions` on a final message). Options come as plain strings or
+/// as `{label}`; a title may be `title`, `question` or `header`. Answering is just sending the option as the next message.
+struct ReplyChoices: Equatable {
+    var title: String
+    var options: [String]
+
+    static func of(_ item: SessionItem) -> [ReplyChoices] {
+        guard case .array(let list)? = item.body["questions"] else { return [] }
+        return list.compactMap { entry in
+            guard case .object(let q) = entry, case .array(let raw)? = q["options"] else { return nil }
+            let options = raw.compactMap { option -> String? in
+                if let text = option.stringValue { return text }
+                if case .object(let o) = option { return o["label"]?.stringValue }
+                return nil
+            }.filter { !$0.isEmpty }
+            guard !options.isEmpty else { return nil }
+            let title = q["title"]?.stringValue ?? q["question"]?.stringValue ?? q["header"]?.stringValue ?? ""
+            return ReplyChoices(title: title, options: options)
+        }
+    }
+}
+
+private struct ReplyChoicesView: View {
+    let choice: ReplyChoices
+    let send: (String) -> Void
+    @Environment(\.op) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(choice.options, id: \.self) { option in
+                Button { send(option) } label: {
+                    HStack(spacing: 8) {
+                        Text(option).opFont(.footnote).foregroundStyle(c.foreground)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        OPIcon.symbol("arrow.up").view(size: 11).foregroundStyle(c.faintForeground)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .frame(minHeight: 36)
+                    .opBorder(c.border, radius: OPRadius.sm)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Answer: \(option)")
+            }
+        }
+        .padding(.top, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(choice.title)
+    }
+}
+
 struct AssistantMessageView: View {
     let item: SessionItem
     let model: SessionScreenModel
@@ -321,6 +374,12 @@ struct AssistantMessageView: View {
                 RoundedRectangle(cornerRadius: 1).fill(c.accent).frame(width: 6, height: 14).pulsing()
             } else if item.status == "interrupted" {
                 Text("Stopped before it finished.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
+            if item.status == "completed", model.canSteer, model.view.state.items.last?.id == item.id {
+                ForEach(Array(ReplyChoices.of(item).enumerated()), id: \.offset) { _, choice in
+                    ReplyChoicesView(choice: choice) { text in Task { await model.reply(text) } }
+                        .disabled(model.sending)
+                }
             }
             if item.status != "running" {
                 MessageMeta(item: item, model: model, onFork: canFork ? { forking = true } : nil)
@@ -828,6 +887,9 @@ struct RequestCard: View {
 
     private var resolved: Bool { request.status != "pending" }
 
+    /// A sub-agent's question: a message typed below would go to this session, not to the sub-agent.
+    private var fromChild: Bool { model.view.state.items.first { $0.id == request.itemId }?.parentItemId != nil }
+
     private var link: String? { request.kind == "elicitation" ? request.detail["url"]?.stringValue : nil }
 
     private var webLink: URL? {
@@ -1244,14 +1306,16 @@ struct RequestCard: View {
             }
             .accessibilityElement(children: .contain)
         } else if request.answer == "message" && (request.kind != "question" || request.questions.isEmpty) {
-            Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            if !fromChild {
+                Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
         } else if request.answer == "none" {
             Text("This can only be answered on the machine.").opFont(.footnote).foregroundStyle(c.mutedForeground)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 if !canAct {
                     Text("This device can only view this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                } else if pinned && request.answer == "message" {
+                } else if pinned && request.answer == "message" && !fromChild {
                     Text("Reply with a message below to answer.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                 }
                 ViewThatFits(in: .horizontal) {

@@ -26,6 +26,7 @@ struct UsageGallery: View {
             UsageDetail(accounts: Self.noResets, now: .now)
         }
         .navigationTitle("Usage gallery")
+        .gallerySearch()
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $sheet) { UsageSheet(accounts: $0.accounts) }
     }
@@ -44,7 +45,7 @@ struct UsageGallery: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).opFont(.overline).foregroundStyle(c.faintForeground).padding(.top, 8)
+        GalleryLabel(text).padding(.top, 8)
     }
 
     private static func at(_ seconds: TimeInterval) -> String {

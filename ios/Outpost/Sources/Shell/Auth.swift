@@ -163,7 +163,10 @@ final class Auth {
         }
     }
 
+    @ObservationIgnored var willSignOut: (@MainActor () async -> Void)?
+
     func signOut() async {
+        await willSignOut?()
         let idToken = tokens?.id
         save(nil)
         state = .signedOut

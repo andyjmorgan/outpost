@@ -72,7 +72,8 @@ struct MachinesScreen: View {
             PageScroll {
                 if regular {
                     OPPageHeader(title: "Machines") {
-                        Button("Add a machine") { adding = true }.opStyle(.accentOutline, size: .small)
+                        Button("Add") { adding = true }.opStyle(.accentOutline, size: .small)
+                            .accessibilityLabel("Add a machine")
                             .keyboardShortcut("n", modifiers: [.command, .shift])
                     }
                 }

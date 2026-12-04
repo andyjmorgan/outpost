@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What the manager needs from the relay. `RelayAPI` in the app, a fake in tests.
 public protocol RelayClient: Sendable {
@@ -82,12 +83,20 @@ public actor ConnectionManager {
     private var relayDown = false
     private var relayPollTask: Task<Void, Never>?
     private var hostsInFlight: Task<[RelayHost], Error>?
+    private var ended = false
 
     private let toastContinuation: AsyncStream<ToastEvent>.Continuation
     public nonisolated let toasts: AsyncStream<ToastEvent>
-    private let backContinuation: AsyncStream<String>.Continuation
-    /// The id of each machine as it is reached again, so screens can re-subscribe.
-    public nonisolated let back: AsyncStream<String>
+    private let backListeners = OSAllocatedUnfairLock(initialState: [UUID: AsyncStream<String>.Continuation]())
+    /// The id of each machine as it is reached again, so screens can re-subscribe. Every read is its own stream:
+    /// one stream shared by several screens hands each id to only one of them.
+    public nonisolated var back: AsyncStream<String> {
+        let (stream, continuation) = AsyncStream<String>.makeStream()
+        let id = UUID()
+        backListeners.withLock { $0[id] = continuation }
+        continuation.onTermination = { [backListeners] _ in _ = backListeners.withLock { $0.removeValue(forKey: id) } }
+        return stream
+    }
 
     private struct Recovery {
         var attempt = 0
@@ -107,7 +116,6 @@ public actor ConnectionManager {
         self.open = open
         self.sleep = sleep
         (toasts, toastContinuation) = AsyncStream<ToastEvent>.makeStream()
-        (back, backContinuation) = AsyncStream<String>.makeStream()
     }
 
     /// The live app wiring: real sockets to `server`.
@@ -123,6 +131,7 @@ public actor ConnectionManager {
 
     /// The established or in-flight connection to `hostId`, dialling if there is none.
     public func connect(_ hostId: String) async throws -> HostConnection {
+        if ended { throw ChannelClosed(.known(.signedOut)) }
         if let conn = live[hostId] {
             if await conn.closeReason == nil { return conn }
             if live[hostId] === conn { live[hostId] = nil }
@@ -133,6 +142,10 @@ public actor ConnectionManager {
         do {
             let conn = try await dial.value
             dials[hostId] = nil
+            if ended {
+                await conn.close()
+                throw ChannelClosed(.known(.signedOut))
+            }
             live[hostId] = conn
             connected(hostId, conn)
             return conn
@@ -147,7 +160,7 @@ public actor ConnectionManager {
             watcher.cancel()
             toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
         }
-        backContinuation.yield(hostId)
+        backListeners.withLock { listeners in listeners.values.forEach { $0.yield(hostId) } }
         Task {
             let reason = await conn.waitForClose()
             self.closed(hostId, conn, reason)
@@ -242,6 +255,7 @@ public actor ConnectionManager {
     // MARK: Recovery
 
     public func recover(_ hostId: String, now: Bool = false) {
+        guard !ended else { return }
         if let existing = recoveries[hostId], !now || existing.running { return }
         var state = recoveries[hostId] ?? Recovery(afterRelay: relayDown)
         if let watcher = gaveUp.removeValue(forKey: hostId) { watcher.cancel() }
@@ -417,6 +431,30 @@ public actor ConnectionManager {
         if let conn = live.removeValue(forKey: hostId) { await conn.close() }
         try? await pins.unpin(hostId)
         toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
+    }
+
+    /// Signing out: every channel closes and nothing dials again, so the next account starts from nothing.
+    public func end() async {
+        ended = true
+        recoveries.values.forEach { $0.timer?.cancel() }
+        recoveries = [:]
+        gaveUp.values.forEach { $0.cancel() }
+        gaveUp = [:]
+        dials.values.forEach { $0.cancel() }
+        dials = [:]
+        pendingFirstToast = []
+        relayPollTask?.cancel()
+        relayPollTask = nil
+        onTrusted = nil
+        onConnected = nil
+        let open = live
+        live = [:]
+        for conn in open.values { await conn.close() }
+        toastContinuation.finish()
+        backListeners.withLock { listeners in
+            listeners.values.forEach { $0.finish() }
+            listeners = [:]
+        }
     }
 
     /// Cancels polls and timers when the app goes to the background. Sockets are left to the system.

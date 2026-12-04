@@ -112,6 +112,10 @@ final class AccountPreferences {
         if defaults.string(forKey: Self.paletteKey) != palette.rawValue { defaults.set(palette.rawValue, forKey: Self.paletteKey) }
     }
 
+    static func forgetCache() {
+        UserDefaults.standard.removeObject(forKey: cacheKey)
+    }
+
     private static func readCache() -> [String: JSONValue]? {
         guard let data = UserDefaults.standard.data(forKey: cacheKey) else { return nil }
         return try? JSONDecoder().decode([String: JSONValue].self, from: data)

@@ -18,6 +18,7 @@ final class SessionScreenModel {
     let sessionId: String
     let view: SessionView
     private(set) var connection: Connection = .connecting
+    @ObservationIgnored private var attached: HostConnection?
     var draft: String {
         didSet { Self.drafts[key] = draft }
     }
@@ -149,16 +150,31 @@ final class SessionScreenModel {
             home = info.host?.home
             hostname = info.host?.hostname
             capabilities = Set(info.host?.capabilities ?? [])
+            attached = conn
             connection = .ready(scopes: Set(info.scopes))
             await view.attach(HostSessionSource(conn))
             Task { [weak self] in
                 let reason = await conn.waitForClose()
-                if reason != .known(.localClose) { self?.connection = .failed(reason) }
+                guard let self, self.attached === conn, reason != .known(.localClose) else { return }
+                self.connection = .failed(reason)
             }
         } catch let closed as ChannelClosed {
             connection = .failed(closed.reason)
         } catch {
             connection = .failed(.error(String(describing: error)))
+        }
+    }
+
+    /// Sends one of a reply's suggested answers as the next message, leaving the draft alone.
+    func reply(_ text: String) async {
+        guard canSteer, session != nil, !sending else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            _ = try await commands.send(text, messageId: SessionCommands.mint("msg"), images: [],
+                                        delivery: followUp == "queue" ? .queue : .steer, commandId: UUID().uuidString.lowercased())
+        } catch {
+            self.error = Self.describe(error)
         }
     }
 

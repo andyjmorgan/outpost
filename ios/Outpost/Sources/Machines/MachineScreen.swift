@@ -41,6 +41,7 @@ struct MachineDetail: View {
     @State private var renaming = false
     @State private var removing = false
     @State private var trusting = false
+    @State private var browsing = false
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.op) private var c
@@ -63,7 +64,7 @@ struct MachineDetail: View {
     var body: some View {
         PageScroll {
             if regular {
-                OPPageHeader(title: title) { HStack(spacing: 4) { terminalButton; menu } }
+                OPPageHeader(title: title) { HStack(spacing: 4) { terminalButton; filesButton; menu } }
             }
             callouts
             PerformanceSection(status: model.metrics.status, readings: model.metrics.readings)
@@ -95,6 +96,7 @@ struct MachineDetail: View {
         .toolbar {
             if !regular {
                 ToolbarItem(placement: .topBarTrailing) { terminalButton }
+                ToolbarItem(placement: .topBarTrailing) { filesButton }
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
         }
@@ -111,6 +113,22 @@ struct MachineDetail: View {
                 }
             }
         }
+        .sheet(isPresented: $browsing) {
+            let manager = app.transport.manager, hostId = model.hostId
+            FilesSheet(start: model.home ?? "/", home: model.home,
+                       list: { path in
+                           try await manager.connect(hostId).call(HostMethods.filesList,
+                               FilesListParams(path: path, includeDotNames: true, allowOutsideHome: true)).entries
+                       },
+                       read: { path in
+                           do {
+                               return FileText(try await manager.connect(hostId).call(HostMethods.filesRead,
+                                   FilesReadParams(path: path, maxBytes: FileText.maxBytes, allowOutsideHome: true)))
+                           } catch {
+                               return FileText(note: SessionScreenModel.describe(error))
+                           }
+                       }, title: "Files on \(title)")
+        }
         .sheet(isPresented: $trusting) {
             ConfirmSheet(title: "Connect with the new key?", message: "Only if you reinstalled the agent on this machine.",
                          action: "Connect") { Task { await model.acceptNewKey() } }
@@ -118,6 +136,18 @@ struct MachineDetail: View {
     }
 
     @State private var regularWidth = false
+
+    @ViewBuilder private var filesButton: some View {
+        if model.connected, model.scopes.contains("terminal") {
+            Button { browsing = true } label: {
+                OPIcon.folderOpen.view(size: 14).foregroundStyle(c.mutedForeground)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle().inset(by: -8))
+            }
+            .accessibilityLabel("Files")
+            .help("Files")
+        }
+    }
 
     @ViewBuilder private var terminalButton: some View {
         if model.connected, model.scopes.contains("terminal") {

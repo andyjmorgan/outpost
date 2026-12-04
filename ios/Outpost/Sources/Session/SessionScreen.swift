@@ -39,6 +39,7 @@ private struct SessionContent: View {
     @State private var open: Set<String> = []
     @State private var pinnedToBottom = true
     @State private var sent = 0
+    @State private var userScrolling = false
     @State private var available: CGFloat = 800
     @State private var showsJump = false
     @State private var renaming = false
@@ -182,13 +183,15 @@ private struct SessionContent: View {
 
     private var column: some View {
         VStack(spacing: 0) {
-            if let prep = model.session?.preparation {
-                WorktreeSetup(prep: prep, model: model, connected: isConnected)
-                    .transition(.opacity)
-            } else {
-                if regular { header }
-                refusal
-                conversation
+            HeldPreparation(prep: model.session?.preparation) { shown in
+                if let prep = shown {
+                    WorktreeSetup(prep: prep, model: model, connected: isConnected)
+                        .transition(.opacity)
+                } else {
+                    if regular { header }
+                    refusal
+                    conversation
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }
@@ -471,7 +474,7 @@ private struct SessionContent: View {
         let branch = session.git?.branch ?? panes?.git?.branch
         let repo = session.git?.repo
         return [("Machine", model.hostname ?? row?.machine), ("Path", session.cwd), ("Branch", branch),
-                ("Repository", repo == session.cwd ? nil : repo)]
+                ("Repository", repo == session.cwd || !(session.repositories ?? []).isEmpty ? nil : repo)]
             .compactMap { label, value in value.flatMap { $0.isEmpty ? nil : (label, $0) } }
     }
 
@@ -631,6 +634,16 @@ private struct SessionContent: View {
 
     // MARK: Conversation
 
+    /// A lazy stack guesses the height of rows it hasn't drawn, so an animated jump can land past the content and
+    /// leave the screen blank; jump without animation, then again once the drawn rows have their real heights.
+    @MainActor static func toEnd(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo("end", anchor: .bottom)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            proxy.scrollTo("end", anchor: .bottom)
+        }
+    }
+
     private var conversation: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -720,15 +733,18 @@ private struct SessionContent: View {
             // while scrolled up, nothing moves under the reader.
             .defaultScrollAnchor(pinnedToBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: sent) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: toLatest) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: sent) { _, _ in Self.toEnd(proxy) }
+            .onChange(of: toLatest) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
             .onTapGesture { composerFocused = false }
-            // Content can grow under the reader (a diagram drawing, an image loading): only an upward move unpins.
+            .onChange(of: model.view.state.items.count) { _, _ in if pinnedToBottom { Self.toEnd(proxy) } }
+            .onScrollPhaseChange { _, phase in userScrolling = phase.isScrolling }
+            // Content can grow under the reader (a diagram drawing, an image loading), and the keyboard or an inset
+            // can shift the offset: only the reader's own upward scroll unpins.
             .onScrollGeometryChange(for: ScrollSpot.self) { g in
                 ScrollSpot(offset: g.contentOffset.y, distance: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
             } action: { old, new in
-                if new.distance < 80 { pinnedToBottom = true } else if new.offset < old.offset - 0.5 { pinnedToBottom = false }
+                if new.distance < 80 { pinnedToBottom = true } else if userScrolling, new.offset < old.offset - 0.5 { pinnedToBottom = false }
                 showsJump = new.distance > 240
             }
 
@@ -747,7 +763,7 @@ private struct SessionContent: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if showsJump {
-                    Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: {
+                    Button { Self.toEnd(proxy) } label: {
                         OPIcon.symbol("arrow.down").view(size: 14)
                     }
                     .opStyle(.secondary, size: .icon)

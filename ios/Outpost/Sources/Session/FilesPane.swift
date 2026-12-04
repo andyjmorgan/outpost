@@ -9,6 +9,7 @@ struct FilesSheet: View {
     let read: (String) async -> FileText
     var inline = false
     var stamp = 0
+    var title = "Files"
     @State private var file: String?
 
     var body: some View {
@@ -26,7 +27,7 @@ struct FilesSheet: View {
         } else {
             NavigationStack {
                 FilesBrowser(start: start, home: home, list: list)
-                    .navigationTitle("Files")
+                    .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -108,9 +109,9 @@ struct FilesBrowser: View {
     private func tool(_ icon: OPIcon, _ label: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             icon.view(size: OPSize.icon)
-                .foregroundStyle(on ? c.accent : c.mutedForeground)
+                .foregroundStyle(on ? c.foreground : c.mutedForeground)
                 .frame(width: OPSize.controlSmall, height: OPSize.controlSmall)
-                .background(on ? c.accent.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                .background(on ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
                 .opHitTarget()
         }
         .buttonStyle(.plain)
@@ -197,7 +198,8 @@ struct FilesBrowser: View {
         listing.insert(path)
         defer { listing.remove(path) }
         do {
-            let entries = try await list(path)
+            // A sheet restarts its view tasks while presenting; the duplicate guard would leave that cancel as the answer.
+            let entries = try await Task { try await list(path) }.value
             children[path] = entries.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
             errors[path] = nil
         } catch {

@@ -31,8 +31,8 @@ struct SessionPullRequestChip: View {
         switch pull.state {
         case .merged: (.gitMerge, c.plum)
         case .open: (.gitPullRequestArrow, c.successStrong)
-        case .closed: (.symbol("xmark.circle"), c.dangerStrong)
-        case .draft: (.circleDashed, c.mutedForeground)
+        case .closed: (.gitPullRequestClosed, c.dangerStrong)
+        case .draft: (.gitPullRequestDraft, c.mutedForeground)
         case .unknown, .unrecognized: (.symbol("questionmark.circle"), c.mutedForeground)
         }
     }
@@ -66,21 +66,17 @@ struct ActivityRepositoryChips: View {
     let row: ActivityRow
     var compact = false
 
-    @ViewBuilder private var chips: some View {
-        let repo = row.session.repositories?.first
-        if let repo { SessionRepositoryChip(repository: repo, compact: compact) }
-        if let pull = row.session.pullRequests?.last {
-            SessionPullRequestChip(pull: pull, compact: compact).fixedSize()
-        }
-    }
-
     var body: some View {
+        let repo = row.session.repositories?.first
         if compact {
-            HStack(spacing: 4) { chips }
+            HStack(spacing: 4) {
+                if let repo { SessionRepositoryChip(repository: repo, compact: true) }
+                if let pull = row.session.pullRequests?.last { SessionPullRequestChip(pull: pull, compact: true).fixedSize() }
+            }
         } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) { chips }.fixedSize()
-                VStack(alignment: .leading, spacing: 3) { chips }
+            FlowLayout(spacing: 4, lineSpacing: 3) {
+                if let repo { SessionRepositoryChip(repository: repo).fixedSize() }
+                ForEach(row.session.pullRequests ?? [], id: \.self) { SessionPullRequestChip(pull: $0).fixedSize() }
             }
         }
     }

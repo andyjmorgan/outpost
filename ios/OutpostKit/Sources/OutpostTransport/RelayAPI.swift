@@ -20,6 +20,10 @@ public struct RelayHost: Codable, Equatable, Sendable {
     public let hostKey: String?
     /// The owner's rename, kept by the server for the account.
     public var displayName: String? = nil
+    /// What this machine's agents may do on the account's other machines: view, steer or terminal.
+    public var level: String? = nil
+    /// Where the level stands: waiting, update, changed or applied.
+    public var access: String? = nil
 
     /// A machine listed online without a key is treated as offline.
     public var dialableKey: Data? {
@@ -133,6 +137,17 @@ public actor RelayAPI {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
     }
 
+    /// Registers, or refreshes, this install's APNs token for the signed-in account.
+    public func registerPush(installation: UUID, token: String, environment: String, kinds: [String]? = nil) async throws {
+        struct Body: Encodable { let token: String; let environment: String; let kinds: [String]? }
+        let body = try JSONEncoder().encode(Body(token: token, environment: environment, kinds: kinds))
+        _ = try await request("PUT", "api/v1/push/installations/" + installation.uuidString.lowercased(), body: body)
+    }
+
+    public func unregisterPush(installation: UUID) async throws {
+        _ = try await request("DELETE", "api/v1/push/installations/" + installation.uuidString.lowercased(), timeout: 6)
+    }
+
     public func githubStatus() async throws -> GitHubStatus {
         try JSONDecoder().decode(GitHubStatus.self, from: try await request("GET", "api/v1/github"))
     }
@@ -186,6 +201,11 @@ public actor RelayAPI {
     public func renameDevice(_ hostId: String, to displayName: String) async throws {
         let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
         _ = try await request("PATCH", "api/v1/devices/\(id)", body: try JSONEncoder().encode(["displayName": displayName]))
+    }
+
+    public func setLevel(_ hostId: String, to level: String) async throws {
+        let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
+        _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level]))
     }
 
     public func removeDevice(_ hostId: String) async throws {

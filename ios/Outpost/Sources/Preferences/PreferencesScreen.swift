@@ -21,9 +21,11 @@ struct PreferencesScreen: View {
                            machineName: { host in
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
-                           loadShapes: { try await app.transport.relay.reportedShapes() },
                            account: AnyView(AccountSection(app: app)),
-                           integrations: AnyView(GitHubSection(github: github, server: app.transport.server, toasts: app.toasts))) {
+                           integrations: AnyView(Group {
+                               GitHubSection(github: github, server: app.transport.server, toasts: app.toasts)
+                               NotificationsSection(relay: app.transport.relay)
+                           })) {
             #if DEBUG
             OPFormSection(title: "Developer") {
                 OPSettingsCard {
@@ -62,7 +64,6 @@ struct PreferencesContent<Developer: View>: View {
     let mcp: MCPAccess
     let toasts: ToastCenter
     var machineName: (RelayHost) -> String = { $0.name ?? $0.hostId }
-    var loadShapes: (() async throws -> [ReportedShape])?
     var account: AnyView?
     var integrations: AnyView?
     @ViewBuilder var developer: Developer
@@ -71,8 +72,6 @@ struct PreferencesContent<Developer: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.op) private var c
     @AppStorage("outpost.appearance") private var appearance = "system"
-    @State private var shapes: [ReportedShape] = []
-    @State private var shapesOpen = false
     @State private var refused = 0
 
     var body: some View {
@@ -114,11 +113,11 @@ struct PreferencesContent<Developer: View>: View {
             }
             if let integrations { integrations }
             MCPSection(mcp: mcp, machineName: machineName, refused: refuse)
+            if mcp.levelsOn { DeviceSecuritySection(mcp: mcp, machineName: machineName, toasts: toasts) }
             OPFormSection(title: "Help improve Outpost") {
                 OPSettingsCard {
                     SwitchRow(label: "Report messages Outpost cannot show", hint: "Field names and types only, never what was said.",
                               isOn: binding(\.shapeTelemetry, key: "shapeTelemetry") { .bool($0) })
-                    if !shapes.isEmpty { reported }
                 }
             }
             developer
@@ -126,43 +125,10 @@ struct PreferencesContent<Developer: View>: View {
         .sensoryFeedback(.error, trigger: refused)
         .task {
             await mcp.open()
-            if let loadShapes, let list = try? await loadShapes() { shapes = list }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await mcp.open() } }
         }
-    }
-
-    private var reported: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(OPMotion.fast) { shapesOpen.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Text("\(shapes.count) reported").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                    Spacer()
-                    OPIcon.chevronRight.view(size: 10).foregroundStyle(c.faintForeground)
-                        .rotationEffect(.degrees(shapesOpen ? 90 : 0))
-                }
-                .frame(minHeight: 28)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(shapesOpen ? .isSelected : [])
-            if shapesOpen {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(shapes) { shape in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(shape.where).opFont(.mono).foregroundStyle(c.foreground)
-                                if let tree = Self.tree(shape.shape) { OPJsonTree(value: tree) }
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 384)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     private func refuse() {
@@ -178,12 +144,6 @@ struct PreferencesContent<Developer: View>: View {
                 do { try await preferences.save([key: encode(new)]) } catch { refuse() }
             }
         })
-    }
-
-    private static func tree(_ value: JSONValue) -> OrderedJSON? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(value)).flatMap { OrderedJSON.parse(String(decoding: $0, as: UTF8.self)) }
     }
 }
 
@@ -220,9 +180,19 @@ private struct MCPSection: View {
                           }))
                     .disabled(mcp.busy || !setting.enabled)
             }
-            OPSettingsCard { machines }
-            Text("Applies to all your machines, including ones you add later.")
-                .opFont(.footnote).foregroundStyle(c.faintForeground)
+            if mcp.levelsOn {
+                let unapplied = (mcp.hosts ?? []).compactMap { host -> String? in
+                    let status = mcp.status[host.hostId] ?? .checking
+                    return status.tone == .danger ? "\(machineName(host)): \(status.text)" : nil
+                }
+                if !unapplied.isEmpty {
+                    Text(unapplied.joined(separator: " · ")).opFont(.footnote).foregroundStyle(c.danger)
+                }
+            } else {
+                OPSettingsCard { machines }
+                Text("Applies to all your machines, including ones you add later.")
+                    .opFont(.footnote).foregroundStyle(c.faintForeground)
+            }
             Text("Danger zone").opFont(.footnoteMedium).foregroundStyle(c.danger).accessibilityAddTraits(.isHeader)
                 .padding(.top, 12)
             SwitchRow(label: "Allow full access",
@@ -277,6 +247,122 @@ private struct MCPSection: View {
     private func change(enabled: Bool, steer: Bool, fullAccess: Bool = false) {
         Task {
             do { try await mcp.change(enabled: enabled, steer: steer, fullAccess: fullAccess) } catch { refused() }
+        }
+    }
+}
+
+// MARK: - Device security
+
+/// What each machine's agents may do on the account's other machines, and what they did.
+private struct DeviceSecuritySection: View {
+    let mcp: MCPAccess
+    let machineName: (RelayHost) -> String
+    let toasts: ToastCenter
+    @State private var asking: (host: RelayHost, level: MachineLevel)?
+    @Environment(\.op) private var c
+
+    var body: some View {
+        OPFormSection(title: "Device security") {
+            OPSettingsCard {
+                if let hosts = mcp.hosts, !hosts.isEmpty {
+                    ForEach(hosts, id: \.hostId) { row($0) }
+                } else {
+                    Text(mcp.hosts == nil ? "Loading machines…" : "No machines yet.").opFont(.callout).foregroundStyle(c.mutedForeground)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 16)
+                }
+            }
+            Text("What each machine's agents can do on your other machines.").opFont(.footnote).foregroundStyle(c.faintForeground)
+        }
+        .confirmationDialog(asking.map { "Give \(machineName($0.host)) \($0.level.name) access?" } ?? "",
+                            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                            titleVisibility: .visible, presenting: asking) { ask in
+            Button("Set to \(ask.level.name)", role: .destructive) { apply(ask.host, ask.level) }
+            Button("Cancel", role: .cancel) {}
+        } message: { ask in
+            Text(ask.level.danger ?? "")
+        }
+    }
+
+    private func row(_ host: RelayHost) -> some View {
+        let level = MachineLevel(rawValue: host.level ?? "") ?? .view
+        let note = host.access.flatMap(MachineLevel.note)
+        return HStack(spacing: 10) {
+            Circle().fill(host.online ? c.success : c.faintForeground.opacity(0.5)).frame(width: 6, height: 6)
+                .accessibilityLabel(host.online ? "Online" : "Offline")
+            Text(machineName(host)).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(1)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 1) {
+                Menu {
+                    Button { choose(host, .view, from: level) } label: { Text("View"); Text(MachineLevel.view.hint) }
+                    Section("Danger zone") {
+                        ForEach([MachineLevel.steer, .terminal], id: \.self) { l in
+                            Button { choose(host, l, from: level) } label: { Text(l.name); Text(l.hint) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(level.name).opFont(.callout)
+                        OPIcon.chevronsUpDown.view(size: 10)
+                    }
+                    .foregroundStyle(level == .view ? c.foreground : c.warning)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Access for \(machineName(host)): \(level.name)")
+                if let note {
+                    Text(note).opFont(.caption).foregroundStyle(host.access == "changed" ? c.warning : c.mutedForeground).lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+    }
+
+    private func choose(_ host: RelayHost, _ next: MachineLevel, from current: MachineLevel) {
+        if next == current, !(next == .view && host.access == "changed") { return }
+        if next.rank > current.rank { asking = (host, next) } else { apply(host, next) }
+    }
+
+    private func apply(_ host: RelayHost, _ level: MachineLevel) {
+        let name = machineName(host)
+        Task {
+            do {
+                try await mcp.setLevel(host.hostId, to: level.rawValue)
+            } catch {
+                toasts.show(OPToast(id: "level.\(host.hostId)", kind: .error, title: "Could not set \(name) to \(level.name)",
+                                    description: MCPAccess.refusal(error)))
+            }
+        }
+    }
+}
+
+enum MachineLevel: String, CaseIterable {
+    case view, steer, terminal
+
+    var name: String { rawValue.capitalized }
+    var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+    var hint: String {
+        switch self {
+        case .view: "Read sessions, folders and status"
+        case .steer: "Start and drive sessions"
+        case .terminal: "Terminals and files too"
+        }
+    }
+
+    var danger: String? {
+        switch self {
+        case .view: nil
+        case .steer: "This machine's agents can start and drive sessions on your other machines, including unsupervised full-access ones, and anything those sessions can reach."
+        case .terminal: "This machine's agents can also open terminals and read and write files on your other machines."
+        }
+    }
+
+    static func note(_ access: String) -> String? {
+        switch access {
+        case "waiting": "Waiting for machine"
+        case "update": "Update Outpost here"
+        case "changed": "Key changed: reset to View"
+        default: nil
         }
     }
 }

@@ -105,6 +105,11 @@ struct PromptField: UIViewRepresentable {
         view.onEscape = onEscape
         view.onImages = onImages
 
+        // Only a change of the binding moves focus: a redraw before a tap's focus has reached the binding would
+        // otherwise read the old false and drop the keyboard the tap just raised.
+        let coordinator = context.coordinator
+        guard focused != coordinator.seen else { return }
+        coordinator.seen = focused
         if focused, enabled, !view.isFirstResponder {
             Task { @MainActor in if view.window != nil { view.becomeFirstResponder() } }
         } else if !focused, view.isFirstResponder {
@@ -138,6 +143,7 @@ struct PromptField: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var parent: PromptField
+        var seen = false
 
         init(_ parent: PromptField) { self.parent = parent }
 

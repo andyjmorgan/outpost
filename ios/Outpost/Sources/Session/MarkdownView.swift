@@ -134,15 +134,18 @@ private struct BlockView: View {
     }
 
     private func tableCell(_ text: String, _ alignment: MarkdownBlock.Alignment?, head: Bool) -> some View {
-        InlineText(text: text)
-            .opFont(.footnote)
-            .fontWeight(head ? .semibold : nil)
-            .foregroundStyle(c.foreground)
-            .multilineTextAlignment(alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
-            .frame(maxWidth: 320, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
-            .padding(.vertical, 6).padding(.horizontal, 10)
-            .background(head ? c.elevated : .clear)
-            .border(c.border, width: 0.5)
+        CappedWidth(max: 320) {
+            InlineText(text: text)
+                .opFont(.footnote)
+                .fontWeight(head ? .semibold : nil)
+                .foregroundStyle(c.foreground)
+                .multilineTextAlignment(alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
+        .padding(.vertical, 6).padding(.horizontal, 10)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(head ? c.elevated : .clear)
+        .border(c.border, width: 0.5)
     }
 }
 
@@ -261,6 +264,21 @@ private struct HorizontalOverflow<Content: View>: View {
             ScrollView(.horizontal) { content.fixedSize(horizontal: true, vertical: false) }
                 .scrollBounceBehavior(.basedOnSize)
         }
+    }
+}
+
+/// Its ideal width up to `max`, and the height it needs at that width, so wrapped text never spills out.
+private struct CappedWidth: Layout {
+    let max: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let width = min(view.sizeThatFits(.unspecified).width, max, proposal.width ?? .infinity)
+        return CGSize(width: width, height: view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 

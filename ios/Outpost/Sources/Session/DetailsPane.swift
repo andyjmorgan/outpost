@@ -171,19 +171,28 @@ struct DetailsBody: View {
             }
             if !repositories.isEmpty {
                 DetailsSection(title: "Repositories") {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(repositories, id: \.self) { repo in
-                            VStack(alignment: .leading, spacing: 4) {
-                                SessionRepositoryChip(repository: repo, full: true)
-                                ForEach(pullRequests.filter { $0.repo.lowercased() == repo.github?.lowercased() }, id: \.number) { pull in
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let github = repo.github, let url = URL(string: "https://github.com/\(github)") {
+                                    Link(destination: url) { SessionRepositoryChip(repository: repo, full: true).contentShape(Rectangle()) }
+                                        .buttonStyle(.plain)
+                                        .accessibilityHint("Opens on GitHub")
+                                } else {
+                                    SessionRepositoryChip(repository: repo, full: true)
+                                }
+                                ForEach(pullRequests.filter { $0.repo.lowercased() == repo.github?.lowercased() }, id: \.self) { pull in
                                     if let url = URL(string: "https://github.com/\(pull.repo)/pull/\(pull.number)") {
                                         Link(destination: url) {
                                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                                SessionPullRequestChip(pull: pull)
+                                                SessionPullRequestChip(pull: pull).fixedSize()
                                                 Text(verbatim: pull.title).opFont(.footnote).foregroundStyle(c.foreground)
+                                                    .lineLimit(1).truncationMode(.tail)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
                                             }
+                                            .contentShape(Rectangle())
                                         }
-                                        .padding(.leading, 12)
+                                        .buttonStyle(.plain)
                                     }
                                 }
                             }
@@ -242,9 +251,12 @@ struct DetailsBody: View {
             ForEach(workspace, id: \.0) { label, value in
                 GridRow {
                     Text(label).opFont(.footnote).foregroundStyle(c.mutedForeground)
-                    Text(verbatim: value).opFont(.mono).foregroundStyle(c.foreground)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
+                    HStack(spacing: 6) {
+                        Text(verbatim: value).opFont(.mono).foregroundStyle(c.foreground)
+                            .lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if label == "Path" { CopyButton(text: value, label: "Copy path") }
+                    }
                 }
             }
         }
@@ -440,5 +452,26 @@ struct ToolServerRow: View {
             .padding(.leading, 14)
             .fixedSize(horizontal: false, vertical: true)
             .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text } }
+    }
+}
+
+private struct CopyButton: View {
+    let text: String
+    let label: String
+    @State private var copied = false
+    @Environment(\.op) private var c
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = text
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+        } label: {
+            (copied ? OPIcon.check : OPIcon.copy).view(size: 12).foregroundStyle(c.mutedForeground)
+                .contentShape(Rectangle().inset(by: -8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(copied ? "Copied" : label)
+        .sensoryFeedback(.success, trigger: copied) { _, now in now }
     }
 }

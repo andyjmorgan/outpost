@@ -1,3 +1,4 @@
+import os
 import Observation
 import OutpostTransport
 import SwiftUI
@@ -35,12 +36,16 @@ final class MCPAccess {
         var hosts: @Sendable () async throws -> [RelayHost]
         /// Applies `want` (or only reads, when nil) and answers what the machine holds; nil when it predates the setting.
         var apply: @Sendable (_ hostId: String, _ want: McpSetting?) async throws -> McpState?
+        var levelsOn: @Sendable () async -> Bool = { false }
+        var setLevel: @Sendable (_ hostId: String, _ level: String) async throws -> Void = { _, _ in }
     }
 
     private(set) var hosts: [RelayHost]?
     private(set) var loadError: String?
     private(set) var status: [String: MachineMCPStatus] = [:]
     private(set) var busy = false
+    /// Machine levels: the per-machine list moves to Device security, and only what failed to apply stays here.
+    private(set) var levelsOn = false
     @ObservationIgnored private var version = 0
     @ObservationIgnored private let backend: Backend
     @ObservationIgnored private let preferences: AccountPreferences
@@ -52,6 +57,7 @@ final class MCPAccess {
 
     convenience init(app: AppModel) {
         let manager = app.transport.manager
+        let relay = app.transport.relay
         let queue = MCPQueue()
         self.init(preferences: app.preferences, backend: Backend(
             hosts: { try await manager.fetchHosts() },
@@ -59,7 +65,9 @@ final class MCPAccess {
                 try await queue.run(hostId) {
                     try await Self.within(.seconds(20)) { try await Self.apply(want, on: try await manager.connect(hostId)) }
                 }
-            }))
+            },
+            levelsOn: { (try? await relay.features())?["machine_levels"] == true },
+            setLevel: { try await relay.setLevel($0, to: $1) }))
     }
 
     var setting: McpSetting {
@@ -70,10 +78,23 @@ final class MCPAccess {
     /// Re-reads the account's setting first, so a change made on another device is what reaches the machines.
     /// If that read fails, the machines are only read: the defaults must never be applied in its place.
     func open() async {
+        levelsOn = await backend.levelsOn()
         let before = version
         let fresh = await preferences.refresh()
         guard version == before else { return }
         await sync(fresh ? setting : nil)
+    }
+
+    /// Lowering never asks; the screen confirms a raise before calling this.
+    func setLevel(_ hostId: String, to level: String) async throws {
+        try await backend.setLevel(hostId, level)
+        hosts = hosts?.map { host in
+            guard host.hostId == hostId else { return host }
+            var next = host
+            next.level = level
+            if next.access == "changed" { next.access = "applied" }
+            return next
+        }
     }
 
     func change(enabled: Bool, steer: Bool, fullAccess: Bool = false) async throws {
@@ -130,16 +151,26 @@ final class MCPAccess {
         return error.localizedDescription
     }
 
-    /// A machine that never answers must not hold its row on Checking, nor the queue behind it.
+    /// A machine that never answers must not hold its row on Checking, nor the queue behind it. A task group would
+    /// wait for a connect that ignores cancellation, so the deadline answers on its own.
     nonisolated static func within<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await work() }
-            group.addTask {
-                try await Task.sleep(for: limit)
-                throw CallTimedOut(method: "mcp")
+        let once = OSAllocatedUnfairLock<CheckedContinuation<T, Error>?>(initialState: nil)
+        let finish: @Sendable (Result<T, Error>) -> Void = { result in
+            once.withLock { slot in
+                slot?.resume(with: result)
+                slot = nil
             }
-            defer { group.cancelAll() }
-            return try await group.next()!
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            once.withLock { $0 = continuation }
+            let worker = Task {
+                do { finish(.success(try await work())) } catch { finish(.failure(error)) }
+            }
+            Task {
+                try? await Task.sleep(for: limit)
+                worker.cancel()
+                finish(.failure(CallTimedOut(method: "mcp")))
+            }
         }
     }
 

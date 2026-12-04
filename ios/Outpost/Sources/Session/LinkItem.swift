@@ -18,6 +18,7 @@ struct LoginLinkCard: View {
     @State private var phase: Phase
     @State private var copied = false
     @State private var safari = false
+    @State private var dismissed = false
     @Environment(\.op) private var c
     @Environment(\.openURL) private var openURL
 
@@ -52,12 +53,53 @@ struct LoginLinkCard: View {
         return Date.now.timeIntervalSince(started) > 600
     }
 
+    private var key: String { "\(item.sessionId)/\(item.id)" }
+
     var body: some View {
+        Group {
+            if dismissed { collapsed } else { card }
+        }
+        .onAppear { dismissed = DismissedLinks.contains(key) }
+    }
+
+    /// Nothing on the wire answers a sign-in link, so dismissing it is this device's own choice.
+    private var collapsed: some View {
+        Button {
+            DismissedLinks.set(key, false)
+            withAnimation(.easeInOut(duration: 0.2)) { dismissed = false }
+        } label: {
+            HStack(spacing: 8) {
+                OPIcon.keyRound.view(size: 12)
+                Text(verbatim: title).opFont(.footnote).lineLimit(1)
+                Spacer(minLength: 0)
+                OPIcon.chevronRight.view(size: 12)
+            }
+            .foregroundStyle(c.faintForeground)
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), dismissed")
+        .accessibilityHint("Shows the sign-in link again")
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 OPIcon.keyRound.view(size: 14).foregroundStyle(c.info)
                 Text(verbatim: title).opFont(.callout).fontWeight(.semibold).foregroundStyle(c.foreground)
                     .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button {
+                    DismissedLinks.set(key, true)
+                    withAnimation(.easeInOut(duration: 0.2)) { dismissed = true }
+                } label: {
+                    OPIcon.x.view(size: 12).foregroundStyle(c.mutedForeground)
+                        .frame(width: 24, height: 24).contentShape(Rectangle().inset(by: -10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+                .help("Dismiss")
             }
             HStack(spacing: 6) {
                 Button("Open", action: open).opStyle(.accentOutline, size: .small).disabled(openable == nil)
@@ -170,6 +212,18 @@ struct LoginLinkCard: View {
         let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
         let query = parts.percentEncodedQuery.flatMap { $0.isEmpty ? nil : "?" + $0 } ?? ""
         return .success(path + query)
+    }
+}
+
+enum DismissedLinks {
+    private static let key = "outpost.dismissedLinks"
+
+    static func contains(_ id: String) -> Bool { (UserDefaults.standard.stringArray(forKey: key) ?? []).contains(id) }
+
+    static func set(_ id: String, _ on: Bool) {
+        var ids = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != id }
+        if on { ids.append(id) }
+        UserDefaults.standard.set(Array(ids.suffix(200)), forKey: key)
     }
 }
 

@@ -59,6 +59,7 @@ struct WorkPhrase: View {
     private func run() async {
         let store = WorkPhraseStore.shared
         guard live else {
+            typing = false
             if turnRunning {
                 text = ""
             } else {
@@ -93,8 +94,9 @@ struct WorkPhrase: View {
             typing = true
             text = ""
             for character in phrase {
+                guard !Task.isCancelled else { typing = false; return false }
                 text.append(character)
-                guard await wait(.random(in: 0.03...0.075)) else { return false }
+                guard await wait(.random(in: 0.03...0.075)) else { typing = false; return false }
             }
             typing = false
         }

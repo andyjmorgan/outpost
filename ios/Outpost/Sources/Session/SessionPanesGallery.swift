@@ -103,7 +103,7 @@ struct SessionPanesGallery: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel(text)
     }
 
     private func framed<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

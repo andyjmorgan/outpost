@@ -30,6 +30,7 @@ struct RootShell: View {
             .sheet(item: $navigation.newSession) { model in
                 NewSessionSheet(model: model) { hostId, sessionId in
                     navigation.open(hostId: hostId, session: sessionId, agent: false)
+                    Task { await PushNotifications.shared.askIfNeeded() }
                 }
             }
             .focusedSceneValue(\.shellKeys, keys)
@@ -52,10 +53,15 @@ struct RootShell: View {
         .onChange(of: navigation.saved) { _, data in savedNavigation = data }
         .onChange(of: app.activity.rows) { _, _ in
             app.noticeTransitions(open: navigation.openSession, navigation: navigation)
+            PushNotifications.shared.setBadge(app.badge(agents: false) + app.badge(agents: true))
+        }
+        .onChange(of: navigation.openSession?.sessionId) { _, sessionId in
+            if let sessionId { PushNotifications.shared.clear(sessionId: sessionId) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 app.resume()
+                Task { await PushNotifications.shared.start(relay: app.transport.relay) }
                 openNotification()
             } else if phase == .background { app.pause() }
         }
@@ -163,6 +169,7 @@ struct SplitShell: View {
                 withAnimation(OPMotion.sidebar) { sidebarVisible.toggle() }
             }
             .frame(width: sidebarVisible ? OPSize.sidebar : OPSize.sidebarCollapsed)
+            .ignoresSafeArea(.keyboard)
             .background(c.sidebar.ignoresSafeArea())
             .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
             NavigationStack(path: $navigation.path) {

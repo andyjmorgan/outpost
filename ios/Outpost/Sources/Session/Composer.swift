@@ -16,7 +16,8 @@ struct ComposerBar: View {
     @Environment(\.layoutIsRegular) private var regular
 
     /// One line until the field is selected; then the text gets the full top row and the buttons a row below.
-    private var open: Bool { focused }
+    /// iPad has the room, so it starts open.
+    private var open: Bool { focused || regular }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -72,7 +73,7 @@ struct ComposerBar: View {
 
     private var field: some View {
         PromptField(text: Bindable(model).draft, focused: $focused, placeholder: model.placeholder,
-                    lines: open ? 1...8 : 1...1, enabled: model.canSteer && model.session != nil,
+                    lines: regular ? 2...10 : open ? 1...8 : 1...1, enabled: model.canSteer && model.session != nil,
                     submit: .onReturn(send), onEscape: { focused = false },
                     onImages: model.canAttach ? { images in
                         for (data, type) in images { Task { await model.attach(data, type: type) } }
@@ -84,27 +85,31 @@ struct ComposerBar: View {
 
     @ViewBuilder private var trailing: some View {
         if model.showsStop {
-            square(.square, tint: c.danger, label: "Stop") {
+            Button {
                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                 Task { await model.interrupt() }
+            } label: {
+                RoundedRectangle(cornerRadius: 3).fill(c.foreground)
+                    .frame(width: 14, height: 14)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle().inset(by: -8))
             }
-            .padding(.trailing, 2)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop")
+            .padding(.trailing, 4)
         }
-        if !model.showsStop || model.canSend {
-            sendButton
-        }
+        sendButton
     }
 
     private var sendButton: some View {
         Button { send() } label: {
             Group {
-                if model.sending { ProgressView().controlSize(.mini).tint(c.accent) } else {
-                    OPIcon.arrowUp.view(size: 14)
+                if model.sending { ProgressView().controlSize(.mini).tint(c.foreground) } else {
+                    OPIcon.send.view(size: 14)
                 }
             }
-            .foregroundStyle(c.accent)
+            .foregroundStyle(c.foreground)
             .frame(width: 28, height: 28)
-            .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.accent.opacity(0.55), lineWidth: 1))
             .opacity(model.canSend ? 1 : 0.5)
             .contentShape(Rectangle().inset(by: -8))
         }
@@ -127,17 +132,6 @@ struct ComposerBar: View {
             .frame(width: 28, height: 28)
             .contentShape(Rectangle())
             .contentShape(Rectangle().inset(by: -8))
-    }
-
-    private func square(_ icon: OPIcon, tint: Color, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            icon.view(size: 12).foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(tint.opacity(0.45), lineWidth: 1))
-                .contentShape(Rectangle().inset(by: -8))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     private func send() {

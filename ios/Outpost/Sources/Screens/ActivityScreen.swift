@@ -9,6 +9,7 @@ struct ActivityScreen: View {
     @Environment(\.op) private var c
     @State private var foldedRaw = "complete"
     @State private var highlighted: String?
+    @State private var listWidth: CGFloat = 0
     @FocusState private var listFocused: Bool
 
     enum Group: String, CaseIterable {
@@ -54,8 +55,9 @@ struct ActivityScreen: View {
         PageScroll {
             if regular {
                 OPPageHeader(title: "Activity") {
-                    Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New session", systemImage: "plus") }
+                    Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
                         .opStyle(.accentOutline, size: .small).disabled(online == 0)
+                        .accessibilityLabel("New session")
                 }
             }
             if let m = app.activity.machines, m.total > 0, m.online == 0 {
@@ -77,7 +79,7 @@ struct ActivityScreen: View {
             } else if app.activity.machines?.total == 0 {
                 OPListCard {
                     OPListEmpty(icon: .server, title: "Add a machine to get started") {
-                        Button("Add a machine") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
+                        Button("Add") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
                     }
                 }
             } else if sessions.isEmpty {
@@ -171,18 +173,16 @@ struct ActivityScreen: View {
             if open {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 { Rectangle().fill(c.border).frame(height: regular ? 1 : 0.5).padding(.leading, regular ? 0 : 44) }
+                        if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
                         ActivityRowView(app: app, row: row, now: now,
-                                        selected: highlighted == row.id && (regular || listFocused)) {
+                                        selected: highlighted == row.id && (regular || listFocused), wide: listWidth >= 700) {
                             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
                         }
                         .id(row.id)
                     }
                 }
-                .background(regular ? c.card : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: regular ? OPRadius.xl : 0))
-                .overlay { if regular { RoundedRectangle(cornerRadius: OPRadius.xl).strokeBorder(c.border, lineWidth: 1) } }
-                .padding(.horizontal, regular ? 0 : -12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+                .padding(.horizontal, -12)
                 .transition(.opacity)
             }
         }
@@ -195,6 +195,8 @@ struct ActivityRowView: View {
     let row: ActivityRow
     let now: Date
     var selected = false
+    /// Chosen once for the whole list from its width, so rows never mix layouts.
+    var wide = false
     let open: () -> Void
     @Environment(\.op) private var c
 
@@ -203,9 +205,8 @@ struct ActivityRowView: View {
     private var commands: SessionRowCommands { SessionRowCommands(app: app, row: row) }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            table.frame(minWidth: 700)
-            compact
+        Group {
+            if wide { table } else { compact }
         }
         .background(selected ? c.elevated : .clear)
         .swipeActions(swipeActions, swiping: $swiping)
@@ -283,53 +284,33 @@ struct ActivityRowView: View {
                                       agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
                                       size: .md, tinted: false, dim: row.session.status == "idle", working: state.live,
                                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
-                            Text([row.stale ? "Reconnecting…" : row.machine, row.session.preparation?.branch].compactMap { $0 }.joined(separator: " · "))
-                                .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
+                            HStack(alignment: .center, spacing: 6) {
+                                Text(row.stale ? "Reconnecting…" : row.machine).lineLimit(1).fixedSize()
+                                if row.session.repositories?.first != nil || row.session.pullRequests?.last != nil {
+                                    Text("·")
+                                    ActivityRepositoryChips(row: row)
+                                } else if !row.shortFolder.isEmpty {
+                                    Text("·")
+                                    Text(verbatim: row.shortFolder).lineLimit(1).truncationMode(.middle)
+                                }
+                            }
+                            .opFont(.footnote).foregroundStyle(c.mutedForeground)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1.5)
-                    Group {
-                        if row.session.repositories?.first != nil || row.session.pullRequests?.last != nil {
-                            ActivityRepositoryChips(row: row)
-                        } else {
-                            Text(row.shortFolder.isEmpty ? "—" : row.shortFolder).opFont(.mono)
-                                .foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
-                        }
-                    }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .layoutPriority(1.2)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     OPStatusPill(tone: OutpostTone(state.tone), label: state.label, live: state.live, medium: state.tone == .muted)
                         .frame(minWidth: 120, alignment: .leading)
                     Text((row.stale ? "Last report " : "") + RelativeTime.long(time, now: now))
                         .opFont(.mono).foregroundStyle(c.mutedForeground).lineLimit(1)
                         .frame(width: 140, alignment: .leading)
                 }
-                .padding(.vertical, 20)
-                .padding(.leading, 20)
+                .padding(.vertical, 14)
+                .padding(.horizontal, 12)
                 .contentShape(Rectangle())
             }
             .buttonStyle(OPRowButtonStyle())
-            completeButton.padding(.trailing, 12)
-        }
-    }
-
-    @ViewBuilder private var completeButton: some View {
-        if commands.canArchive && !commands.canStop {
-            Button(action: commands.archive) {
-                (archived ? OPIcon.symbol("arrow.counterclockwise") : OPIcon.circleCheck).view(size: 14)
-                    .foregroundStyle(c.faintForeground)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle().inset(by: -6))
-            }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
-            .accessibilityLabel(archived ? "Reopen" : "Mark complete")
-            .help(archived ? "Reopen" : "Mark complete")
-        } else {
-            Color.clear.frame(width: 32, height: 32)
         }
     }
 

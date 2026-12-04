@@ -344,21 +344,22 @@ struct OPAgentIcon: View {
     let name: String
     let url: URL?
     let side: CGFloat
-    @Environment(\.op) private var c
+    @Environment(\.colorScheme) private var scheme
+
+    /// Outpost's green in every palette until agents carry their own colour.
+    private var green: Color { (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: side * 0.24).fill(c.accent.opacity(0.16))
             if let image {
                 Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
-                    .foregroundStyle(c.accentStrong)
-                    .padding(side * 0.18)
+                    .foregroundStyle(green)
+                    .padding(side * 0.06)
             } else {
                 initial
             }
         }
         .frame(width: side, height: side)
-        .overlay(RoundedRectangle(cornerRadius: side * 0.24).strokeBorder(c.accent, lineWidth: 1))
         .task(id: url) {
             guard let url, url.scheme == "https" else { image = nil; return }
             image = await AgentIcons.shared.image(url)
@@ -369,8 +370,8 @@ struct OPAgentIcon: View {
 
     private var initial: some View {
         Text(name.trimmingCharacters(in: .whitespaces).first.map(String.init) ?? "")
-            .font(.custom(OPFont.Face.sansSemiBold, fixedSize: (side * 0.5).rounded()))
-            .foregroundStyle(c.accentStrong)
+            .font(.custom(OPFont.Face.sansSemiBold, fixedSize: (side * 0.75).rounded()))
+            .foregroundStyle(green)
     }
 }
 
@@ -419,7 +420,7 @@ struct OPSessionIcon: View {
         ZStack {
             Group {
                 if let agent {
-                    OPAgentIcon(name: agent.name, url: agent.iconURL, side: size.mark)
+                    OPAgentIcon(name: agent.name, url: agent.iconURL, side: min(size.mark * 1.35, size.frame.width))
                 } else {
                     Image(harness == .claude ? "HarnessClaude" : "HarnessCodex")
                         .resizable().scaledToFit()

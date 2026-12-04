@@ -19,17 +19,17 @@ struct CanvasGallery: View {
         ScrollView {
             if let model {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("run · live, scripted, spicy").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("run · live, scripted, spicy")
                     ScriptedRun(model: model, open: $open)
                     if let plain {
-                        Text("run · live, scripted, not spicy").opFont(.overline).foregroundStyle(c.faintForeground)
+                        GalleryLabel("run · live, scripted, not spicy")
                         ScriptedRun(model: plain, open: $open)
-                        Text("run · folded, not spicy").opFont(.overline).foregroundStyle(c.faintForeground)
+                        GalleryLabel("run · folded, not spicy")
                         RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: plain, open: $open)
                     }
-                    Text("run · folded").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("run · folded")
                     RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: model, open: $open)
-                    Text("run · working").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("run · working")
                     RunLine(items: [Self.items[5]], working: true, model: model, open: $open)
                     ForEach(Self.items, id: \.id) { item in
                         Text(item.type + (item.status == "completed" ? "" : " · \(item.status)"))
@@ -37,24 +37,24 @@ struct CanvasGallery: View {
                         CanvasItemView(item: item, model: model, open: $open)
                     }
                     StepGallery(model: model, open: $open)
-                    Text("git cards").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("git cards")
                     ForEach(Self.gitItems, id: \.id) { item in
                         if let git = GitActivity.read(command: item.text("command") ?? "", output: item.text("output") ?? "",
                                                       status: item.status.rawValue) {
                             GitCards(item: item, activities: git, open: $open, onCommit: { commit = $0 })
                         }
                     }
-                    Text("message meta · reply, with fork").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("message meta · reply, with fork")
                     MessageMeta(item: Self.items[2], model: model, onFork: { forking = true })
-                    Text("message meta · your message").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("message meta · your message")
                     HStack { Spacer(); MessageMeta(item: Self.items[0], model: model) }
                     ForEach(Self.pending, id: \.id) { request in
-                        Text("request · \(request.kind)").opFont(.overline).foregroundStyle(c.faintForeground)
+                        GalleryLabel("request · \(request.kind)")
                         RequestCard(request: request, model: model, pinned: false, preview: true)
                     }
-                    Text("request · pinned elsewhere").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("request · pinned elsewhere")
                     WaitingMarker(request: Self.pending[0])
-                    Text("request · resolved").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("request · resolved")
                     ForEach(Self.resolved, id: \.id) { ResolvedRequest(request: $0, model: model, preview: true) }
                     RequestsAndAgentsGallery(model: model)
                     ForEach(Self.subagents, id: \.id) { agent in
@@ -63,38 +63,42 @@ struct CanvasGallery: View {
                         SubagentCard(item: agent, children: Self.children(of: agent),
                                      task: Self.tasks.first { $0.itemId == agent.id }, model: model, preview: true)
                     }
-                    Text("agents pill · opens the sheet").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("agents pill · opens the sheet")
                     HStack {
                         Spacer()
                         AgentsPill(work: Self.work) { _ in showsAgents = true }
                         Spacer()
                     }
-                    Text("agents pill · one background task").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("agents pill · one background task")
                     HStack {
                         Spacer()
                         AgentsPill(work: SessionWork(items: [], background: [Self.independentTasks[0]])) { _ in showsAgents = true }
                         Spacer()
                     }
-                    Text("context ring · 40, 70 and 92 percent").opFont(.overline).foregroundStyle(c.faintForeground)
+                    GalleryLabel("context ring · 40, 70 and 92 percent")
                     HStack(spacing: 24) {
                         ContextMeter(used: 80_000, window: 200_000)
                         ContextMeter(used: 140_000, window: 200_000)
                         ContextMeter(used: 184_000, window: 200_000)
                     }
                     .opFont(.caption2).foregroundStyle(c.faintForeground)
+                    GalleryLabel("worktree setup · fast, then holds before the conversation")
+                    ScriptedSetup(model: model)
+                        .frame(height: 300)
+                        .opBorder(c.border, radius: OPRadius.md)
                     ForEach(Self.preparations, id: \.0) { label, prep, connected in
-                        Text("worktree setup · \(label)").opFont(.overline).foregroundStyle(c.faintForeground)
+                        GalleryLabel("worktree setup · \(label)")
                         WorktreeSetup(prep: prep, model: model, preview: true, connected: connected)
                             .frame(maxHeight: 460)
                             .opBorder(c.border, radius: OPRadius.md)
                     }
                     ForEach(LoginLinkCard.galleryStates) { state in
-                        Text("link · \(state.id)").opFont(.overline).foregroundStyle(c.faintForeground)
+                        GalleryLabel("link · \(state.id)")
                         LoginLinkCard(item: state.item, model: model, preview: true, viewOnly: state.viewOnly,
                                       pasted: state.pasted, phase: state.phase)
                     }
                     SessionPanesGallery()
-                    Text("end of gallery").opFont(.overline).foregroundStyle(c.faintForeground).id("end")
+                    GalleryLabel("end of gallery").id("end")
                 }
                 .padding(16)
                 .sheet(isPresented: $forking) { ForkSheet(item: Self.items[2], model: model, preview: true) }
@@ -126,6 +130,7 @@ struct CanvasGallery: View {
         }
         .background(c.background)
         .navigationTitle("Canvas gallery")
+        .gallerySearch()
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if model == nil { model = SessionScreenModel(hostId: "gallery", sessionId: "gallery", manager: app.transport.manager) }
@@ -223,6 +228,7 @@ struct CanvasGallery: View {
         ("cancelled", preparation("cancelled"), true),
         ("fetch failed", preparation("failed", error: "Git could not fetch the branch. Check the connection and remote address.", fetchFailed: true), true),
         ("failed", preparation("failed", from: "main", error: "branch claude/session-67d3d7 already exists"), true),
+        ("worktree taken", preparation("failed", from: "main", error: "there is already a worktree at /home/me/outpost/.claude/worktrees/session-67d3d7; choose another branch name"), true),
     ]
 
     static let pending: [SessionRequest] = [
@@ -352,6 +358,11 @@ struct CanvasGallery: View {
         |:--|--:|--:|
         | IK | 96 | 48 |
         | KK | 48 | 48 |
+
+        | Provider | Identity available | Subscription level observed |
+        |---|---|---|
+        | Claude Code | `claude auth status --json` returned email and `orgId`. The initialization response also contains account data. | Auth status reported `max` with tier `max_20x`. The initialization response Outpost uses calls it **Claude Ultra**. |
+        | Codex | `account/read` returned `userId` and email. `account/rateLimits/read` returned an `accountId` alongside the usage. | Both calls reported `prolite`. Outpost's plan-name mapping drops that value. |
 
         ---
 
@@ -571,13 +582,13 @@ private struct StepGallery: View {
     ]
 
     var body: some View {
-        Text("steps · all states").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("steps · all states")
             .onAppear { open.formUnion(Self.cases.filter(\.1).map(\.2.id)) }
         ForEach(Self.cases, id: \.2.id) { label, _, item in
-            if !label.isEmpty { Text(label).opFont(.overline).foregroundStyle(c.faintForeground) }
+            if !label.isEmpty { GalleryLabel(label) }
             CanvasItemView(item: item, model: model, open: $open)
         }
-        Text("run · tool stack icons").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("run · tool stack icons")
         RunLine(items: Self.run, working: false, model: model, open: $open)
     }
 
@@ -585,6 +596,34 @@ private struct StepGallery: View {
         guard var item = cases.first(where: { $0.2.id == "g\(n)" })?.2 else { return nil }
         item.id = "run-step-\(i)"
         return item
+    }
+}
+
+/// A setup that finishes in under a second, then the conversation; it loops so the hold can be watched.
+private struct ScriptedSetup: View {
+    let model: SessionScreenModel
+    @State private var prep: SessionPreparation?
+    @Environment(\.op) private var c
+
+    var body: some View {
+        HeldPreparation(prep: prep) { shown in
+            if let shown {
+                WorktreeSetup(prep: shown, model: model, preview: true)
+            } else {
+                Text("The conversation").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                prep = CanvasGallery.preparation("fetch", operation: "Receiving objects", done: 400, total: 3336)
+                guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+                prep = CanvasGallery.preparation("checkout", operation: "Updating files", done: 9, total: 10)
+                guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+                prep = nil
+                guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
+            }
+        }
     }
 }
 
@@ -699,34 +738,34 @@ private struct RequestsAndAgentsGallery: View {
 
     var body: some View {
         ForEach(Self.pending, id: \.1.id) { label, request in
-            Text("request · \(label)").opFont(.overline).foregroundStyle(c.faintForeground)
+            GalleryLabel("request · \(label)")
             RequestCard(request: request, model: model, pinned: false, preview: true)
         }
         .onAppear { model.markOpened("x3") }
-        Text("request · resolved forms and links").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("request · resolved forms and links")
         ForEach(Self.resolved, id: \.id) { ResolvedRequest(request: $0, model: model, preview: true) }
-        Text("subagent · task only, no card in the conversation").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("subagent · task only, no card in the conversation")
         SubagentCard(item: SessionWork.card(Self.taskOnly), children: [], task: Self.taskOnly, model: model, preview: true)
-        Text("agents pill · a task failed, eight seconds; tap to replay").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("agents pill · a task failed, eight seconds; tap to replay")
         HStack {
             Spacer()
             AgentsPill(work: work(at: shownAt)) { _ in shownAt = .now }
             Spacer()
         }
-        Text("agents pane · sub-agents, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("agents pane · sub-agents, just finished")
         AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, panel: .agents)
             .frame(height: 420)
             .opBorder(c.border, radius: OPRadius.md)
-        Text("background jobs pane · running, just finished").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("background jobs pane · running, just finished")
         AgentsSheet(work: work(at: shownAt), childrenOf: G.children(of:), model: model, preview: true, panel: .jobs)
             .frame(height: 300)
             .opBorder(c.border, radius: OPRadius.md)
-        Text("background jobs pane · only sub-agents running").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("background jobs pane · only sub-agents running")
         AgentsSheet(work: SessionWork(items: G.subagents, background: [Self.taskOnly]), childrenOf: G.children(of:), model: model,
                     preview: true, panel: .jobs)
             .frame(height: 120)
             .opBorder(c.border, radius: OPRadius.md)
-        Text("agents pane · empty").opFont(.overline).foregroundStyle(c.faintForeground)
+        GalleryLabel("agents pane · empty")
         AgentsSheet(work: SessionWork(items: [], background: [G.independentTasks[0]]), childrenOf: G.children(of:), model: model,
                     preview: true, panel: .agents)
             .frame(height: 120)

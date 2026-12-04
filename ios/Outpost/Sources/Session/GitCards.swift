@@ -62,7 +62,7 @@ struct GitCard: View {
         case .pull: .arrowDown
         case .switch: .gitBranch
         case .merge: .gitMerge
-        case .rebase: .gitPullRequestArrow
+        case .rebase: .symbol("arrow.triangle.pull")
         case .stash: a.label.contains("pop") || a.label.contains("apply") ? .layers : .archive
         case .tag: .tag
         }

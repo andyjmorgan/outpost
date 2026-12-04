@@ -15,9 +15,7 @@ struct RootScreen: View {
             .background(c.background)
             .navigationTitle(destination.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if regular { ToolbarItem(placement: .principal) { Color.clear } }
-            }
+            .toolbar(regular ? .hidden : .automatic, for: .navigationBar)
             .toolbarBackground(c.background, for: .navigationBar)
     }
 
@@ -65,9 +63,9 @@ struct RouteScreen: View {
                 SessionScreen(app: app, hostId: hostId, sessionId: sessionId, requestId: requestId)
                     .id(route)
             case .machine(let hostId):
-                MachineScreen(app: app, navigation: navigation, hostId: hostId)
+                MachineScreen(app: app, navigation: navigation, hostId: hostId).id(hostId)
             case .terminal(let hostId):
-                MachineTerminalScreen(app: app, hostId: hostId)
+                MachineTerminalScreen(app: app, hostId: hostId).id(hostId)
             case .canvasGallery:
                 CanvasGallery(app: app)
             case .machinesGallery:

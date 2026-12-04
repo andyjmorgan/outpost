@@ -65,6 +65,7 @@ struct MachinesGallery: View {
             }
         }
         .navigationTitle("Machines gallery")
+        .gallerySearch()
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -78,7 +79,7 @@ struct MachinesGallery: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).opFont(.overline).foregroundStyle(c.faintForeground).padding(.top, 8)
+        GalleryLabel(text).padding(.top, 8)
     }
 
     static let names = ["a": "studio-mac", "b": "pi-garage", "c": "a-machine-with-a-very-long-name-that-truncates"]
