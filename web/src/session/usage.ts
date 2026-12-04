@@ -9,6 +9,8 @@ import type { Harness } from '../outpost/sessions'
 
 const REFRESH_MS = 5 * 60 * 1000
 
+const providers = ['claude', 'codex', 'antigravity'] as const
+
 export interface Account {
   key: string
   harness: Harness
@@ -37,7 +39,7 @@ export function groupUsage(readings: Reading[]): Account[] {
       accounts.set(key, { key, harness, usage, machines: [source] })
     }
   }
-  return [...accounts.values()].sort((a, b) => a.key.localeCompare(b.key))
+  return [...accounts.values()].sort((a, b) => providers.indexOf(a.harness) - providers.indexOf(b.harness) || a.key.localeCompare(b.key))
 }
 
 /** Each signed-in account's limits, or null until the machines have answered once. */
@@ -55,7 +57,7 @@ export function useAccounts(): Account[] | null {
               const info = (await (await connect(h.hostId)).call('host.info')) as HostInfo
               const machine = machineLabel(h, info.host.hostname)
               await Promise.all(
-                (['claude', 'codex'] as const)
+                providers
                   .filter((harness) => info.host[harness]?.version)
                   .flatMap(harness => profileChoices(harness, info.host[harness]?.profiles))
                   .map(async ({ id: harness, profile }) => {

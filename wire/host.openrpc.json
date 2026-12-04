@@ -962,8 +962,8 @@
       "Unavailable": { "code": 503, "message": "unavailable (the host is shutting down, or has no wake scheduler)" }
     },
     "schemas": {
-      "Harness": { "type": "string", "enum": ["claude", "codex"], "description": "The coding agent a session runs." },
-      "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, the same four for both harnesses." },
+      "Harness": { "type": "string", "enum": ["claude", "codex", "antigravity"], "description": "The coding agent a session runs." },
+      "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, subject to the harness's supported modes." },
       "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
       "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
       "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined", "blocked"], "description": "An item's status." },
@@ -975,7 +975,7 @@
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
         "type": "object",
-        "properties": { "version": { "type": "string" }, "profiles": { "type": "array", "items": { "type": "string" }, "description": "Additional named subscription profiles on this host." } },
+        "properties": { "version": { "type": "string" }, "profiles": { "type": "array", "items": { "type": "string" }, "description": "Additional named subscription profiles on this host." }, "permissionModes": { "type": "array", "items": { "$ref": "#/components/schemas/SessionMode" }, "description": "Supported permission modes, when restricted by the harness adapter." } },
         "required": ["version"],
         "additionalProperties": false
       },
@@ -995,6 +995,7 @@
           "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method, the channel's own host.info, auth.token, grants.list and mcp.set, and stream.*." },
           "codex": { "$ref": "#/components/schemas/ToolVersion" },
           "claude": { "$ref": "#/components/schemas/ToolVersion" },
+          "antigravity": { "$ref": "#/components/schemas/ToolVersion" },
           "python": { "$ref": "#/components/schemas/ToolVersion" }
         },
         "required": ["deviceId", "instanceId", "startedAt", "hostname", "os", "arch", "user", "home", "agentVersion", "protocol", "capabilities"],
@@ -2938,6 +2939,7 @@
         "properties": {
           "id": { "type": "string" },
           "label": { "type": "string" },
+          "group": { "type": "string", "description": "Provider label for the model pool sharing this quota." },
           "usedPercent": { "type": "number", "description": "0 to 100." },
           "resetsAt": { "type": "string", "format": "date-time" },
           "windowSeconds": { "type": "integer" }

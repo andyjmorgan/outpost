@@ -46,7 +46,21 @@ export function profileChoices(id: Harness, profiles?: string[]): HarnessChoice[
   return [{ id }, ...(profiles ?? []).map(profile => ({ id, profile }))]
 }
 
+/** Preserve the provider's window labels. Google reports separate pools on one subscription. */
+export function quotaGroups(limits: Limit[]) {
+  const groups = new Map<string, Limit[]>()
+  for (const limit of limits) {
+    const name = limit.group ?? ''
+    if (!groups.has(name)) groups.set(name, [])
+    groups.get(name)!.push(limit)
+  }
+  return Array.from(groups, ([name, windows]) => ({
+    name, windows, tightest: windows.reduce((a, b) => a.usedPercent >= b.usedPercent ? a : b),
+  }))
+}
+
 export interface HarnessUsage extends HarnessChoice {
+  pools?: { name: string; usedPercent: number }[]
   usedPercent?: number
   fableUsedPercent?: number
 }
@@ -56,6 +70,11 @@ export async function lowestUsageHarness(hostId: string, installed: HarnessChoic
   if (!installed.length) return undefined
   const choices = await Promise.all(installed.map(async ({ id, profile }) => {
     const usage = await readUsage(hostId, id, profile).catch(() => undefined)
+    if (id === 'antigravity') {
+      return { id, profile, pools: quotaGroups(usage?.limits ?? []).map(({ name, tightest }) => ({
+        name: name || tightest.label, usedPercent: tightest.usedPercent,
+      })) }
+    }
     // Claude also reports model-specific limits and an optional extra-spend budget.
     const limits = (usage?.limits ?? []).filter((limit) => Number.isFinite(limit.usedPercent))
     const windows = limits.filter((limit) => id === 'codex' || limit.id === 'five_hour' || limit.id === 'seven_day')

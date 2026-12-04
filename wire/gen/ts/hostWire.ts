@@ -1183,6 +1183,7 @@ export interface HostInfoResult {
 
 export interface HostHelloParams {
     agentVersion: string;
+    antigravity?: ToolVersion;
     /**
      * GOARCH: amd64, arm64
      */
@@ -1219,11 +1220,20 @@ export interface HostHelloParams {
 
 export interface ToolVersion {
     /**
+     * Supported permission modes, when restricted by the harness adapter.
+     */
+    permissionModes?: SessionMode[];
+    /**
      * Additional named subscription profiles on this host.
      */
     profiles?: string[];
     version:   string;
 }
+
+/**
+ * A session's permission mode, subject to the harness's supported modes.
+ */
+export type SessionMode = "ask" | "accept-edits" | "auto" | "full-access";
 
 export interface McpSetting {
     enabled: boolean;
@@ -1415,7 +1425,7 @@ export interface SessionGit {
 /**
  * The coding agent a session runs.
  */
-export type Harness = "claude" | "codex";
+export type Harness = "claude" | "codex" | "antigravity";
 
 export interface SessionFailure {
     /**
@@ -1425,11 +1435,6 @@ export interface SessionFailure {
     message:  string;
     resetAt?: string;
 }
-
-/**
- * A session's permission mode, the same four for both harnesses.
- */
-export type SessionMode = "ask" | "accept-edits" | "auto" | "full-access";
 
 export interface PendingRequest {
     createdAt: string;
@@ -2173,6 +2178,10 @@ export interface UsageReadResult {
 }
 
 export interface CatalogLimit {
+    /**
+     * Provider label for the model pool sharing this quota.
+     */
+    group?:    string;
     id:        string;
     label:     string;
     resetsAt?: string;

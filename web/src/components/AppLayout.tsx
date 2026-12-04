@@ -248,7 +248,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           </section>
         </nav>
         <Terminals collapsed={collapsed} tmux={tmux} />
-        <SidebarUsage collapsed={collapsed} />
+        <SidebarUsage collapsed={desktop && collapsed} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
           <NavLink
             to="/machines" end={fill}

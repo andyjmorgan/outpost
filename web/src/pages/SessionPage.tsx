@@ -9,7 +9,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
-import { HarnessIcon, SessionIcon } from '../components/HarnessIcon'
+import { HarnessIcon, SessionIcon, harnessNames } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
 import { listModels } from '../outpost/catalog'
@@ -714,7 +714,7 @@ function SessionPage() {
               value={draft}
               disabled={!canSteer || !session || preparing}
               readOnly={sending}
-              placeholder={!online ? 'Waiting for the machine…' : preparing ? 'Setting up the worktree…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'codex' ? 'Codex' : 'Claude'}…`}
+              placeholder={!online ? 'Waiting for the machine…' : preparing ? 'Setting up the worktree…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'claude' ? 'Claude' : session ? harnessNames[session.harness] : 'agent'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
               onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {

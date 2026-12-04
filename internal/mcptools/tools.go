@@ -138,7 +138,7 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	tool(s, srv, place, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
 		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The chat starts idle in Ask mode. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
 	tool(s, srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
-		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code or Codex) in a folder, with a first prompt. Needs steer access. " +
+		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code, Codex or Gemini through Antigravity) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
 			"full-access is refused unless the user has turned on Allow full access in Outpost Preferences (whoami's fullAccess says whether they have): pick another mode then, or tell them. " +
@@ -194,6 +194,7 @@ const (
 
 // Machine is one row of machines_list.
 type Machine struct {
+	Harnesses    []string            `json:"harnesses,omitempty" jsonschema:"installed coding agents on this machine"`
 	Profiles     map[string][]string `json:"profiles,omitempty" jsonschema:"additional subscription profile names by coding agent"`
 	ID           string              `json:"id"`
 	Name         string              `json:"name"`
@@ -210,7 +211,7 @@ func hostProfiles(host *wire.HostHelloParams) map[string][]string {
 		return nil
 	}
 	profiles := make(map[string][]string)
-	for name, tool := range map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex} {
+	for name, tool := range map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex, "antigravity": host.Antigravity} {
 		if tool != nil && len(tool.Profiles) > 0 {
 			profiles[name] = tool.Profiles
 		}
@@ -270,6 +271,14 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 			}
 			m.Scopes = info.Scopes
 			m.Profiles = hostProfiles(info.Host)
+			if host := info.Host; host != nil {
+				for name, tool := range map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex, "antigravity": host.Antigravity} {
+					if tool != nil {
+						m.Harnesses = append(m.Harnesses, name)
+					}
+				}
+				slices.Sort(m.Harnesses)
+			}
 		}
 		return m
 	})}
@@ -811,7 +820,7 @@ type Folder struct {
 	MachineID string    `json:"machineId"`
 	Folder    string    `json:"folder" jsonschema:"the full path: a repository's main folder when it is one"`
 	Git       bool      `json:"git" jsonschema:"it is a git repository, so a session can have a branch of its own"`
-	Agents    []string  `json:"agents" jsonschema:"the agents that have worked here: claude, codex"`
+	Agents    []string  `json:"agents" jsonschema:"the agents that have worked here: claude, codex, antigravity"`
 	Sessions  int       `json:"sessions"`
 	LastUsed  time.Time `json:"lastUsed"`
 }
@@ -869,7 +878,7 @@ func (s *Tools) foldersList(ctx context.Context, req *mcp.CallToolRequest, in Fo
 type SessionStartInput struct {
 	Profile     string `json:"profile,omitempty" jsonschema:"subscription profile for this agent on this machine from machines_list; omit for its default sign-in"`
 	Machine     string `json:"machine" jsonschema:"the machine id or name, from machines_list"`
-	Agent       string `json:"agent" jsonschema:"claude (Claude Code) or codex"`
+	Agent       string `json:"agent" jsonschema:"claude (Claude Code), codex or antigravity (Gemini, requires explicit full-access)"`
 	Folder      string `json:"folder,omitempty" jsonschema:"the full path of the folder to work in, such as one from folders_list; required unless github is given; do not combine with github"`
 	GitHub      string `json:"github,omitempty" jsonschema:"GitHub repository as owner/name, from github_repos_list; instead of folder; requires from and branch and a GitHub connection in Outpost Preferences → Integrations"`
 	Prompt      string `json:"prompt" jsonschema:"the first message, in the user's words: what the session is to do"`
@@ -894,8 +903,8 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 	switch {
 	case in.Machine == "":
 		return nil, SessionRead{}, errors.New("pass the machine, from machines_list")
-	case in.Agent != "claude" && in.Agent != "codex":
-		return nil, SessionRead{}, errors.New("agent is claude or codex")
+	case in.Agent != "claude" && in.Agent != "codex" && in.Agent != "antigravity":
+		return nil, SessionRead{}, errors.New("agent is claude, codex or antigravity")
 	case in.GitHub != "" && in.Folder != "":
 		return nil, SessionRead{}, errors.New("pass either folder or github, not both")
 	case in.GitHub != "" && !gitops.ValidGitHubRepo(in.GitHub):

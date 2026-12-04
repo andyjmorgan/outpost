@@ -17,6 +17,17 @@ type Adapter interface {
 	Open(ctx context.Context, s Session) (Runtime, error)
 }
 
+// A harness may support only a subset of the host's permission modes. Check the
+// requested policy before persisting a session or handing any work to the CLI.
+func checkPolicy(a Adapter, mode string, plan bool) error {
+	if v, ok := a.(interface{ ValidatePolicy(string, bool) error }); ok {
+		if err := v.ValidatePolicy(mode, plan); err != nil {
+			return errf("invalid", "%s", err)
+		}
+	}
+	return nil
+}
+
 // Capabilities are what a harness can do that the service has to decide around.
 type Capabilities struct {
 	Steer bool // a message can be delivered into a running turn
