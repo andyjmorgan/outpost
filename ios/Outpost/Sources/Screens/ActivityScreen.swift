@@ -55,8 +55,9 @@ struct ActivityScreen: View {
         PageScroll {
             if regular {
                 OPPageHeader(title: "Activity") {
-                    Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New session", systemImage: "plus") }
+                    Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
                         .opStyle(.accentOutline, size: .small).disabled(online == 0)
+                        .accessibilityLabel("New session")
                 }
             }
             if let m = app.activity.machines, m.total > 0, m.online == 0 {
