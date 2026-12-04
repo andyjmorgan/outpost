@@ -110,7 +110,6 @@ struct ComposerBar: View {
             }
             .foregroundStyle(c.foreground)
             .frame(width: 28, height: 28)
-            .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.foreground.opacity(0.4), lineWidth: 1))
             .opacity(model.canSend ? 1 : 0.5)
             .contentShape(Rectangle().inset(by: -8))
         }
