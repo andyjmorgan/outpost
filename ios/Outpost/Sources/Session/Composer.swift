@@ -194,7 +194,7 @@ private struct StatusLine: View {
         let head = [modelName, s?.effort.map(EffortLabel.of)].compactMap { $0 }.filter { !$0.isEmpty }
         let mode = PermissionMode.of(s)
         HStack(spacing: 6) {
-            Image(s?.harness == "codex" ? "HarnessCodex" : "HarnessClaude").resizable().scaledToFit()
+            Image(Harness(s?.harness.rawValue ?? "").mark).resizable().scaledToFit()
                 .frame(width: 12, height: 12).opacity(0.6)
             (Text(head.isEmpty ? "" : head.joined(separator: " · ") + " · ")
              + Text(mode.label).foregroundStyle(mode == .fullAccess ? c.danger.opacity(0.8) : c.faintForeground))
@@ -249,6 +249,15 @@ enum EffortLabel {
 
 enum PermissionMode: CaseIterable {
     case fullAccess, auto, acceptEdits, ask, plan
+
+    /// Codex has no Plan; Gemini runs in Full access only for now.
+    static func offered(_ mode: PermissionMode, harness: String) -> Bool {
+        switch Harness(harness) {
+        case .claude: true
+        case .codex: mode != .plan
+        case .gemini: mode == .fullAccess
+        }
+    }
 
     var label: String {
         switch self {
@@ -370,7 +379,7 @@ private struct SettingsRows: View {
                     guard new != mode else { return }
                     Task { await model.configure(new.args) }
                 })) {
-                    ForEach(PermissionMode.allCases.filter { $0 != .plan || session.harness != "codex" }, id: \.self) {
+                    ForEach(PermissionMode.allCases.filter { PermissionMode.offered($0, harness: session.harness.rawValue) }, id: \.self) {
                         Text($0.label).tag($0)
                     }
                 }
