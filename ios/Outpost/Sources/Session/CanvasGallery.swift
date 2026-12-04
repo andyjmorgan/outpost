@@ -581,11 +581,6 @@ private struct StepGallery: View {
             "output": "The auto-mode classifier blocked sending workspace files to an unknown host.", "isError": true],
             status: "blocked")),
         ("tool · no output", true, CanvasGallery.item(345, "tool", ["name": "Glob", "input": ["pattern": "**/*.proto"]])),
-        ("image generation · running", false, CanvasGallery.item(380, "image_generation", ["path": nil, "revisedPrompt": nil, "failure": nil],
-            status: "running")),
-        ("image generation · completed, with its prompt", false, CanvasGallery.item(381, "image_generation", [
-            "path": "/home/user/.codex/generated_images/thread/ig_1.png",
-            "revisedPrompt": "A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.", "failure": nil])),
         ("image generation · completed, not on this machine", false, CanvasGallery.item(382, "image_generation", [
             "path": nil, "revisedPrompt": "A flywheel logo.", "failure": nil])),
         ("image generation · failed", false, CanvasGallery.item(383, "image_generation", [
@@ -610,13 +605,16 @@ private struct StepGallery: View {
             CanvasItemView(item: item, model: model, open: $open)
                 .environment(\.machineImages, Self.images)
         }
+        GalleryLabel("image generation · as it arrives: the placeholder becomes the image")
+        ArrivingImage(model: model, open: $open)
+            .environment(\.machineImages, Self.images)
         GalleryLabel("run · tool stack icons")
         RunLine(items: Self.run, working: false, model: model, open: $open)
     }
 
     /// A generated image is a file on the machine; here every one is the same drawn picture, and any other image is
     /// not found, as on a machine that has lost it.
-    private static let images = MachineImageLoader { path in
+    static let images = MachineImageLoader { path in
         guard path.contains("/generated_images/") else { throw CocoaError(.fileNoSuchFile) }
         return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512)).image { ctx in
             UIColor(red: 0.09, green: 0.11, blue: 0.10, alpha: 1).setFill()
@@ -643,6 +641,26 @@ private struct StepGallery: View {
         guard var item = cases.first(where: { $0.2.id == "g\(n)" })?.2 else { return nil }
         item.id = "run-step-\(i)"
         return item
+    }
+}
+
+/// One image generation, running and then done, over and over: the same item, updated in place.
+private struct ArrivingImage: View {
+    let model: SessionScreenModel
+    @Binding var open: Set<String>
+    @State private var done = false
+
+    var body: some View {
+        let item = done
+            ? CanvasGallery.item(381, "image_generation", [
+                "path": "/home/user/.codex/generated_images/thread/ig_1.png",
+                "revisedPrompt": "A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.", "failure": nil])
+            : CanvasGallery.item(381, "image_generation", ["path": nil, "revisedPrompt": nil, "failure": nil], status: "running")
+        CanvasItemView(item: item, model: model, open: $open)
+            .task(id: done) {
+                try? await Task.sleep(for: .seconds(done ? 5 : 2.5))
+                if !Task.isCancelled { done.toggle() }
+            }
     }
 }
 

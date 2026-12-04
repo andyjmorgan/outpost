@@ -209,7 +209,8 @@ best it can and never fails on it.
   file a client reads with `files.read` and shows, like a `user_message` image; it is where Codex
   saved the image, or, when Codex sent only the image's data, a file the host wrote under
   `$CODEX_HOME/generated_images`. The image's data is never in the item. `revisedPrompt` is the
-  prompt the image was made from. Failed, `failure` says why.
+  prompt the image was made from. It is one item throughout: the running step's placeholder is
+  replaced by the image itself. Failed, `failure` says why.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
 

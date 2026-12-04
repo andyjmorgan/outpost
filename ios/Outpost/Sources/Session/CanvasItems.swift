@@ -651,6 +651,14 @@ struct GeneratedImageView: View {
         let failed = item.status == "failed" || item.status == "blocked"
         let label = running ? "Generating an image" : failed ? "The image was not generated"
             : item.status == "completed" ? "Generated an image" : "Image generation"
+        // Once there is a picture, it takes the step's place: the image, and the prompt under it.
+        if !path.isEmpty && !running && !failed {
+            VStack(alignment: .leading, spacing: 6) {
+                MachineImage(path: path, label: revised.isEmpty ? "Generated image" : revised, wide: true)
+                if !revised.isEmpty { revisedLine(revised) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
         StepRow(item: item, icon: .icon(.image), label: label, summary: "", mono: false, open: $open, startsOpen: true,
                 copies: revised.isEmpty ? [] : [("Copy prompt", revised)]) {
             if running {
@@ -660,19 +668,20 @@ struct GeneratedImageView: View {
                     .pulsing()
                     .accessibilityLabel("The image is being generated")
             }
-            if !path.isEmpty {
-                MachineImage(path: path, label: revised.isEmpty ? "Generated image" : revised, wide: true)
-            } else if !running && !failed {
+            if !running && !failed {
                 Text("The image is not on this machine.").opFont(.footnote).foregroundStyle(c.faintForeground)
             }
-            if !revised.isEmpty {
-                (Text("Revised prompt: ").italic().foregroundStyle(c.faintForeground) + Text(verbatim: revised))
-                    .opFont(.footnote).foregroundStyle(c.mutedForeground).textSelection(.enabled)
-            }
+            if !revised.isEmpty { revisedLine(revised) }
             if !failure.isEmpty {
                 Text(verbatim: failure).opFont(.footnote).foregroundStyle(c.danger).textSelection(.enabled)
             }
         }
+        }
+    }
+
+    private func revisedLine(_ revised: String) -> some View {
+        (Text("Revised prompt: ").italic().foregroundStyle(c.faintForeground) + Text(verbatim: revised))
+            .opFont(.footnote).foregroundStyle(c.mutedForeground).textSelection(.enabled)
     }
 }
 
