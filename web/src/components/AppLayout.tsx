@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal } from 'lucide-react'
+import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
@@ -24,6 +24,19 @@ const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-
 const ROW_REST = 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground'
 
 const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors'
+
+function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
+  title: string; to: string; icon: LucideIcon; rail: boolean; onOpen: () => void
+}) {
+  return (
+    <h2 className="min-w-0 flex-1">
+      <NavLink to={to} end onClick={onOpen} aria-label={title} title={rail ? title : undefined}
+        className={rail ? cn(ROW, 'justify-center px-0 py-2') : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
+        {rail ? <Icon aria-hidden="true" className="size-4" /> : title}
+      </NavLink>
+    </h2>
+  )
+}
 
 function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: boolean; named?: boolean; onOpen: () => void }) {
   const { rows } = useActivity()
@@ -199,30 +212,16 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         )}
       >
         <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-label="Main">
-          <div className={cn('min-h-14 flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')}>
+          <div className={cn('min-h-14 flex-1 space-y-1 overflow-y-auto px-4 py-1', collapsed && 'md:px-2')}>
             <div className="flex items-center gap-1">
-              <NavLink
-                to="/activity" end
-                onClick={() => setOpen(false)}
-                title={collapsed ? 'Activity' : undefined}
-                aria-label="Activity"
-                className={cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0')}
-              >
-                <Activity className="size-4 shrink-0" />
-                <span className={cn('truncate', collapsed && 'md:hidden')}>Activity</span>
-              </NavLink>
+              <SidebarDestination title="Activity" to="/activity" icon={Activity} rail={rail} onOpen={() => setOpen(false)} />
               {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
             </div>
             <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           </div>
           <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
             <div className="flex shrink-0 items-center">
-              <h2 className="min-w-0 flex-1">
-                <NavLink to="/agents" end onClick={() => setOpen(false)} aria-label="Agents" title={rail ? 'Agents' : undefined}
-                  className={rail ? cn(ROW, 'justify-center px-0 py-2') : 'sidebar-heading block min-h-6 rounded-md px-2 py-1 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground'}>
-                  {rail ? <Bot aria-hidden="true" className="size-4" /> : 'Agents'}
-                </NavLink>
-              </h2>
+              <SidebarDestination title="Agents" to="/agents" icon={Bot} rail={rail} onOpen={() => setOpen(false)} />
               {!rail && <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} />}
             </div>
             {(rail || !agentsFolded) && <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />}
