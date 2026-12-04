@@ -31,6 +31,8 @@ struct NavigationContent: View {
         Array(app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }.prefix(10))
     }
 
+    private static let pinnedAgents = 5
+
     private var agents: [ActivityRow] {
         app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent != nil }
             .sorted { a, b in
@@ -70,7 +72,15 @@ struct NavigationContent: View {
 
             VStack(alignment: rail ? .center : .leading, spacing: 4) {
                 destinationRow(.agents, badge: app.badge(agents: true))
-                VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+                if agents.count > Self.pinnedAgents {
+                    ScrollView {
+                        VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+                    }
+                    .frame(height: CGFloat(Self.pinnedAgents) * ((rail ? OPSize.hitTarget : 30) + 1))
+                    .scrollIndicators(.automatic)
+                } else {
+                    VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+                }
             }
             .padding(.vertical, 8)
             .padding(.horizontal, rail ? 8 : 16)
