@@ -414,6 +414,7 @@ private struct SidebarTerminals: View {
     let rail: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.op) private var c
+    @AppStorage("outpost.sidebar.terminalsCollapsed") private var collapsed = false
 
     private var store: TerminalStore { app.terminals }
     private var hosts: [ActivityHost] { app.activity.hosts.filter(\.terminal) }
@@ -429,11 +430,26 @@ private struct SidebarTerminals: View {
                         if rail {
                             Rectangle().fill(c.border).frame(width: 31, height: 1).padding(.bottom, 8)
                         } else {
-                            Text("Terminals").opFont(.overline).foregroundStyle(c.faintForeground)
-                                .padding(.horizontal, 8).padding(.bottom, 4)
-                                .accessibilityAddTraits(.isHeader)
+                            Button { withAnimation(OPMotion.menuIn) { collapsed.toggle() } } label: {
+                                HStack(spacing: 6) {
+                                    Text("Terminals").opFont(.overline).foregroundStyle(c.faintForeground)
+                                    Spacer(minLength: 0)
+                                    (collapsed ? OPIcon.chevronRight : OPIcon.chevronDown).view(size: 10)
+                                        .foregroundStyle(c.faintForeground)
+                                        .frame(width: 20, height: 20)
+                                }
+                                .frame(minHeight: 24)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 8).padding(.bottom, 4)
+                            .accessibilityLabel("Terminals")
+                            .accessibilityValue(collapsed ? "Hidden" : "Shown")
+                            .accessibilityAddTraits(.isHeader)
                         }
-                        ForEach(rows) { row in self.row(hostId: row.hostId, machine: row.machine) }
+                        if rail || !collapsed {
+                            ForEach(rows) { row in self.row(hostId: row.hostId, machine: row.machine) }
+                        }
                     }
                     .padding(.vertical, 8)
                     .padding(.horizontal, rail ? 8 : 16)
