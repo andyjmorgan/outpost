@@ -618,7 +618,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const git = gitActivity(str(b.command), str(b.output), item.status)
       if (git) return <GitCards activities={git} status={item.status} command={str(b.command)} output={str(b.output)} truncated={!!b.outputTruncated} cwd={b.cwd ? str(b.cwd) : undefined} onCommit={ctx.onCommit} />
       return (
-        <Step shape="command" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
+        <Step shape="command" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.description)) || firstLine(str(b.command))} mono={!str(b.description).trim()}>
           <Code>
             <span className="select-none text-faint-foreground">$ </span>
             {str(b.command)}
