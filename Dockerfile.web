@@ -7,8 +7,7 @@
 #
 # PREVIOUS is the image this one replaces. Its earlier builds' hashed assets are carried into
 # this one (the last KEEP_BUILDS builds'), so a tab opened before the deploy can still load its
-# lazy chunks. For the first web image, give the server image that is running now: its single
-# build is carried the same way. Left out, nothing is carried (fine for development).
+# lazy chunks. Left out, nothing is carried (fine for development).
 ARG PREVIOUS=no-previous
 
 # What PREVIOUS means when it is not given: no earlier builds.
@@ -38,8 +37,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 FROM alpine:3.22 AS assemble
 ARG VERSION=dev
 ARG KEEP_BUILDS=10
-# The whole previous image: the server image and earlier web images keep the client in /web,
-# and only web images have /web-builds, so the script looks for both.
+# The whole previous image: web images keep the client in /web and the build lists in
+# /web-builds. An image with /web but no lists (the server image, before it dropped the client)
+# counts as one build.
 COPY --from=previous / /previous/
 COPY --from=web /src/web/dist /dist
 COPY web/carry-assets.sh /usr/local/bin/carry-assets

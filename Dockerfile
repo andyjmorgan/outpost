@@ -1,18 +1,11 @@
-# The Outpost server (the relay, its API and the web client) and the MCP service, in one small image.
+# The Outpost server (the relay, its API and the agent downloads) and the MCP service, in one
+# small image. The web client is not in it: it ships in its own image (Dockerfile.web,
+# docs/web-deploy.md), so building this runs no npm.
 #
 #   docker build --build-arg VERSION=v0.1.N .
 #
 # VERSION must be a published GitHub release: the agents the server ships under /download/ are
 # that release's signed binaries, not built here (docs/releases.md).
-FROM node:22-alpine AS web
-WORKDIR /src/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
-COPY web/ ./
-# The generated wire types the web client type-checks against (@wire/hostWire).
-COPY wire/gen/ts/ /src/wire/gen/ts/
-RUN npm run build
-
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -53,7 +46,6 @@ COPY --from=build /out/outpost /outpost
 COPY --from=build /out/outpost-mcp /outpost-mcp
 # What GET /api/v1/agent/latest reports: installed agents update to this version (docs/releases.md).
 COPY --from=agents /downloads /downloads
-COPY --from=web /src/web/dist /web
-ENV OUTPOST_ADDR=0.0.0.0:8080 OUTPOST_WEB=/web OUTPOST_DOWNLOADS=/downloads
+ENV OUTPOST_ADDR=0.0.0.0:8080 OUTPOST_DOWNLOADS=/downloads
 EXPOSE 8080
 ENTRYPOINT ["/outpost"]

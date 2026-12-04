@@ -1,12 +1,12 @@
 # Deploying the web client on its own
 
-The web client can ship in its own image, `outpost/web`, served by `outpost-web`, apart from the
-server image `outpost/server`. A change to the client then rolls out across two or more web
-pods without restarting the server, which runs as one pod (`Recreate`) and holds every
-machine's and browser's socket in memory.
+The web client ships in its own image, `outpost/web`, served by `outpost-web`, apart from the
+server image `outpost/server`. A change to the client rolls out across two or more web pods
+without restarting the server, which runs as one pod (`Recreate`) and holds every machine's and
+browser's socket in memory.
 
-The server image still serves the client too (`OUTPOST_WEB=/web`), so nothing changes until the
-tunnel routes by path, and routing everything back to the server undoes it.
+The server does not serve the client: it has no `--web` flag, and any path that is not one of
+its own is a plain `404`. The server image carries no client and building it runs no npm.
 
 ## What goes where
 
@@ -27,8 +27,12 @@ and the GitHub callback's redirect to `/preferences`.
 The web pods never carry a socket: the tunnel sends those straight to the server, so rolling
 the web pods drops nothing.
 
-`outpost-web` serves the client with the same handler as `outpost --web` (`internal/webapp`):
-the same CSP (with the inline theme script's hash), `Referrer-Policy`, `X-Frame-Options` and
+The same routing is in two more places, so local development and the browser tests see what
+production does: `web/vite.config.ts` (the dev server's proxy) and `web/tests/front.mjs` (the
+front the browser tests run). A new server path outside `/api/` has to be added to all three,
+and to the tunnel; keeping server routes under `/api/` avoids that.
+
+`outpost-web` serves the client with `internal/webapp`: the CSP (with the inline theme script's hash), `Referrer-Policy`, `X-Frame-Options` and
 `nosniff`, `index.html` for the client's routes with `no-cache`, `/assets/` as immutable for a
 year. A miss under `/assets/` is a `404` with `no-store`, so the edge never keeps it. It answers
 `404` for the server's paths (`/api/`, `/install.sh`, `/download/`) rather than `index.html`,
@@ -49,8 +53,8 @@ So that it rarely comes to that, each web image carries the hashed assets of the
 it. `Dockerfile.web` takes the image it replaces as `PREVIOUS`, copies the assets its last
 `KEEP_BUILDS` builds used (default 10, this one included) and records this build's list in
 `/web-builds`, which is not served. Names carry their content hash, so a carried file never
-clashes with a new one. For the first web image, `PREVIOUS` is the server image running now:
-its one build is carried the same way.
+clashes with a new one. An image with no lists (as server images up to `06fca64` were, with
+the client in `/web`) is read as one build.
 
 One window remains. During a rollout, a page loaded from a new pod can ask an old pod for an
 asset only the new build has. That is a `404`, and if it is the entry script, a blank page until
@@ -64,7 +68,7 @@ From the workstation, as with the server image (`docs/releases.md`). The tag is 
 ```sh
 sha=$(git rev-parse --short HEAD)
 reg=192.168.0.140:5555/outpost
-# The web image now running (the server image's tag for the first one).
+# The web image now running.
 running=$(kubectl --context=office -n outpost get deploy outpost-web \
   -o jsonpath='{.spec.template.spec.containers[0].image}')
 
@@ -80,17 +84,29 @@ of carried builds follows what browsers actually loaded. Leaving `PREVIOUS` out 
 nothing. That is fine for development, but in production every open tab gets the reload
 prompt the first time it lazy-loads a chunk.
 
-The server image is built as before. Until it stops shipping the client, it still contains one,
-which goes unused once the tunnel splits.
-
 When a change needs both images, roll the server out first and the client second. A new
 client may call an API the old server does not have; an old client keeps working against a
 new server.
 
+## Rollback
+
+- A bad web image: `kubectl -n outpost rollout undo deploy/outpost-web`, or put the previous
+  tag back. Tabs on the newer build that need a chunk the older image lacks get the reload
+  prompt.
+- A bad server image: redeploy the previous server image. It takes the server pod down for a
+  few seconds, as every server deploy does.
+- Undoing the split: the server no longer carries the client, so pointing the tunnel back at it
+  alone is not enough. Redeploy a server image from before the client was taken out (any
+  `outpost/server` up to `06fca64`, which serve the client from `/web`), then restore the
+  tunnel's single rule per host and restart cloudflared.
+
 ## Running it locally
 
-Nothing changes for development: `outpost --dev --web web/dist`, or `npm run dev` in `web/`,
-which proxies `/api` and the sockets to a local server. To try `outpost-web` itself:
+Run `outpost --dev` and, in `web/`, `npm run dev`. Vite serves the client and proxies the
+server's paths to `127.0.0.1:8080`, as the tunnel does; `npm run build && npx vite preview`
+does the same with a production build. The README has the steps.
+
+To try `outpost-web` itself:
 
 ```sh
 (cd web && npm run build)

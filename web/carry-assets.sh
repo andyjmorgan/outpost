@@ -8,8 +8,8 @@
 #
 # <dist>           this build (vite's web/dist)
 # <previous root>  the previous image's file system: its client in /web, and in /web-builds one
-#                  list per build of the asset names that build used. The server image (one
-#                  build, no lists) works too: all of its assets count as one build.
+#                  list per build of the asset names that build used. An image with /web but
+#                  no lists (a server image from before the split) counts as one build.
 # <out>            gets web/ (what is served) and web-builds/ (the lists, not served)
 # <keep>           how many builds' assets to keep, this one included
 #

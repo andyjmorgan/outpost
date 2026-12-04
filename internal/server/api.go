@@ -45,9 +45,6 @@ func (s *Server) Handler() http.Handler {
 	if s.Features.On(FeatureGitHub) {
 		s.registerGitHub(mux)
 	}
-	if s.Web != nil {
-		mux.Handle("/", s.Web)
-	}
 	if s.Auth.Public().Dev {
 		return sameOrigin(mux)
 	}

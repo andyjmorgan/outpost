@@ -1,6 +1,8 @@
 // Drives the built web client in real browsers against the real server and host agent, with
 // stand-in Claude, Codex and Antigravity CLIs on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
-// Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
+// Needs: ../bin/outpost, ../bin/outpost-web and ../bin/outpost-host built, and `npm run build` done.
+// The page is served as in production: outpost-web serves the client and a front (tests/front.mjs)
+// routes the server's paths to the server, as the Cloudflare tunnel does.
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -9,17 +11,21 @@ import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
+import { startFront } from './front.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
 const shots = process.env.SHOTS
-const port = await new Promise((res) => {
+const freePort = () => new Promise((res) => {
   const s = createServer().listen(0, '127.0.0.1', () => {
     const p = s.address().port
     s.close(() => res(p))
   })
 })
-const base = `http://127.0.0.1:${port}`
+// The server (machines dial it directly), outpost-web, and the one origin the browser sees.
+const port = await freePort()
+const webPort = await freePort()
+const base = `http://127.0.0.1:${await startFront({ server: port, web: webPort })}`
 const home = mkdtempSync(join(tmpdir(), 'outpost-e2e-'))
 mkdirSync(join(home, 'work'))
 // A stand-in for the Outpost MCP service's key endpoint: the machine fetches its owner's MCP
@@ -82,9 +88,10 @@ exec /usr/bin/git "$@"
 }
 const procs = [
   startServer(),
+  spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
