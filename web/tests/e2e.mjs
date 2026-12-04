@@ -431,6 +431,16 @@ for (const engine of engines) {
       await page.getByRole('menuitem', { name: 'Reload harness' }).click()
     }
     await shot('4-approval')
+    const approvalUrl = page.url()
+    const badge = '[data-attention="warning"]:visible'
+    ok('a session awaiting approval has an exclamation badge in the sidebar', await page.locator('#app-navigation').locator(badge).innerText() === '!')
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click()
+    await page.getByRole('main').locator(badge).waitFor()
+    await page.getByRole('link', { name: 'Machines' }).click()
+    await page.locator('main').getByText(/^Agent /).last().click()
+    await page.getByRole('main').locator(badge).waitFor()
+    ok('Activity and the machine session list identify the session waiting for approval', true)
+    await page.goto(approvalUrl)
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -620,6 +630,23 @@ for (const engine of engines) {
     })
     if (shots) await fp.screenshot({ path: join(shots, `${engine}-5g-pinned-phone.png`) })
     ok('the pinned request fits a phone, above the composer', phoneFit.top > 100 && phoneFit.bottom <= phoneFit.composer + 1 && phoneFit.width <= phoneFit.inner, JSON.stringify(phoneFit))
+    const fixedActions = await allow.evaluate(button => {
+      const card = button.closest('[data-shape="request"]')
+      const command = card.querySelector('pre')
+      const body = command.parentElement
+      const extra = command.appendChild(document.createTextNode('\nline'.repeat(150)))
+      const before = button.getBoundingClientRect()
+      body.scrollTop = body.scrollHeight
+      const after = button.getBoundingClientRect()
+      const bounds = card.getBoundingClientRect()
+      const style = getComputedStyle(card)
+      const fits = body.scrollTop > 0 && before.top === after.top && after.bottom <= bounds.bottom
+        && card.scrollHeight <= card.clientHeight + 1 && style.borderLeftColor === style.borderRightColor
+        && style.borderLeftWidth === style.borderRightWidth
+      extra.remove()
+      return fits
+    })
+    ok('a long command scrolls inside a neutral approval card with its actions always visible', fixedActions)
     gate.cut = { min: 0, forward: false }
     await allow.click()
     await fp.getByText('The machine is not reachable right now.').waitFor({ timeout: 15000 })
@@ -908,7 +935,7 @@ for (const engine of engines) {
     const terminalHintInRail = hintFor('Terminal')
     await terminalHintInRail.waitFor()
     ok('hovering the folded Terminal shortcut labels it to the left', await terminalHintInRail.getAttribute('data-side') === 'left')
-    await page.mouse.move(0, 0)
+    await page.mouse.move(0, 0, { steps: 12 })
     await terminalHintInRail.waitFor({ state: 'hidden' })
     await terminalShortcut.focus()
     await terminalHintInRail.waitFor()
@@ -1779,13 +1806,18 @@ for (const engine of engines) {
     ok('an answered form shows what was sent', /Submitted[\s\S]*Which environment should this deploy to\?[\s\S]*Production/.test(await page.locator('[data-kind="elicitation"][data-status="resolved"]').filter({ hasText: 'Submitted' }).innerText()))
     const failedRun = page.locator('[data-shape="work"] > button').filter({ hasText: '1 failed' }).filter({ has: page.locator('[data-tool="read"]') }).first()
     const toolChips = failedRun.locator('[data-tool]')
-    ok('a run shows five 28px tools with the same neutral styling after a failed call', await toolChips.count() === 5
+    ok('a desktop run shows fifteen 28px tools with the same neutral styling after a failed call', await toolChips.count() === 15
       && await toolChips.first().getAttribute('data-tool') === 'go'
       && await toolChips.evaluateAll(chips => chips.every(chip => {
         const style = getComputedStyle(chip)
         return style.width === '28px' && style.height === '28px' && style.color === getComputedStyle(chips[0]).color
           && style.backgroundColor === getComputedStyle(chips[0]).backgroundColor
       })))
+    const galleryViewport = page.viewportSize()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await toolChips.nth(5).waitFor({ state: 'detached' })
+    ok('the same run shows its top five tools on a phone', await toolChips.count() === 5 && await toolChips.first().getAttribute('data-tool') === 'go')
+    await page.setViewportSize(galleryViewport)
     await page.waitForFunction(() => (document.querySelector('[data-shape-part="work-phrase"]')?.textContent ?? '').endsWith('…'), null, { timeout: 10000 })
     ok('a working run types a cheeky line beneath itself', true)
     await page.locator('[data-shape-part="work-phrase"]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))

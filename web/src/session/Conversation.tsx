@@ -137,8 +137,8 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
         className="-mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-elevated/70"
       >
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <span className={cn('shrink-0 font-medium tabular-nums', live && 'text-foreground')}>
+          <span className="flex flex-wrap items-center gap-x-2">
+            <span className={cn('truncate font-medium tabular-nums', live && 'text-foreground')}>
               {live ? 'Working' : 'Worked'}
               {took && ` for ${took}`}
             </span>

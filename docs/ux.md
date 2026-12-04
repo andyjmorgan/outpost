@@ -40,7 +40,7 @@ A user preference (`quiet`, default on). T3 hides the mechanics of a turn until 
 
 - **While working:** one line, "Working for 2m 26s", in place of a stream of tool calls and thinking.
 - **The run line** (asked for on 2026-12-01) reads "Working for 2m 26s" then "9 steps", with no
-  separator between them, and ends with up to five overlapping 28px tool icons. The most used tool
+  separator between them, and ends with overlapping 28px tool icons, up to five on phones and fifteen on desktop web. The most used tool
   sits in front. Ties go to the tool used first. As usage changes, tools enter the stack, change
   rank or hop on a repeat call. Icons keep their usual color. Expand the run to see which step failed. A finished run in the history
   sits still. A command is drawn by its program (Python, Git, GitHub, Go, text search, packages,

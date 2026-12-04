@@ -51,6 +51,7 @@ type IconProps = {
   working?: boolean
   workingLabel?: string
   count?: number
+  attention?: 'warning' | 'danger'
   className?: string
 }
 
@@ -60,7 +61,7 @@ export function HarnessIcon({ harness, ...props }: IconProps & { harness: Harnes
 
 type IconSession = Pick<Session, 'harness'> & { title?: string | null; agent?: { iconUrl: string } }
 
-export function SessionIcon({ session, size = 'md', dim = false, working = false, workingLabel, count = 0, className }: IconProps & { session: IconSession }) {
+export function SessionIcon({ session, size = 'md', dim = false, working = false, workingLabel, count = 0, attention, className }: IconProps & { session: IconSession }) {
   const { agent, harness } = session
   const label = agent ? session.title ?? '' : harnessNames[harness]
   return (
@@ -76,6 +77,9 @@ export function SessionIcon({ session, size = 'md', dim = false, working = false
           <PulseDots size="size-[3px]" label={workingLabel} />
         </span>
       )}
+      {attention && <span aria-hidden="true" data-attention={attention}
+        className={cn('absolute -bottom-0.5 -right-0.5 grid size-[13px] place-items-center rounded-full text-[10px] font-bold leading-none text-black ring-2 ring-background',
+          attention === 'danger' ? 'bg-danger' : 'bg-warning')}>!</span>}
     </span>
   )
 }

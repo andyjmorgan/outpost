@@ -550,9 +550,7 @@ export function GalleryPage() {
               item('assistant_message', 'completed', { text: 'The two sides build the prologue differently.', streaming: false }),
               { ...item('command', 'failed', { command: 'go vet ./...', description: '', background: false, output: 'conn.go:41: unreachable code', outputTruncated: false, exitCode: 1 }), startedAt: '2026-11-30T12:01:10Z', endedAt: '2026-11-30T12:01:12Z' },
               { ...item('tool', 'completed', { name: 'Read', server: null, input: { file_path: 'conn.go' }, output: '…', isError: false }), startedAt: '2026-11-30T12:01:12Z', endedAt: '2026-11-30T12:01:13Z' },
-              item('command', 'completed', { command: 'git diff' }),
-              item('command', 'completed', { command: 'rg prologue' }),
-              item('command', 'completed', { command: 'ls internal' }),
+              ...ICON_SAMPLES.map(([, sample]) => sample),
               { ...item('command', 'running', { command: 'go test ./...', description: '', background: false, output: '', outputTruncated: false, exitCode: null }), startedAt: '2026-11-30T12:01:13Z' },
             ].map((i, k) => ({ ...i, ordinal: k, turnId: 'quiet' }))}
             turns={new Map()}

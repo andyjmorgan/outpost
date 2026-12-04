@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { cn } from '../lib'
+import { cn, DESKTOP, useMedia } from '../lib'
 import type { Item } from '../outpost/sessions'
 import { PHRASES } from './phrases'
 import { rankTools } from './rankTools'
@@ -20,7 +20,8 @@ type Seen = { order: string[]; counts: Map<string, number>; at: Map<string, numb
 export function ToolStack({ items, serverIcons, compact = false }: { items: Item[]; serverIcons?: Map<string, string>; compact?: boolean }) {
   const chip = compact ? 18 : 28
   const step = compact ? 11 : 17
-  const limit = compact ? 3 : 5
+  const desktop = useMedia(DESKTOP)
+  const limit = compact ? 3 : desktop ? 15 : 5
   const ranked = useMemo(() => rankTools(items, (i) => toolIcon(i, serverIcons)?.key ?? null, limit), [items, serverIcons, limit])
   const box = useRef<HTMLSpanElement>(null)
   const chips = useRef(new Map<string, HTMLSpanElement>())
@@ -89,8 +90,8 @@ export function ToolStack({ items, serverIcons, compact = false }: { items: Item
           { duration: 460, easing: 'ease-out' },
         )
         // Keep the old stacking until the top of the arc, so nothing pops in front early.
-        const restack = () => (el.style.zIndex = String(10 - i))
-        el.style.zIndex = String(10 - was)
+        const restack = () => (el.style.zIndex = String(limit - i))
+        el.style.zIndex = String(limit - was)
         restacks.push(restack)
         timers.push(window.setTimeout(restack, 190))
         return
@@ -135,7 +136,7 @@ export function ToolStack({ items, serverIcons, compact = false }: { items: Item
 
   if (ranked.length === 0) return null
   return (
-    <span ref={box} aria-hidden className="relative block shrink-0" style={{ height: chip, width: chip + (ranked.length - 1) * step }}>
+    <span ref={box} aria-hidden className="relative isolate block shrink-0" style={{ height: chip, width: chip + (ranked.length - 1) * step }}>
       {ranked.map((t, i) => {
         const Icon = toolIcon(t.item, serverIcons)?.Icon ?? (() => null)
         return (
@@ -147,7 +148,7 @@ export function ToolStack({ items, serverIcons, compact = false }: { items: Item
             }}
             data-tool={t.key}
             className="absolute top-0 grid place-items-center rounded-full border border-border bg-card text-faint-foreground ring-2 ring-background"
-            style={{ width: chip, height: chip, right: (ranked.length - 1 - i) * step, zIndex: 10 - i }}
+            style={{ width: chip, height: chip, right: (ranked.length - 1 - i) * step, zIndex: limit - i }}
           >
             <Icon className={compact ? 'size-2.5' : 'size-4'} />
           </span>

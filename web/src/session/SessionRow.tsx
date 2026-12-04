@@ -75,6 +75,7 @@ export function SessionRow({
   onArchive?: () => void
 }) {
   const st = sessionState(s, stale)
+  const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
   // On a phone the group heading and the animated icon already say Working/Starting/Idle/
   // Complete; the word earns its space only for setup progress, a hold-up or a failure.
   const said = !!s.preparation || (!st.live && st.tone !== 'muted')
@@ -108,7 +109,7 @@ export function SessionRow({
     <>
       <div className={cn('group flex items-center hover:bg-elevated focus-within:bg-elevated', cols && 'md:hidden')}>
         <button type="button" onClick={onOpen} className="session-summary min-w-0 flex-1 cursor-pointer text-left focus-visible:-outline-offset-2" data-show-status={said}>
-          <SessionIcon session={s} size="inline" dim={quiet} working={st.live} count={tasks} className="[grid-area:mark] @min-[700px]/activity:size-9" />
+          <SessionIcon session={s} size="inline" dim={quiet} working={st.live} count={tasks} attention={attention} className="[grid-area:mark] @min-[700px]/activity:size-9" />
           <span className="truncate text-sm font-medium leading-5 [grid-area:title]" title={title}>{title}</span>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [grid-area:meta] @min-[700px]/activity:flex-wrap">
             {machineName && <span className={cn('truncate', (repo || latestPR || location) && 'max-w-[46%] @min-[700px]/activity:max-w-full')} title={machineName}>{machineName}</span>}
@@ -136,7 +137,7 @@ export function SessionRow({
       {cols && <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>
           <div className="flex min-w-0 items-center gap-3">
-            <SessionIcon session={s} dim={quiet} working={st.live} count={tasks} className="bg-transparent" />
+            <SessionIcon session={s} dim={quiet} working={st.live} count={tasks} attention={attention} className="bg-transparent" />
             <Primary title={title} subtitle={branch || s.git?.branch || undefined} />
           </div>
           <Cell label="Where">

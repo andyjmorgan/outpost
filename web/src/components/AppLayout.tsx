@@ -55,14 +55,14 @@ function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: bool
 function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapsed: boolean; onOpen: () => void }) {
   const st = sessionState(r.session, r.stale)
   const busyAgent = !!r.session.agent && isBusyAgent(r.session)
-  const needsAttention = !busyAgent && (st.tone === 'warning' || st.tone === 'danger')
+  const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
   const { handlers, peek } = useSessionPeek(r)
   return (
     <>
       <NavLink
         to={chatPath(r.hostId, r.session)}
         aria-label={r.title}
-        aria-description={needsAttention ? st.label : undefined}
+        aria-description={attention ? st.label : undefined}
         {...handlers}
         onClick={() => {
           handlers.onClick()
@@ -71,13 +71,10 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
         data-state={r.session.status}
         className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
-        <span className="relative shrink-0">
-          <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'}
-            working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
-            count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
-            dim={!busyAgent && st.tone === 'muted'} className="size-6 bg-transparent" />
-          {needsAttention && <span aria-hidden="true" className={cn('absolute bottom-0 right-0 size-1.5 rounded-full', st.tone === 'danger' ? 'bg-danger' : 'bg-warning')} />}
-        </span>
+        <SessionIcon session={r.session} size="inline" attention={attention}
+          working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
+          count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
+          dim={!busyAgent && st.tone === 'muted'} className="size-6 bg-transparent" />
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}
