@@ -111,7 +111,7 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
   return <section aria-label="Usage" className={cn('relative shrink-0 border-t border-border px-3 py-1', collapsed && 'max-h-[35%] overflow-y-auto px-1')}>
     {!collapsed && <h2>
       <button type="button" aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}
-        className="block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left text-[10px] font-semibold uppercase tracking-widest text-faint-foreground hover:bg-elevated hover:text-foreground focus-visible:outline-accent">
+        className="sidebar-heading block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left hover:bg-elevated hover:text-foreground focus-visible:outline-accent">
         Usage
       </button>
     </h2>}

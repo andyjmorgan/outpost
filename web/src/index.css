@@ -7,6 +7,10 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@utility sidebar-heading {
+  @apply text-[10px] font-semibold uppercase tracking-widest text-faint-foreground;
+}
+
 /* Five agent links fit above Terminals. On phones each link has a taller touch target. */
 .sidebar-agents {
   --row-height: 2.25rem;

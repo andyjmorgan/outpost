@@ -293,6 +293,12 @@ for (const engine of engines) {
       }
       const usageTitle = page.getByRole('region', { name: 'Usage' }).getByRole('heading', { name: 'Usage', level: 2 })
       await usageTitle.waitFor()
+      await page.getByRole('heading', { name: 'Terminals', level: 2 }).waitFor()
+      const headingStyles = await page.locator('#app-navigation .sidebar-heading').evaluateAll(elements => elements.map(el => {
+        const s = getComputedStyle(el)
+        return [s.fontSize, s.fontWeight, s.textTransform, s.letterSpacing, s.color].join(' ')
+      }))
+      ok('Agents, Terminals and Usage share the same small uppercase heading', headingStyles.length === 3 && new Set(headingStyles).size === 1 && headingStyles[0].includes('uppercase'))
       ok('three subscriptions form a centered 160px group on desktop', await checkCentered())
       const allUsage = usageTitle.getByRole('button', { name: 'Usage', exact: true })
       const details = page.getByRole('dialog', { name: 'Usage' })
@@ -311,7 +317,7 @@ for (const engine of engines) {
       if (shots) {
         const drawer = await page.locator('#app-navigation').boundingBox()
         const usage = await page.getByRole('region', { name: 'Usage' }).boundingBox()
-        await page.screenshot({ path: join(shots, 'usage-heading-centered-drawer.png'), animations: 'disabled',
+        await page.screenshot({ path: join(shots, 'agents-and-usage-text-headings.png'), animations: 'disabled',
           clip: { x: drawer.x, y: usage.y - 84, width: drawer.width, height: drawer.y + drawer.height - usage.y + 84 } })
       }
       await allUsage.click()
@@ -325,7 +331,12 @@ for (const engine of engines) {
       ok('the Google wheel opens its four windows alongside the other accounts', await google.getByRole('heading', { name: 'Claude and GPT models' }).isVisible()
         && await google.getByRole('meter').count() === 4 && await details.getByTestId('usage-detail').count() === 3)
       await details.getByRole('button', { name: 'Close' }).click()
-      await page.locator('#app-navigation').getByRole('button', { name: 'Close navigation' }).click()
+      const agentsLink = page.getByRole('heading', { name: 'Agents', level: 2 }).getByRole('link', { name: 'Agents' })
+      ok('the phone Agents heading is text only', await agentsLink.isVisible() && await agentsLink.locator('svg, img').count() === 0)
+      await agentsLink.click()
+      await page.getByRole('main').getByRole('heading', { name: 'Agents', exact: true }).waitFor()
+      ok('the Agents heading opens the directory and closes the phone drawer', await page.locator('#app-navigation').evaluate(el => el.inert))
+      await page.goBack()
       await page.setViewportSize({ width: 1280, height: 800 })
     }
     await shot('1-sessions-empty')
@@ -1589,6 +1600,8 @@ for (const engine of engines) {
     await pairs.nth(4).waitFor()
     const rail = await pairs.evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().x))
     ok('the collapsed rail stacks each subscription', rail.length === 5 && rail.every(x => x === rail[0]) && await page.getByRole('region', { name: 'Usage' }).getByRole('heading').count() === 0)
+    const railAgents = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents', exact: true })
+    ok('the collapsed rail keeps the text link to Agents', await railAgents.isVisible() && await railAgents.evaluate(el => el.scrollWidth <= el.clientWidth))
     ok('the Google wheel has one ring per model pool', await pairs.last().locator('[data-ring]').count() === 2)
     await page.waitForTimeout(300)
     await shot('5f-rail')
