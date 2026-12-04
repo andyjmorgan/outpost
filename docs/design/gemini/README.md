@@ -26,6 +26,8 @@ The expanded menu shows labeled usage bars for one or two subscriptions. With th
 
 ![Expanded menu with two subscriptions in bars and three subscriptions in a single row of wheels](subscription-wheels.png)
 
+In the same 256 px menu, the gap between provider pairs falls from 27 px to 8 px. The visible group spans 160 px, down from 204 px. [Three-subscription spacing comparison](three-subscriptions-spacing-comparison.png)
+
 Tap a wheel to open Usage at that subscription. Give each button the account or profile name on focus and hover and an accessible label. Keep the row within the drawer when there are more accounts than fit by reserving the last slot for a `+N` button that opens the full list. Gemini’s outer ring summarizes its own models and the inner ring summarizes its partner models. All four window percentages and reset times are available in the detail view. [Gemini usage detail, right panel](usage.png)
 
 ## Host verification
