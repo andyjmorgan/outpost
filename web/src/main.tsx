@@ -7,6 +7,9 @@ import './index.css'
 import { App } from './App'
 import { LoginPage } from './pages/LoginPage'
 import { initAuth } from './auth'
+import { watchForUpdates } from './staleBuild'
+
+watchForUpdates()
 
 const root = createRoot(document.getElementById('root')!)
 

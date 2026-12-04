@@ -7,8 +7,10 @@ import { memo, useEffect, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { usePalette, useTheme } from '../theme'
 import { CodeBlock } from './CodeBlock'
+import { isStaleBuildError, reload } from '../staleBuild'
 
-type Result = { status: 'ready'; svg: string } | { status: 'error'; message: string }
+// 'stale': Mermaid could not be fetched because Outpost was updated after this page loaded.
+type Result = { status: 'ready'; svg: string } | { status: 'error'; message: string; stale?: boolean }
 
 // Rendered this page load, by theme and source: a block that is unmounted and mounted again
 // (a long conversation re-rendering) shows at once and nothing is drawn twice.
@@ -153,8 +155,10 @@ export const Diagram = memo(function Diagram({ source }: { source: string }) {
             if (live) setDone({ key, result })
           },
           (e: unknown) => {
-            const result: Result = { status: 'error', message: explain(e) }
-            cache.set(key, result)
+            const stale = isStaleBuildError(e)
+            const result: Result = { status: 'error', message: explain(e), stale }
+            // A failed fetch is not this diagram's fault, so it isn't remembered as its result.
+            if (!stale) cache.set(key, result)
             if (live) setDone({ key, result })
           },
         ),
@@ -174,9 +178,18 @@ export const Diagram = memo(function Diagram({ source }: { source: string }) {
       )}
       {state.status === 'loading' && <div className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">Drawing the diagram…</div>}
       {(showSource || state.status === 'error') && <CodeBlock language="mermaid" source={source} />}
-      {state.status === 'error' && (
+      {state.status === 'error' && !state.stale && (
         <p className="mt-1 text-xs text-danger" role="alert">
           The diagram did not draw: {state.message}
+        </p>
+      )}
+      {state.status === 'error' && state.stale && (
+        <p className="mt-1 text-xs text-muted-foreground" role="status">
+          Outpost was updated after this page opened.{' '}
+          <button type="button" onClick={reload} className="cursor-pointer text-foreground underline underline-offset-2">
+            Reload
+          </button>{' '}
+          to draw the diagram.
         </p>
       )}
       {state.status === 'ready' && (
