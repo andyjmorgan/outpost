@@ -81,6 +81,48 @@ jobs:
           path: web/dist
           retention-days: 7
 
+  # The web client's own image (Dockerfile.web, docs/web-deploy.md). Images are pushed to Nexus
+  # from the workstation, which runners can't reach; this proves the image builds, carries an
+  # earlier build's assets and serves what the routing in front of it expects.
+  web-image:
+    name: Web image (build, carry assets, serve)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with no previous image
+        run: docker build -f Dockerfile.web --build-arg VERSION=ci-1 -t outpost-web:ci-1 .
+      - name: Build on top of a server-shaped image (one build in /web, no lists)
+        run: |
+          prev=$(mktemp -d)
+          mkdir -p "$prev/web/assets"
+          echo '<!doctype html>' > "$prev/web/index.html"
+          echo 'export {}' > "$prev/web/assets/old-chunk-ci.js"
+          printf 'FROM scratch\nCOPY web /web\n' > "$prev/Dockerfile"
+          docker build -t outpost-web-previous:ci "$prev"
+          docker build -f Dockerfile.web --build-arg VERSION=ci-2 --build-arg PREVIOUS=outpost-web-previous:ci -t outpost-web:ci-2 .
+      - name: Serve
+        run: |
+          docker run -d --name web -p 8080:8080 outpost-web:ci-2
+          for i in $(seq 30); do curl -fsS localhost:8080/readyz && break; sleep 1; done
+          check() { # path, status
+            got=$(curl -s -o /dev/null -w '%{http_code}' "localhost:8080$1")
+            [ "$got" = "$2" ] || { echo "$1: got $got, want $2"; docker logs web; exit 1; }
+            echo "$1 $got"
+          }
+          check / 200
+          check /machines/x 200
+          check /assets/old-chunk-ci.js 200
+          check /assets/missing.js 404
+          check /api/v1/config 404
+          check /install.sh 404
+          check /download/SHA256SUMS 404
+          check /healthz 404
+          entry=$(curl -fsS localhost:8080/ | grep -o '/assets/index-[^"]*\.js' | head -n1)
+          check "$entry" 200
+          curl -fsSI "localhost:8080$entry" | grep -i '^cache-control: public, max-age=31536000, immutable'
+          curl -fsSI localhost:8080/ | grep -i "^content-security-policy: default-src 'self'"
+          docker stop web
+
   browser:
     name: Browser tests (Chromium)
     needs: web
