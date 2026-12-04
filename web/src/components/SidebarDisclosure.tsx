@@ -5,7 +5,11 @@ import { cn } from '../lib'
 /** Remember each sidebar choice independently, including the desktop icon rail. */
 export function useSidebarCollapsed(key: string) {
   const [collapsed, setCollapsed] = useState(() => {
-    try { return localStorage.getItem(key) === '1' } catch { return false }
+    try {
+      return localStorage.getItem(key) === '1'
+    } catch {
+      return false
+    }
   })
   const toggle = () => {
     setCollapsed(!collapsed)

@@ -252,7 +252,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
               <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>
             </NavLink>
             <Button
-              variant="ghost"
+              variant="outline"
               size="iconSm"
               className="hidden shrink-0 md:inline-flex"
               onClick={toggleCollapsed}
