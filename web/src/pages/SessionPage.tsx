@@ -740,11 +740,11 @@ function SessionPage() {
               )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
-                <Button variant="danger" size="iconSm" className="order-4 mr-1 border-0 [&_svg]:size-4" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
+                <Button variant="ghost" size="iconSm" className="order-4" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
                   <Square className="fill-current" />
                 </Button>
               )}
-              <Button variant="send" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
+              <Button variant="ghost" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
                 {sending ? <LoaderCircle className="animate-spin" /> : <CornerDownLeft />}
               </Button>
             </div>

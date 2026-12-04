@@ -345,7 +345,7 @@ export function SubagentCanvas({
             }
             className="max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-[13px] leading-5 outline-none [field-sizing:content]"
           />
-          <Button type="submit" variant="send" size="iconSm" aria-label={'Send to ' + title} disabled={!ready}>
+          <Button type="submit" variant="ghost" size="iconSm" aria-label={'Send to ' + title} disabled={!ready}>
             <CornerDownLeft />
           </Button>
         </div>
