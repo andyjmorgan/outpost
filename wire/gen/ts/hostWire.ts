@@ -1074,6 +1074,13 @@ export interface HostWakeDueParams {
     ids: string[];
 }
 
+export interface HostRelocateParams {
+    /**
+     * How long this socket stays open for the new connection to take over.
+     */
+    withinSeconds: number;
+}
+
 export interface HostProveParams {
     /**
      * Hex, the control plane's ephemeral X25519 public key (32 bytes).
@@ -2444,6 +2451,7 @@ export interface HostMethods {
     "github.list": { params: GithubListParams; result: GithubListResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
     "host.prove": { params: HostProveParams; result: HostProveResult };
+    "host.relocate": { params: HostRelocateParams; result: void };
     "directory.snapshot": { params: DirectorySnapshotParams; result: void };
     "auth.token": { params: AuthTokenParams; result: AuthTokenResult };
     "host.info": { params: undefined; result: HostInfoResult };

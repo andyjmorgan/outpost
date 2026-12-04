@@ -30,6 +30,8 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
 - A client never sees a harness's native protocol. It gets sessions, turns, items and requests.
 - The server relays ciphertext. Hosts can also send automatic attention signals or an explicit
   lock-screen message for Apple push (section 9).
+- The relay may run as several processes. What that adds to the wire (the `relay_moved` close reason,
+  `host.relocate`, two close codes) is in [relay-ha.md](relay-ha.md).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.

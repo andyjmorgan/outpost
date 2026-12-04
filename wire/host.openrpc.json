@@ -610,6 +610,15 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }]
     },
     {
+      "name": "host.relocate",
+      "summary": "Sent by a control plane process that is about to stop for maintenance: open a new connection now, and keep this one until the new one has taken over. The new connection lands on another process; once it has proved the machine's key the control plane closes this one with 4410, and the machine is never offline. After withinSeconds this socket is closed with 4411 whatever has happened. An agent from before this method ignores it and reconnects when the socket closes.",
+      "x-direction": "plane",
+      "x-notification": true,
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostRelocateParams" } }]
+    },
+    {
       "name": "directory.snapshot",
       "summary": "The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.",
       "x-direction": "plane",
@@ -2157,6 +2166,11 @@
         "type": "object",
         "properties": { "ids": { "type": "array", "items": { "type": "string" }, "description": "A notification with more than 32, or one arriving while the last is still being processed, is ignored; undelivered timers come again." } },
         "required": ["ids"]
+      },
+      "HostRelocateParams": {
+        "type": "object",
+        "properties": { "withinSeconds": { "type": "integer", "description": "How long this socket stays open for the new connection to take over." } },
+        "required": ["withinSeconds"]
       },
       "HostProveParams": {
         "type": "object",

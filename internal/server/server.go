@@ -1,5 +1,9 @@
-// Package server is Outpost's control plane in one process: it accepts each host's outbound
-// socket, accepts clients, and relays the clients' encrypted channels to the host they name.
+// Package server is Outpost's control plane: it accepts each host's outbound socket, accepts
+// clients, and relays the clients' encrypted channels to the host they name.
+//
+// Any number of these processes serve one account store. Each holds the sockets that arrived
+// at it; the store records which process holds each machine's socket (cluster.go), and a
+// client or machine that arrives at another process is carried to it over the mesh (mesh.go).
 //
 // It holds no content keys. What it can see is who is connected, which host a client talks
 // to, frame sizes and timing. It never has a method it can run on a host.
@@ -8,6 +12,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -28,7 +33,15 @@ import (
 const (
 	closeUnauthorized websocket.StatusCode = 4401
 	closeRevoked      websocket.StatusCode = 4403
-	closeReplaced     websocket.StatusCode = 4409
+	// closeReplaced stopped the agent for good. It is no longer sent: see closeFenced.
+	closeReplaced websocket.StatusCode = 4409
+	// closeFenced: a newer connection of this device has taken over, here or at another
+	// process. The agent treats it as any other close and connects again, which is right when
+	// the newer connection was its own (the usual case: a reconnect, or a move off a process
+	// that is being restarted) and keeps a late claim from stopping a healthy machine for good.
+	closeFenced websocket.StatusCode = 4410
+	// closeGoingAway: this process is stopping. Connect again.
+	closeGoingAway websocket.StatusCode = 4411
 )
 
 const (
@@ -36,6 +49,10 @@ const (
 	clientQueue  = 1024 // frames waiting for a slow client before its channel is closed
 	writeTimeout = 15 * time.Second
 )
+
+// hostSilence is how long a machine's socket may say nothing before it is taken for dead. The
+// agent pings every 15 s.
+var hostSilence = 75 * time.Second
 
 // Stats is what the relay observed, for tests and metrics.
 type Stats struct {
@@ -79,28 +96,40 @@ type Server struct {
 	// ProveTimeout is how long a machine has to answer host.prove (default
 	// DefaultProveTimeout).
 	ProveTimeout time.Duration
+	// MeshListen is the address this process takes other processes' channels on, and
+	// MeshAdvertise how they reach it (host:port). Empty: this process is the only one.
+	MeshListen, MeshAdvertise string
 
 	traffic *relayTraffic
 
-	// prefsMu makes each preference change one read and write, so two at once cannot take the
-	// same Outpost MCP revision. One server process serves an account's preferences.
-	prefsMu sync.Mutex
+	// What this process is to the others (cluster.go).
+	startOnce sync.Once
+	startErr  error
+	pod       Pod
+	stop      context.CancelFunc
+	housekept chan struct{}
+	mesh      *mesh
+	// notReady is set as soon as the process is asked to stop; draining once it refuses new
+	// sockets.
+	notReady, draining atomic.Bool
 
-	mu       sync.Mutex
-	hosts    map[string]*hostConn
-	tickets  map[string]ticket
-	dirLocks map[string]*sync.Mutex
+	mu sync.Mutex
+	// hosts are the machine sockets this process holds, each the newest connection of its
+	// device as far as this process knows.
+	hosts map[string]*hostConn
+	// edges are the clients whose socket is here and whose machine is at another process.
+	edges map[*edge]struct{}
 	// dirDirty and dirPushing are each account's pending directory push (directoryChanged).
 	dirDirty   map[string]bool
 	dirPushing map[string]bool
 }
 
-// ticket lets a browser open its socket without putting a bearer token in a URL: short-lived,
-// single-use, bound to the account that asked for it.
+// A ticket lets a browser open its socket without putting a bearer token in a URL:
+// short-lived, single-use, bound to the account that asked for it. The store keeps its hash,
+// so any process can redeem one another issued.
 type ticket struct {
 	owner      string
 	clientType string
-	expires    time.Time
 }
 
 const ticketTTL = 30 * time.Second
@@ -117,6 +146,11 @@ type hostConn struct {
 	hello        atomic.Pointer[safeHello]
 	key          atomic.Pointer[string] // the machine's Noise public key (hex), as it announced it
 	connectedAt  time.Time
+	// gen is the connection's generation in the store: 0 until it has been claimed.
+	gen atomic.Int64
+	// moved is set when a newer connection took the device over: the machine is still online,
+	// so its clients are told to connect again, not that it has gone.
+	moved atomic.Bool
 
 	// proof is where this connection stands with host.prove (proofPending, …); provenKey is
 	// the key it proved.
@@ -151,10 +185,26 @@ type safeHello struct {
 	Protocol     int64  `json:"protocol"`
 }
 
+// clientWire is where a client's frames are written: its websocket, or the mesh stream to the
+// process that has its websocket.
+type clientWire interface {
+	// send writes one frame (kind and payload).
+	send(ctx context.Context, frame []byte) error
+	// end closes the client's socket normally, after everything sent.
+	end()
+}
+
+type wsWire struct{ ws *websocket.Conn }
+
+func (w wsWire) send(ctx context.Context, frame []byte) error {
+	return w.ws.Write(ctx, websocket.MessageBinary, frame)
+}
+func (w wsWire) end() { w.ws.Close(websocket.StatusNormalClosure, "") }
+
 type clientConn struct {
 	clientType string
 	traffic    *relayTraffic
-	ws         *websocket.Conn
+	wire       clientWire
 	out        chan []byte
 	done       chan struct{}
 	// drained is closed once the writer has stopped, after writing whatever was already queued.
@@ -175,15 +225,16 @@ func (s *Server) logf(format string, args ...any) {
 }
 
 // spend redeems a ticket once.
-func (s *Server) spend(t string) (ticket, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	v, ok := s.tickets[t]
-	delete(s.tickets, t)
-	if !ok || time.Now().After(v.expires) {
+func (s *Server) spend(ctx context.Context, t string) (ticket, bool) {
+	if t == "" {
 		return ticket{}, false
 	}
-	return v, true
+	hash := sha256.Sum256([]byte(t))
+	owner, clientType, ok, err := s.Devices.SpendTicket(ctx, hash[:])
+	if err != nil || !ok {
+		return ticket{}, false
+	}
+	return ticket{owner: owner, clientType: clientType}, true
 }
 
 // Observe records what the relay could see in one forwarded frame.
@@ -248,6 +299,11 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if s.draining.Load() {
+		// The agent tries again and reaches a process that is staying.
+		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
+		return
+	}
 	dev, err := s.Devices.Get(r.Context(), id)
 	if err == nil && dev == nil && s.AutoEnrol {
 		err = s.Devices.Enrol(r.Context(), Device{ID: id, Owner: owner})
@@ -269,29 +325,23 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit)
 	h := &hostConn{traffic: s.traffic, id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
-	s.mu.Lock()
-	if s.hosts == nil {
-		s.hosts = map[string]*hostConn{}
-	}
-	old := s.hosts[id]
-	if old != nil && old.owner != owner {
-		s.mu.Unlock()
-		ws.Close(websocket.StatusPolicyViolation, "device belongs to another account")
+	// A device with a proven key and a live connection, at any process, is only taken over by a
+	// connection that proves the same key: until then the new one waits, unregistered, so
+	// another machine cannot take the device id over. Otherwise the newer connection wins at
+	// once, as it always has, and proves its key alongside.
+	gen, waiting, err := s.Devices.Connect(r.Context(), owner, id, s.pod.ID)
+	switch {
+	case errors.Is(err, ErrNotEnrolled):
+		ws.Close(closeRevoked, "device removed")
+		return
+	case err != nil:
+		// Not a removal: a storage hiccup must not tell the agent to stop for good.
+		ws.Close(websocket.StatusTryAgainLater, "storage error")
 		return
 	}
-	// A live connection that has proved its key (or is still proving it) is only replaced by
-	// one that proves the same key: until then the new one waits, unregistered, so another
-	// machine cannot take the device id over. Otherwise the newer connection wins at once, as
-	// it always has, and proves its key alongside.
-	var waitingOn *hostConn
-	if old != nil && old.holdsProof() {
-		waitingOn = old
-	} else {
-		s.hosts[id] = h
-	}
-	s.mu.Unlock()
-	if old != nil && waitingOn == nil {
-		old.ws.Close(closeReplaced, "replaced by a newer connection")
+	h.gen.Store(gen)
+	if !waiting {
+		s.register(h)
 	}
 	defer func() {
 		s.mu.Lock()
@@ -300,26 +350,28 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 			delete(s.hosts, id)
 		}
 		s.mu.Unlock()
-		h.mu.Lock()
-		clients := h.clients
-		h.clients = nil
-		h.mu.Unlock()
-		for _, c := range clients {
-			c.close([]byte(sc.ReasonHostGone))
+		reason := sc.ReasonHostGone
+		if h.moved.Load() {
+			reason = sc.ReasonRelayMoved
 		}
+		h.dropClients(reason)
 		h.dropLinks()
+		if gen := h.gen.Load(); gen != 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = s.Devices.Release(ctx, id, s.pod.ID, gen)
+			cancel()
+		}
 		s.logf("host %s disconnected", id)
 	}()
 	// Look again now that the socket is registered. A removal that landed between the first
 	// look and the registration found nothing to close, so without this the machine would
 	// stay reachable after its owner was told it was gone. removeDevice deletes the row before
-	// it looks in the map, and this looks at the row after the socket is in the map, so one of
-	// the two always sees the other.
-	if waitingOn == nil {
+	// the socket's process is told, and this looks at the row after the socket is in the map,
+	// so one of the two always sees the other.
+	if !waiting {
 		dev, err = s.Devices.Get(r.Context(), id)
 		switch {
 		case err != nil:
-			// Not a removal: a storage hiccup must not tell the agent to stop for good.
 			ws.Close(websocket.StatusTryAgainLater, "storage error")
 			return
 		case dev == nil || dev.Owner != owner:
@@ -334,9 +386,13 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		go s.deliverPush(ctx, h)
 	}
 	s.logf("host %s connected", id)
-	go s.proveHost(r.Context(), h, waitingOn)
+	go s.proveHost(r.Context(), h, waiting)
 	for {
-		typ, data, err := ws.Read(r.Context())
+		// A machine that says nothing for this long is gone, whatever its socket looks like:
+		// without this a half-open socket would keep the machine listed as connected here.
+		rctx, alive := context.WithTimeout(r.Context(), hostSilence)
+		typ, data, err := ws.Read(rctx)
+		alive()
 		if err != nil {
 			return
 		}
@@ -383,6 +439,31 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// register makes h the connection this process holds for its device. One it held before is
+// older: it is fenced.
+func (s *Server) register(h *hostConn) {
+	s.mu.Lock()
+	if s.hosts == nil {
+		s.hosts = map[string]*hostConn{}
+	}
+	old := s.hosts[h.id]
+	s.hosts[h.id] = h
+	s.mu.Unlock()
+	if old != nil && old != h {
+		s.fence(old)
+	}
+}
+
+// local is the connection this process holds for the device at generation gen, or nil.
+func (s *Server) local(id string, gen int64) *hostConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h := s.hosts[id]; h != nil && h.gen.Load() == gen {
+		return h
+	}
+	return nil
+}
+
 // revoke drops a removed machine's socket. It leaves the map first: closing waits for the
 // agent's reply to the close frame, and a browser asking for the machine in that wait must
 // already find it gone.
@@ -393,6 +474,50 @@ func (s *Server) revoke(h *hostConn) {
 	}
 	s.mu.Unlock()
 	h.ws.Close(closeRevoked, "device removed")
+}
+
+// fence drops a socket a newer connection of its device has replaced, here or at another
+// process. The machine is still online, on that connection, so its clients are told to
+// connect again at once.
+func (s *Server) fence(h *hostConn) {
+	s.mu.Lock()
+	if s.hosts[h.id] == h {
+		delete(s.hosts, h.id)
+	}
+	s.mu.Unlock()
+	if h.moved.Swap(true) {
+		return
+	}
+	s.logf("host %s: a newer connection has taken over", h.id)
+	// The clients first: closing the socket waits for the agent's reply to the close frame.
+	h.dropClients(sc.ReasonRelayMoved)
+	h.dropLinks()
+	go h.ws.Close(closeFenced, "a newer connection of this device has taken over")
+}
+
+// dropClients ends every client channel of a machine whose socket is going, and takes no more.
+func (h *hostConn) dropClients(reason string) {
+	h.mu.Lock()
+	clients := h.clients
+	h.clients = nil
+	h.mu.Unlock()
+	for _, c := range clients {
+		c.close([]byte(reason))
+	}
+}
+
+// note records what a claimed connection said about itself, for the processes that do not
+// hold it (the Machines page is answered from the store).
+func (s *Server) note(h *hostConn, n ConnNote) {
+	gen := h.gen.Load()
+	if gen == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Devices.NoteConn(ctx, h.id, s.pod.ID, gen, n); err != nil {
+		s.logf("host %s: recording its connection: %v", h.id, err)
+	}
 }
 
 // hostControl answers the host's own cleartext JSON-RPC: hello, its key, wakes, ping and auth,
@@ -411,11 +536,13 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		var hello safeHello
 		if json.Unmarshal(msg.Params, &hello) == nil {
 			h.hello.Store(&hello)
+			s.note(h, ConnNote{Hello: &hello})
 		}
 	case wire.MethodHostKey:
 		var p wire.HostKeyParams
 		if json.Unmarshal(msg.Params, &p) == nil && len(p.PublicKey) == 64 {
 			h.key.Store(&p.PublicKey)
+			s.note(h, ConnNote{Key: &p.PublicKey})
 		}
 	case wire.MethodHostWakeReady:
 		h.wakesEnabled = true
@@ -485,13 +612,13 @@ func (c *clientConn) close(reason []byte) {
 				cancel()
 			}
 			close(c.told)
-			c.ws.Close(websocket.StatusNormalClosure, "")
+			c.wire.end()
 		}()
 	})
 }
 
 func (c *clientConn) write(ctx context.Context, data []byte) error {
-	err := c.ws.Write(ctx, websocket.MessageBinary, data)
+	err := c.wire.send(ctx, data)
 	if err == nil {
 		c.traffic.record(relayOut, len(data))
 	}
@@ -554,27 +681,50 @@ func (c *clientConn) tamper(dir string, kind byte, payload []byte) [][]byte {
 
 func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	pass, ok := s.spend(q.Get("ticket"))
+	pass, ok := s.spend(r.Context(), q.Get("ticket"))
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	s.mu.Lock()
-	h := s.hosts[q.Get("host")]
-	s.mu.Unlock()
+	if s.draining.Load() {
+		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
+		return
+	}
 	// One answer for "no such host" and "not your host", so ids cannot be probed.
-	if h == nil || h.owner != pass.owner {
-		http.Error(w, "host is not connected", http.StatusNotFound)
-		return
+	gone := func() { http.Error(w, "host is not connected", http.StatusNotFound) }
+	id := q.Get("host")
+	clientType := classifyClient(r, pass.clientType)
+	// The machine may move between the look and the attempt: look once more.
+	for attempt := 0; ; attempt++ {
+		route, err := s.Devices.Route(r.Context(), id)
+		if err != nil {
+			http.Error(w, "storage error", http.StatusInternalServerError)
+			return
+		}
+		if route == nil || route.Owner != pass.owner {
+			gone()
+			return
+		}
+		if route.Pod.ID == s.pod.ID {
+			if h := s.local(id, route.Gen); h != nil && h.owner == pass.owner {
+				s.localClient(w, r, h, clientType)
+				return
+			}
+		} else if up, err := s.mesh.open(r.Context(), route, meshClient, id, "", clientType); err == nil {
+			s.spliceClient(w, r, up)
+			return
+		}
+		if attempt == 1 {
+			gone()
+			return
+		}
 	}
-	ws, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer ws.CloseNow()
-	ws.SetReadLimit(frameLimit)
-	c := &clientConn{clientType: classifyClient(r, pass.clientType), traffic: s.traffic, ws: ws, out: make(chan []byte, clientQueue), done: make(chan struct{}), drained: make(chan struct{}), told: make(chan struct{}), seen: map[string]int{}}
-	if t := q.Get("tamper"); t != "" && s.TestHooks {
+}
+
+// localClient serves a client whose machine's socket is at this process.
+func (s *Server) localClient(w http.ResponseWriter, r *http.Request, h *hostConn, clientType string) {
+	c := newClientConn(s.traffic, clientType)
+	if t := r.URL.Query().Get("tamper"); t != "" && s.TestHooks {
 		if mode, rest, ok := strings.Cut(t, "-"); ok {
 			if dir, n, ok := strings.Cut(rest, ":"); ok {
 				c.tMode, c.tDir = mode, dir
@@ -582,28 +732,69 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	h.mu.Lock()
-	if h.clients == nil {
-		h.mu.Unlock()
+	ch, ok := h.attach(c)
+	if !ok {
 		http.Error(w, "host is not connected", http.StatusNotFound)
 		return
 	}
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		h.detach(ch, c)
+		return
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(frameLimit)
+	c.wire = wsWire{ws}
+	s.carryClient(r.Context(), h, ch, c, func(ctx context.Context) ([]byte, error) {
+		for {
+			typ, data, err := ws.Read(ctx)
+			if err != nil {
+				return nil, err
+			}
+			s.traffic.record(relayIn, len(data))
+			if typ == websocket.MessageBinary && len(data) >= 1 {
+				return data, nil
+			}
+		}
+	})
+}
+
+func newClientConn(traffic *relayTraffic, clientType string) *clientConn {
+	return &clientConn{clientType: clientType, traffic: traffic, out: make(chan []byte, clientQueue), done: make(chan struct{}),
+		drained: make(chan struct{}), told: make(chan struct{}), seen: map[string]int{}}
+}
+
+// attach gives c a channel on the machine; false when the machine's socket has gone.
+func (h *hostConn) attach(c *clientConn) (uint32, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.clients == nil {
+		return 0, false
+	}
 	h.nextID++
-	ch := h.nextID
-	h.clients[ch] = c
+	h.clients[h.nextID] = c
+	return h.nextID, true
+}
+
+func (h *hostConn) detach(ch uint32, c *clientConn) {
+	h.mu.Lock()
+	if h.clients != nil && h.clients[ch] == c {
+		delete(h.clients, ch)
+	}
 	h.mu.Unlock()
+}
+
+// carryClient carries one attached client's channel until either side ends it: next returns
+// the client's next frame (kind and payload). c.wire must be set.
+func (s *Server) carryClient(ctx context.Context, h *hostConn, ch uint32, c *clientConn, next func(context.Context) ([]byte, error)) {
 	go c.writer()
 	defer func() {
-		h.mu.Lock()
-		if h.clients != nil {
-			delete(h.clients, ch)
-		}
-		h.mu.Unlock()
+		h.detach(ch, c)
 		_ = h.frame(ch, sc.KindClose, []byte("client_gone"))
 		c.close(nil)
 		<-c.told // let the reason reach the client before the socket is torn down
 	}()
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
 		// Cancelling a read closes the socket, so wait until the reason has been written.
@@ -615,13 +806,9 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	for {
-		typ, data, err := ws.Read(ctx)
+		data, err := next(ctx)
 		if err != nil {
 			return
-		}
-		s.traffic.record(relayIn, len(data))
-		if typ != websocket.MessageBinary || len(data) < 1 {
-			continue
 		}
 		kind, payload := data[0], data[1:]
 		if kind == sc.KindClose {
@@ -634,6 +821,89 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// edge is a client whose socket is at this process and whose machine is at another: its
+// frames are carried over the mesh, unread.
+type edge struct {
+	ws   *websocket.Conn
+	up   *meshStream
+	once sync.Once
+}
+
+// kick ends an edge client's socket with a reason, as the machine's process would.
+func (e *edge) kick(reason string) {
+	e.once.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = e.ws.Write(ctx, websocket.MessageBinary, append([]byte{sc.KindClose}, reason...))
+		e.ws.Close(websocket.StatusNormalClosure, "")
+		e.up.close()
+	})
+}
+
+// spliceClient serves a client whose machine's socket is at another process: up is the
+// channel that process opened for it.
+func (s *Server) spliceClient(w http.ResponseWriter, r *http.Request, up *meshStream) {
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		up.close()
+		return
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(frameLimit)
+	e := &edge{ws: ws, up: up}
+	s.mu.Lock()
+	if s.edges == nil {
+		s.edges = map[*edge]struct{}{}
+	}
+	s.edges[e] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.edges, e)
+		s.mu.Unlock()
+	}()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	down := make(chan struct{})
+	go func() {
+		// What the machine's process sends, in order; its reason frame is the last of it.
+		defer close(down)
+		for {
+			frame, err := up.recv()
+			if err != nil {
+				break
+			}
+			wctx, done := context.WithTimeout(ctx, writeTimeout)
+			err = ws.Write(wctx, websocket.MessageBinary, frame)
+			done()
+			if err != nil {
+				break
+			}
+			s.traffic.record(relayOut, len(frame))
+		}
+		e.once.Do(func() {
+			ws.Close(websocket.StatusNormalClosure, "")
+			up.close()
+		})
+		cancel()
+	}()
+	for {
+		typ, data, err := ws.Read(ctx)
+		if err != nil {
+			break
+		}
+		s.traffic.record(relayIn, len(data))
+		if typ != websocket.MessageBinary || len(data) < 1 {
+			continue
+		}
+		if data[0] == sc.KindClose || up.send(data) != nil {
+			break
+		}
+	}
+	up.close()
+	<-down
 }
 
 // ErrNotLoopback: DevAuth was asked to listen where others can reach it.

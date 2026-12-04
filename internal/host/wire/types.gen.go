@@ -844,6 +844,11 @@ type HostWakeDueParams struct {
 	IDS []string `json:"ids"`
 }
 
+type HostRelocateParams struct {
+	// How long this socket stays open for the new connection to take over.
+	WithinSeconds int64 `json:"withinSeconds"`
+}
+
 type HostProveParams struct {
 	// Hex, the control plane's ephemeral X25519 public key (32 bytes).
 	Ephemeral string `json:"ephemeral"`

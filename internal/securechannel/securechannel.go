@@ -44,6 +44,9 @@ const (
 	ReasonRevoked          = "revoked"
 	ReasonGrantExpired     = "grant_expired"
 	ReasonHostGone         = "host_gone"
+	// ReasonRelayMoved is the relay's: this path to the machine is closing while the machine
+	// stays online (it reconnected, or the relay is being restarted). Connect again at once.
+	ReasonRelayMoved = "relay_moved"
 	// Sibling channels (machine to machine).
 	ReasonSiblingOff     = "sibling_access_off" // the server's siblingAccess switch is off
 	ReasonNotAllowed     = "not_allowed"        // the relay refused the dial (CHECK 1)
