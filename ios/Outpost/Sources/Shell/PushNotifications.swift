@@ -4,22 +4,14 @@ import UIKit
 import UserNotifications
 
 /// Remote notifications: one installation per install, registered only while the server offers `apns`.
-/// The payload is generic by design; a tap opens the session and its state is read over the encrypted channel.
 @MainActor @Observable
-final class PushNotifications: NSObject {
+final class PushNotifications {
     static let shared = PushNotifications()
-
-    struct Target: Equatable {
-        let sessionId: String?
-        let hostId: String?
-    }
 
     enum Status: Equatable {
         case unknown, offOnServer, notAsked, denied, waitingForToken, registered, failed(String)
     }
 
-    /// Set when a notification is tapped; the shell routes it and clears it.
-    var tapped: Target?
     private(set) var status: Status = .unknown
 
     @ObservationIgnored private var relay: RelayAPI?
@@ -39,10 +31,6 @@ final class PushNotifications: NSObject {
         let id = UUID()
         UserDefaults.standard.set(id.uuidString, forKey: key)
         return id
-    }
-
-    func attach() {
-        UNUserNotificationCenter.current().delegate = self
     }
 
     /// Signed in, and each time the app comes forward: asks once, then registers while allowed.
@@ -111,33 +99,5 @@ final class PushNotifications: NSObject {
 
     func setBadge(_ count: Int) {
         UNUserNotificationCenter.current().setBadgeCount(count)
-    }
-}
-
-extension PushNotifications: UNUserNotificationCenterDelegate {
-    /// The open app shows "Needs you" in place, so no system banner on top of it.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
-        async -> UNNotificationPresentationOptions { [] }
-
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let target = Target(sessionId: info["sessionId"] as? String, hostId: info["hostId"] as? String)
-        await MainActor.run { PushNotifications.shared.tapped = target }
-    }
-}
-
-final class OutpostAppDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        MainActor.assumeIsolated { PushNotifications.shared.attach() }
-        return true
-    }
-
-    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        MainActor.assumeIsolated { PushNotifications.shared.didRegister(deviceToken) }
-    }
-
-    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        MainActor.assumeIsolated { PushNotifications.shared.didFail(error) }
     }
 }

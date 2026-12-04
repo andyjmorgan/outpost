@@ -26,6 +26,7 @@ enum Destination: String, Codable, CaseIterable, Hashable {
 enum Route: Hashable, Codable {
     case session(hostId: String, sessionId: String)
     case agentChat(hostId: String, sessionId: String)
+    case request(hostId: String, sessionId: String, requestId: String)
     case machine(hostId: String)
     case terminal(hostId: String)
     case canvasGallery
@@ -59,7 +60,7 @@ final class AppNavigation {
             }
             paths[selection] = newValue
             switch newValue.last {
-            case .session(let h, let s), .agentChat(let h, let s): lastSession = "\(h)/\(s)"
+            case .session(let h, let s), .agentChat(let h, let s), .request(let h, let s, _): lastSession = "\(h)/\(s)"
             default: break
             }
         }
@@ -77,7 +78,7 @@ final class AppNavigation {
     /// The session on screen, if any: the strip never shows it.
     var openSession: (hostId: String, sessionId: String)? {
         switch path.last {
-        case .session(let h, let s), .agentChat(let h, let s): (h, s)
+        case .session(let h, let s), .agentChat(let h, let s), .request(let h, let s, _): (h, s)
         default: nil
         }
     }
@@ -88,13 +89,12 @@ final class AppNavigation {
     }
 
     /// A session opens in Activity's stack; a named agent's chat in Agents'.
-    func open(hostId: String, session: String, agent: Bool) {
-        if agent {
-            selection = .agents
-            path = [.agentChat(hostId: hostId, sessionId: session)]
+    func open(hostId: String, session: String, agent: Bool, requestId: String? = nil) {
+        selection = agent ? .agents : .activity
+        if let requestId {
+            path = [.request(hostId: hostId, sessionId: session, requestId: requestId)]
         } else {
-            selection = .activity
-            path = [.session(hostId: hostId, sessionId: session)]
+            path = [agent ? .agentChat(hostId: hostId, sessionId: session) : .session(hostId: hostId, sessionId: session)]
         }
         drawerOpen = false
     }

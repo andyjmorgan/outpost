@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct OutpostApp: App {
-    @UIApplicationDelegateAdaptor(OutpostAppDelegate.self) private var delegate
+    @UIApplicationDelegateAdaptor(NotificationTapDelegate.self) private var notifications
     @State private var startup = Startup.load()
 
     @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
@@ -17,6 +17,7 @@ struct OutpostApp: App {
                     AuthGate(auth: auth, app: account.app)
                         .id(ObjectIdentifier(account.app))
                         .environment(auth)
+                        .environmentObject(notifications)
                 case .failed(let message):
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }

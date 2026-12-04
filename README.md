@@ -14,9 +14,9 @@ Start a change in its own Git worktree, close the tab and come back when the age
 ## Start your first session
 
 1. On the Mac or Linux machine where you work, install and sign in to the Claude Code or Codex CLI you want to use.
-2. Sign in to Outpost. Under **Machines**, choose **Add a machine**. Run the command it shows in a terminal on that machine.
+2. Sign in to Outpost. Under **Machines**, choose **Add**. Run the command it shows in a terminal on that machine.
 3. Follow the installer’s sign-in link using the same account. The host agent runs as your user and connects outward to the relay.
-4. Under **Activity**, choose **New session**. Pick your machine, agent and project folder, then send your first prompt.
+4. Under **Activity**, choose **New**. Pick your machine, agent and project folder, then send your first prompt.
 
 After adding an MCP server, skill, or plugin on the machine, choose **Reload harness** from the session menu. Once the session is idle, Outpost restarts Claude Code or Codex with the current settings and resumes the same conversation.
 

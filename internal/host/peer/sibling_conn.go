@@ -174,7 +174,7 @@ func (p *Peer) siblingCheck(msg *wire.Message) error {
 		if need == "" {
 			return wire.Errorf(CodeForbidden, "another machine may not use %s here", what)
 		}
-		return wire.Errorf(CodeForbidden, "%s needs this machine to give yours %s access (it has %s): set it on the Machines page", what, need, level)
+		return wire.Errorf(CodeForbidden, "%s needs %s access for your machine here (it has %s): set it in Outpost under Preferences → Device security.", what, need, level)
 	}
 	p.t.access.add(p.sibling, level, what, "allowed")
 	return nil

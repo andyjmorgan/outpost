@@ -31,7 +31,7 @@ export function SessionSettings({ hostId, session, onConfigure, desktop, disable
 }) {
   const fields = session && <SettingsFields hostId={hostId} session={session} onConfigure={onConfigure} />
   return (
-    <div className="relative order-1 flex">
+    <div className="order-1 flex">
       <DialogPrimitive.Root modal={!desktop}>
         <DialogPrimitive.Trigger asChild>
           <Button variant="ghost" size="iconSm" aria-label="Session settings" title="Model, reasoning and permissions" disabled={disabled || !session} className="data-[state=open]:bg-elevated data-[state=open]:text-foreground">
@@ -41,7 +41,7 @@ export function SessionSettings({ hostId, session, onConfigure, desktop, disable
         {desktop ? (
           <DialogPrimitive.Content
             aria-describedby={undefined}
-            className="absolute -left-[35px] bottom-[calc(100%+13px)] z-50 w-80 rounded-xl border border-border-strong bg-card text-foreground shadow-lg outline-none"
+            className="absolute left-0 bottom-[calc(100%+8px)] z-50 w-80 rounded-xl border border-border-strong bg-card text-foreground shadow-lg outline-none"
           >
             <DialogPrimitive.Title className="sr-only">This session</DialogPrimitive.Title>
             {fields}

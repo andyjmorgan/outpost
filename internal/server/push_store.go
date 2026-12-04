@@ -20,6 +20,7 @@ type pushStore interface {
 	registerPush(context.Context, pushRegistration) error
 	unregisterPush(ctx context.Context, owner, installation string) error
 	hasPush(ctx context.Context, owner, topic string) (bool, error)
+	// An empty kind selects all registered installations for an explicit operator alert.
 	pushTargets(ctx context.Context, owner, topic, kind string) ([]pushRegistration, error)
 	expirePush(context.Context, pushRegistration) error
 }
@@ -57,7 +58,7 @@ func (m *MemoryStore) pushTargets(_ context.Context, owner, topic, kind string) 
 	defer m.mu.Unlock()
 	var out []pushRegistration
 	for _, r := range m.push {
-		if r.Owner == owner && r.Topic == topic && slices.Contains(r.Kinds, kind) {
+		if r.Owner == owner && r.Topic == topic && (kind == "" || slices.Contains(r.Kinds, kind)) {
 			out = append(out, r)
 		}
 	}
@@ -105,7 +106,7 @@ func (p *PostgresStore) hasPush(ctx context.Context, owner, topic string) (bool,
 
 func (p *PostgresStore) pushTargets(ctx context.Context, owner, topic, kind string) ([]pushRegistration, error) {
 	rows, err := p.pool.Query(ctx, `SELECT owner, installation, topic, environment, token, kinds, registered_at
-		FROM push_installations WHERE owner=$1 AND topic=$2 AND $3=ANY(kinds)`, owner, topic, kind)
+		FROM push_installations WHERE owner=$1 AND topic=$2 AND ($3::text='' OR $3=ANY(kinds))`, owner, topic, kind)
 	if err != nil {
 		return nil, err
 	}

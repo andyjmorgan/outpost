@@ -21,7 +21,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 )
 
-// APNS sends fixed, content-free alerts over a shared HTTP/2 connection pool.
+// APNS sends alerts over a shared HTTP/2 connection pool.
 type APNS struct {
 	topic, team string
 	signer      jose.Signer
@@ -85,18 +85,30 @@ var alertText = map[wire.Attention]string{
 	wire.AttentionCompleted: "A session finished",
 }
 
+// Only an explicit operator alert carries caller-supplied lock-screen text.
+type pushAlert struct {
+	text      string
+	attention wire.Attention
+	hostID    string
+	sessionID *string
+	requestID *string
+}
+
 // send reports whether Apple permanently rejected this registration. Never return
 // a transport error containing the request URL, which includes the device token.
-func (a *APNS) send(ctx context.Context, r pushRegistration, signal wire.HostLifecycleParams) (invalid bool, err error) {
+func (a *APNS) send(ctx context.Context, r pushRegistration, alert pushAlert) (invalid bool, err error) {
 	host := "api.push.apple.com"
 	if r.Environment == "sandbox" {
 		host = "api.sandbox.push.apple.com"
 	}
 	payload := struct {
 		APS       map[string]string `json:"aps"`
+		HostID    string            `json:"hostId,omitempty"`
 		SessionID *string           `json:"sessionId,omitempty"`
-		Attention wire.Attention    `json:"attention"`
-	}{map[string]string{"alert": alertText[signal.Attention], "sound": "default"}, signal.SessionID, signal.Attention}
+		RequestID *string           `json:"requestId,omitempty"`
+		Attention wire.Attention    `json:"attention,omitempty"`
+	}{APS: map[string]string{"alert": alert.text, "sound": "default"}, HostID: alert.hostID,
+		SessionID: alert.sessionID, RequestID: alert.requestID, Attention: alert.attention}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return false, err

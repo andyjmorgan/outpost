@@ -139,21 +139,6 @@ final class AppModel {
         }
         seenStates = next
     }
-
-    /// The push carries no machine yet, so a session id alone is matched against Activity; anything unclear lands there.
-    func openNotified(_ target: PushNotifications.Target, navigation: AppNavigation) {
-        let matches = activity.rows.filter { row in
-            row.session.id == target.sessionId && (target.hostId == nil || row.hostId == target.hostId)
-        }
-        if let hostId = target.hostId, let sessionId = target.sessionId {
-            navigation.open(hostId: hostId, session: sessionId, agent: matches.first?.session.agent != nil)
-        } else if matches.count == 1, let row = matches.first {
-            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
-        } else {
-            navigation.path = []
-            navigation.show(.activity)
-        }
-    }
 }
 
 /// Each machine's outlines go to the server once per launch; a failed attempt is tried again on the next connection.

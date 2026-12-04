@@ -309,7 +309,7 @@ func (s *Server) dial(ctx context.Context, u user, h relayHost) (*client.Conn, s
 	c, err := client.Dial(ctx, opts)
 	var ce *client.CloseError
 	if errors.As(err, &ce) && (ce.Reason == sc.ReasonUnknownClient || ce.Reason == sc.ReasonGrantExpired || ce.Reason == sc.ReasonRevoked) {
-		return nil, mcptools.AccessNotEnabled, fmt.Errorf("%s has not taken the Outpost MCP setting yet: open Preferences in the Outpost web app while it is online", h.Name)
+		return nil, mcptools.AccessNotEnabled, mcptools.Linked(mcptools.AnchorMCP, fmt.Errorf("%s has not taken the Outpost MCP setting yet: open Preferences in the Outpost web app while it is online.", h.Name))
 	}
 	if err != nil {
 		return nil, mcptools.AccessError, err

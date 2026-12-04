@@ -523,6 +523,41 @@ public struct HostPingParams: Codable, Hashable, Sendable {
     }
 }
 
+public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
+    /// Explicit lock-screen text.
+    public var message: String?
+    /// Opaque session ID attributed by the host.
+    public var sessionId: String?
+    /// For a generic ping, the current host-minted pending request ID, when present.
+    public var requestId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case message
+        case sessionId
+        case requestId
+    }
+
+    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil) {
+        self.message = message
+        self.sessionId = sessionId
+        self.requestId = requestId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.message = try c.decodeIfPresent(String.self, forKey: .message)
+        self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(message, forKey: .message)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(requestId, forKey: .requestId)
+    }
+}
+
 public enum HostLifecycleParamsAttention: Codable, Hashable, Sendable {
     case approval
     case question
@@ -563,6 +598,8 @@ public enum HostLifecycleParamsAttention: Codable, Hashable, Sendable {
 public struct HostLifecycleParams: Codable, Hashable, Sendable {
     public var v: Int
     public var sessionId: String?
+    /// Opaque Outpost request ID of the pending approval or question.
+    public var requestId: String?
     public var seq: Int
     public var at: String
     public var attention: HostLifecycleParamsAttention
@@ -570,14 +607,16 @@ public struct HostLifecycleParams: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case v
         case sessionId
+        case requestId
         case seq
         case at
         case attention
     }
 
-    public init(v: Int, sessionId: String? = nil, seq: Int, at: String, attention: HostLifecycleParamsAttention) {
+    public init(v: Int, sessionId: String? = nil, requestId: String? = nil, seq: Int, at: String, attention: HostLifecycleParamsAttention) {
         self.v = v
         self.sessionId = sessionId
+        self.requestId = requestId
         self.seq = seq
         self.at = at
         self.attention = attention
@@ -587,6 +626,7 @@ public struct HostLifecycleParams: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.v = try c.decode(Int.self, forKey: .v)
         self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.seq = try c.decode(Int.self, forKey: .seq)
         self.at = try c.decode(String.self, forKey: .at)
         self.attention = try c.decode(HostLifecycleParamsAttention.self, forKey: .attention)
@@ -596,6 +636,7 @@ public struct HostLifecycleParams: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(v, forKey: .v)
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(requestId, forKey: .requestId)
         try c.encode(seq, forKey: .seq)
         try c.encode(at, forKey: .at)
         try c.encode(attention, forKey: .attention)
@@ -606,27 +647,33 @@ public struct HostPingResult: Codable, Hashable, Sendable {
     public var at: String
     /// True when this account has an Apple push registration on the relay.
     public var pushEnabled: Bool?
+    /// This relay accepts an opaque requestId in host.lifecycle.
+    public var pushRequestLinks: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
         case pushEnabled
+        case pushRequestLinks
     }
 
-    public init(at: String, pushEnabled: Bool? = nil) {
+    public init(at: String, pushEnabled: Bool? = nil, pushRequestLinks: Bool? = nil) {
         self.at = at
         self.pushEnabled = pushEnabled
+        self.pushRequestLinks = pushRequestLinks
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.at = try c.decode(String.self, forKey: .at)
         self.pushEnabled = try c.decodeIfPresent(Bool.self, forKey: .pushEnabled)
+        self.pushRequestLinks = try c.decodeIfPresent(Bool.self, forKey: .pushRequestLinks)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(at, forKey: .at)
         try c.encodeIfPresent(pushEnabled, forKey: .pushEnabled)
+        try c.encodeIfPresent(pushRequestLinks, forKey: .pushRequestLinks)
     }
 }
 
@@ -6345,7 +6392,7 @@ public struct SessionItem: Codable, Hashable, Sendable {
     public var turnId: String
     public var parentItemId: String?
     public var ordinal: Int
-    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported item types.
+    /// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can.
     public var type: String
     public var status: ItemStatus
     public var startedAt: String

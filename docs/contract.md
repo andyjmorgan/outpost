@@ -28,8 +28,8 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
 - The host agent owns sessions. It speaks each harness's native protocol, keeps the record in SQLite,
   and serves one harness-neutral contract to every client.
 - A client never sees a harness's native protocol. It gets sessions, turns, items and requests.
-- The server relays ciphertext. It holds no session content. A host can send a separate, content-free
-  attention signal for Apple push (section 9).
+- The server relays ciphertext. Hosts can also send automatic attention signals or an explicit
+  lock-screen message for Apple push (section 9).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -184,11 +184,12 @@ type / body:
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
     | 'conversation_reset' { trigger? }                                       // Claude's /clear started a new conversation; trigger: what cleared it ('clear')
     | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
-    | 'unknown'        { where, sample, count }                                  // legacy item, hidden
+    | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
 ```
 
 The type-specific fields are in `body`, not on the item itself. A body bigger than 256 KiB is stored
-as `{ omitted: true, bytes }` instead. The conversation skips unsupported item types and ignores unfamiliar body fields.
+as `{ omitted: true, bytes }` instead. A client draws an item type or body field it does not know as
+best it can and never fails on it.
 
 - `notice`: Claude's notices carry `level` (`info` or `warning`). Notices from Codex and from the host
   itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
@@ -207,7 +208,8 @@ Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates n
 Hosts advertising `session.subagent.control` accept `subagent.send { itemId, text, images? }` and `subagent.stop { itemId }` through the usual steer-scoped `command`. The item must belong to that Outpost session. A send targets the active Codex child turn or starts a turn on the same addressable child thread. A refused send leaves the draft available for retry. Claude task Stop uses `task.stop { taskId }`. The view-scoped `claude.sessions.agentHistory` reads one native session and agent by ID, with a `before` UUID for older pages.
 
 `parentItemId` nests a sub-agent's items under its `subagent` item. An adapter that meets a native
-shape it cannot map records its outline for the flywheel (section 13).
+shape it cannot map draws it as `tool` or `unknown`, and records the shape (Fabric's unknown-shape
+capture, section 13), so nothing is silently dropped.
 
 ### Request
 
@@ -673,9 +675,9 @@ resumed (`thread/resume`).
 
 ## 9. What the server can see
 
-Content is encrypted, and the server sees none of it. What it does see is what a relay always sees
-(which machine a client talks to, frame sizes and timing, but not message types inside the
-channel), the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
+Session content is encrypted. An explicit `notify_operator` call can supply a separate
+lock-screen message that the relay forwards to Apple. The server also sees which machine a client
+talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
 name or user), named agents' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
@@ -685,7 +687,7 @@ attention events from that point. An absent or false value stops the watch. Each
 is a `host.lifecycle` notification on the authenticated host control socket.
 
 ```ts
-{ v: 1, sessionId?: string, seq: number, at: string,
+{ v: 1, sessionId?: string, requestId?: string, seq: number, at: string,
   attention: 'approval' | 'question' | 'failed' | 'completed' }
 ```
 
@@ -693,6 +695,11 @@ The relay derives the owner and machine from the socket. It discards repeated or
 out-of-order sequence numbers on that socket. A custom session ID can contain private text,
 so the host includes only IDs in the opaque formats minted by Outpost. The signal carries
 no request body, title, folder, command, error text or answer.
+
+For approval and question alerts, a relay with `pushRequestLinks: true` in its heartbeat
+can also receive the host-minted request ID. Linked pushes carry `hostId` and `sessionId`.
+Tapping a request link opens its live prompt over the authenticated session channel.
+If the request has already been handled, the app opens the conversation.
 
 If the account has no connected browser or iOS channel, the relay sends matching registered
 installations a generic alert such as “A session has a question for you”. The app must
@@ -819,8 +826,8 @@ The adapters are written from what Fabric's workspaces already handle, T3 Code's
 and Codex schema (MIT licensed), and the Claude SDK's type definitions. They will meet shapes none of
 those cover. That is expected, and handled as a flywheel, not by trying to capture everything first:
 
-- An adapter records the outline of an unmapped message locally and skips its conversation row.
-  Preferences has a switch for sharing these outlines. The reports stay out of the interface.
+- An adapter never drops or guesses at a shape it does not know. It emits a `tool` or `unknown` item so
+  the session carries on, and records the shape locally.
 - **Shape telemetry is an account preference, off by default.** When on, the server receives a
   redacted outline of each new shape: where it appeared, the agent's version, and the key paths
   with value types. Never values. `{"command":"rm -rf x","cwd":"/home/a"}` is reported as

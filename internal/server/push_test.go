@@ -113,7 +113,7 @@ func TestAPNSRequestAndRejection(t *testing.T) {
 	a, pub := testAPNS(t)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	target := pushRegistration{Token: "abcd", Environment: "production", RegisteredAt: now}
-	signal := wire.HostLifecycleParams{Attention: wire.AttentionQuestion}
+	signal := pushAlert{text: alertText[wire.AttentionQuestion], attention: wire.AttentionQuestion}
 	status, reason := 200, ""
 	var firstJWT string
 	a.client.Transport = appleTransport(func(r *http.Request) (*http.Response, error) {
@@ -182,7 +182,7 @@ func TestAPNSTransportUsesHTTP2(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(apple.Certificate())
 	tr.TLSClientConfig = &tls.Config{RootCAs: roots, ServerName: "example.com"}
-	if _, err := a.send(t.Context(), pushRegistration{Token: "abcd", Environment: "sandbox"}, wire.HostLifecycleParams{Attention: wire.AttentionQuestion}); err != nil {
+	if _, err := a.send(t.Context(), pushRegistration{Token: "abcd", Environment: "sandbox"}, pushAlert{text: "Test alert"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -195,7 +195,7 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 		sent <- r.URL.Path + " " + string(b)
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
 	})
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureAPNS: true}, APNS: a}
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureAPNS: true}, APNS: a, LocalMCP: true}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	h := &harness{t, srv}
@@ -232,11 +232,14 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	notify(1, "question", "private-session-title")
 	notify(2, "unknown", id)
 	notify(3, "completed", id)
-	notify(4, "question", id)
+	const requestID = "req_0123456789abcdef0123456789abcdef"
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","method":"host.lifecycle","params":{"v":1,"seq":4,"at":%q,"attention":"approval","sessionId":%q,"requestId":"PRIVATE command"}}`, wire.Time(time.Now()), id))
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","method":"host.lifecycle","params":{"v":1,"seq":4,"at":%q,"attention":"approval","sessionId":%q,"requestId":%q}}`, wire.Time(time.Now()), id, requestID))
 	notify(4, "question", id)
 	select {
 	case got := <-sent:
-		if !strings.HasPrefix(got, "/3/device/aa ") || strings.Contains(got, "PRIVATE") || !strings.Contains(got, id) {
+		if !strings.HasPrefix(got, "/3/device/aa ") || strings.Contains(got, "PRIVATE") || !strings.Contains(got, id) ||
+			!strings.Contains(got, `"hostId":"machine"`) || !strings.Contains(got, requestID) {
 			t.Fatal(got)
 		}
 	case <-ctx.Done():
@@ -249,6 +252,46 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	s.mu.Unlock()
 	notify(5, "question", id)
 	ping() // the host read loop has now processed the suppressed signal
+	write(`{"jsonrpc":"2.0","id":7,"method":"host.notifyOperator","params":{"owner":"bob","message":"private"}}`)
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), "invalid operator notification") {
+		t.Fatalf("unexpected operator arguments: %s %v", b, err)
+	}
+	write(`{"jsonrpc":"2.0","id":8,"method":"host.notifyOperator"}`)
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
+		t.Fatalf("operator alert with browser open: %s %v", b, err)
+	}
+	select {
+	case got := <-sent:
+		if got != `/3/device/aa {"aps":{"alert":"Your Outpost agent needs your attention.","sound":"default"}}` {
+			t.Fatalf("unexpected operator push: %s", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing explicit push while browser connected")
+	}
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":9,"method":"host.notifyOperator","params":{"message":"Nightly job finished.","sessionId":%q}}`, id))
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
+		t.Fatalf("linked operator alert: %s %v", b, err)
+	}
+	select {
+	case got := <-sent:
+		if got != `/3/device/aa {"aps":{"alert":"Nightly job finished.","sound":"default"},"hostId":"machine","sessionId":"`+id+`"}` {
+			t.Fatal(got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing linked operator push")
+	}
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":10,"method":"host.notifyOperator","params":{"sessionId":%q,"requestId":%q}}`, id, requestID))
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
+		t.Fatalf("generic ping for a pending request: %s %v", b, err)
+	}
+	select {
+	case got := <-sent:
+		if !strings.Contains(got, `"requestId":"`+requestID+`"`) || !strings.Contains(got, `"alert":"Your Outpost agent needs your attention."`) {
+			t.Fatal(got)
+		}
+	case <-ctx.Done():
+		t.Fatal("generic request ping was suppressed by open browser")
+	}
 	s.mu.Lock()
 	delete(s.hosts, "second")
 	s.mu.Unlock()
@@ -267,7 +310,7 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 
 func TestHostWatchesOnlyWithRegisteredInstallation(t *testing.T) {
 	a, _ := testAPNS(t)
-	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, Features: Features{FeatureAPNS: true}, APNS: a}
+	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, Features: Features{FeatureAPNS: true}, APNS: a, LocalMCP: true}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -306,4 +349,22 @@ func TestHostWatchesOnlyWithRegisteredInstallation(t *testing.T) {
 		t.Fatal(code)
 	}
 	expect(false)
+	if err := c.NotifyOperator(ctx, wire.HostNotifyOperatorParams{}); err == nil || !strings.Contains(err.Error(), "no Outpost device registered") {
+		t.Fatalf("notify_operator after unregister: %v", err)
+	}
+}
+
+func TestNotifyOperatorWithPushDisabled(t *testing.T) {
+	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, LocalMCP: true}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ws, _ := (&harness{t, srv}).host("", "dev-machine")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":1,"method":"host.notifyOperator"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), "disabled") {
+		t.Fatalf("disabled operator alert: %s %v", b, err)
+	}
 }

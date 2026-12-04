@@ -76,7 +76,7 @@ export function GitHubConnect() {
   }
 
   return (
-    <FormSection title="Integrations">
+    <FormSection id="integrations" title="Integrations">
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
         <Row label={<><GitHubIcon className="size-4 text-foreground" />GitHub</>} hint={
           status.needsReconnect ? `Sign in again to use @${status.login}.` :

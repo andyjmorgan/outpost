@@ -7,6 +7,20 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Five agent links fit above Terminals. On phones each link has a taller touch target. */
+.sidebar-agents {
+  --row-height: 2.25rem;
+  display: grid;
+  grid-auto-rows: var(--row-height);
+  gap: 1px;
+  max-height: calc(5 * var(--row-height) + 4px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  @media (min-width: 48rem) {
+    --row-height: 2rem;
+  }
+}
+
 /* andrewmorgan.ai brand tokens (Obsidian: Projects/Andrewmorgan.ai/Brand & Style Guide), shared
    with the sandbox and chalk. Sage is the identity colour; status hues are desaturated so they
    never compete with it. The light theme is warm off-white, the dark theme graphite. */
@@ -194,9 +208,34 @@
     background: color-mix(in srgb, var(--accent) 28%, transparent);
   }
   :focus-visible:not(input, textarea, select) {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--foreground);
     outline-offset: 2px;
   }
+}
+
+/* Activity responds to the list width so opening the sidebar can switch it to the compact row. */
+.session-summary {
+  display: grid;
+  grid-template: "mark title title" auto "mark meta time" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 10px 4px 10px 12px;
+}
+.session-summary[data-show-status="true"] {
+  grid-template-areas: "mark title status" "mark meta time";
+}
+.session-summary-status { grid-area: status; }
+@container activity (min-width: 700px) {
+  .session-summary,
+  .session-summary[data-show-status="true"] {
+    grid-template: "mark title status time" auto "mark meta status time" auto / auto minmax(0, 1fr) 120px 108px;
+    gap: 4px 12px;
+    min-height: 70px;
+    padding: 12px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:not(:hover):not(:focus-within) > .list-row-action { opacity: 0; }
 }
 
 @keyframes overlay-in {

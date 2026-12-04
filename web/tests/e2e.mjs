@@ -936,8 +936,10 @@ for (const engine of engines) {
     ok('the first turn runs in the selected subscription', codexCalls.some(call =>
       call.method === 'turn/start' && call.params.input[0]?.text === 'the codex files' && call.workProfile))
     ok('a Codex session runs through the same screen', (await page.locator('[data-shape="command"][data-status="completed"]').count()) === 1)
-    const codexConversation = page.getByRole('region', { name: 'Conversation' })
-    ok('unmapped messages stay out of the conversation', await codexConversation.locator('[data-shape="unknown"]').count() === 0 && !(await codexConversation.textContent()).includes('something/new'))
+    const unknownRow = page.getByRole('region', { name: 'Conversation' }).locator('[data-shape="unknown"]')
+    ok('something the agent said that has no control is shown, not dropped', (await unknownRow.innerText()).includes('notification something/new'))
+    await unknownRow.locator('summary').click()
+    ok('the unknown row expands to show what arrived', await unknownRow.evaluate((e) => e.open) && (await unknownRow.innerText()).includes('depth'))
 
     await page.getByRole('tab', { name: 'Debug', exact: true }).click()
     const wire = page.getByRole('tabpanel', { name: 'Debug' })
@@ -1073,11 +1075,9 @@ for (const engine of engines) {
     // an image goes to the machine as it is attached.
     ok('the status line says the model and the mode', /GPT Fake.*Ask/.test(await page.getByTestId('session-status-line').innerText()) && (await page.getByLabel('Context used').innerText()).endsWith('%'))
     const composer = page.getByPlaceholder('Message Codex…')
-    await composer.fill('short')
-    const oneRow = await page.locator('[data-open]').count()
-    await composer.fill('a message that is far too long to sit on one line between the attach button and the send button of the box, '.repeat(4))
-    ok('the box opens only when the message outgrows one line', oneRow === 0 && (await page.locator('[data-open]').count()) === 1)
-    await composer.fill('')
+    const controlsBelowDraft = () => composer.evaluate((field) =>
+      field.form.querySelector('[aria-label="Send"]').getBoundingClientRect().top >= field.getBoundingClientRect().bottom)
+    ok('desktop starts with the controls below the empty draft', await controlsBelowDraft())
     const settingsCog = page.getByRole('button', { name: 'Session settings' })
     const sessionSettings = page.getByRole('dialog', { name: 'This session' })
     await settingsCog.click()
@@ -1085,7 +1085,8 @@ for (const engine of engines) {
     await sessionSettings.getByLabel('Permissions').selectOption('full-access')
     const cog = await settingsCog.boundingBox()
     const popup = await sessionSettings.boundingBox()
-    ok('desktop settings open in a compact popup above the cog', popup.width <= 340 && popup.y + popup.height <= cog.y && popup.x <= cog.x && popup.x + popup.width >= cog.x + cog.width)
+    const draftBox = await composer.boundingBox()
+    ok('desktop settings open above the draft, aligned with the cog', popup.width <= 340 && popup.y + popup.height <= draftBox.y && popup.x <= cog.x && popup.x + popup.width >= cog.x + cog.width)
     await page.keyboard.press('Escape')
     await sessionSettings.waitFor({ state: 'hidden' })
     await settingsCog.and(page.locator(':focus')).waitFor()
@@ -1095,6 +1096,11 @@ for (const engine of engines) {
     ok('clicking the composer dismisses the popup and lets you type', await composer.evaluate((el) => el === document.activeElement))
 
     await page.setViewportSize({ width: 390, height: 844 })
+    await composer.fill('short')
+    ok('a short phone draft fits between the controls', !(await controlsBelowDraft()))
+    await composer.fill('a message that is far too long to sit on one line between the attach button and the send button of the box, '.repeat(4))
+    ok('a long phone draft puts the controls on a second row', await controlsBelowDraft())
+    await composer.fill('')
     await settingsCog.click()
     const closeSettings = sessionSettings.getByRole('button', { name: 'Close' })
     await closeSettings.hover()
@@ -1324,7 +1330,7 @@ for (const engine of engines) {
     const idleBefore = await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()
     await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').first().click()
     await page.getByRole('button', { name: /^Complete/ }).waitFor()
-    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Mark complete"]').length < n * 2, idleBefore)
+    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Mark complete"]').length < n, idleBefore)
     ok('a session is marked complete from the list', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore - 1)
     await page.getByRole('button', { name: /^Complete/ }).click()
     await page.locator('[data-group="complete"] [aria-label="Reopen"]:visible').first().click()
@@ -1378,31 +1384,39 @@ for (const engine of engines) {
     // The machine page: its files can be browsed and read.
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
-    // The machine proved its key on connecting, so its level (view, read-only for now) is in effect.
-    await page.locator('main').getByText('Access', { exact: true }).first().waitFor()
-    ok('Machines shows the level the machine proved its key for', await page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).count() > 0
-      && await page.locator('main').getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)
+    // Machine access is set in one place: Preferences, with outside apps. Machines has no levels.
+    ok('Machines has no access column', await page.locator('main').getByText('Access', { exact: true }).count() === 0)
+    // A refusal links straight to the setting: the page opens at that section.
+    await page.goto(base + '/preferences#device-security')
+    const levels = page.getByTestId('mcp-machines')
+    await levels.locator('[data-machine]').first().waitFor()
+    await page.waitForFunction(() => { const r = document.getElementById('device-security')?.getBoundingClientRect(); return !!r && r.top >= -2 && r.top < window.innerHeight / 2 }, null, { timeout: 6000 })
+    ok('a link to Preferences#device-security opens at Device security', true)
+    // The machine proved its key on connecting, so its level (View) is in effect.
+    await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
+    ok('Preferences shows the level the machine proved its key for', await levels.getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)
     // Raising a level is in a danger zone, and asks first with what it lets the machine do.
-    const level = page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).first()
-    await level.click()
-    await page.getByText('Danger zone').waitFor()
+    await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().click()
+    await page.getByRole('menu').getByText('Danger zone').waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-menu.png`), animations: 'disabled' })
     await page.getByRole('menuitem', { name: /^Steer/ }).click()
     const ask = page.getByRole('dialog')
     await ask.getByText(/including unsupervised full-access ones/).waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-confirm.png`), animations: 'disabled' })
     await ask.getByRole('button', { name: 'Set to Steer' }).click()
-    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).filter({ visible: true }).first().waitFor()
+    await levels.getByRole('button', { name: /^Access for .*: Steer$/ }).first().waitFor()
     ok('a machine is raised to Steer after confirming the danger', true)
-    await page.locator('main').getByRole('button', { name: /^Access for .*: Steer$/ }).filter({ visible: true }).first().click()
+    await levels.getByRole('button', { name: /^Access for .*: Steer$/ }).first().click()
     await page.getByRole('menuitem', { name: /^View/ }).click()
-    await page.locator('main').getByRole('button', { name: /^Access for .*: View$/ }).filter({ visible: true }).first().waitFor()
+    await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
     ok('lowering to View needs no confirmation', await page.getByRole('dialog').count() === 0)
-    await page.getByRole('tab', { name: 'Activity' }).click()
-    await page.locator('main').getByText(/No activity yet|recent/).first().waitFor()
-    if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-activity.png`), animations: 'disabled' })
-    ok('the Activity tab lists machine-to-machine access', true)
-    await page.getByRole('tab', { name: 'Machines' }).click()
+    const activity = page.locator('section', { has: page.getByRole('heading', { name: 'Activity', exact: true }) })
+    await activity.getByText(/No activity yet|recent/).first().waitFor()
+    await levels.scrollIntoViewIfNeeded()
+    if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-access-preferences.png`), animations: 'disabled', fullPage: true })
+    ok('Preferences lists machine-to-machine activity', true)
+    await page.getByRole('link', { name: 'Machines' }).click()
+    await page.locator('main').getByText(/online/).first().waitFor()
     await page.locator('main').getByText(/^Agent /).last().click()
     await page.waitForFunction(() => Number(document.querySelector('[aria-label="Performance"]')?.getAttribute('data-readings')) >= 4, null, { timeout: 4000 })
     ok('performance opens with what the machine remembers', true)
@@ -1506,10 +1520,11 @@ for (const engine of engines) {
     await shot('5f-rail')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
 
-    // The gallery exercises each supported control with examples and recorded sessions.
+    // The gallery: a control for every shape, and none of them the fallback.
     await page.goto(base + '/gallery')
     {
       const gallery = page.getByTestId('named-agents-gallery')
+      await gallery.waitFor()
       const dialog = page.getByRole('dialog')
       ok('an agent without an icon shows the first letter of its name', await gallery.getByRole('button', { name: 'Open Ship Report' }).getByText('S', { exact: true }).isVisible())
       const cleanupIcon = gallery.getByRole('button', { name: 'Open Cleanup' })
@@ -1569,14 +1584,14 @@ for (const engine of engines) {
     const drawn = await page.evaluate(() => ({
       shapes: [...new Set([...document.querySelectorAll('[data-shape]')].map((e) => e.getAttribute('data-shape')))],
       kinds: [...new Set([...document.querySelectorAll('[data-shape="request"]')].map((e) => e.getAttribute('data-kind')))],
-      emptyRows: [...document.querySelectorAll('[data-recording] [data-item-id]')].filter((row) => !row.querySelector('[data-shape]')).length,
+      unknown: document.querySelectorAll('[data-shape="unknown"]').length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
     const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
-    ok('recorded rows have controls', drawn.emptyRows === 0 && drawn.recordings >= 24, `${drawn.emptyRows} empty rows, ${drawn.recordings} recordings`)
+    ok('no shape falls through to the unknown control', drawn.unknown === 0 && drawn.recordings >= 24, `${drawn.unknown} unknown, ${drawn.recordings} recordings`)
     {
       // At phone width a divider's words wrap, and its rules still show either side of them.
       const was = page.viewportSize()
@@ -1733,18 +1748,15 @@ for (const engine of engines) {
       }
       await page.setViewportSize({ width: 390, height: 844 })
       await page.goto(base + '/preferences')
-      const section = page.locator('section', { has: page.getByRole('heading', { name: 'Outside apps (claude.ai, laptops)' }) })
+      const section = page.locator('section', { has: page.getByRole('heading', { name: 'Outpost MCP', exact: true }) })
       const allow = page.getByRole('switch', { name: 'Allow MCP' })
       const steer = page.getByRole('switch', { name: 'Allow steering' })
-      const machine = page.getByTestId('mcp-machines').locator('[data-machine]').first()
       await allow.scrollIntoViewIfNeeded()
-      await machine.getByText('Off', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('Outpost MCP starts off, with steering unavailable', (await allow.getAttribute('aria-checked')) === 'false' && (await steer.isDisabled()) && !mcpLine())
       await allow.click()
-      await machine.getByText('Read only', { exact: true }).waitFor()
       ok('allowing MCP trusts the account key on the machine, read-only', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
       await steer.click()
-      await machine.getByText('Read and steer', { exact: true }).waitFor()
       ok('allowing steering widens it on the machine', await waitFor('steer', () => /view\+steer/.test(mcpLine())), trusted())
       ok('the MCP settings fit a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
       if (shots) {
@@ -1752,7 +1764,8 @@ for (const engine of engines) {
         await shot('10-mcp-phone')
       }
       await page.reload()
-      await machine.getByText('Read and steer', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
+      ok('no machine is flagged as not taking the setting', await page.getByTestId('mcp-unapplied').count() === 0)
       ok('the MCP setting survives a reload', (await allow.getAttribute('aria-checked')) === 'true' && (await steer.getAttribute('aria-checked')) === 'true')
 
       // Full access is a third grant, in a danger zone of its own. Turning it on asks first;
@@ -1774,7 +1787,7 @@ for (const engine of engines) {
       ok('cancelling leaves full access off', (await full.getAttribute('aria-checked')) === 'false' && /view\+steer \(/.test(mcpLine()), trusted())
       await full.click()
       await confirm.getByRole('button', { name: 'Allow full access' }).click()
-      await machine.getByText('Full access', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('allowing full access gives the MCP key the terminal scope', (await full.getAttribute('aria-checked')) === 'true' && await waitFor('terminal', () => /view\+steer\+terminal/.test(mcpLine())), trusted())
       ok('the danger zone fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
       if (shots) {
@@ -1783,7 +1796,7 @@ for (const engine of engines) {
           for (const theme of ['light', 'dark']) {
             await page.evaluate((t) => localStorage.setItem('outpost-theme', t), theme)
             await page.reload()
-            await machine.getByText('Full access', { exact: true }).waitFor()
+            await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
             await danger.scrollIntoViewIfNeeded()
             await shot(`11-danger-zone-${size}-${theme}`)
           }
@@ -1791,18 +1804,18 @@ for (const engine of engines) {
         await page.setViewportSize({ width: 390, height: 844 })
       }
       await full.click()
-      await machine.getByText('Read and steer', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('turning full access off needs no confirmation and takes the scope away', !(await confirm.isVisible()) && (await full.getAttribute('aria-checked')) === 'false' && await waitFor('no terminal', () => /view\+steer \(/.test(mcpLine())), trusted())
       // Turning steering off turns full access off too, and it cannot be turned on without it.
       await full.click()
       await confirm.getByRole('button', { name: 'Allow full access' }).click()
-      await machine.getByText('Full access', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       await steer.click()
-      await machine.getByText('Read only', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('turning steering off makes it read-only again', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
       ok('turning steering off turns full access off, and disables it', (await full.getAttribute('aria-checked')) === 'false' && (await full.isDisabled()))
       await allow.click()
-      await machine.getByText('Off', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('turning MCP off forgets the key on the machine', await waitFor('off', () => !mcpLine()) && (await steer.isDisabled()), trusted())
 
       // A browser newly trusted on a machine carries the account's setting there, unasked.
@@ -1813,9 +1826,9 @@ for (const engine of engines) {
       ok('a newly trusted browser applies the MCP setting to the machine', await waitFor('applied', () => / view \(/.test(mcpLine())), trusted())
       await fresh.close()
       await page.reload()
-      await machine.getByText('Read only', { exact: true }).waitFor()
+      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       await allow.click()
-      await machine.getByText('Off', { exact: true }).waitFor()
+      await waitFor('off', () => !mcpLine())
       await page.setViewportSize({ width: 1280, height: 800 })
     }
 
@@ -1855,8 +1868,12 @@ for (const engine of engines) {
     await navi.fill('the release checklist')
     await page.getByRole('button', { name: 'Send' }).click()
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
+    const naviMark = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Navi', exact: true }).getByRole('img')
+    await naviMark.getByRole('status', { name: 'Approval' }).waitFor()
+    ok('an agent waiting for approval shows dots with no outline', await naviMark.evaluate((icon) => getComputedStyle(icon).outlineStyle === 'none'))
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
+    await naviMark.getByRole('status').waitFor({ state: 'detached' })
     const permanentUrl = page.url()
     const agentID = permanentUrl.split('/').pop()
     const doc = join(home, 'config', 'agents', agentID, 'AGENT.md')

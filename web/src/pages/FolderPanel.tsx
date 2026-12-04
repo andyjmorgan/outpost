@@ -189,7 +189,7 @@ export function FolderPanel({
                 aria-label="Show hidden entries"
                 title="Show hidden entries"
                 onClick={() => setShowHidden((v) => !v)}
-                className={cn(tool, showHidden && "border border-current text-accent hover:bg-transparent hover:text-accent-strong")}
+                className={tool}
               >
                 {showHidden ? (
                   <Eye className="size-4" />

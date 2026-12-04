@@ -217,6 +217,22 @@ func (c *Client) GitHubList(ctx context.Context, p wire.GithubListParams) (json.
 	return resp.Result, nil
 }
 
+// NotifyOperator asks the relay to queue a one-way alert for this machine's owner.
+func (c *Client) NotifyOperator(ctx context.Context, p wire.HostNotifyOperatorParams) error {
+	s := c.current.Load()
+	if s == nil {
+		return ErrNotConnected
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	resp, err := s.call(ctx, wire.MethodHostNotifyOperator, p)
+	// A pre-link relay rejects fields before queueing. It can still deliver a generic ping.
+	if p.Message == nil && p.SessionID != nil && resp != nil && resp.Error != nil && resp.Error.Code == wire.CodeBadParams {
+		_, err = s.call(ctx, wire.MethodHostNotifyOperator, nil)
+	}
+	return err
+}
+
 // Connects is how many connections succeeded so far.
 func (c *Client) Connects() int { return int(c.connects.Load()) }
 
@@ -531,6 +547,9 @@ func (s *session) pingLoop() {
 				var watchCtx context.Context
 				watchCtx, stopWatching = context.WithCancel(s.ctx)
 				go s.c.cfg.WatchLifecycle(watchCtx, func(p wire.HostLifecycleParams) {
+					if !wire.Val(pong.PushRequestLinks, false) {
+						p.RequestID = nil
+					}
 					if watchCtx.Err() == nil {
 						_ = s.Notify(wire.MethodHostLifecycle, p)
 					}

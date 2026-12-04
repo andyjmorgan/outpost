@@ -64,7 +64,7 @@ export function SessionRow({
   onOpen,
   onArchive,
 }: {
-  cols: string
+  cols?: string
   session: Session
   title: string
   machine?: string
@@ -87,8 +87,10 @@ export function SessionRow({
       {latestPR && <PullRequestChip pr={latestPR} compact={compact} />}
     </>
   )
-  const location = s.preparation?.branch || (folder === '~' ? '' : folder.split('/.claude/worktrees/')[0].split('/').filter(Boolean).at(-1))
-  const detail = [machineName, s.preparation?.branch].filter(Boolean).join(' · ')
+  const branch = s.preparation?.branch
+  const location = branch || (folder === '~' ? '' : folder.split('/.claude/worktrees/')[0].split('/').filter(Boolean).at(-1))
+  const reportedAt = s.preparation?.reportedAt ?? s.updatedAt
+  const ago = relativeTime(reportedAt)
   const quiet = s.status === 'idle'
   const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
   const archive = !s.agent && onArchive && !stale && !(s.preparation && s.status === 'starting') && (
@@ -96,49 +98,46 @@ export function SessionRow({
       type="button"
       aria-label={s.archivedAt ? 'Reopen' : 'Mark complete'}
       title={s.archivedAt ? 'Reopen' : 'Mark complete'}
-      onClick={(e) => {
-        e.stopPropagation()
-        onArchive()
-      }}
-      className="mr-2 grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-faint-foreground hover:bg-elevated hover:text-foreground"
+      onClick={onArchive}
+      className="list-row-action grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-faint-foreground hover:text-foreground"
     >
       {s.archivedAt ? <RotateCcw className="size-3.5" /> : <CircleCheck className="size-3.5" />}
     </button>
   )
   return (
     <>
-      <div className="flex items-center md:hidden">
-        <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2.5 pl-3 pr-1 text-left active:bg-elevated">
-          <SessionIcon session={s} size="inline" dim={quiet} working={st.live} count={tasks} />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-sm font-semibold leading-5">{title}</span>
-              {said ? (
-                <span data-state={s.status} className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs', st.tone === 'muted' ? 'font-medium' : 'font-semibold', TEXT_TONE[st.tone])}>
-                  <span className={cn('size-1.5 rounded-full bg-current', st.live && 'animate-pulse')} />
-                  {st.label}
-                </span>
-              ) : (
-                <span data-state={s.status} className="sr-only">{st.label}</span>
-              )}
-            </span>
-            <span className="flex items-center justify-between gap-2">
-              <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
-                {machineName && <span className={cn('truncate', (repo || latestPR) && 'max-w-[42%] shrink-0')}>{machineName}</span>}
-                {machineName && (repo || latestPR || location) && <span aria-hidden="true">·</span>}
-                {repo || latestPR ? chips(true) : <span className="truncate">{location}</span>}
+      <div className={cn('group flex items-center hover:bg-elevated focus-within:bg-elevated', cols && 'md:hidden')}>
+        <button type="button" onClick={onOpen} className="session-summary min-w-0 flex-1 cursor-pointer text-left focus-visible:-outline-offset-2" data-show-status={said}>
+          <SessionIcon session={s} size="inline" dim={quiet} working={st.live} count={tasks} className="[grid-area:mark] @min-[700px]/activity:size-9" />
+          <span className="truncate text-sm font-medium leading-5 [grid-area:title]" title={title}>{title}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [grid-area:meta] @min-[700px]/activity:flex-wrap">
+            {machineName && <span className={cn('truncate', (repo || latestPR || location) && 'max-w-[46%] @min-[700px]/activity:max-w-full')} title={machineName}>{machineName}</span>}
+            {machineName && (repo || latestPR || location) && <span aria-hidden="true">·</span>}
+            {branch && <span className="truncate" title={branch}>{branch}</span>}
+            {repo || latestPR ? <>
+              <span className="contents @min-[700px]/activity:hidden">{chips(true)}</span>
+              <span className="hidden @min-[700px]/activity:contents">
+                {s.repositories?.map(repo => <RepositoryChip key={repo.github ?? repo.root} repo={repo} />)}
+                {s.pullRequests?.map(pr => <PullRequestChip key={pr.repo + '#' + pr.number} pr={pr} />)}
               </span>
-              <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{stale && 'Last report '}{short(relativeTime(s.preparation?.reportedAt ?? s.updatedAt))}</span>
-            </span>
+            </> : !branch && location && <span className="truncate" title={folder}>{location}</span>}
+          </span>
+          <span data-state={s.status} className={cn('session-summary-status text-xs', !said && 'sr-only @min-[700px]/activity:not-sr-only')}>
+            <StatusPill tone={st.tone} className={cn('whitespace-normal', st.tone === 'muted' && 'font-medium', st.tone === 'accent' && 'text-foreground', st.live && '[&>svg]:animate-pulse')}>{st.label}</StatusPill>
+          </span>
+          <span className="whitespace-nowrap font-mono text-[11px] text-faint-foreground [grid-area:time] @min-[700px]/activity:text-xs @min-[700px]/activity:text-muted-foreground" title={absoluteTime(reportedAt)}>
+            {stale && <span className="block">Last report </span>}
+            <span className="@min-[700px]/activity:hidden">{short(ago)}</span>
+            <span className="hidden @min-[700px]/activity:inline">{ago}</span>
           </span>
         </button>
-        {archive}
+        {archive || (!cols && <span aria-hidden="true" className="w-11 shrink-0" />)}
       </div>
-      <div className="hidden md:block">
+      {cols && <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>
           <div className="flex min-w-0 items-center gap-3">
             <SessionIcon session={s} dim={quiet} working={st.live} count={tasks} className="bg-transparent" />
-            <Primary title={title} subtitle={s.preparation ? detail : machine ?? (s.git?.branch || undefined)} />
+            <Primary title={title} subtitle={branch || s.git?.branch || undefined} />
           </div>
           <Cell label="Where">
             {repo || latestPR ? <span className="flex flex-wrap gap-1">{chips()}</span> : (
@@ -151,15 +150,10 @@ export function SessionRow({
             </StatusPill>
           </Cell>
           <Cell label="Last active">
-            <span className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(s.updatedAt)}>
-                {stale && 'Last report '}{relativeTime(s.preparation?.reportedAt ?? s.updatedAt)}
-              </span>
-              {archive}
-            </span>
+            <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(reportedAt)}>{ago}</span>
           </Cell>
         </ListRow>
-      </div>
+      </div>}
     </>
   )
 }

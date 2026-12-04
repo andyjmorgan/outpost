@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, Bug, ChevronLeft, CircleCheck, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, SendHorizontal, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -18,7 +18,7 @@ import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanu
 import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
-import { Conversation, endsInLiveRun, visibleConversationItem } from '../session/Conversation'
+import { Conversation, endsInLiveRun } from '../session/Conversation'
 import { Agents } from '../session/Agents'
 import { AgentNavigation, taskCard, type AgentSelection } from '../session/SubagentCard'
 import { SubagentCanvas } from '../session/SubagentCanvas'
@@ -114,8 +114,7 @@ function SessionPage() {
   const snap = useSyncExternalStore(view.subscribe, view.getSnapshot)
   const canSteer = host.status === 'ready' && host.info.scopes.includes('steer')
   const online = host.status === 'ready'
-  const { session } = snap
-  const items = useMemo(() => snap.items.filter((item) => visibleConversationItem(item, session)), [snap.items, session])
+  const { session, items } = snap
   const [draft, setDraftState] = useState(composer.draft)
   const setDraft = (text: string) => {
     composer.draft = text
@@ -292,7 +291,7 @@ function SessionPage() {
   // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
   const agentCtx = useMemo<Ctx>(
     () => ({
-      children: (id) => items.filter((i) => i.parentItemId === id),
+      children: (id) => snap.items.filter((i) => i.parentItemId === id),
       request: (id) => snap.requests.get(id),
       canSteer,
       onAnswer,
@@ -301,7 +300,7 @@ function SessionPage() {
       pinned: pinnedRequest?.id,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, snap.requests, canSteer, pinnedRequest?.id],
+    [snap.items, snap.requests, canSteer, pinnedRequest?.id],
   )
 
   // The conversation is the only thing that scrolls. It stays at the newest message while that
@@ -357,23 +356,22 @@ function SessionPage() {
     const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void view.older(), { root: pane.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [view, snap.hasMore, snap.items.length])
+  }, [view, snap.hasMore, items.length])
 
   // A session still setting up its worktree reports 'starting', but has no turn to stop or steer yet.
   const working = !session?.preparation && (session?.status === 'running' || session?.status === 'starting')
-  // Whether the message still fits on the one line between the controls. It is measured
-  // against that narrow space whichever layout is showing, so the box does not flip back and
-  // forth as the text reflows.
   const stopShown = (working || session?.status === 'waiting') && canSteer
+  // Desktop always puts the controls below the draft. On phones measure against the compact
+  // row even while expanded, so the box doesn't flip back and forth as the draft reflows.
   const open = useMemo(() => {
-    if (draft.includes('\n')) return true
+    if (wide || draft.includes('\n')) return true
     if (!draft) return false
     const room = (box.current?.clientWidth ?? 320) - (stopShown ? 142 : 108)
     const ctx = (measure.current ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return draft.length > 34
     ctx.font = `13px ${getComputedStyle(box.current ?? document.body).fontFamily}`
     return ctx.measureText(draft).width > room
-  }, [draft, stopShown])
+  }, [wide, draft, stopShown])
   const uploading = attachments.some((a) => !a.path && !a.error)
   const sendable = attachments.filter((a) => a.path)
   const canSend = canSteer && !!session && !session.preparation && !uploading && !sending && (draft.trim() !== '' || sendable.length > 0)
@@ -706,12 +704,10 @@ function SessionPage() {
               )}
             </p>
           )}
-          {/* One row while the message fits between the controls. Once it runs past that, the
-              text takes the whole width and the controls move to a row beneath it. */}
           <div
             data-open={open || undefined}
             ref={box}
-            className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 has-[textarea:focus-visible]:border-faint-foreground"
+            className="relative flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 has-[textarea:focus-visible]:border-faint-foreground"
           >
             <textarea
               rows={1}
@@ -744,12 +740,12 @@ function SessionPage() {
               )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
-                <Button variant="danger" size="iconSm" className="order-4 mr-1 border-0 [&_svg]:size-4" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
+                <Button variant="ghost" size="iconSm" className="order-4" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
                   <Square className="fill-current" />
                 </Button>
               )}
-              <Button variant="primary" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
-                {sending ? <LoaderCircle className="animate-spin" /> : <SendHorizontal />}
+              <Button variant="ghost" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
+                {sending ? <LoaderCircle className="animate-spin" /> : <CornerDownLeft />}
               </Button>
             </div>
           </div>

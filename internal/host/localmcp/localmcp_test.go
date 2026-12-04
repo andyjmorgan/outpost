@@ -217,6 +217,62 @@ func connect(t *testing.T, path string) *mcp.ClientSession {
 	return cs
 }
 
+func TestNotifyOperatorOverStdio(t *testing.T) {
+	var calls atomic.Int32
+	_, path := listen(t, &localmcp.Server{NotifyOperator: func(context.Context, wire.HostNotifyOperatorParams) error {
+		if calls.Add(1) == 1 {
+			return nil
+		}
+		return errors.New("no Outpost device registered")
+	}})
+	cs := connect(t, path)
+	for _, tc := range []struct {
+		want    string
+		isError bool
+	}{{"Notification queued.", false}, {"no Outpost device registered", true}} {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "notify_operator", Arguments: struct{}{}})
+		if err != nil || res.IsError != tc.isError || len(res.Content) != 1 {
+			t.Fatalf("notify_operator: %+v %v", res, err)
+		}
+		if got := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(got, tc.want) {
+			t.Fatalf("notify_operator: %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestNotifyOperatorMessageUsesCallingSession(t *testing.T) {
+	const id = "ses_9da6c920-0d50-4fc6-8d01-dee465e4f184"
+	sp := &openurl.Service{}
+	sp.Bind(sp.Mint(localmcp.SessionHint+id), os.Getpid())
+	sent := make(chan wire.HostNotifyOperatorParams, 4)
+	_, path := listen(t, &localmcp.Server{Spawns: sp, NotifyOperator: func(_ context.Context, p wire.HostNotifyOperatorParams) error {
+		sent <- p
+		return nil
+	}})
+	cs := connect(t, path)
+	msg := strings.Repeat("🟢", 200)
+	params := func(args map[string]string) *mcp.CallToolParams {
+		return &mcp.CallToolParams{Name: "notify_operator", Arguments: args}
+	}
+	for _, args := range []map[string]string{{"message": msg}, {}} {
+		if res, err := cs.CallTool(t.Context(), params(args)); err != nil || res.IsError {
+			t.Fatalf("notify_operator: %+v %v", res, err)
+		}
+		p := <-sent
+		if wire.Val(p.SessionID, "") != id || wire.Val(p.Message, "") != args["message"] {
+			t.Fatalf("unexpected notification: %+v", p)
+		}
+	}
+	for _, args := range []map[string]string{{"sessionId": id}, {"hostId": "other"}, {"message": msg + "!"}, {"message": " "}, {"message": "a\nb"}} {
+		if res, err := cs.CallTool(t.Context(), params(args)); err == nil && !res.IsError {
+			t.Fatal("invalid notification accepted")
+		}
+	}
+	if len(sent) != 0 {
+		t.Fatal("invalid call reached the relay")
+	}
+}
+
 // A named agent reaches this machine's tools with no sign-in, acting as the local caller.
 func TestANamedAgentUsesTheToolsWithNoSignIn(t *testing.T) {
 	router := rpc.NewRouter()

@@ -6,6 +6,7 @@ struct SessionScreen: View {
     let app: AppModel
     let hostId: String
     let sessionId: String
+    var requestId: String? = nil
     @State private var model: SessionScreenModel?
 
     var body: some View {
@@ -23,6 +24,7 @@ struct SessionScreen: View {
         .onAppear {
             if model == nil {
                 let m = SessionScreenModel(hostId: hostId, sessionId: sessionId, manager: app.transport.manager)
+                m.linkedRequestId = requestId
                 model = m
                 m.start()
             }
@@ -294,6 +296,11 @@ private struct SessionContent: View {
             guard id != nil, let request = model.pinnedRequest else { return }
             UIAccessibility.post(notification: .announcement, argument: "Needs you: \(request.title)")
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
+        .onChange(of: model.linkedRequestEnded, initial: true) { _, ended in
+            guard ended, let navigation, let id = model.linkedRequestId, let session = model.session,
+                  navigation.path.last == .request(hostId: model.hostId, sessionId: model.sessionId, requestId: id) else { return }
+            navigation.open(hostId: model.hostId, session: model.sessionId, agent: session.agent != nil)
         }
     }
 

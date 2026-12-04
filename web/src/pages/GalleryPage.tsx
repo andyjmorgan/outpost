@@ -2,7 +2,7 @@
 // (docs/ux.md). The first half is one example of each shape in each state it can have; the
 // second half is real recordings run through each agent's adapter (recorded.json and
 // recorded-codex.json, written by the gallery_test.go of each harness). The browser tests open
-// this page and check that the recorded items have controls.
+// this page and fail if any shape falls through to the "unknown" control.
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { PageHeader } from '../components/PageHeader'
@@ -14,7 +14,7 @@ import { SubagentCanvas } from '../session/SubagentCanvas'
 import { useSessionWork } from '../session/sessionWork'
 import { Conversation } from '../session/Conversation'
 import { toolIcon } from '../session/toolIcons'
-import { FailureNote, ItemControl, RequestControl, TurnNote, type Ctx } from '../session/controls'
+import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
 import recordedClaude from '../session/recorded.json'
 import recordedCodex from '../session/recorded-codex.json'
 import { SESSION_STATUS } from './SessionPage'
@@ -496,6 +496,10 @@ export function GalleryPage() {
             <TurnNote key={t.id} turn={t} />
           ))}
           <FailureNote failure={{ class: 'usage_limit', message: 'Weekly limit reached.' }} />
+        </Section>
+
+        <Section title="A shape with no control" note="The fallback. A real session showing this is a bug, and is reported by the shape flywheel.">
+          <Unknown demo what={'item type "hologram"'} value={{ type: 'hologram', body: { depth: 3 } }} />
         </Section>
 
         <Section title="Beside the conversation" note="The floating control: how many sub-agents are working and how many tasks run in the background. Each half opens the panel on its own tab; a task's row takes you to its card.">

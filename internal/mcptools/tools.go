@@ -67,6 +67,7 @@ var places = map[string]Place{
 	"folders_list":         Both,
 	"agent_schedule":       Both,
 	"agent_wake":           Both,
+	"notify_operator":      Device,
 	"agent_profile":        Both,
 	"agent_create":         Both,
 	"session_start":        Both,
@@ -79,14 +80,18 @@ var places = map[string]Place{
 // PlaceOf says where a tool is served (0: not a tool).
 func PlaceOf(name string) Place { return places[name] }
 
-// tool registers t on srv when it is served at place.
-func tool[In, Out any](srv *mcp.Server, place Place, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
+// tool registers t on srv when it is served at place. A refusal the user can lift in
+// Preferences carries a link to the setting (withLink).
+func tool[In, Out any](s *Tools, srv *mcp.Server, place Place, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
 	at, ok := places[t.Name]
 	if !ok {
 		panic("mcptools: " + t.Name + " has no place")
 	}
 	if at&place != 0 {
-		mcp.AddTool(srv, withIcons(t), h)
+		mcp.AddTool(srv, withIcons(t), func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+			r, out, err := h(ctx, req, in)
+			return r, out, s.withLink(err)
+		})
 	}
 }
 
@@ -102,35 +107,37 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	if extend != nil {
 		extend(srv)
 	}
-	tool(srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
+	tool(s, srv, place, &mcp.Tool{Name: "notify_operator", Title: "Notify the operator", Annotations: acts(false),
+		Description: "Send a one-way push that opens this agent's conversation. Supply a short lock-screen-safe status update, such as a job result, or omit message for the generic alert. The relay and Apple receive the text. Leave out secrets, private data and command output. Returns when queued."}, s.notifyOperator)
+	tool(s, srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP, steering and full-access sessions."}, s.whoami)
-	tool(srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
+	tool(s, srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
 		Description: "The user's machines: whether each is online, and what this service may do there."}, s.machinesList)
-	tool(srv, place, &mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
+	tool(s, srv, place, &mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
 		Description: "Coding sessions (Claude Code, Codex) on the user's machines: title, folder, status, and whether one is waiting on the user. " +
 			"Pass machine to ask one machine; otherwise every online machine is asked."}, s.sessionsList)
-	tool(srv, place, &mcp.Tool{Name: "session_read", Title: "Read a session", Annotations: readOnly(),
+	tool(s, srv, place, &mcp.Tool{Name: "session_read", Title: "Read a session", Annotations: readOnly(),
 		Description: "The newest end of one coding session, to tell how it is getting on: its status, what it is waiting on the user for, " +
 			"and the last few things said, each followed by one line per step the agent has taken since, including what it asked the user and how that was answered. " +
 			"When waitingOn is set the session does nothing until that is answered: session_answer answers it. " +
 			"Take machineId and id from sessions_list. With steer access each step also carries what came of it (what a command printed, " +
 			"what a tool answered) and the agent's thinking is included; with view access only, it is the messages and one line per step."}, s.sessionRead)
-	tool(srv, place, &mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
+	tool(s, srv, place, &mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
 		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
 			"A folder not listed can still be used with session_start by its full path."}, s.foldersList)
-	tool(srv, place, &mcp.Tool{Name: "github_repos_list", Title: "List GitHub repositories", Annotations: readOnly(),
+	tool(s, srv, place, &mcp.Tool{Name: "github_repos_list", Title: "List GitHub repositories", Annotations: readOnly(),
 		Description: "List repositories accessible through the user's GitHub connection in Outpost Preferences → Integrations. Returns up to 100 recently pushed repositories, or up to 50 name matches with query. Use fullName as session_start's github and defaultBranch as its from. Needs Allow MCP, but not steering or an online machine."}, s.githubReposList)
-	tool(srv, place, &mcp.Tool{Name: "github_branches_list", Title: "List GitHub branches", Annotations: readOnly(),
+	tool(s, srv, place, &mcp.Tool{Name: "github_branches_list", Title: "List GitHub branches", Annotations: readOnly(),
 		Description: "List a GitHub repository's source branches through the user's GitHub connection in Outpost Preferences → Integrations, default branch first (up to 1000 branches). Use one as session_start's from; branch names the new branch to create. Needs Allow MCP, but not steering or an online machine."}, s.githubBranchesList)
-	tool(srv, place, &mcp.Tool{Name: "agent_schedule", Title: "Manage a named agent schedule", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "agent_schedule", Title: "Manage a named agent schedule", Annotations: acts(false),
 		Description: "Read, set or cancel a named agent's recurring assignment: every X hours from a first run, or daily at a local time in an IANA zone. Outpost runs it in the permanent chat and maintains recurrence even when the previous turn has finished. For a one-off run use agent_wake with a message. get also lists the pending wakes. Needs steer access."}, s.agentSchedule)
-	tool(srv, place, &mcp.Tool{Name: "agent_wake", Title: "Schedule a named agent wake", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "agent_wake", Title: "Schedule a named agent wake", Annotations: acts(false),
 		Description: "Add or cancel a wake for a named agent on one of the user's machines, then end the current turn. With at (and an optional plain-text message of up to 4 KiB) it adds a wake and returns its id; an agent may have several. With cancel and an id it removes that wake; with cancel alone it removes them all. When due, including after downtime, Outpost resumes the permanent conversation with an outpost-notification block followed by the message. agent_schedule get lists pending wakes. Needs steer access."}, s.agentWake)
-	tool(srv, place, &mcp.Tool{Name: "agent_profile", Title: "Read or edit a named agent's standing prompt", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "agent_profile", Title: "Read or edit a named agent's standing prompt", Annotations: acts(false),
 		Description: "Read a named agent's profile and its exact standing prompt, or replace that prompt. get returns the name, job, harness, run settings, prompt and a revision. set takes the complete new prompt and the revision get returned; if the profile changed since, it is refused, so get again and reapply the edit. Only the prompt can change here: the name, job, harness and permission mode stay as the user set them in the Outpost web app. Edit the stored profile this way, not the AGENT.md file, which is only its copy. Needs steer access."}, s.agentProfile)
-	tool(srv, place, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
 		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The chat starts idle in Ask mode. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
-	tool(srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code or Codex) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
@@ -139,23 +146,40 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"To start from GitHub instead of a folder, pass github (owner/name), from (an existing source branch) and branch (a new branch name). " +
 			"Find repositories and source branches with github_repos_list and github_branches_list. The host clones and fetches using the account's GitHub connection, then prepares a worktree in the background. " +
 			"Answers with the new session; follow it with session_read."}, s.sessionStart)
-	tool(srv, place, &mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
+	tool(s, srv, place, &mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
 		Description: "Answer what a session is waiting on the user for: a request for permission, a question, or a plan to approve. Needs steer access. " +
 			"This decides for the user, on their machine: accepting lets the coding agent run the command, change the files or use the tool it asked about, " +
 			"and accept_session lets it do the like for the rest of the session without asking. So answer only as the user has told you to, for this request; " +
 			"show them what is asked (session_read's waitingOn) and ask when they have not said. Declining is always safe. " +
 			"The answer is recorded as given through this connection, not by the user directly. The first answer wins: if someone answered already, you are told what was decided."}, s.sessionAnswer)
-	tool(srv, place, &mcp.Tool{Name: "session_send", Title: "Send a session a message", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "session_send", Title: "Send a session a message", Annotations: acts(false),
 		Description: "Send a coding session a message, as the user would type it: the next instruction, or a correction while it works. Needs steer access. " +
 			"The agent acts on it on the user's machine with whatever permissions the session has, so send what the user asked you to say. " +
 			"While the session is working the message is queued, or steers the turn under way where the agent supports that."}, s.sessionSend)
-	tool(srv, place, &mcp.Tool{Name: "session_stop", Title: "Stop a session's turn", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "session_stop", Title: "Stop a session's turn", Annotations: acts(false),
 		Description: "Stop what a session is doing now, as the Stop button does. Needs steer access. The session stays, with everything done so far; nothing is undone."}, s.sessionStop)
-	tool(srv, place, &mcp.Tool{Name: "session_complete", Title: "Mark a session complete", Annotations: acts(false),
+	tool(s, srv, place, &mcp.Tool{Name: "session_complete", Title: "Mark a session complete", Annotations: acts(false),
 		Description: "Mark a coding session complete, as the Complete button does, or reopen it with reopen: true. Needs steer access. " +
 			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set; nothing in it is lost. " +
 			"A named agent's permanent chat cannot be completed."}, s.sessionComplete)
 	return srv
+}
+
+type notifyOperatorInput struct {
+	Message *string `json:"message,omitempty" jsonschema:"optional lock-screen message of 1 to 200 Unicode characters"`
+}
+
+func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in notifyOperatorInput) (*mcp.CallToolResult, any, error) {
+	if s.NotifyOperator == nil {
+		return nil, nil, errUnsupported
+	}
+	if err := wire.ValidatePushMessage(in.Message); err != nil {
+		return nil, nil, err
+	}
+	if err := s.NotifyOperator(ctx, in.Message); err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued."}}}, nil, nil
 }
 
 // Access is what a machine says about this connection.

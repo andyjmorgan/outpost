@@ -12,18 +12,31 @@ type HostPingParams struct {
 	At string `json:"at"`
 }
 
+type HostNotifyOperatorParams struct {
+	// Explicit lock-screen text.
+	Message *string `json:"message,omitempty"`
+	// For a generic ping, the current host-minted pending request ID, when present.
+	RequestID *string `json:"requestId,omitempty"`
+	// Opaque session ID attributed by the host.
+	SessionID *string `json:"sessionId,omitempty"`
+}
+
 type HostLifecycleParams struct {
 	At        string    `json:"at"`
 	Attention Attention `json:"attention"`
-	Seq       int64     `json:"seq"`
-	SessionID *string   `json:"sessionId,omitempty"`
-	V         int64     `json:"v"`
+	// Opaque Outpost request ID of the pending approval or question.
+	RequestID *string `json:"requestId,omitempty"`
+	Seq       int64   `json:"seq"`
+	SessionID *string `json:"sessionId,omitempty"`
+	V         int64   `json:"v"`
 }
 
 type HostPingResult struct {
 	At string `json:"at"`
 	// True when this account has an Apple push registration on the relay.
 	PushEnabled *bool `json:"pushEnabled,omitempty"`
+	// This relay accepts an opaque requestId in host.lifecycle.
+	PushRequestLinks *bool `json:"pushRequestLinks,omitempty"`
 }
 
 type HostAuthParams struct {
@@ -1189,8 +1202,8 @@ type SessionItem struct {
 	Ordinal      int64   `json:"ordinal"`
 	// user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
 	// subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
-	// session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported
-	// item types.
+	// session's CLI opened) or unknown (a native message no adapter maps); a client draws a
+	// type it does not know as best it can.
 	Type      string     `json:"type"`
 	Status    ItemStatus `json:"status"`
 	StartedAt string     `json:"startedAt"`

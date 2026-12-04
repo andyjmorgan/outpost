@@ -4,9 +4,28 @@ export interface HostPingParams {
     at: string;
 }
 
+export interface HostNotifyOperatorParams {
+    /**
+     * Explicit lock-screen text.
+     */
+    message?: string;
+    /**
+     * For a generic ping, the current host-minted pending request ID, when present.
+     */
+    requestId?: string;
+    /**
+     * Opaque session ID attributed by the host.
+     */
+    sessionId?: string;
+}
+
 export interface HostLifecycleParams {
-    at:         string;
-    attention:  Attention;
+    at:        string;
+    attention: Attention;
+    /**
+     * Opaque Outpost request ID of the pending approval or question.
+     */
+    requestId?: string;
     seq:        number;
     sessionId?: string;
     v:          number;
@@ -20,6 +39,10 @@ export interface HostPingResult {
      * True when this account has an Apple push registration on the relay.
      */
     pushEnabled?: boolean;
+    /**
+     * This relay accepts an opaque requestId in host.lifecycle.
+     */
+    pushRequestLinks?: boolean;
 }
 
 export interface HostAuthParams {
@@ -1594,8 +1617,8 @@ export interface SessionItem {
     /**
      * user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
      * subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
-     * session's CLI opened) or unknown (from older hosts). Clients skip unknown and unsupported
-     * item types.
+     * session's CLI opened) or unknown (a native message no adapter maps); a client draws a
+     * type it does not know as best it can.
      */
     type: string;
 }
@@ -2405,6 +2428,7 @@ export interface HostMethods {
     "host.metrics": { params: HostMetrics; result: void };
     "host.key": { params: HostKeyParams; result: void };
     "host.lifecycle": { params: HostLifecycleParams; result: void };
+    "host.notifyOperator": { params: HostNotifyOperatorParams | undefined; result: EmptyResult };
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };

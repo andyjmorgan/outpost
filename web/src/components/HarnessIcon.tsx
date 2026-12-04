@@ -34,9 +34,9 @@ export function HarnessLabel({ harness }: { harness: Harness }) {
 }
 
 /** Three bouncing dots: the agent is working. */
-export function PulseDots({ className = 'bg-accent', size = 'size-1' }: { className?: string; size?: string }) {
+export function PulseDots({ className = 'bg-accent', size = 'size-1', label = 'working' }: { className?: string; size?: string; label?: string }) {
   return (
-    <span className="dot-bounce inline-flex shrink-0 items-center gap-[2px]" role="status" aria-label="working">
+    <span className="dot-bounce inline-flex shrink-0 items-center gap-[2px]" role="status" aria-label={label}>
       <span className={cn('rounded-full', className, size)} />
       <span className={cn('rounded-full', className, size)} />
       <span className={cn('rounded-full', className, size)} />
@@ -48,6 +48,7 @@ type IconProps = {
   size?: keyof typeof FRAME
   dim?: boolean
   working?: boolean
+  workingLabel?: string
   count?: number
   className?: string
 }
@@ -58,7 +59,7 @@ export function HarnessIcon({ harness, ...props }: IconProps & { harness: Harnes
 
 type IconSession = Pick<Session, 'harness'> & { title?: string | null; agent?: { iconUrl: string } }
 
-export function SessionIcon({ session, size = 'md', dim = false, working = false, count = 0, className }: IconProps & { session: IconSession }) {
+export function SessionIcon({ session, size = 'md', dim = false, working = false, workingLabel, count = 0, className }: IconProps & { session: IconSession }) {
   const { agent, harness } = session
   const label = agent ? session.title ?? '' : NAME[harness]
   return (
@@ -71,7 +72,7 @@ export function SessionIcon({ session, size = 'md', dim = false, working = false
       )}
       {working && (
         <span className="pointer-events-none absolute inset-x-0 bottom-[2px] flex justify-center">
-          <PulseDots size="size-[3px]" />
+          <PulseDots size="size-[3px]" label={workingLabel} />
         </span>
       )}
     </span>

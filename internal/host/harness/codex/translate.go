@@ -50,6 +50,8 @@ type Translator struct {
 	usage       *session.Usage
 	failure     *session.Failure
 	limits      json.RawMessage // the account's last reported limits, for when a quota runs out
+	strays      []session.AdapterEvent
+	unknowns    map[string]int
 }
 
 // agent is a sub-agent: a thread of its own on the same app-server, drawn as one card in the
@@ -134,11 +136,34 @@ type Result struct {
 	Response *Response // an answer to a call the runtime made
 }
 
-// unknown passes unmapped input to the shape recorder.
-func (t *Translator) unknown(where string, raw []byte) {
+// unknown reports a shape this code has no mapping for. It is recorded for the flywheel and
+// also put in the conversation, so nothing the app-server said disappears: one card per kind
+// of shape, counting how often it has come.
+func (t *Translator) unknown(where string, raw []byte) { t.unknownUnder("", where, raw) }
+
+// unknownUnder is unknown for a shape a sub-agent's thread sent: its card goes under that
+// sub-agent's, and is counted apart from the same shape elsewhere.
+func (t *Translator) unknownUnder(parent, where string, raw []byte) {
 	if t.OnUnknown != nil {
 		t.OnUnknown(where, append(json.RawMessage(nil), raw...))
 	}
+	if strings.HasPrefix(where, "item ") {
+		return // an unknown item is already drawn, as a tool call by its own name
+	}
+	if t.unknowns == nil {
+		t.unknowns = map[string]int{}
+	}
+	key := "unknown:" + where
+	if parent != "" {
+		key = "unknown:" + parent + ":" + where
+	}
+	t.unknowns[key]++
+	sample := string(raw)
+	if len(sample) > 4096 {
+		sample = sample[:4096] + "…"
+	}
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": sample, "count": t.unknowns[key]})
+	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
 // ThreadID is the native id of the conversation.
@@ -207,6 +232,12 @@ var quiet = map[string]bool{
 
 // Frame handles one line from the app-server.
 func (t *Translator) Frame(raw []byte) (res Result) {
+	// Whatever was not understood goes out with this frame's events, so it is never held back
+	// waiting for a frame that may not come (the last line before the process ends).
+	defer func() {
+		res.Events = append(res.Events, t.strays...)
+		t.strays = nil
+	}()
 	var f frame
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.unknown("not json", raw)
@@ -226,7 +257,7 @@ func (t *Translator) Frame(raw []byte) (res Result) {
 			emit(ev)
 		} else {
 			// Something this client cannot do for it. Saying so beats leaving it waiting.
-			t.unknown("request "+f.Method, raw)
+			t.unknownUnder(t.requestParent(f), "request "+f.Method, raw)
 			res.Replies = append(res.Replies, map[string]any{"id": f.ID, "error": map[string]any{"code": -32601, "message": "not supported by this client"}})
 		}
 	default:
@@ -393,7 +424,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 				body, _ := json.Marshal(map[string]any{"text": strings.Join(text, "\n"), "images": images, "intent": "agent"})
 				return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: told.ID, ParentKey: ag.key, Type: "user_message", Status: session.ItemCompleted, Body: body}}}
 			}
-			ev, ok = t.item(p.Item, f.Method == "item/completed")
+			ev, ok = t.item(ag.key, p.Item, f.Method == "item/completed")
 			if ok && ev.Request != nil {
 				ev.Request.ParentKey = ag.key
 				return []session.AdapterEvent{ev}
@@ -414,7 +445,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 		case "thread/tokenUsage/updated", "error", "turn/plan/updated", "thread/name/updated", "model/rerouted", "thread/compacted":
 			// The sub-agent's own totals, retries, plan and name: its card does not show them.
 		default:
-			t.unmapped(f.Method, raw)
+			t.unmapped(ag.key, f.Method, raw)
 		}
 		if !ok || ev.Item == nil || ev.Item.Type == "subagent" {
 			return t.adriftIf(nil)
@@ -479,7 +510,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			t.failure = p.Error.failure(t.limits)
 		}
 	case "item/started", "item/completed":
-		if ev, ok := t.item(p.Item, f.Method == "item/completed"); ok {
+		if ev, ok := t.item("", p.Item, f.Method == "item/completed"); ok {
 			return []session.AdapterEvent{ev}
 		}
 	case "item/agentMessage/delta":
@@ -542,17 +573,18 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 	case "thread/closed", "thread/archived", "thread/deleted", "thread/unarchived", "thread/reverted":
 		// The conversation changed under us from another client; nothing to draw.
 	default:
-		t.unmapped(f.Method, raw)
+		t.unmapped("", f.Method, raw)
 	}
 	return nil
 }
 
 // unmapped reports a notification this code has no mapping for, unless it is one known to say
 // nothing a session shows.
-func (t *Translator) unmapped(method string, raw []byte) {
+// parent is the sub-agent's item key when the notification came from its thread.
+func (t *Translator) unmapped(parent, method string, raw []byte) {
 	if !quiet[method] && !strings.HasPrefix(method, "thread/realtime/") && !strings.HasPrefix(method, "windows") &&
 		!strings.HasPrefix(method, "fuzzyFileSearch/") && !strings.HasPrefix(method, "externalAgentConfig/") && !strings.HasPrefix(method, "thread/search/") {
-		t.unknown("notification "+method, raw)
+		t.unknownUnder(parent, "notification "+method, raw)
 	}
 }
 
@@ -758,7 +790,8 @@ func itemStatus(native string, completed bool) string {
 }
 
 // item maps a thread item to the contract's item for what it does.
-func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
+// parent is the sub-agent's item key when the item came from its thread.
+func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
 	var it struct {
 		Type      string          `json:"type"`
 		ID        string          `json:"id"`
@@ -811,17 +844,25 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		Model         string `json:"model"`
 	}
 	if err := json.Unmarshal(raw, &it); err != nil {
-		// Keep the native type in the report when only its fields have changed.
+		// A field of a shape this code does not expect. The item is still shown, as a tool
+		// call by its own name, and reported.
 		var head struct {
 			Type string `json:"type"`
 			ID   string `json:"id"`
 		}
 		if json.Unmarshal(raw, &head) != nil || head.ID == "" {
-			t.unknown("undecodable item", raw)
+			t.unknownUnder(parent, "undecodable item", raw)
 			return session.AdapterEvent{}, false
 		}
 		t.unknown("item "+head.Type, raw)
-		return session.AdapterEvent{}, false
+		var whole any
+		_ = json.Unmarshal(raw, &whole)
+		b, _ := json.Marshal(map[string]any{"name": cmp.Or(head.Type, "item"), "server": nil, "input": whole, "output": "", "isError": false})
+		status := session.ItemRunning
+		if completed {
+			status = session.ItemCompleted
+		}
+		return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: head.ID, Type: "tool", Status: status, Body: b}}, true
 	}
 	if it.ID == "" && it.Type == "" {
 		return session.AdapterEvent{}, false
@@ -1006,8 +1047,12 @@ func (t *Translator) item(raw json.RawMessage, completed bool) (session.AdapterE
 		name := "Generate an image"
 		return emit("tool", done, map[string]any{"name": name, "server": nil, "input": map[string]any{}, "output": "", "isError": false})
 	}
+	// A kind of item this code has not met. It is shown as a tool call by its own name, and
+	// reported, rather than dropped.
 	t.unknown("item "+it.Type, raw)
-	return session.AdapterEvent{}, false
+	var whole map[string]any
+	_ = json.Unmarshal(raw, &whole)
+	return emit("tool", done, map[string]any{"name": it.Type, "server": nil, "input": whole, "output": "", "isError": false})
 }
 
 // texts reads a list that holds strings, or parts with a text field.
@@ -1094,16 +1139,21 @@ func questionActions() []session.Option {
 
 // request turns a server request into a request for the user. False means this client has no
 // way to satisfy it.
-func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
-	key := "req:" + strings.Trim(string(f.ID), `"`)
-	p := &pending{id: append(json.RawMessage(nil), f.ID...), method: f.Method}
-	open := &session.RequestOpen{Key: key, Answer: session.AnswerLive}
+// requestParent is the sub-agent's item key when a request came from its thread, or "".
+func (t *Translator) requestParent(f frame) string {
 	var source struct{ ThreadID string }
 	if json.Unmarshal(f.Params, &source) == nil {
 		if ag := t.agents[source.ThreadID]; ag != nil {
-			open.ParentKey = ag.key
+			return ag.key
 		}
 	}
+	return ""
+}
+
+func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
+	key := "req:" + strings.Trim(string(f.ID), `"`)
+	p := &pending{id: append(json.RawMessage(nil), f.ID...), method: f.Method}
+	open := &session.RequestOpen{Key: key, Answer: session.AnswerLive, ParentKey: t.requestParent(f)}
 	detail := map[string]any{}
 	deny := []session.Option{{Decision: "decline", Label: "Deny"}, {Decision: "cancel", Label: "Deny and stop"}}
 	switch f.Method {
