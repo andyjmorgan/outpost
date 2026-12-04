@@ -1,12 +1,12 @@
 // Command outpost-web serves the Outpost web client on its own, so the client can be deployed
 // without restarting the server that holds every machine's and browser's socket.
 //
-// It serves the built client exactly as `outpost --web` does (the same handler, headers and
-// CSP). The rest of the public host (/api/, the sockets under it, /install.sh and /download/)
-// belongs to the server and is routed there in front of this, by path. Should one of those reach
-// this process anyway, it answers 404 rather than the client's index.html, so a routing mistake
-// is loud (and `curl …/install.sh | sh` never runs HTML). The server's /healthz and /readyz are
-// for the cluster only and are not routed publicly; /healthz is a 404 here too.
+// It serves only the client. The rest of the public host (/api/, the sockets under it,
+// /install.sh and /download/) belongs to the server and is routed there in front of this, by
+// path. Should one of those reach this process anyway, it answers 404 rather than the client's
+// index.html, so a routing mistake is loud (and `curl …/install.sh | sh` never runs HTML). The
+// server's /healthz and /readyz are for the cluster only and are not routed publicly; /healthz
+// is a 404 here too.
 package main
 
 import (

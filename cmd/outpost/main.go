@@ -1,5 +1,6 @@
 // Command outpost is the Outpost server: the relay hosts dial out to, the socket browsers
-// connect to, the small API around them, and the web client.
+// connect to, the small API around them, and the agent downloads. The web client is served on
+// its own by outpost-web (docs/web-deploy.md); any other path here is a plain 404.
 package main
 
 import (
@@ -16,7 +17,6 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/server"
-	"github.com/andyjmorgan/outpost/internal/webapp"
 )
 
 // version is set at build time: -ldflags "-X main.version=<sha>".
@@ -47,7 +47,6 @@ func switchOn(key string) bool {
 
 func main() {
 	addr := flag.String("addr", env("OUTPOST_ADDR", "127.0.0.1:8080"), "listen address")
-	web := flag.String("web", env("OUTPOST_WEB", ""), "directory of the built web client to serve")
 	downloads := flag.String("downloads", env("OUTPOST_DOWNLOADS", ""), "directory of agent binaries to serve with the install script")
 	dev := flag.Bool("dev", false, "no sign-in: every host and browser is one account (loopback only)")
 	issuer := flag.String("oidc-issuer", env("OUTPOST_OIDC_ISSUER", ""), "OpenID Connect issuer URL")
@@ -106,9 +105,6 @@ func main() {
 			log.Fatal(err)
 		}
 		s.APNS = apns
-	}
-	if *web != "" {
-		s.Web = webapp.Handler(*web)
 	}
 	if *githubClient != "" {
 		secret := os.Getenv("OUTPOST_GITHUB_CLIENT_SECRET")

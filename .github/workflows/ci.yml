@@ -1,5 +1,7 @@
-# Checks every pull request and every push to main. A push to main that passes is released:
-# see docs/releases.md.
+# Checks every pull request and every push to main, running only what the change touched (the
+# changes job below). A push to main that changes the server or the agent, and passes, is
+# released: see docs/releases.md. A change to the web client alone is not: it ships in its own
+# image (docs/web-deploy.md) and leaves the agents and the server as they are.
 name: ci
 
 on:
@@ -24,8 +26,48 @@ env:
   VERSION_BASE: "0.1"
 
 jobs:
+  # Which parts the change touches. A change to this workflow runs everything.
+  #   go:           any Go code, the module, or the wire contract it is generated from
+  #   web:          the web client, or the generated wire types it compiles against
+  #   server:       what goes into the server image and the agents: Go code other than
+  #                 outpost-web's, the module, the wire contract, Dockerfile
+  #   web_image:    what goes into the web image: the client, outpost-web, Dockerfile.web
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      web: ${{ steps.filter.outputs.web }}
+      server: ${{ steps.filter.outputs.server }}
+      web_image: ${{ steps.filter.outputs.web_image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "no base to compare with: running everything"
+            files=.github/workflows/ci.yml
+          else
+            files=$(git diff --name-only "$(git merge-base "$BASE" HEAD)" HEAD)
+          fi
+          echo "$files"
+          has() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
+          all=$(has '^\.github/workflows/ci\.yml$')
+          go=$(has '^(cmd/|internal/|go\.(mod|sum)$|wire/)')
+          web=$(has '^(web/|wire/)')
+          server=$(printf '%s\n' "$files" | grep -vE '^(cmd/outpost-web/|internal/webapp/)' | grep -qE '^(cmd/|internal/|go\.(mod|sum)$|wire/|Dockerfile$|\.dockerignore$)' && echo true || echo false)
+          web_image=$(has '^(web/|wire/|cmd/outpost-web/|internal/webapp/|Dockerfile\.web$|\.dockerignore$)')
+          if [ "$all" = true ]; then go=true web=true server=true web_image=true; fi
+          for k in go web server web_image; do eval "echo $k=\$$k"; done | tee -a "$GITHUB_OUTPUT"
+
   go:
     name: Go (fmt, vet, test)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,8 +99,11 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q tmux
       - run: go test ./...
 
+  # Also for a Go-only change: the browser tests need the build.
   web:
     name: Web (typecheck, build)
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -86,6 +131,8 @@ jobs:
   # earlier build's assets and serves what the routing in front of it expects.
   web-image:
     name: Web image (build, carry assets, serve)
+    needs: changes
+    if: needs.changes.outputs.web_image == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +147,24 @@ jobs:
           printf 'FROM scratch\nCOPY web /web\n' > "$prev/Dockerfile"
           docker build -t outpost-web-previous:ci "$prev"
           docker build -f Dockerfile.web --build-arg VERSION=ci-2 --build-arg PREVIOUS=outpost-web-previous:ci -t outpost-web:ci-2 .
+      # Production builds this with kaniko in the cluster, which fails on things Docker allows
+      # (copying / from a stage: it snapshots its own /proc). Same flags, from a local registry.
+      - name: Build with kaniko, as production does
+        run: |
+          docker run -d --name registry -p 5000:5000 registry:2
+          docker tag outpost-web-previous:ci localhost:5000/previous:ci
+          docker push -q localhost:5000/previous:ci
+          docker run --rm --network host -v "$PWD:/workspace:ro" gcr.io/kaniko-project/executor:latest \
+            --context=dir:///workspace --dockerfile=/workspace/Dockerfile.web \
+            --build-arg=VERSION=ci-kaniko --build-arg=PREVIOUS=localhost:5000/previous:ci \
+            --destination=localhost:5000/web:kaniko \
+            --insecure-pull --insecure-registry=localhost:5000 --insecure --skip-tls-verify
+          docker pull -q localhost:5000/web:kaniko
+          id=$(docker create localhost:5000/web:kaniko)
+          docker export "$id" | tar -t > files
+          grep -qx 'web/assets/old-chunk-ci.js' files || { echo "kaniko image did not carry the previous build"; exit 1; }
+          grep -q '^web-builds/.*-ci_kaniko\.list$' files || { echo "kaniko image has no build list"; exit 1; }
+          docker rm "$id"
       - name: Serve
         run: |
           docker run -d --name web -p 8080:8080 outpost-web:ci-2
@@ -123,9 +188,55 @@ jobs:
           curl -fsSI localhost:8080/ | grep -i "^content-security-policy: default-src 'self'"
           docker stop web
 
+  # The server image (Dockerfile). It ships the agents of a published, signed release, so this
+  # builds it with the latest one, then checks it serves the API, the install script and the
+  # downloads, and no web client.
+  server-image:
+    name: Server image (build, serve)
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with the latest release's agents
+        run: |
+          version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          echo "agents from $version"
+          docker build --build-arg VERSION="$version" -t outpost-server:ci .
+      - name: No web client in the image
+        run: |
+          id=$(docker create outpost-server:ci)
+          if docker export "$id" | tar -t | grep -E '^web/'; then echo "the server image still carries the web client"; exit 1; fi
+          docker rm "$id"
+      - name: Serve
+        run: |
+          # --dev listens on loopback only, so share the runner's network.
+          docker run -d --name server --network host outpost-server:ci --dev --addr 127.0.0.1:8080
+          for i in $(seq 30); do curl -fsS localhost:8080/healthz && break; sleep 1; done
+          check() { # path, status
+            got=$(curl -s -o /dev/null -w '%{http_code}' "localhost:8080$1")
+            [ "$got" = "$2" ] || { echo "$1: got $got, want $2"; docker logs server; exit 1; }
+            echo "$1 $got"
+          }
+          check /healthz 200
+          check /readyz 200
+          check /api/v1/config 200
+          check /api/v1/agent/latest 200
+          check /install.sh 200
+          check /download/SHA256SUMS 200
+          # Not the server's: the web client is outpost-web's.
+          check / 404
+          check /activity 404
+          check /assets/index.js 404
+          docker stop server
+
   browser:
     name: Browser tests (Chromium)
+    # The client against the real server and agent: for a change to either side.
     needs: web
+    if: needs.web.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -137,8 +248,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Build the server and the agent
-        run: go build -o bin/outpost ./cmd/outpost && go build -o bin/outpost-host ./cmd/outpost-host && go build -o bin/outpost-mcp ./cmd/outpost-mcp
+      - name: Build the server, the web server and the agent
+        run: go build -o bin/outpost ./cmd/outpost && go build -o bin/outpost-web ./cmd/outpost-web && go build -o bin/outpost-host ./cmd/outpost-host && go build -o bin/outpost-mcp ./cmd/outpost-mcp
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
@@ -154,8 +265,12 @@ jobs:
 
   release:
     name: Release
-    needs: [go, web, browser]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [changes, go, web, browser]
+    # Only when the server or the agents changed; their checks must have run and passed.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.server == 'true' &&
+      needs.go.result == 'success' && needs.web.result == 'success' && needs.browser.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -198,17 +313,9 @@ jobs:
           done
           GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$flags" -o dist/outpost-linux-amd64 ./cmd/outpost
           test "$(dist/outpost-host-linux-amd64 version | cut -d' ' -f2)" = "$VERSION"
-      - uses: actions/download-artifact@v4
-        if: steps.version.outputs.publish == 'true'
-        with:
-          name: web-dist
-          path: web-dist
       - name: Checksums
         if: steps.version.outputs.publish == 'true'
-        run: |
-          # The web client the server binary serves (--web).
-          tar -czf dist/outpost-web.tar.gz -C web-dist .
-          cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
       # Agents install only what SHA256SUMS.sig vouches for (docs/releases.md). Signing fails
       # without the secret, and the signature is checked against the key built into the agent,
       # so a missing or wrong secret fails here instead of on every machine.

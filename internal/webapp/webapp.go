@@ -1,5 +1,5 @@
-// Package webapp serves the built web client. The Outpost server uses it when it is given --web,
-// and outpost-web (the web client on its own, deployed apart from the server) is nothing else.
+// Package webapp serves the built web client for outpost-web, which runs it apart from the
+// server (docs/web-deploy.md).
 package webapp
 
 import (

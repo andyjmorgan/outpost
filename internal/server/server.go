@@ -71,9 +71,7 @@ type Server struct {
 	// AutoEnrol enrols a host on first connect instead of requiring `outpost-host enrol`.
 	// For the loopback development server only.
 	AutoEnrol bool
-	// Web serves the browser client (nil: none).
-	Web  http.Handler
-	Logf func(format string, args ...any)
+	Logf      func(format string, args ...any)
 	// GitHub is the OAuth app accounts connect to start sessions from GitHub (nil: none).
 	// It is used only while the github feature is on.
 	GitHub *GitHub
