@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronRight,
+  ChevronsUpDown,
   ImagePlus,
   Loader2,
   LoaderCircle,
@@ -23,7 +24,7 @@ import { GitHubSignInButton } from "./GitHubConnect";
 import { GitHubSource, type GitHubChoice } from "./GitHubSource";
 import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
 import { useFeature } from "../features";
-import { HarnessIcon } from "../components/HarnessIcon";
+import { HarnessGlyph, HarnessIcon, type Harness as HarnessID } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
@@ -49,7 +50,7 @@ import { getPreferences, loadPreferences, savePreferences, usePreferences } from
 // works. Everything below the machine comes from that machine over the encrypted channel.
 
 interface Harness {
-  id: "claude" | "codex";
+  id: HarnessID;
   name: string;
   version?: string;
   installed: boolean;
@@ -60,7 +61,7 @@ interface Harness {
 
 function harnessesOf(info: HostInfo | null): Harness[] {
   const clean = (v?: string) => v?.replace(/ \(.*\)$/, "");
-  return [
+  const agents: Harness[] = [
     {
       id: "claude",
       name: "Claude Code",
@@ -79,6 +80,14 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       modes: MODES.filter((m) => !m.plan),
     },
   ];
+  const google = info?.host.antigravity;
+  if (google?.version && google.permissionModes?.includes("full-access")) {
+    agents.push({
+      id: "antigravity", name: "Gemini", version: clean(google.version),
+      installed: true, supported: true, modes: MODES.filter(m => m.id === "full-access"),
+    });
+  }
+  return agents;
 }
 
 const WORKTREES_DIR = ".claude/worktrees";
@@ -201,6 +210,7 @@ export function NewSessionDialog({
   }, []);
   const [pickedMode, setModeId] = useState<string>();
   const modeId = pickedMode ?? defaultMode;
+  const [googleFullAccess, setGoogleFullAccess] = useState(false);
   const [path, setPath] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [repo, setRepo] = useState<{
@@ -345,7 +355,7 @@ export function NewSessionDialog({
   const harnesses = useMemo(() => harnessesOf(info), [info]);
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
-    .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
+    .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" ? h.id !== "antigravity" : preferred === h.id))
     .flatMap((h) => preferred === "lowest-usage"
       ? profileChoices(h.id, info?.host[h.id]?.profiles)
       : [{ id: h.id, profile: pickedProfile || undefined }]), [harnesses, info, preferred, pickedProfile]);
@@ -374,12 +384,23 @@ export function NewSessionDialog({
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
   const profiles = info?.host[harness.id]?.profiles ?? [];
   const profile = preferred === "lowest-usage" ? measured?.profile : pickedProfile || undefined;
-  const usable = !!harnessId && harness.installed && harness.supported && (!profile || profiles.includes(profile));
+  const usable = harnessId === harness.id && harness.installed && harness.supported && (!profile || profiles.includes(profile));
   // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
   const requestedMode = MODES.find((m) => m.id === modeId);
-  const mode = harness.modes.find((m) => m.id === modeId)
+  const google = harness.id === "antigravity";
+  const mode = google ? (googleFullAccess ? harness.modes[0] : undefined)
+    : harness.modes.find((m) => m.id === modeId)
     ?? harness.modes.find((m) => m.id === requestedMode?.mode)
     ?? harness.modes[0];
+  function chooseHarness(h: Harness) {
+    if (pickedHarness === h.id) return;
+    setPickedHarness(h.id);
+    setPickedProfile("");
+    setModel("");
+    setGoogleFullAccess(false);
+    if (h.id !== "antigravity" && !h.modes.some(m => m.id === modeId))
+      setModeId(getPreferences().defaultMode);
+  }
   const folder = path.trim();
   const modelsKey = JSON.stringify([hostId, harness.id, profile]);
   const modelList = models?.key === modelsKey ? models.list : undefined;
@@ -488,7 +509,7 @@ export function NewSessionDialog({
   const cwd = worktreeOn ? worktreePath(repoHere!.root, branch) : fromGitHub ? (ghFolder && worktreePath(ghFolder, branch)) : folder;
   const canCreate =
     !!conn &&
-    usable &&
+    usable && !!mode &&
     (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : folder.startsWith("/")) &&
     !busy &&
     !uploading &&
@@ -499,7 +520,7 @@ export function NewSessionDialog({
   const create = async () => {
     if (busy) return;
     if (unanswered.current) return void send(unanswered.current);
-    if (!canCreate || !conn || !hostId) return;
+    if (!canCreate || !conn || !hostId || !mode) return;
     setBusy(true);
     setError(null);
     setFetchError(null);
@@ -538,8 +559,8 @@ export function NewSessionDialog({
         worktree: fromGitHub
           ? { branch, from: ghChoice.base, background: true, github: ghChoice.repo }
           : background ? { branch, from: sourceBranch, background: true } : undefined,
-        mode: mode?.mode ?? "full-access",
-        plan: !!mode?.plan,
+        mode: mode.mode,
+        plan: !!mode.plan,
         title: name.trim() || undefined,
         model: model.trim() || undefined,
         git: worktreeOn && !background
@@ -639,7 +660,9 @@ export function NewSessionDialog({
                       label="Machine"
                       value={hostId ?? ""}
                       onChange={(id) => {
-                        if (defaultHarness === "lowest-usage") setPickedHarness(undefined);
+                        if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity") setPickedHarness(undefined);
+                        setGoogleFullAccess(false);
+                        setModel("");
                         setPickedProfile("");
                         setHostId(id);
                       }}
@@ -658,65 +681,75 @@ export function NewSessionDialog({
                     </span>
                   )}
                 </Row>
-                <Row label="Agent" hint={
-                  <span id="new-session-agent-usage" className="flex flex-wrap items-baseline justify-end gap-y-1 pt-1 text-xs leading-4 text-muted-foreground tabular-nums">
-                    <span className="whitespace-nowrap">
-                      {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
-                    </span>
-                    {measured?.fableUsedPercent !== undefined && (
-                      <span className="ml-2.5 whitespace-nowrap border-l border-border pl-2.5">
-                        Fable <Remaining usedPercent={measured.fableUsedPercent} />
-                      </span>
-                    )}
-                  </span>
-                }>
-                  <div
-                    className="flex min-w-0 rounded-lg border border-border p-0.5"
-                    role="radiogroup"
-                    aria-label="Agent"
-                    aria-describedby="new-session-agent-usage"
-                  >
-                    {harnesses.map((h) => (
-                      <button
-                        key={h.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={h.id === harnessId}
-                        disabled={!info || !h.installed || !h.supported}
-                        title={
-                          !info
-                            ? undefined
-                            : h.installed
-                              ? h.version
-                              : "Not installed on this machine"
-                        }
-                        onClick={() => {
-                          setPickedHarness(h.id);
-                          setPickedProfile("");
-                          // Keep the chosen mode where the other agent has it.
-                          if (!h.modes.some((m) => m.id === modeId))
-                            setModeId(getPreferences().defaultMode);
-                        }}
-                        className={cn(
-                          "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                          h.id === harnessId && info
-                            ? "bg-elevated font-medium text-foreground"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        <HarnessIcon
-                          harness={h.id}
-                          size="xs"
-                          className="size-4 rounded-none bg-transparent"
-                        />
-                        <span className="truncate">{h.name}</span>
-                        <span className="hidden font-mono text-[10.5px] text-faint-foreground sm:inline">
-                          {info && h.installed ? h.version : ""}
+                <div className="relative max-sm:has-[:focus-visible]:ring-2 max-sm:has-[:focus-visible]:ring-inset max-sm:has-[:focus-visible]:ring-accent">
+                  <Row label="Agent" hint={
+                    <span id="new-session-agent-usage" className="flex flex-wrap items-baseline justify-end gap-y-1 pt-1 text-xs leading-4 text-muted-foreground tabular-nums">
+                      {measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
+                        {pool.name} <Remaining usedPercent={pool.usedPercent} />
+                      </span>) : <span className="whitespace-nowrap">
+                        {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
+                      </span>}
+                      {measured?.fableUsedPercent !== undefined && (
+                        <span className="ml-2.5 whitespace-nowrap border-l border-border pl-2.5">
+                          Fable <Remaining usedPercent={measured.fableUsedPercent} />
                         </span>
-                      </button>
-                    ))}
-                  </div>
-                </Row>
+                      )}
+                    </span>
+                  }>
+                    <span aria-hidden className="flex items-center gap-1.5 text-sm sm:hidden">
+                      {usable && <HarnessGlyph harness={harness.id} px={16} />}
+                      {harnessId && info ? harness.name : "Choose agent"}
+                      <ChevronsUpDown className="size-3.5 text-faint-foreground" />
+                    </span>
+                    <div
+                      className="hidden min-w-0 rounded-lg border border-border p-0.5 sm:flex"
+                      role="radiogroup"
+                      aria-label="Agent"
+                      aria-describedby="new-session-agent-usage"
+                    >
+                      {harnesses.map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={h.id === harnessId}
+                          disabled={!info || !h.installed || !h.supported}
+                          title={
+                            !info
+                              ? undefined
+                              : h.installed
+                                ? h.version
+                                : "Not installed on this machine"
+                          }
+                          onClick={() => chooseHarness(h)}
+                          className={cn(
+                            "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                            h.id === harnessId && info
+                              ? "bg-elevated font-medium text-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <HarnessIcon
+                            harness={h.id}
+                            size="xs"
+                            className="size-4 rounded-none bg-transparent"
+                          />
+                          <span className="truncate">{h.name}</span>
+                          {harnesses.length < 3 && <span className="font-mono text-[10.5px] text-faint-foreground">
+                            {info && h.installed ? h.version : ""}
+                          </span>}
+                        </button>
+                      ))}
+                    </div>
+                  </Row>
+                  <select aria-label="Agent" aria-describedby="new-session-agent-usage"
+                    className="absolute inset-0 size-full cursor-pointer opacity-0 sm:hidden"
+                    value={harnessId ?? ""} disabled={!info}
+                    onChange={e => { const agent = harnesses.find(h => h.id === e.target.value); if (agent) chooseHarness(agent) }}>
+                    <option value="" disabled>Choose agent</option>
+                    {harnesses.map(h => <option key={h.id} value={h.id} disabled={!h.installed || !h.supported}>{h.name}</option>)}
+                  </select>
+                </div>
                 {profiles.length > 0 && (
                   <Row label="Subscription">
                     <Pick label="Subscription" value={profile ?? ""} onChange={(name) => {
@@ -729,10 +762,13 @@ export function NewSessionDialog({
                   <Pick
                     label="Permissions"
                     value={mode?.id ?? ""}
-                    onChange={setModeId}
+                    onChange={id => google ? setGoogleFullAccess(id === "full-access") : setModeId(id)}
                     danger={mode?.yolo}
                     disabled={!harnessId || harness.modes.length === 0}
-                    options={harness.modes.map((m) => [m.id, m.label])}
+                    options={[
+                      ...(google ? [["", "Choose permissions"] as [string, string]] : []),
+                      ...harness.modes.map((m): [string, string] => [m.id, m.label]),
+                    ]}
                   />
                 </Row>
                 {githubOffered && (

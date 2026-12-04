@@ -20,7 +20,7 @@ open are listed in section 13. A part that is not built yet says so.
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp
                         ▲
                     relay (ciphertext)
 ```
@@ -783,7 +783,7 @@ Preferences {
   wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
-  defaultModel?: { claude?: string, codex?: string }
+  defaultModel?: { claude?: string, codex?: string, antigravity?: string }
   palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
