@@ -35,7 +35,7 @@ func TestGalleryFixtures(t *testing.T) {
 		Requests []request `json:"requests"`
 	}
 	var all []recording
-	for _, name := range []string{"approve", "decline", "patch", "subagent"} {
+	for _, name := range []string{"approve", "decline", "patch", "subagent", "image"} {
 		r := run(t, name)
 		rec := recording{Name: "codex " + name, Items: []item{}, Requests: []request{}}
 		for _, key := range r.order {

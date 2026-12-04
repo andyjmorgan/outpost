@@ -128,7 +128,7 @@ func body(t *testing.T, raw json.RawMessage) map[string]any {
 }
 
 func TestRecordingsTranslateCleanly(t *testing.T) {
-	for _, name := range []string{"approve", "decline", "patch", "subagent"} {
+	for _, name := range []string{"approve", "decline", "patch", "subagent", "image"} {
 		r := run(t, name)
 		if len(r.unknown) != 0 {
 			t.Errorf("%s: no mapping for %v", name, r.unknown)
@@ -711,5 +711,120 @@ func TestChildTotalsCountDistinctTurnsAndTools(t *testing.T) {
 	card := body(t, frame.Events[0].Item.Body)
 	if card["toolCount"] != float64(1) || card["turnCount"] != float64(2) {
 		t.Fatalf("final counts: %v", card)
+	}
+}
+
+// A generated image, recorded (its data cut down to a small picture): a running step, then
+// the picture as the file Codex saved, with the prompt it was made from. Its data is never in
+// the item.
+func TestAGeneratedImage(t *testing.T) {
+	r := run(t, "image")
+	var seen []session.ItemUpdate
+	for _, e := range r.kinds(session.EventItem) {
+		if e.Item.Type == "image_generation" {
+			seen = append(seen, *e.Item)
+		}
+		if strings.Contains(string(e.Item.Body), "iVBORw0KGgo") {
+			t.Fatalf("image data in a %s item", e.Item.Type)
+		}
+	}
+	if len(seen) != 2 || seen[0].Status != session.ItemRunning || seen[1].Status != session.ItemCompleted || seen[0].Key != seen[1].Key {
+		t.Fatalf("image items: %+v", seen)
+	}
+	if b := body(t, seen[0].Body); b["path"] != nil || b["revisedPrompt"] != nil || b["failure"] != nil {
+		t.Fatalf("while it runs: %v", b)
+	}
+	b := body(t, seen[1].Body)
+	if b["path"] != "/home/user/.codex/generated_images/01a24000-10f9-7000-92d0-8c720368882e/exec-60481b2e-cf78-4409-b101-239f75575a0e.png" {
+		t.Fatalf("the image's path: %v", b["path"])
+	}
+	if p, _ := b["revisedPrompt"].(string); !strings.HasPrefix(p, "Create a small, simple logo") || b["failure"] != nil {
+		t.Fatalf("the completed image: %v", b)
+	}
+}
+
+// The two outlines the shape flywheel reported (issue #129), with no savedPath: the item still
+// decodes, and the image's data is written to a file rather than carried in the item.
+func TestAGeneratedImageCodexDidNotSave(t *testing.T) {
+	dir := t.TempDir()
+	tr := NewTranslator()
+	tr.SetThread("th")
+	tr.ImageDir = dir
+	var unknown []string
+	tr.OnUnknown = func(where string, _ json.RawMessage) { unknown = append(unknown, where) }
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwAEAQH/2jL1fgAAAABJRU5ErkJggg=="
+	item := func(status, result, revised, completedAt string) []byte {
+		return []byte(`{"method":"item/` + map[string]string{"inProgress": "started", "completed": "completed"}[status] + `","params":{"threadId":"th","item":{"id":"ig_1","type":"imageGeneration","status":"` + status + `","result":"` + result + `","revisedPrompt":` + revised + `,"startedAtMs":1796370083145,"completedAtMs":` + completedAt + `,"generationId":null,"failure":null,"transparentBackground":null}}}`)
+	}
+	running := tr.Frame(item("inProgress", "", "null", "null"))
+	if len(running.Events) != 1 || running.Events[0].Item.Type != "image_generation" || running.Events[0].Item.Status != session.ItemRunning {
+		t.Fatalf("running: %+v", running.Events)
+	}
+	if b := body(t, running.Events[0].Item.Body); b["path"] != nil || b["revisedPrompt"] != nil {
+		t.Fatalf("running: %v", b)
+	}
+	done := tr.Frame(item("completed", png, `"A sage-green flywheel"`, "1796370094424"))
+	if len(done.Events) != 1 || done.Events[0].Item.Status != session.ItemCompleted {
+		t.Fatalf("completed: %+v", done.Events)
+	}
+	b := body(t, done.Events[0].Item.Body)
+	want := filepath.Join(dir, "th", "ig_1.png")
+	if b["path"] != want || b["revisedPrompt"] != "A sage-green flywheel" || b["failure"] != nil {
+		t.Fatalf("completed: %v", b)
+	}
+	if strings.Contains(string(done.Events[0].Item.Body), png) {
+		t.Fatal("the image's data is in the item")
+	}
+	if got, err := os.ReadFile(want); err != nil || !strings.HasPrefix(string(got), "\x89PNG") {
+		t.Fatalf("the written image: %v", err)
+	}
+	if len(unknown) != 0 {
+		t.Fatalf("reported as unknown: %v", unknown)
+	}
+}
+
+// An image that was not generated says why, and shows no picture.
+func TestAGeneratedImageThatFailed(t *testing.T) {
+	tr := NewTranslator()
+	tr.ImageDir = t.TempDir()
+	res := tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"th","item":{"id":"ig_2","type":"imageGeneration","status":"failed","result":"","revisedPrompt":null,"failure":{"type":"usageLimitExceeded","limitId":"images","resetsAt":1796379836}}}}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Status != session.ItemFailed {
+		t.Fatalf("failed: %+v", res.Events)
+	}
+	b := body(t, res.Events[0].Item.Body)
+	if f, _ := b["failure"].(string); !strings.HasPrefix(f, "The image generation limit was reached. It resets at ") || b["path"] != nil {
+		t.Fatalf("failed: %v", b)
+	}
+}
+
+// An MCP tool call's result is still read as one: its text, and the server's icon from _meta.
+func TestAnMCPToolCallResult(t *testing.T) {
+	tr := NewTranslator()
+	var unknown []string
+	tr.OnUnknown = func(where string, _ json.RawMessage) { unknown = append(unknown, where) }
+	res := tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"th","item":{"id":"m1","type":"mcpToolCall","status":"completed","server":"docs","tool":"search","arguments":{"q":"x"},"result":{"content":[{"type":"text","text":"found it"}],"structuredContent":null,"_meta":null},"error":null}}}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Type != "tool" || res.Events[0].Item.Status != session.ItemCompleted {
+		t.Fatalf("mcp: %+v", res.Events)
+	}
+	if b := body(t, res.Events[0].Item.Body); b["output"] != "found it" || b["name"] != "mcp__docs__search" || b["isError"] != false {
+		t.Fatalf("mcp: %v", b)
+	}
+	res = tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"th","item":{"id":"m2","type":"mcpToolCall","status":"completed","server":"docs","tool":"search","arguments":{},"result":{"content":[],"structuredContent":{"n":1}}}}}`))
+	if b := body(t, res.Events[0].Item.Body); b["output"] != `{"n":1}` {
+		t.Fatalf("structured: %v", b)
+	}
+	if len(unknown) != 0 {
+		t.Fatalf("reported as unknown: %v", unknown)
+	}
+}
+
+// An item this code cannot read is shown with its long strings cut short, not dumped whole.
+func TestAnUnreadableItemIsClipped(t *testing.T) {
+	tr := NewTranslator()
+	tr.OnUnknown = func(string, json.RawMessage) {}
+	big := strings.Repeat("A", 100000)
+	res := tr.Frame([]byte(`{"method":"item/completed","params":{"threadId":"th","item":{"id":"n1","type":"novelThing","payload":"` + big + `"}}}`))
+	if len(res.Events) != 1 || len(res.Events[0].Item.Body) > 5000 || !strings.Contains(string(res.Events[0].Item.Body), "(100000 bytes)") {
+		t.Fatalf("clipped: %d bytes", len(res.Events[0].Item.Body))
 	}
 }

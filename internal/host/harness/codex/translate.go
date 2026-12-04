@@ -6,8 +6,12 @@ package codex
 
 import (
 	"cmp"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,6 +31,9 @@ type Translator struct {
 	onAccountChange func()
 	// Icons are the MCP servers' icons, passed on with their tool steps once Icons.Fetch is set.
 	Icons mcpicon.Servers
+	// ImageDir is where a generated image Codex did not save itself is written, so clients can
+	// read it as a file. Empty: such an image is not shown.
+	ImageDir string
 
 	threadID string
 	turnID   string
@@ -821,12 +828,10 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 		Tool      string          `json:"tool"`
 		Namespace *string         `json:"namespace"`
 		Arguments json.RawMessage `json:"arguments"`
-		Result    *struct {
-			Content    []json.RawMessage `json:"content"`
-			Structured json.RawMessage   `json:"structuredContent"`
-			Meta       json.RawMessage   `json:"_meta"`
-		} `json:"result"`
-		Error *struct {
+		// An MCP result object on a tool call, image data (a string) on an image generation:
+		// read per item type below, so neither shape sinks the other.
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
 			Message string `json:"message"`
 		} `json:"error"`
 		ContentItems []json.RawMessage `json:"contentItems"`
@@ -837,6 +842,10 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 		Prompt    *string  `json:"prompt"`
 		Receivers []string `json:"receiverThreadIds"`
 		Review    string   `json:"review"`
+		// imageGeneration
+		RevisedPrompt *string         `json:"revisedPrompt"`
+		SavedPath     *string         `json:"savedPath"`
+		Failure       json.RawMessage `json:"failure"`
 		// subAgentActivity
 		Kind          string `json:"kind"`
 		AgentThreadID string `json:"agentThreadId"`
@@ -857,7 +866,7 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 		t.unknown("item "+head.Type, raw)
 		var whole any
 		_ = json.Unmarshal(raw, &whole)
-		b, _ := json.Marshal(map[string]any{"name": cmp.Or(head.Type, "item"), "server": nil, "input": whole, "output": "", "isError": false})
+		b, _ := json.Marshal(map[string]any{"name": cmp.Or(head.Type, "item"), "server": nil, "input": clipped(whole), "output": "", "isError": false})
 		status := session.ItemRunning
 		if completed {
 			status = session.ItemCompleted
@@ -960,14 +969,23 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 		if input == nil {
 			input = map[string]any{}
 		}
+		var result *struct {
+			Content    []json.RawMessage `json:"content"`
+			Structured json.RawMessage   `json:"structuredContent"`
+			Meta       json.RawMessage   `json:"_meta"`
+		}
+		if len(it.Result) > 0 && json.Unmarshal(it.Result, &result) != nil {
+			result = nil
+			t.unknown("item "+it.Type+" result", it.Result)
+		}
 		output, isError := "", it.Error != nil || (it.Success != nil && !*it.Success)
 		switch {
 		case it.Error != nil:
 			output = it.Error.Message
-		case it.Result != nil:
-			output = contentText(it.Result.Content)
-			if output == "" && len(it.Result.Structured) > 0 && string(it.Result.Structured) != "null" {
-				output = string(it.Result.Structured)
+		case result != nil:
+			output = contentText(result.Content)
+			if output == "" && len(result.Structured) > 0 && string(result.Structured) != "null" {
+				output = string(result.Structured)
 			}
 		default:
 			output = contentText(it.ContentItems)
@@ -980,8 +998,8 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 		body := map[string]any{"name": name, "server": server, "input": input, "output": output, "isError": isError}
 		if it.Type == "mcpToolCall" {
 			icon := t.Icons.Known(it.Server)
-			if it.Result != nil && it.Result.Meta != nil {
-				icon = t.Icons.Learn(it.Server, it.Result.Meta)
+			if result != nil && result.Meta != nil {
+				icon = t.Icons.Learn(it.Server, result.Meta)
 			}
 			mcpicon.Attach(body, icon)
 		}
@@ -1044,15 +1062,122 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 	case "sleep":
 		return session.AdapterEvent{}, false // waiting is not a step worth a row
 	case "imageGeneration":
-		name := "Generate an image"
-		return emit("tool", done, map[string]any{"name": name, "server": nil, "input": map[string]any{}, "output": "", "isError": false})
+		// The picture travels as a file on the machine, read like any other image a client
+		// shows. Its data, often megabytes, is never put in the item.
+		status := itemStatus(it.Status, completed)
+		failure := imageFailure(it.Failure)
+		if failure != "" || (completed && status == session.ItemFailed) {
+			status = session.ItemFailed
+			failure = cmp.Or(failure, "The image could not be generated.")
+		}
+		var path any
+		if status == session.ItemCompleted {
+			if p := t.imagePath(it.ID, it.SavedPath, it.Result); p != "" {
+				path = p
+			}
+		}
+		var revised any
+		if it.RevisedPrompt != nil && *it.RevisedPrompt != "" {
+			revised = *it.RevisedPrompt
+		}
+		var failed any
+		if failure != "" {
+			failed = failure
+		}
+		return emit("image_generation", status, map[string]any{"path": path, "revisedPrompt": revised, "failure": failed})
 	}
 	// A kind of item this code has not met. It is shown as a tool call by its own name, and
 	// reported, rather than dropped.
 	t.unknown("item "+it.Type, raw)
-	var whole map[string]any
+	var whole any
 	_ = json.Unmarshal(raw, &whole)
-	return emit("tool", done, map[string]any{"name": it.Type, "server": nil, "input": whole, "output": "", "isError": false})
+	return emit("tool", done, map[string]any{"name": it.Type, "server": nil, "input": clipped(whole), "output": "", "isError": false})
+}
+
+// imagePath is where a generated image is on the machine: where Codex saved it, or else where
+// its data is written now, under ImageDir. It is empty when there is no image to show.
+func (t *Translator) imagePath(id string, saved *string, result json.RawMessage) string {
+	if saved != nil && filepath.IsAbs(*saved) {
+		return *saved
+	}
+	var data string
+	if t.ImageDir == "" || id == "" || json.Unmarshal(result, &data) != nil || data == "" {
+		return ""
+	}
+	if i := strings.Index(data, ";base64,"); strings.HasPrefix(data, "data:") && i > 0 {
+		data = data[i+len(";base64,"):]
+	}
+	img, err := base64.StdEncoding.DecodeString(strings.TrimSpace(data))
+	if err != nil || len(img) == 0 {
+		return ""
+	}
+	ext := ".png"
+	switch kind := http.DetectContentType(img); kind {
+	case "image/jpeg":
+		ext = ".jpg"
+	case "image/webp":
+		ext = ".webp"
+	case "image/gif":
+		ext = ".gif"
+	}
+	dir := filepath.Join(t.ImageDir, cmp.Or(unsafeName.ReplaceAllString(t.threadID, "_"), "outpost"))
+	path := filepath.Join(dir, unsafeName.ReplaceAllString(id, "_")+ext)
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	if os.MkdirAll(dir, 0o700) != nil || os.WriteFile(path, img, 0o600) != nil {
+		return ""
+	}
+	return path
+}
+
+var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]|^\.+`)
+
+// imageFailure says why an image was not generated, from Codex's failure object.
+func imageFailure(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var f struct {
+		Type     string `json:"type"`
+		ResetsAt *int64 `json:"resetsAt"`
+		Message  string `json:"message"`
+	}
+	_ = json.Unmarshal(raw, &f)
+	switch {
+	case f.Type == "usageLimitExceeded" && f.ResetsAt != nil && *f.ResetsAt > 0:
+		return "The image generation limit was reached. It resets at " + time.Unix(*f.ResetsAt, 0).UTC().Format("15:04 UTC on 2 January") + "."
+	case f.Type == "usageLimitExceeded":
+		return "The image generation limit was reached."
+	case f.Message != "":
+		return f.Message
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil && text != "" {
+		return text
+	}
+	return "The image could not be generated."
+}
+
+// clipped is a decoded item with each long string cut short, for showing an item this code
+// cannot read: a payload in it (an image's data, say) is not dumped as text.
+func clipped(v any) any {
+	const most = 2000
+	switch v := v.(type) {
+	case string:
+		if len(v) > most {
+			return strings.ToValidUTF8(v[:most], "") + fmt.Sprintf("… (%d bytes)", len(v))
+		}
+	case map[string]any:
+		for k, e := range v {
+			v[k] = clipped(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = clipped(e)
+		}
+	}
+	return v
 }
 
 // texts reads a list that holds strings, or parts with a text field.

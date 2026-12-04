@@ -177,6 +177,8 @@ type / body:
     | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete', diff }[], error? }
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
     | 'tool'           { name, server: string | null, input, output, isError, icon? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry
+    | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
+                                                  // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }
     | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, agentId?, role?, activity?, idleAt?, canAcceptDirectInput?, toolCount?, turnCount?, lastTool?, background? }
     | 'request'        { requestId }                                             // the card
@@ -203,6 +205,11 @@ best it can and never fails on it.
   a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
   native session id, reported by the `system/init` that follows, and the session's `nativeId`
   moves to it, so resume and fork continue the conversation after the reset.
+- `image_generation`: running while the image is made, with no `path`. Completed, `path` is the
+  file a client reads with `files.read` and shows, like a `user_message` image; it is where Codex
+  saved the image, or, when Codex sent only the image's data, a file the host wrote under
+  `$CODEX_HOME/generated_images`. The image's data is never in the item. `revisedPrompt` is the
+  prompt the image was made from. Failed, `failure` says why.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
 

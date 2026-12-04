@@ -148,6 +148,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 		out: feed.New(), checkTerminals: make(chan struct{}, 1), waiters: map[string]chan *Response{}, done: make(chan struct{})}
 	rt.tr.OnUnknown = a.OnUnknown
 	rt.tr.Icons.Fetch = mcpicon.Fetch
+	rt.tr.ImageDir = imageDir(env)
 	cmd.Stderr = &rt.stderr
 	started := func(int) {}
 	if a.Spawn != nil && s.ID != "" {
@@ -718,4 +719,21 @@ func (rt *runtime) Close() error {
 	case <-time.After(5 * time.Second):
 	}
 	return nil
+}
+
+// imageDir is where Codex keeps the images it generates: generated images it did not save
+// are written beside them.
+func imageDir(env []string) string {
+	home := lookup(env, "CODEX_HOME")
+	if home == "" {
+		if h := lookup(env, "HOME"); h != "" {
+			home = filepath.Join(h, ".codex")
+		} else if h, err := os.UserHomeDir(); err == nil {
+			home = filepath.Join(h, ".codex")
+		}
+	}
+	if !filepath.IsAbs(home) {
+		return ""
+	}
+	return filepath.Join(home, "generated_images")
 }

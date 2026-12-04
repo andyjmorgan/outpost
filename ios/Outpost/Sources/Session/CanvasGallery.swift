@@ -1,6 +1,7 @@
 import OutpostModel
 import OutpostTransport
 import SwiftUI
+import UIKit
 
 /// Debug-only: every canvas shape drawn from fixed data, the iOS counterpart of the web's /gallery.
 struct CanvasGallery: View {
@@ -580,6 +581,16 @@ private struct StepGallery: View {
             "output": "The auto-mode classifier blocked sending workspace files to an unknown host.", "isError": true],
             status: "blocked")),
         ("tool · no output", true, CanvasGallery.item(345, "tool", ["name": "Glob", "input": ["pattern": "**/*.proto"]])),
+        ("image generation · running", false, CanvasGallery.item(380, "image_generation", ["path": nil, "revisedPrompt": nil, "failure": nil],
+            status: "running")),
+        ("image generation · completed, with its prompt", false, CanvasGallery.item(381, "image_generation", [
+            "path": "/home/user/.codex/generated_images/thread/ig_1.png",
+            "revisedPrompt": "A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.", "failure": nil])),
+        ("image generation · completed, not on this machine", false, CanvasGallery.item(382, "image_generation", [
+            "path": nil, "revisedPrompt": "A flywheel logo.", "failure": nil])),
+        ("image generation · failed", false, CanvasGallery.item(383, "image_generation", [
+            "path": nil, "revisedPrompt": nil, "failure": "The image generation limit was reached. It resets at 17:30 UTC on 4 December."],
+            status: "failed")),
         ("notice · muted", false, CanvasGallery.item(350, "notice", ["text": "This machine restarted in the middle of a turn. Picking up where it left off.", "tone": "muted"])),
         ("notice · warning", false, CanvasGallery.item(351, "notice", ["text": "Approaching the context limit; older turns may be summarised.", "level": "warning"])),
         ("notice · info", false, CanvasGallery.item(352, "notice", ["text": "The model was switched to Model One for this turn.", "level": "info"])),
@@ -597,9 +608,35 @@ private struct StepGallery: View {
         ForEach(Self.cases, id: \.2.id) { label, _, item in
             if !label.isEmpty { GalleryLabel(label) }
             CanvasItemView(item: item, model: model, open: $open)
+                .environment(\.machineImages, Self.images)
         }
         GalleryLabel("run · tool stack icons")
         RunLine(items: Self.run, working: false, model: model, open: $open)
+    }
+
+    /// A generated image is a file on the machine; here every one is the same drawn picture, and any other image is
+    /// not found, as on a machine that has lost it.
+    private static let images = MachineImageLoader { path in
+        guard path.contains("/generated_images/") else { throw CocoaError(.fileNoSuchFile) }
+        return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512)).image { ctx in
+            UIColor(red: 0.09, green: 0.11, blue: 0.10, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+            let sage = UIColor(red: 0.64, green: 0.69, blue: 0.54, alpha: 1)
+            sage.setStroke()
+            let rim = UIBezierPath(ovalIn: CGRect(x: 136, y: 136, width: 240, height: 240))
+            rim.lineWidth = 22
+            rim.stroke()
+            for k in 0..<6 {
+                let a = CGFloat(k) * .pi / 3
+                let spoke = UIBezierPath()
+                spoke.move(to: CGPoint(x: 256, y: 256))
+                spoke.addLine(to: CGPoint(x: 256 + 120 * cos(a), y: 256 + 120 * sin(a)))
+                spoke.lineWidth = 14
+                spoke.stroke()
+            }
+            sage.setFill()
+            UIBezierPath(ovalIn: CGRect(x: 232, y: 232, width: 48, height: 48)).fill()
+        }
     }
 
     private static let run: [SessionItem] = [320, 322, 322, 341, 343, 343, 343, 344].enumerated().compactMap { i, n in
