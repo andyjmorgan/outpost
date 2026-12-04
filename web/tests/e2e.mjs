@@ -291,17 +291,19 @@ for (const engine of engines) {
               && (!i || r.left - rects[i - 1].right === 8))
         })
       }
+      const usageTitle = page.getByRole('region', { name: 'Usage' }).getByRole('heading', { name: 'Usage', level: 2 })
+      await usageTitle.waitFor()
       ok('three subscriptions form a centered 160px group on desktop', await checkCentered())
       await page.setViewportSize({ width: 390, height: 844 })
       await page.getByRole('button', { name: 'Open navigation' }).click()
       await page.locator('#app-navigation').evaluate(async el => {
         await Promise.all(el.getAnimations().map(anim => anim.finished))
       })
-      ok('the phone drawer centers the same three 44px tap targets', await checkCentered())
+      ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered())
       if (shots) {
         const drawer = await page.locator('#app-navigation').boundingBox()
         const usage = await page.getByRole('region', { name: 'Usage' }).boundingBox()
-        await page.screenshot({ path: join(shots, 'centered-subscriptions-mobile-detail.png'), animations: 'disabled',
+        await page.screenshot({ path: join(shots, 'usage-heading-centered-drawer.png'), animations: 'disabled',
           clip: { x: drawer.x, y: usage.y - 84, width: drawer.width, height: drawer.y + drawer.height - usage.y + 84 } })
       }
       await pairs.getByRole('meter', { name: /^Gemini/ }).click()
@@ -1572,7 +1574,7 @@ for (const engine of engines) {
     ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
     await pairs.nth(4).waitFor()
     const rail = await pairs.evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().x))
-    ok('the collapsed rail stacks each subscription', rail.length === 5 && rail.every(x => x === rail[0]))
+    ok('the collapsed rail stacks each subscription', rail.length === 5 && rail.every(x => x === rail[0]) && await page.getByRole('region', { name: 'Usage' }).getByRole('heading').count() === 0)
     ok('the Google wheel has one ring per model pool', await pairs.last().locator('[data-ring]').count() === 2)
     await page.waitForTimeout(300)
     await shot('5f-rail')

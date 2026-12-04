@@ -109,6 +109,7 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
   const visible = overflow ? accounts.slice(0, 3) : accounts
   const detail = selected === 'all' ? accounts : accounts.filter(a => a.key === selected)
   return <section aria-label="Usage" className={cn('relative shrink-0 border-t border-border px-3 py-1', collapsed && 'max-h-[35%] overflow-y-auto px-1')}>
+    {!collapsed && <h2 className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-widest text-faint-foreground">Usage</h2>}
     <div className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1', collapsed && 'flex-col')}>
       {visible.map(a => {
         const label = accountLabel(a)
