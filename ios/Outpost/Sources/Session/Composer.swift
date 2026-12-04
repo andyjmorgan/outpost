@@ -89,7 +89,7 @@ struct ComposerBar: View {
                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                 Task { await model.interrupt() }
             } label: {
-                RoundedRectangle(cornerRadius: 3).fill(c.danger)
+                RoundedRectangle(cornerRadius: 3).fill(c.foreground)
                     .frame(width: 14, height: 14)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle().inset(by: -8))
@@ -104,13 +104,13 @@ struct ComposerBar: View {
     private var sendButton: some View {
         Button { send() } label: {
             Group {
-                if model.sending { ProgressView().controlSize(.mini).tint(c.accent) } else {
+                if model.sending { ProgressView().controlSize(.mini).tint(c.foreground) } else {
                     OPIcon.send.view(size: 14)
                 }
             }
-            .foregroundStyle(c.accent)
+            .foregroundStyle(c.foreground)
             .frame(width: 28, height: 28)
-            .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.accent.opacity(0.55), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.foreground.opacity(0.4), lineWidth: 1))
             .opacity(model.canSend ? 1 : 0.5)
             .contentShape(Rectangle().inset(by: -8))
         }
