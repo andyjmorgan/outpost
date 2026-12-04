@@ -1048,9 +1048,11 @@ type Session struct {
 
 // Set on a named agent's permanent session.
 type SessionAgent struct {
-	Job      string `json:"job"`
-	IconURL  string `json:"iconUrl"`
-	Revision string `json:"revision"`
+	Job     string `json:"job"`
+	IconURL string `json:"iconUrl"`
+	// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+	IconColor *string `json:"iconColor,omitempty"`
+	Revision  string  `json:"revision"`
 }
 
 type SessionBackgroundTask struct {
@@ -1509,8 +1511,10 @@ type AgentProfile struct {
 	Name   *string `json:"name,omitempty"`
 	Job    *string `json:"job,omitempty"`
 	// http or https.
-	IconURL *string  `json:"iconUrl,omitempty"`
-	Harness *Harness `json:"harness,omitempty"`
+	IconURL *string `json:"iconUrl,omitempty"`
+	// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+	IconColor *string  `json:"iconColor,omitempty"`
+	Harness   *Harness `json:"harness,omitempty"`
 	// The revision an edit read.
 	Revision *string      `json:"revision,omitempty"`
 	Mode     *SessionMode `json:"mode,omitempty"`

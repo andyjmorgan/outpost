@@ -57,10 +57,13 @@ A named agent has one permanent session on its home machine. On the encrypted ho
 connection, `agents.saveProfile` accepts `id`, `name`, `job`, `iconUrl`, `harness`,
 `prompt` and the optional session settings `mode`, `plan` and `model`. An empty model
 selects the harness default. Omitted settings keep their current values on edit.
+The optional `iconColor` field accepts a six-digit hex color such as `#538ecd` for the
+agent’s initial or SVG artwork. Omitting it preserves the saved color on edit. Sending
+an empty string restores the theme accent.
 The browser generates the ID once at creation and offers the account's default permissions.
 The host starts the chat in the user's home directory, using Ask when no mode was supplied.
 It returns the session, including
-`agent: { job, iconUrl, revision }`. Agents appear in the existing session watch.
+`agent: { job, iconUrl, iconColor?, revision }`. Agents appear in the existing session watch.
 The name is the session title. Renaming through the profile editor preserves the chat ID.
 
 `agents.readDefinition { id }` returns the editable profile and the exact standing prompt.
@@ -112,7 +115,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 ```ts
 Session {
   id, harness: 'claude' | 'codex' | 'antigravity', nativeId: string | null
-  agent?: { job: string, iconUrl: string, revision: string }  // a named agent's permanent session
+  agent?: { job: string, iconUrl: string, iconColor?: string, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
   git: { repo: string, branch: string | null, worktree: string | null } | null

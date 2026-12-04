@@ -170,7 +170,7 @@ struct AgentRowView: View {
         HStack(spacing: 0) {
             Button(action: onOpen) {
                 HStack(spacing: 12) {
-                    OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL), size: .row,
+                    OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL, item.iconColor), size: .row,
                                   working: item.live, count: item.background)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(item.name).opFont(.bodyStrong).foregroundStyle(c.foreground)

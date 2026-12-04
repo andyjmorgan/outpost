@@ -185,6 +185,7 @@ struct AgentMenuValue: View {
 }
 
 struct AgentProfileFields: View {
+    @Environment(\.colorScheme) private var scheme
     @Bindable var model: AgentEditorModel
     @Binding var expanded: Bool
     var nameFocused: FocusState<Bool>.Binding
@@ -228,8 +229,22 @@ struct AgentProfileFields: View {
                     field("Optional", text: $model.draft.iconUrl)
                         .keyboardType(.URL).textContentType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    OPAgentIcon(name: model.draft.name, url: URL(string: model.draft.iconUrl.trimmingCharacters(in: .whitespaces)), side: 16)
+                    OPAgentIcon(name: model.draft.name, url: URL(string: model.draft.iconUrl.trimmingCharacters(in: .whitespaces)), side: 16, iconColor: model.draft.iconColor)
                         .accessibilityHidden(true)
+                }
+            }
+            if model.draft.trimmed.iconUrl.isEmpty || URL(string: model.draft.trimmed.iconUrl)?.isAgentSVG == true {
+                AgentHairline()
+                AgentLine(label: "Icon color") {
+                    HStack {
+                        if let color = model.draft.iconColor, !color.isEmpty {
+                            Button("Reset") { model.draft.iconColor = "" }.buttonStyle(.plain)
+                        }
+                        ColorPicker("Icon color", selection: Binding(
+                            get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent },
+                            set: { if let hex = $0.agentHex { model.draft.iconColor = hex } }
+                        ), supportsOpacity: false).labelsHidden()
+                    }
                 }
             }
             AgentHairline()

@@ -94,7 +94,24 @@ struct OutpostColors: Equatable, Sendable {
     }
 }
 
+extension URL {
+    var isAgentSVG: Bool { ["svg", "svgz"].contains(pathExtension.lowercased()) }
+}
+
 extension Color {
+    init?(agentHex: String?) {
+        guard let agentHex, agentHex.count == 7, agentHex.first == "#",
+              let rgb = UInt32(agentHex.dropFirst(), radix: 16) else { return nil }
+        self.init(hex: rgb)
+    }
+
+    var agentHex: String? {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        func byte(_ value: CGFloat) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
+        return String(format: "#%02x%02x%02x", byte(r), byte(g), byte(b))
+    }
+
     init(hex: UInt32, alpha: Double = 1) {
         self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255, opacity: alpha)

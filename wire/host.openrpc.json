@@ -2445,6 +2445,7 @@
         "properties": {
           "job": { "type": "string" },
           "iconUrl": { "type": "string" },
+          "iconColor": { "type": "string", "description": "Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color." },
           "revision": { "type": "string" }
         },
         "required": ["job", "iconUrl", "revision"]
@@ -2835,6 +2836,7 @@
           "name": { "type": "string" },
           "job": { "type": "string" },
           "iconUrl": { "type": "string", "description": "http or https." },
+          "iconColor": { "type": "string", "description": "Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color." },
           "harness": { "$ref": "#/components/schemas/Harness" },
           "revision": { "type": "string", "description": "The revision an edit read." },
           "mode": { "$ref": "#/components/schemas/SessionMode" },

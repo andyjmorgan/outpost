@@ -8,6 +8,7 @@ struct NamedAgentTitle: View {
     let job: String
     let machine: String
     var iconUrl = ""
+    var iconColor: String?
     var harness = "claude"
     var working = false
     var centred = false
@@ -15,7 +16,7 @@ struct NamedAgentTitle: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            OPSessionIcon(harness: Harness(harness), agent: (name, URL(string: iconUrl.trimmingCharacters(in: .whitespaces))),
+            OPSessionIcon(harness: Harness(harness), agent: (name, URL(string: iconUrl.trimmingCharacters(in: .whitespaces)), iconColor),
                           size: .inline, working: working)
             VStack(alignment: centred ? .center : .leading, spacing: 0) {
                 Text(name).opFont(.bodyStrong).foregroundStyle(c.foreground)

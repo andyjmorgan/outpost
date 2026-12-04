@@ -9,14 +9,15 @@ import (
 )
 
 type AgentSettings struct {
-	Name     string  `json:"name"`
-	Job      string  `json:"job"`
-	IconURL  string  `json:"iconUrl"`
-	Harness  string  `json:"harness"`
-	Revision string  `json:"revision"`
-	Mode     string  `json:"mode,omitempty"`
-	Plan     *bool   `json:"plan,omitempty"`
-	Model    *string `json:"model,omitempty"`
+	Name      string  `json:"name"`
+	Job       string  `json:"job"`
+	IconURL   string  `json:"iconUrl"`
+	IconColor *string `json:"iconColor,omitempty"`
+	Harness   string  `json:"harness"`
+	Revision  string  `json:"revision"`
+	Mode      string  `json:"mode,omitempty"`
+	Plan      *bool   `json:"plan,omitempty"`
+	Model     *string `json:"model,omitempty"`
 }
 
 type AgentDocument struct {
@@ -98,8 +99,14 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	if settings.Model != nil {
 		model = *settings.Model
 	}
+	iconColor := ""
+	if settings.IconColor != nil {
+		iconColor = *settings.IconColor
+	} else if sess.Agent != nil {
+		iconColor = sess.Agent.IconColor
+	}
 	if sess.Agent != nil {
-		if mode == sess.Mode && plan == sess.Plan && model == currentModel && *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL {
+		if mode == sess.Mode && plan == sess.Plan && model == currentModel && *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL && sess.Agent.IconColor == iconColor {
 			current, err := s.store.agentDocument(ctx, id)
 			if err != nil {
 				return nil, err
@@ -117,7 +124,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	if model != "" {
 		sess.Model = &model
 	}
-	sess.Agent = &AgentProfile{Job: settings.Job, IconURL: settings.IconURL, Revision: newID("rev")}
+	sess.Agent = &AgentProfile{Job: settings.Job, IconURL: settings.IconURL, IconColor: iconColor, Revision: newID("rev")}
 	sess.Title, sess.TitleBy = &settings.Name, "user"
 	w.Changes = []any{touch(sess)}
 	_, err = s.commit(ctx, w)

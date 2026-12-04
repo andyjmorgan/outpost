@@ -1178,6 +1178,31 @@ func TestChildRequestOutlivesParentTurnAndExpiresWithProcess(t *testing.T) {
 	}
 }
 
+func TestNamedAgentIconColor(t *testing.T) {
+	r := newRig(t, true)
+	settings := AgentSettings{Name: "Navi", Job: "Report", Harness: "fake"}
+	save := func(color *string, want string) {
+		t.Helper()
+		settings.IconColor = color
+		sess, err := r.svc.SaveAgent(r.ctx, "navi", "/work", settings, "instructions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings.Revision = sess.Agent.Revision
+		stored, _, err := r.svc.ReadAgent(r.ctx, "navi")
+		if err != nil || stored.Agent.IconColor != want {
+			t.Fatalf("read after save: %+v, %v; want color %q", stored, err, want)
+		}
+	}
+
+	color := "#336699"
+	save(&color, color)
+	settings.Name = "Navigator"
+	save(nil, color) // An older client edits the profile without sending a color.
+	reset := ""
+	save(&reset, "")
+}
+
 func TestNamedProfileRetriesAndPermanentChat(t *testing.T) {
 	r := newRig(t, true)
 	save := func(id, name, revision string) (*Session, error) {

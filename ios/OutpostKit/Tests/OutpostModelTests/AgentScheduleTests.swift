@@ -143,12 +143,13 @@ struct AgentProfileFormTests {
         let old = AgentProfileForm(definition: AgentProfile(prompt: " p\n", name: "Navi", job: "Ship", harness: .claude), session: watched, machine: "h")
         #expect(old == AgentProfileForm(name: "Navi", job: "Ship", machine: "h", harness: "claude", model: "opus", mode: "auto",
                                         plan: true, prompt: " p\n", effort: "high"))
-        let new = AgentProfileForm(definition: AgentProfile(prompt: "p", name: "Navi", job: "Ship", iconUrl: "https://x/i.png",
+        let new = AgentProfileForm(definition: AgentProfile(prompt: "p", name: "Navi", job: "Ship", iconUrl: "https://x/i.svg", iconColor: "#538ecd",
                                                             harness: .claude, mode: .ask, plan: false), session: watched, machine: "h")
         #expect(new.model == "")
         #expect(new.mode == "ask")
         #expect(new.plan == false)
-        #expect(new.iconUrl == "https://x/i.png")
+        #expect(new.iconUrl == "https://x/i.svg")
+        #expect(new.params(id: "navi", revision: nil).iconColor == "#538ecd")
         #expect(new.effort == "high")
     }
 
