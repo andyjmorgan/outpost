@@ -631,3 +631,43 @@ func TestSlashCommandWaitsForItsOwnTurn(t *testing.T) {
 		t.Fatal("review was delivered as a steer")
 	}
 }
+
+func TestCommandMenuWhileWorkspaceSkillsAreUnavailable(t *testing.T) {
+	r := newCLIRig(t, "FAKE_CODEX_SKILLS_BUSY=1")
+	alias := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Symlink(r.cwd, alias); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: alias, Mode: session.ModeAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	rt := opened.(*runtime)
+	list, err := rt.ComposerCommands()
+	if err != nil || !session.HasCommand(list, "/review") || session.HasCommand(list, "$check-worktree") {
+		t.Fatalf("menu during failed lookup: %v, %v", list, err)
+	}
+	list, err = rt.ComposerCommands()
+	if err != nil || !session.HasCommand(list, "$check-worktree") {
+		t.Fatalf("menu after retry in symlinked workspace: %v, %v", list, err)
+	}
+}
+
+func TestFollowUpDuringReviewIsDeliveredOnce(t *testing.T) {
+	r := newCLIRig(t, "FAKE_CODEX_HOLD_REVIEW=1")
+	const id = "ses_review_followup"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "prompt": "/review"})
+	r.until(id, "review running", func(s *session.Session) bool { return s.Status == session.StatusRunning })
+	r.cmd(id, "turn.send", map[string]any{"messageId": "followup", "text": "check the tests", "delivery": "steer"})
+	r.until(id, "follow-up queued", func(s *session.Session) bool {
+		queued, err := r.store.TurnsWithStatus(r.ctx, id, session.TurnQueued)
+		return err == nil && len(queued) == 1
+	})
+	r.cmd(id, "turn.interrupt", map[string]any{})
+	r.until(id, "follow-up running", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	steers, starts := r.sent("turn/steer"), r.sent("turn/start")
+	if len(steers) != 1 || steers[0]["expectedTurnId"] != "review-1" || len(starts) != 1 || starts[0]["clientUserMessageId"] != "followup" {
+		t.Fatalf("steers %v, starts %v", steers, starts)
+	}
+}

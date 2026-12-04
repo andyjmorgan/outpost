@@ -37,9 +37,10 @@ type Translator struct {
 	// read it as a file. Empty: such an image is not shown.
 	ImageDir string
 
-	threadID string
-	turnID   string
-	inTurn   bool
+	threadID     string
+	turnID       string
+	reviewTurnID string // the enclosing turn named by enteredReviewMode
+	inTurn       bool
 	// A turn this client asked for: turn/start answers with its id before turn/started arrives,
 	// and a stop or a steer in between needs that id.
 	announced string
@@ -437,7 +438,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 				body, _ := json.Marshal(map[string]any{"text": strings.Join(text, "\n"), "images": images, "intent": "agent"})
 				return []session.AdapterEvent{{Kind: session.EventItem, Item: &session.ItemUpdate{Key: told.ID, ParentKey: ag.key, Type: "user_message", Status: session.ItemCompleted, Body: body}}}
 			}
-			ev, ok = t.item(ag.key, p.Item, f.Method == "item/completed")
+			ev, ok = t.item(ag.key, p.TurnID, p.Item, f.Method == "item/completed")
 			if ok && ev.Request != nil {
 				ev.Request.ParentKey = ag.key
 				return []session.AdapterEvent{ev}
@@ -481,16 +482,17 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 	switch f.Method {
 	case "turn/started":
 		if p.Turn != nil {
-			t.turnID = p.Turn.ID
+			t.turnID = p.Turn.ID // interrupt targets the active worker, including during review
 		}
 		t.inTurn, t.failure, t.usage, t.announced, t.adrift = true, nil, nil, "", false
 		t.base = t.total
-		return []session.AdapterEvent{{Kind: session.EventTurnStarted, NativeTurnID: t.turnID}}
+		return []session.AdapterEvent{{Kind: session.EventTurnStarted, NativeTurnID: cmp.Or(t.reviewTurnID, t.turnID)}}
 	case "turn/completed":
 		if p.Turn == nil {
 			return nil
 		}
 		t.lastEnded = p.Turn.ID
+		t.reviewTurnID = ""
 		if t.announced == p.Turn.ID {
 			t.announced = ""
 		}
@@ -523,7 +525,7 @@ func (t *Translator) notification(f frame, raw []byte) (out []session.AdapterEve
 			t.failure = p.Error.failure(t.limits)
 		}
 	case "item/started", "item/completed":
-		if ev, ok := t.item("", p.Item, f.Method == "item/completed"); ok {
+		if ev, ok := t.item("", p.TurnID, p.Item, f.Method == "item/completed"); ok {
 			return []session.AdapterEvent{ev}
 		}
 	case "item/agentMessage/delta":
@@ -804,7 +806,7 @@ func itemStatus(native string, completed bool) string {
 
 // item maps a thread item to the contract's item for what it does.
 // parent is the sub-agent's item key when the item came from its thread.
-func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
+func (t *Translator) item(parent, turnID string, raw json.RawMessage, completed bool) (session.AdapterEvent, bool) {
 	var it struct {
 		Type      string          `json:"type"`
 		ID        string          `json:"id"`
@@ -1060,6 +1062,9 @@ func (t *Translator) item(parent string, raw json.RawMessage, completed bool) (s
 	case "imageView":
 		return emit("tool", done, map[string]any{"name": "View image", "server": nil, "input": map[string]any{"path": it.Path}, "output": "", "isError": false})
 	case "enteredReviewMode", "exitedReviewMode":
+		if it.Type == "enteredReviewMode" && parent == "" {
+			t.reviewTurnID = turnID
+		}
 		text := "Review started."
 		if it.Type == "exitedReviewMode" {
 			if it.Review != "" {

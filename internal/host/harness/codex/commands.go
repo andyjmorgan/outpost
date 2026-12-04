@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -49,7 +50,12 @@ func (rt *runtime) workspaceSkills() ([]skill, error) {
 	skills := []skill{}
 	for _, entry := range list.Data {
 		if entry.Cwd != cwd {
-			continue
+			// A workspace opened through a symlink can be returned under its real path.
+			requested, err1 := os.Stat(cwd)
+			returned, err2 := os.Stat(entry.Cwd)
+			if err1 != nil || err2 != nil || !os.SameFile(requested, returned) {
+				continue
+			}
 		}
 		for _, s := range entry.Skills {
 			if s.Enabled && s.Name != "" && s.Path != "" {
@@ -75,7 +81,10 @@ func (rt *runtime) ComposerCommands() ([]session.ComposerCommand, error) {
 	list := slices.Clone(codexCommands)
 	skills, err := rt.workspaceSkills()
 	if err != nil {
-		return nil, err
+		if rt.a.Logf != nil {
+			rt.a.Logf("codex: skills/list: %v", err)
+		}
+		return list, nil
 	}
 	for _, s := range skills {
 		list = append(list, session.ComposerCommand{Token: "$" + s.Name, Description: cmp.Or(s.Interface.ShortDescription, s.ShortDescription, s.Description)})
@@ -165,8 +174,13 @@ func (rt *runtime) startInput(thread string, conf session.Session, in session.Tu
 	if err != nil {
 		return "", err
 	}
-	if method == "thread/compact/start" {
-		return rt.waitForCommandTurn(ended, command)
+	if method == "thread/compact/start" || method == "review/start" {
+		// Interrupt takes the worker ID from turn/started. A review/start response can
+		// name a different (enclosing) turn. Hold an early interrupt until the worker starts.
+		id, err := rt.waitForCommandTurn(ended, command)
+		if err != nil || method == "thread/compact/start" {
+			return id, err
+		}
 	}
 	var reply struct{ Turn struct{ ID string } }
 	if err := json.Unmarshal(res.Result, &reply); err != nil {

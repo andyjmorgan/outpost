@@ -44,7 +44,10 @@ for line in sys.stdin:
     elif method == 'skills/list':
         cwd = m['params']['cwds'][0]
         skill_reads += 1
-        out({'id':m['id'], 'result':{'data':[{'cwd':cwd,'skills':[
+        if skill_reads == 1 and os.getenv('FAKE_CODEX_SKILLS_BUSY'):
+            out({'id':m['id'], 'error':{'code':-32000, 'message':'skills temporarily unavailable'}})
+            continue
+        out({'id':m['id'], 'result':{'data':[{'cwd':os.path.realpath(cwd),'skills':[
             {'name':'check-worktree','description':'Check this worktree','enabled':True,'path':cwd+'/.agents/skills/check-worktree/SKILL.md'},
             {'name':'disabled-skill','enabled':False,'path':cwd+'/disabled/SKILL.md'}]}]}})
         if skill_reads == 1 and os.getenv('FAKE_SKILLS_CHANGED'):
@@ -71,7 +74,11 @@ for line in sys.stdin:
         key = 'review-' + str(n)
         assert m['params']['delivery'] == 'inline'
         out({'id':m['id'],'result':{'turn':{'id':key},'reviewThreadId':thread}})
-        note('turn/started', threadId=thread, turn={'id':key})
+        note('item/started', threadId=thread, turnId=key, item={'type':'enteredReviewMode','id':key+'-entered'})
+        note('turn/started', threadId=thread, turn={'id':key+'-worker'})
+        if os.getenv('FAKE_CODEX_HOLD_REVIEW'):
+            turn = key
+            continue
         note('item/completed', threadId=thread, turnId=key, item={'type':'exitedReviewMode','id':key+'-result','review':'Found a regression.'})
         note('turn/completed', threadId=thread, turn={'id':key,'status':'completed'})
     elif method == 'thread/backgroundTerminals/list':
@@ -246,10 +253,14 @@ for line in sys.stdin:
         if turn is None or m['params'].get('expectedTurnId') != turn:
             out({'id': m['id'], 'error': {'code': -32600, 'message': 'no active turn to steer'}})
             continue
+        if turn.startswith('review-'):
+            out({'id': m['id'], 'error': {'code': -32600, 'message': 'cannot steer a review turn'}})
+            continue
         out({'id': m['id'], 'result': {'turnId': turn}})
         note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 's' + key, 'text': 'Noted: ' + m['params']['input'][0]['text']})
     elif method == 'turn/interrupt':
-        if turn is None or m['params'].get('turnId') != turn:
+        interrupt_id = turn+'-worker' if turn and turn.startswith('review-') else turn
+        if turn is None or m['params'].get('turnId') != interrupt_id:
             out({'id': m['id'], 'error': {'code': -32600, 'message': 'no active turn to interrupt'}})
             continue
         out({'id': m['id'], 'result': {}})

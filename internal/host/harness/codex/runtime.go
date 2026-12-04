@@ -497,7 +497,8 @@ func (rt *runtime) awaitTurn(endedBefore string, limit time.Duration) string {
 // Steer adds a message to the turn in progress.
 func (rt *runtime) Steer(in session.TurnInput) error {
 	rt.mu.Lock()
-	thread, turn := rt.tr.ThreadID(), rt.tr.TurnID()
+	// Codex checks steers against the enclosing review, even when its worker has another ID.
+	thread, turn := rt.tr.ThreadID(), cmp.Or(rt.tr.reviewTurnID, rt.tr.TurnID())
 	rt.mu.Unlock()
 	if turn == "" {
 		return &session.TurnEndedError{Reason: "no turn is running"}
@@ -507,12 +508,14 @@ func (rt *runtime) Steer(in session.TurnInput) error {
 		params["clientUserMessageId"] = in.MessageID
 	}
 	_, err := rt.call("turn/steer", params, 60*time.Second)
-	// A compaction cannot be steered either: the message waits for it to end, like one that
-	// missed its turn.
-	if err != nil && (strings.Contains(err.Error(), "no active turn") || strings.Contains(strings.ToLower(err.Error()), "expected turn") ||
-		strings.Contains(err.Error(), "cannot steer a compact turn")) {
-		// Codex refused because the turn it was meant for is over (seen as "no active turn to
-		// steer"), or a newer one has taken its place.
+	if err == nil {
+		return nil
+	}
+	// Review and compaction refuse follow-ups. Requeue the message just as we do when its
+	// target turn has already ended.
+	reason := strings.ToLower(err.Error())
+	if strings.Contains(reason, "no active turn") || strings.Contains(reason, "expected turn") || strings.Contains(reason, "expected active turn id") ||
+		strings.Contains(reason, "cannot steer a compact turn") || strings.Contains(reason, "cannot steer a review turn") {
 		return &session.TurnEndedError{Reason: err.Error()}
 	}
 	return err
