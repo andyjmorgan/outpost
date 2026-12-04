@@ -1917,7 +1917,7 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Show npm run dev in the conversation' }).click()
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
     await page.waitForFunction(() => {
-      const el = [...document.querySelectorAll('[data-item-id]')].find((e) => e.textContent?.includes('npm run dev'))
+      const el = [...document.querySelectorAll('[data-item-id]')].find((e) => e.textContent?.includes('Start the dev server'))
       const r = el?.getBoundingClientRect()
       return !!r && r.top >= 0 && r.bottom <= innerHeight
     }, null, { timeout: 5000 })
