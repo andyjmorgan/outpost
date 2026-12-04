@@ -155,7 +155,57 @@ struct NavigationContent: View {
         return false
     }
 
-    private func destinationRow(_ destination: Destination, badge: Int) -> some View {
+    /// Activity and Agents head their lists like Terminals does; only the rail keeps their icons.
+    @ViewBuilder private func destinationRow(_ destination: Destination, badge: Int) -> some View {
+        if !rail, destination == .activity || destination == .agents {
+            heading(destination, badge: badge)
+        } else {
+            iconRow(destination, badge: badge)
+        }
+    }
+
+    private func heading(_ destination: Destination, badge: Int) -> some View {
+        let active = navigation.selection == destination && litSession == nil && !terminalShown
+        return HStack(spacing: 6) {
+            Button {
+                if navigation.selection == destination { navigation.path = [] } else { navigation.selection = destination }
+                if inDrawer { close() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(destination.title).opFont(.overline)
+                        .foregroundStyle(active ? c.foreground : c.faintForeground)
+                    if badge > 0 {
+                        Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
+                            .padding(.horizontal, 5)
+                            .background(c.warning.opacity(0.15), in: Capsule())
+                            .accessibilityLabel("\(badge) need you")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityLabel(destination.title)
+            .accessibilityAddTraits(.isHeader)
+            if destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
+                Button { navigation.newSession = NewSessionModel(app: app) } label: {
+                    OPIcon.plus.view(size: 10).foregroundStyle(c.mutedForeground)
+                        .frame(width: 20, height: 20)
+                        .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border))
+                        .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New session")
+                .help("New session")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
+    }
+
+    private func iconRow(_ destination: Destination, badge: Int) -> some View {
         let active = navigation.selection == destination && litSession == nil && !terminalShown
         let iconColor: Color = switch destination {
         case .activity, .agents, .machines: c.accent

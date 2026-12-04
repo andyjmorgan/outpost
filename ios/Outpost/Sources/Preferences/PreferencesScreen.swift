@@ -1,3 +1,4 @@
+import OutpostModel
 import OutpostTransport
 import SwiftUI
 
@@ -113,6 +114,7 @@ struct PreferencesContent<Developer: View>: View {
             }
             if let integrations { integrations }
             MCPSection(mcp: mcp, machineName: machineName, refused: refuse)
+            if mcp.levelsOn { DeviceSecuritySection(mcp: mcp, machineName: machineName, toasts: toasts) }
             OPFormSection(title: "Help improve Outpost") {
                 OPSettingsCard {
                     SwitchRow(label: "Report messages Outpost cannot show", hint: "Field names and types only, never what was said.",
@@ -179,9 +181,19 @@ private struct MCPSection: View {
                           }))
                     .disabled(mcp.busy || !setting.enabled)
             }
-            OPSettingsCard { machines }
-            Text("Applies to all your machines, including ones you add later.")
-                .opFont(.footnote).foregroundStyle(c.faintForeground)
+            if mcp.levelsOn {
+                let unapplied = (mcp.hosts ?? []).compactMap { host -> String? in
+                    let status = mcp.status[host.hostId] ?? .checking
+                    return status.tone == .danger ? "\(machineName(host)): \(status.text)" : nil
+                }
+                if !unapplied.isEmpty {
+                    Text(unapplied.joined(separator: " · ")).opFont(.footnote).foregroundStyle(c.danger)
+                }
+            } else {
+                OPSettingsCard { machines }
+                Text("Applies to all your machines, including ones you add later.")
+                    .opFont(.footnote).foregroundStyle(c.faintForeground)
+            }
             Text("Danger zone").opFont(.footnoteMedium).foregroundStyle(c.danger).accessibilityAddTraits(.isHeader)
                 .padding(.top, 12)
             SwitchRow(label: "Allow full access",
@@ -236,6 +248,176 @@ private struct MCPSection: View {
     private func change(enabled: Bool, steer: Bool, fullAccess: Bool = false) {
         Task {
             do { try await mcp.change(enabled: enabled, steer: steer, fullAccess: fullAccess) } catch { refused() }
+        }
+    }
+}
+
+// MARK: - Device security
+
+/// What each machine's agents may do on the account's other machines, and what they did.
+private struct DeviceSecuritySection: View {
+    let mcp: MCPAccess
+    let machineName: (RelayHost) -> String
+    let toasts: ToastCenter
+    @State private var asking: (host: RelayHost, level: MachineLevel)?
+    @Environment(\.op) private var c
+
+    var body: some View {
+        OPFormSection(title: "Device security") {
+            OPSettingsCard {
+                if let hosts = mcp.hosts, !hosts.isEmpty {
+                    ForEach(hosts, id: \.hostId) { row($0) }
+                } else {
+                    Text(mcp.hosts == nil ? "Loading machines…" : "No machines yet.").opFont(.callout).foregroundStyle(c.mutedForeground)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 16)
+                }
+            }
+            Text("What each machine's agents can do on your other machines.").opFont(.footnote).foregroundStyle(c.faintForeground)
+            Text("Activity").opFont(.footnoteMedium).foregroundStyle(c.mutedForeground).accessibilityAddTraits(.isHeader)
+                .padding(.top, 8)
+            activity
+        }
+        .confirmationDialog(asking.map { "Give \(machineName($0.host)) \($0.level.name) access?" } ?? "",
+                            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                            titleVisibility: .visible, presenting: asking) { ask in
+            Button("Set to \(ask.level.name)", role: .destructive) { apply(ask.host, ask.level) }
+            Button("Cancel", role: .cancel) {}
+        } message: { ask in
+            Text(ask.level.danger ?? "")
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                await mcp.loadEvents()
+            }
+        }
+    }
+
+    private func row(_ host: RelayHost) -> some View {
+        let level = MachineLevel(rawValue: host.level ?? "") ?? .view
+        let note = host.access.flatMap(MachineLevel.note)
+        return HStack(spacing: 10) {
+            Circle().fill(host.online ? c.success : c.faintForeground.opacity(0.5)).frame(width: 6, height: 6)
+                .accessibilityLabel(host.online ? "Online" : "Offline")
+            Text(machineName(host)).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(1)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 1) {
+                Menu {
+                    Button { choose(host, .view, from: level) } label: { Text("View"); Text(MachineLevel.view.hint) }
+                    Section("Danger zone") {
+                        ForEach([MachineLevel.steer, .terminal], id: \.self) { l in
+                            Button { choose(host, l, from: level) } label: { Text(l.name); Text(l.hint) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(level.name).opFont(.callout)
+                        OPIcon.chevronsUpDown.view(size: 10)
+                    }
+                    .foregroundStyle(level == .view ? c.foreground : c.warning)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Access for \(machineName(host)): \(level.name)")
+                if let note {
+                    Text(note).opFont(.caption).foregroundStyle(host.access == "changed" ? c.warning : c.mutedForeground).lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+    }
+
+    @ViewBuilder private var activity: some View {
+        OPSettingsCard {
+            if let events = mcp.events, !events.isEmpty {
+                ForEach(Array(events.enumerated()), id: \.offset) { _, event in eventRow(event) }
+            } else if mcp.events != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("No activity yet").opFont(.calloutMedium).foregroundStyle(c.foreground)
+                    Text("Calls between your machines show here.").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 10)
+            } else {
+                Text(mcp.eventsFailed ? "Could not load activity" : "Loading…").opFont(.callout)
+                    .foregroundStyle(mcp.eventsFailed ? c.danger : c.mutedForeground)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func eventRow(_ event: AccessEvent) -> some View {
+        let allowed = event.outcome == "allowed"
+        let reason = event.outcome.hasPrefix("refused:") ? " (\(event.outcome.dropFirst(8)))" : ""
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("\(name(event.source)) → \(name(event.target))").opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(RelativeTime.short(event.at)).opFont(.monoTiny).foregroundStyle(c.faintForeground)
+            }
+            HStack(spacing: 6) {
+                Text(event.method + (event.count > 1 ? " ×\(event.count)" : "")).opFont(.monoSmall).foregroundStyle(c.mutedForeground)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(allowed ? "Allowed" : "Refused\(reason)").opFont(.caption)
+                    .foregroundStyle(allowed ? c.success : c.danger)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .overlay(Capsule().strokeBorder((allowed ? c.success : c.danger).opacity(0.5)))
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func name(_ hostId: String) -> String {
+        mcp.hosts?.first { $0.hostId == hostId }.map(machineName) ?? hostId
+    }
+
+    private func choose(_ host: RelayHost, _ next: MachineLevel, from current: MachineLevel) {
+        if next == current, !(next == .view && host.access == "changed") { return }
+        if next.rank > current.rank { asking = (host, next) } else { apply(host, next) }
+    }
+
+    private func apply(_ host: RelayHost, _ level: MachineLevel) {
+        let name = machineName(host)
+        Task {
+            do {
+                try await mcp.setLevel(host.hostId, to: level.rawValue)
+            } catch {
+                toasts.show(OPToast(id: "level.\(host.hostId)", kind: .error, title: "Could not set \(name) to \(level.name)",
+                                    description: MCPAccess.refusal(error)))
+            }
+        }
+    }
+}
+
+enum MachineLevel: String, CaseIterable {
+    case view, steer, terminal
+
+    var name: String { rawValue.capitalized }
+    var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+    var hint: String {
+        switch self {
+        case .view: "Read sessions, folders and status"
+        case .steer: "Start and drive sessions"
+        case .terminal: "Terminals and files too"
+        }
+    }
+
+    var danger: String? {
+        switch self {
+        case .view: nil
+        case .steer: "This machine's agents can start and drive sessions on your other machines, including unsupervised full-access ones, and anything those sessions can reach."
+        case .terminal: "This machine's agents can also open terminals and read and write files on your other machines."
+        }
+    }
+
+    static func note(_ access: String) -> String? {
+        switch access {
+        case "waiting": "Waiting for machine"
+        case "update": "Update Outpost here"
+        case "changed": "Key changed: reset to View"
+        default: nil
         }
     }
 }
