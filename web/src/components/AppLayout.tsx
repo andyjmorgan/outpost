@@ -208,13 +208,15 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           collapsed && 'md:w-16',
         )}
       >
-        <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-label="Main">
-          <div className={cn('min-h-14 flex-1 space-y-1 overflow-y-auto px-4 py-1', collapsed && 'md:px-2')}>
-            <div className="flex items-center gap-1">
+        <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
+          <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', collapsed && 'md:px-2')}>
+            <div className="flex shrink-0 items-center gap-1">
               <SidebarDestination title="Activity" to="/activity" icon={Activity} rail={rail} onOpen={() => setOpen(false)} />
               {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
             </div>
-            <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
+            <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
+            </div>
           </div>
           <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
             <div className="flex shrink-0 items-center">
