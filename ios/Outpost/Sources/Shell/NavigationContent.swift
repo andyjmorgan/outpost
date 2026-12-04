@@ -150,9 +150,9 @@ struct NavigationContent: View {
                 .accessibilityLabel("New session")
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 20)
         .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(.bottom, 24)
     }
 
     private var footer: some View {
