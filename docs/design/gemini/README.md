@@ -14,9 +14,11 @@ The controls in the figures are proposals. Percentages and reset times are illus
 
 ### New session
 
-The Agent row keeps the three harnesses together on a phone. After the operator chooses Gemini and Full access, the hint shows the limiting window for the selected model pool.
+On phones, tapping anywhere in the Agent row opens the native picker for Claude Code, Codex and Gemini. The closed row shows the selected agent and the limiting quota window for its selected model. In the 360 px mock the row has a 60 px tap target. Choosing Gemini leaves Permissions as a separate explicit choice.
 
-![New session with Gemini, Full access and Gemini 4 Neon](harness-picker.png)
+![Mobile Agent dropdown with Gemini selected and permissions awaiting a choice](mobile-agent-dropdown.png)
+
+On wider layouts, keep the three agents visible for one-tap switching when their labels fit. [Inline picker mock](harness-picker.png)
 
 ### Usage
 
