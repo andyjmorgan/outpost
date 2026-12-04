@@ -170,6 +170,7 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 			}
 		}
 		if waiting {
+			s.stats.closes[closedKeyHeld].Add(1)
 			h.ws.Close(websocket.StatusTryAgainLater, "this device's proven connection is still live")
 		}
 		return
@@ -194,6 +195,7 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 		return
 	case errors.Is(err, ErrKeyHeld):
 		h.proof.Store(proofFailed)
+		s.stats.closes[closedKeyHeld].Add(1)
 		s.logf("host %s: a connection with another key was refused while its proven connection is live", h.id)
 		h.ws.Close(websocket.StatusTryAgainLater, "this device's proven connection is still live")
 		return
@@ -229,14 +231,13 @@ func (s *Server) admit(ctx context.Context, h *hostConn, gen int64) bool {
 	// Registered under the lock the handler's cleanup takes: a socket that ends from here on
 	// finds itself in the map and removes itself.
 	h.gen.Store(gen)
-	if s.hosts == nil {
-		s.hosts = map[string]*hostConn{}
-	}
-	old := s.hosts[h.id]
-	s.hosts[h.id] = h
+	loser := s.place(h)
 	s.mu.Unlock()
-	if old != nil && old != h {
-		s.fence(old)
+	if loser != nil {
+		s.fence(loser)
+		if loser == h {
+			return false
+		}
 	}
 	// What it said about itself while it waited.
 	note := ConnNote{Hello: h.hello.Load(), Key: h.key.Load()}

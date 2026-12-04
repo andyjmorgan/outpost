@@ -159,6 +159,7 @@ func (m *mesh) sweep(ctx context.Context, within time.Duration) {
 type meshStream struct {
 	cs     grpc.ClientStream
 	cancel context.CancelFunc
+	stats  *relayStats
 	smu    sync.Mutex
 	once   sync.Once
 }
@@ -166,7 +167,12 @@ type meshStream struct {
 func (st *meshStream) send(frame []byte) error {
 	st.smu.Lock()
 	defer st.smu.Unlock()
-	return st.cs.SendMsg(wrapperspb.Bytes(frame))
+	err := st.cs.SendMsg(wrapperspb.Bytes(frame))
+	if err == nil {
+		st.stats.meshMessages[0].Add(1)
+		st.stats.meshBytes[0].Add(int64(len(frame)))
+	}
+	return err
 }
 
 func (st *meshStream) recv() ([]byte, error) {
@@ -177,6 +183,8 @@ func (st *meshStream) recv() ([]byte, error) {
 	if len(b.Value) < 1 {
 		return nil, io.ErrUnexpectedEOF
 	}
+	st.stats.meshMessages[1].Add(1)
+	st.stats.meshBytes[1].Add(int64(len(b.Value)))
 	return b.Value, nil
 }
 
@@ -195,10 +203,21 @@ var errNoMesh = errors.New("this process has no mesh")
 
 // open asks the process that holds the device's connection for a channel to it. src is the
 // calling machine of a link, and clientType the kind of client of a client channel.
-func (m *mesh) open(ctx context.Context, route *Route, kind, device, src, clientType string) (*meshStream, error) {
+func (m *mesh) open(ctx context.Context, route *Route, kind, device, src, clientType string) (st *meshStream, err error) {
 	if m == nil || route.Pod.MeshAddr == "" {
 		return nil, errNoMesh
 	}
+	stats, k, began := &m.s.stats, meshKind(kind), time.Now()
+	defer func() {
+		failed := 0
+		if err != nil {
+			failed = 1
+		}
+		stats.meshOpens[k][failed].Add(1)
+		if rec := m.s.meshOpenTime.Load(); rec != nil {
+			(*rec)(time.Since(began).Seconds(), kind, err != nil)
+		}
+	}()
 	cc, err := m.peer(route.Pod)
 	if err != nil {
 		return nil, err
@@ -232,7 +251,11 @@ func (m *mesh) open(ctx context.Context, route *Route, kind, device, src, client
 		}
 		return nil, err
 	}
-	return &meshStream{cs: cs, cancel: cancel}, nil
+	stats.meshChannels[k].Add(1)
+	return &meshStream{cs: cs, stats: stats, cancel: func() {
+		stats.meshChannels[k].Add(-1)
+		cancel()
+	}}, nil
 }
 
 // served is the answering end of a channel on the mesh.
@@ -313,7 +336,9 @@ func (m *mesh) serve(_ any, ss grpc.ServerStream) error {
 	accept := func() error { return ss.SendHeader(metadata.Pairs("pod", s.pod.ID)) }
 	switch get("kind") {
 	case meshClient:
-		c := newClientConn(s.traffic, get("client"))
+		// No traffic counter: what this sends goes over the mesh, and is counted as a WebSocket
+		// message where it reaches the client's socket.
+		c := newClientConn(nil, get("client"))
 		c.wire = st
 		ch, ok := h.attach(c)
 		if !ok {
@@ -386,4 +411,14 @@ func (s *Server) pumpLink(ctx context.Context, l *link, next func(context.Contex
 			return
 		}
 	}
+}
+
+// peerCount is how many other processes this one holds a mesh connection to.
+func (m *mesh) peerCount() int {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.peers)
 }

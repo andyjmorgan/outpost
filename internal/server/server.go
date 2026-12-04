@@ -108,7 +108,10 @@ type Server struct {
 	pod       Pod
 	stop      context.CancelFunc
 	housekept chan struct{}
-	mesh      *mesh
+	stats     relayStats
+	// meshOpenTime records how long opening a channel on the mesh took, when telemetry is on.
+	meshOpenTime atomic.Pointer[func(seconds float64, kind string, failed bool)]
+	mesh         *mesh
 	// notReady is set as soon as the process is asked to stop; draining once it refuses new
 	// sockets.
 	notReady, draining atomic.Bool
@@ -392,8 +395,13 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		// without this a half-open socket would keep the machine listed as connected here.
 		rctx, alive := context.WithTimeout(r.Context(), hostSilence)
 		typ, data, err := ws.Read(rctx)
+		silent := rctx.Err() == context.DeadlineExceeded
 		alive()
 		if err != nil {
+			if silent {
+				s.stats.closes[closedSilent].Add(1)
+				s.logf("host %s said nothing for %s: taken for dead", id, hostSilence)
+			}
 			return
 		}
 		if typ == websocket.MessageText {
@@ -443,15 +451,28 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 // older: it is fenced.
 func (s *Server) register(h *hostConn) {
 	s.mu.Lock()
+	loser := s.place(h)
+	s.mu.Unlock()
+	if loser != nil {
+		s.fence(loser)
+	}
+}
+
+// place puts h in the map, with s.mu held, unless the connection already there is a newer one
+// of the device. It returns whichever of the two lost, to be fenced, or nil.
+func (s *Server) place(h *hostConn) *hostConn {
 	if s.hosts == nil {
 		s.hosts = map[string]*hostConn{}
 	}
 	old := s.hosts[h.id]
-	s.hosts[h.id] = h
-	s.mu.Unlock()
-	if old != nil && old != h {
-		s.fence(old)
+	if old != nil && old != h && old.gen.Load() > h.gen.Load() {
+		return h
 	}
+	s.hosts[h.id] = h
+	if old == h {
+		return nil
+	}
+	return old
 }
 
 // local is the connection this process holds for the device at generation gen, or nil.
@@ -473,7 +494,9 @@ func (s *Server) revoke(h *hostConn) {
 		delete(s.hosts, h.id)
 	}
 	s.mu.Unlock()
-	h.ws.Close(closeRevoked, "device removed")
+	s.stats.closes[closedRevoked].Add(1)
+	// Not waited for: this is called from the goroutine every cluster event comes through.
+	go h.ws.Close(closeRevoked, "device removed")
 }
 
 // fence drops a socket a newer connection of its device has replaced, here or at another
@@ -488,6 +511,7 @@ func (s *Server) fence(h *hostConn) {
 	if h.moved.Swap(true) {
 		return
 	}
+	s.stats.closes[closedFenced].Add(1)
 	s.logf("host %s: a newer connection has taken over", h.id)
 	// The clients first: closing the socket waits for the agent's reply to the close frame.
 	h.dropClients(sc.ReasonRelayMoved)
@@ -838,8 +862,9 @@ func (e *edge) kick(reason string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = e.ws.Write(ctx, websocket.MessageBinary, append([]byte{sc.KindClose}, reason...))
-		e.ws.Close(websocket.StatusNormalClosure, "")
+		// The mesh channel first: closing the socket waits for the client to answer.
 		e.up.close()
+		e.ws.Close(websocket.StatusNormalClosure, "")
 	})
 }
 
@@ -885,8 +910,8 @@ func (s *Server) spliceClient(w http.ResponseWriter, r *http.Request, up *meshSt
 			s.traffic.record(relayOut, len(frame))
 		}
 		e.once.Do(func() {
-			ws.Close(websocket.StatusNormalClosure, "")
 			up.close()
+			ws.Close(websocket.StatusNormalClosure, "")
 		})
 		cancel()
 	}()

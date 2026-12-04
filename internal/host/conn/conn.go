@@ -384,7 +384,7 @@ func (c *Client) dial(ctx context.Context) (*session, error) {
 	c.cfg.Logf("connected to %s (connection %d)", c.cfg.URL, n)
 
 	sctx, scancel := context.WithCancel(ctx)
-	s := &session{c: c, ws: ws, ctx: sctx, cancel: scancel, done: make(chan struct{})}
+	s := &session{c: c, ws: ws, ctx: sctx, cancel: scancel, done: make(chan struct{}), taken: make(chan struct{})}
 	s.ep = rpc.NewEndpoint(sctx, c.cfg.Router, s.write)
 	s.ep.Logf = c.cfg.Logf
 	s.ep.Local = s.local
@@ -409,16 +409,25 @@ func (c *Client) successor(s *session) *session {
 	// Under the lock takeOver promotes under, so a socket being promoted is seen either as the
 	// standby or as the current one, never as neither.
 	c.hmu.Lock()
-	defer c.hmu.Unlock()
 	standby := c.standby
 	c.standby = nil
 	if cur := c.current.Load(); cur != nil && cur != s {
+		c.hmu.Unlock()
 		return cur
 	}
-	if standby == nil || standby.ctx.Err() != nil {
+	if standby == nil {
+		c.hmu.Unlock()
+		return nil
+	}
+	if standby.ctx.Err() != nil {
+		// It ended before it could take over. Nobody else holds it now.
+		c.hmu.Unlock()
+		standby.release()
 		return nil
 	}
 	c.promote(standby)
+	c.hmu.Unlock()
+	// Not under the lock: this writes to the socket.
 	standby.activate()
 	return standby
 }
@@ -435,12 +444,23 @@ func (c *Client) takeOver(s *session) {
 	old := c.current.Load()
 	c.promote(s)
 	c.hmu.Unlock()
+	close(s.taken)
 	s.activate()
 	if old != nil && old != s {
 		// The control plane closes the old socket, having told the clients on it that the
-		// machine moved. Run is waiting on it and takes this one when it ends; if the close
-		// never comes, end it here.
-		time.AfterFunc(10*time.Second, old.cancel)
+		// machine moved. Run is waiting on it and takes this one when it ends. If the close
+		// never comes, or this socket ends first, end the old one here so Run moves on.
+		go func() {
+			t := time.NewTimer(10 * time.Second)
+			defer t.Stop()
+			select {
+			case <-old.ctx.Done():
+			case <-s.done:
+				old.cancel()
+			case <-t.C:
+				old.cancel()
+			}
+		}()
 	}
 }
 
@@ -507,6 +527,9 @@ func (c *Client) relocate(from *session, within time.Duration) {
 				select {
 				case <-s.done:
 					err = s.result()
+				case <-s.taken:
+					// It has taken over: this move is finished, and the next one may begin.
+					return
 				case <-from.ctx.Done():
 					// The first socket ended: Run takes the second one from here.
 					return
@@ -546,7 +569,10 @@ type session struct {
 	released  sync.Once
 	// done is closed when the read loop has ended, with err.
 	done chan struct{}
-	err  error
+	// taken is closed when this socket, opened as a second one, took over while the first was
+	// still open (Client.takeOver).
+	taken chan struct{}
+	err   error
 
 	wmu             sync.Mutex
 	processingWakes atomic.Bool

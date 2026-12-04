@@ -634,6 +634,10 @@ func TestAProcessThatMissesEveryEventStillCatchesUp(t *testing.T) {
 	if code := three.closeCode(t); code != closeRevoked {
 		t.Fatalf("the removed machine's socket closed with %d", code)
 	}
+	st := &c.s[0].stats
+	if st.corrections[correctedFenced].Load() != 1 || st.corrections[correctedRevoked].Load() != 1 || st.corrections[correctedDirectory].Load() < 1 {
+		t.Fatalf("corrections counted: %d fenced, %d revoked, %d directory", st.corrections[correctedFenced].Load(), st.corrections[correctedRevoked].Load(), st.corrections[correctedDirectory].Load())
+	}
 }
 
 // A machine whose socket says nothing is taken for dead, and stops being listed as connected.
@@ -646,6 +650,9 @@ func TestASilentMachineIsDropped(t *testing.T) {
 		t.Fatalf("closed with %d", code)
 	}
 	waitFor(t, "the machine to be listed offline", func() bool { return c.hosts(1, "alice")["box1"]["online"] == false })
+	if n := c.s[0].stats.closes[closedSilent].Load(); n != 1 {
+		t.Fatalf("%d silent machines counted", n)
+	}
 }
 
 // A process that stops is forgotten by the others' meshes, and a process started in its place
@@ -827,6 +834,9 @@ func TestDrainingMovesAMachineWithoutTakingItOffline(t *testing.T) {
 	if n := offline.Load(); n != 0 {
 		t.Fatalf("the machine was listed offline %d times during the drain", n)
 	}
+	if st := &c.s[0].stats; st.drainMoved.Load() != 1 || st.drainClosed.Load() != 0 || st.drainClientsClosed.Load() != 0 {
+		t.Fatalf("the drain counted %d machines moved, %d closed, %d clients closed", st.drainMoved.Load(), st.drainClosed.Load(), st.drainClientsClosed.Load())
+	}
 	if _, was := states.Load(conn.StateDisconnected); was {
 		t.Fatal("the agent reported a disconnect: it fell back to reconnecting")
 	}
@@ -884,7 +894,68 @@ func TestDrainingClosesWhatDidNotMove(t *testing.T) {
 		t.Fatalf("the client of the machine that did not move was told %d %q", k, p)
 	}
 	<-done
+	if st := &c.s[0].stats; st.drainMoved.Load() != 0 || st.drainClosed.Load() != 1 || st.closes[closedRestarting].Load() != 1 {
+		t.Fatalf("the drain counted %d machines moved, %d closed", st.drainMoved.Load(), st.drainClosed.Load())
+	}
 	if c.s[0].Ready() {
 		t.Fatal("a drained process says it is ready")
+	}
+}
+
+// What crosses between processes is counted where the channel was opened, and a frame a client
+// sends or gets is counted as a WebSocket message once, at the process its socket is at.
+func TestTelemetryCountsWhatCrossesProcesses(t *testing.T) {
+	c := newCluster(t, 2)
+	collect := captureOTLP(t, c.s[0])
+	c.enrol("alice", "box1")
+	key := newKey(t)
+	m := c.machine(1, "alice", "box1", key)
+	if _, code := c.browser(0, 0, "alice", "nobody"); code != 404 {
+		t.Fatalf("no such machine: %d", code)
+	}
+	cli, _ := c.browser(0, 0, "alice", "box1")
+	clientSend(t, cli, sc.KindOpen, `{}`)
+	ch, _, _ := m.frame(t)
+	m.sendFrame(ch, sc.KindTransport, []byte("hello"))
+	if k, p := clientFrame(t, cli); k != sc.KindTransport || string(p) != "hello" {
+		t.Fatalf("the client got %d %q", k, p)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	values := collect(ctx)
+	for key, want := range map[series]int64{
+		{name: "outpost.relay.mesh.channels", label: "kind=client "}:                   1,
+		{name: "outpost.relay.mesh.channels", label: "kind=link "}:                     0,
+		{name: "outpost.relay.mesh.opens", label: "kind=client result=ok "}:            1,
+		{name: "outpost.relay.mesh.opens", label: "kind=client result=failed "}:        0,
+		{name: "outpost.relay.mesh.peers"}:                                             1,
+		{name: "outpost.relay.mesh.messages", direction: "out"}:                        1,
+		{name: "outpost.relay.mesh.messages", direction: "in"}:                         1,
+		{name: "outpost.relay.mesh.bytes", direction: "in"}:                            6,
+		{name: "outpost.relay.mesh.open.duration"}:                                     1,
+		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}:  1,
+		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "out"}: 1,
+		{name: "outpost.relay.draining"}:                                               0,
+		{name: "outpost.relay.host.closes", label: "reason=fenced "}:                   0,
+		{name: "outpost.relay.drain.machines", label: "outcome=moved "}:                0,
+	} {
+		if got, ok := values[key]; !ok || got != want {
+			t.Errorf("%+v: got %d (present=%t), want %d", key, got, ok, want)
+		}
+	}
+	// The machine connects at the other process: this one's channel to it ends, and the
+	// process that held it counts a takeover.
+	c.machine(0, "alice", "box1", key)
+	if n := c.s[1].stats.closes[closedFenced].Load(); n != 1 {
+		t.Fatalf("%d takeovers counted", n)
+	}
+	clientFrame(t, cli)
+	waitFor(t, "the channel to be counted closed", func() bool { return c.s[0].stats.meshChannels[0].Load() == 0 })
+	// A connection with another key is refused, and counted.
+	if code := c.connect(1, "alice", "box1", newKey(t)).closeCode(t); code != websocket.StatusTryAgainLater {
+		t.Fatalf("another key closed with %d", code)
+	}
+	if n := c.s[1].stats.closes[closedKeyHeld].Load(); n != 1 {
+		t.Fatalf("%d refusals counted", n)
 	}
 }

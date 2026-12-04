@@ -173,8 +173,7 @@ func (s *Server) onEvent(e Event) {
 		h := s.hosts[e.ID]
 		s.mu.Unlock()
 		if h != nil {
-			// Closing waits for the agent to answer: not on the goroutine every event comes through.
-			go s.revoke(h)
+			s.revoke(h)
 		}
 	case EventDirectory:
 		s.mu.Lock()
@@ -190,6 +189,7 @@ func (s *Server) onEvent(e Event) {
 			s.directoryChanged(e.Owner)
 		}
 	case EventResync:
+		s.stats.listens.Add(1)
 		go s.recheck(context.Background(), 15*time.Second)
 	}
 }
@@ -224,10 +224,12 @@ func (s *Server) recheck(ctx context.Context, within time.Duration) {
 		gen := h.gen.Load()
 		switch {
 		case !enrolled:
-			go s.revoke(h)
+			s.stats.corrections[correctedRevoked].Add(1)
+			s.revoke(h)
 		// Any other claim than this socket's own: a machine removed and enrolled again starts
 		// its numbering afresh, so a lower number is as foreign as a higher one.
 		case c.Gen != gen || c.Pod != s.pod.ID:
+			s.stats.corrections[correctedFenced].Add(1)
 			s.fence(h)
 		}
 	}
@@ -246,6 +248,7 @@ func (s *Server) recheck(ctx context.Context, within time.Duration) {
 		}
 	}
 	for o := range behind {
+		s.stats.corrections[correctedDirectory].Add(1)
 		s.directoryChanged(o)
 	}
 }
@@ -280,6 +283,7 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	}
 	s.mu.Unlock()
 	s.logf("draining: asking %d machines to move and %d clients to connect again, within %s", len(hosts), len(edges), grace)
+	began, asked, askedClients := time.Now(), len(hosts), len(edges)
 	for _, h := range hosts {
 		go func() {
 			_ = h.notify(wire.MethodHostRelocate, wire.HostRelocateParams{WithinSeconds: int64(grace.Seconds())})
@@ -314,7 +318,13 @@ func (s *Server) Drain(settle, grace time.Duration) {
 		edges = append(edges, e)
 	}
 	s.mu.Unlock()
-	s.logf("draining: closing the %d machines and %d clients that are left", len(hosts), len(edges))
+	s.stats.drainMoved.Add(int64(max(asked-len(hosts), 0)))
+	s.stats.drainClosed.Add(int64(len(hosts)))
+	s.stats.drainClientsLeft.Add(int64(max(askedClients-len(edges), 0)))
+	s.stats.drainClientsClosed.Add(int64(len(edges)))
+	s.stats.closes[closedRestarting].Add(int64(len(hosts)))
+	s.logf("draining: after %s, %d of %d machines moved and %d of %d clients left; closing the %d machines and %d clients that are left",
+		time.Since(began).Round(time.Millisecond), asked-len(hosts), asked, askedClients-len(edges), askedClients, len(hosts), len(edges))
 	var closing sync.WaitGroup
 	for _, h := range hosts {
 		closing.Go(func() { h.ws.Close(closeGoingAway, "this server is restarting") })
