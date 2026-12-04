@@ -1626,7 +1626,7 @@ export interface SessionItem {
 /**
  * An item's status.
  */
-export type ItemStatus = "running" | "waiting" | "completed" | "failed" | "interrupted" | "declined";
+export type ItemStatus = "running" | "waiting" | "completed" | "failed" | "interrupted" | "declined" | "blocked";
 
 /**
  * Something the harness waits on the person for.

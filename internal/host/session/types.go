@@ -47,7 +47,8 @@ const (
 	ItemCompleted   = "completed"
 	ItemFailed      = "failed"
 	ItemInterrupted = "interrupted"
-	ItemDeclined    = "declined"
+	ItemDeclined    = "declined" // the user said no
+	ItemBlocked     = "blocked"  // a rule, classifier or hook refused it without asking
 )
 
 // Request status, and how an answer can be delivered.

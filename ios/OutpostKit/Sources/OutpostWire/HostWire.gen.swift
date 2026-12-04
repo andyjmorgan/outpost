@@ -168,6 +168,7 @@ public enum ItemStatus: Codable, Hashable, Sendable {
     case failed
     case interrupted
     case declined
+    case blocked
     case unknown(String)
 
     public init(rawValue: String) {
@@ -178,6 +179,7 @@ public enum ItemStatus: Codable, Hashable, Sendable {
         case "failed": self = .failed
         case "interrupted": self = .interrupted
         case "declined": self = .declined
+        case "blocked": self = .blocked
         default: self = .unknown(rawValue)
         }
     }
@@ -190,6 +192,7 @@ public enum ItemStatus: Codable, Hashable, Sendable {
         case .failed: "failed"
         case .interrupted: "interrupted"
         case .declined: "declined"
+        case .blocked: "blocked"
         case .unknown(let value): value
         }
     }

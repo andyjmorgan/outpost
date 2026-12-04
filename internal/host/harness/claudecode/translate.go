@@ -89,6 +89,7 @@ type tool struct {
 	runs             map[string]int // count reported by each native run
 	activeRun        string
 	body             map[string]any
+	blocked          string // why a rule, the classifier or a hook refused the call
 }
 
 type request struct {
@@ -545,6 +546,30 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				before, after = m.PreTokens, m.PostTokens
 			}
 			emit(compaction(key, session.ItemCompleted, before, after))
+		case l.Subtype == "permission_denied":
+			// A permission rule, the auto-mode classifier or a hook refused a call without asking.
+			// The refusal comes as an error result next, which must not turn the step into a failure.
+			var denied struct {
+				ToolName string `json:"tool_name"`
+				Message  string `json:"message"`
+				Reason   string `json:"decision_reason"`
+			}
+			_ = json.Unmarshal(raw, &denied)
+			reason := cmp.Or(denied.Reason, denied.Message, "A permission rule refused this call.")
+			if tl := t.tools[l.ToolUseID]; tl != nil {
+				tl.block(reason)
+				emit(tl.event(session.ItemBlocked))
+				break
+			}
+			if t.draining() {
+				break
+			}
+			text := reason
+			if denied.ToolName != "" && !strings.Contains(reason, denied.ToolName) {
+				text = denied.ToolName + " was blocked: " + reason
+			}
+			body, _ := json.Marshal(map[string]string{"text": text, "level": "warning"})
+			emit(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + cmp.Or(l.UUID, newUUID()), Type: "notice", Status: session.ItemCompleted, Body: body}})
 		case quietSystem[l.Subtype]:
 		default:
 			t.unknown("claude system/"+l.Subtype, raw)
@@ -1055,6 +1080,21 @@ func (tl *tool) recordRun(run string, tools *int) {
 	}
 }
 
+// block records why the call was refused, where its output would be.
+func (tl *tool) block(reason string) {
+	tl.blocked = reason
+	switch tl.kind {
+	case "command":
+		tl.body["output"], tl.body["outputTruncated"] = reason, false
+	case "tool":
+		tl.body["output"], tl.body["isError"] = reason, true
+	case "file_change":
+		tl.body["error"] = reason
+	case "subagent":
+		tl.body["result"] = reason
+	}
+}
+
 func (tl *tool) event(status string) session.AdapterEvent {
 	body, _ := json.Marshal(tl.body)
 	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "tool:" + tl.id, ParentKey: tl.parent, Type: tl.kind, Status: status, Body: body}}
@@ -1093,6 +1133,9 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		return session.AdapterEvent{}, false
 	}
 	delete(t.tools, id)
+	if tl.blocked != "" {
+		return tl.event(session.ItemBlocked), true // the result only repeats the refusal
+	}
 	text, cut := tail(contentText(content))
 	if tl.kind == "subagent" {
 		var result struct {

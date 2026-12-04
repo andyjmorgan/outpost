@@ -161,7 +161,7 @@ struct ToolStepView: View {
                 copies: (hasInput ? [("Copy input", inputText)] : []) + (output.isEmpty ? [] : [("Copy output", output)])) {
             if hasInput { CodeBlock(text: inputText, copyLabel: "Copy input") }
             if !output.isEmpty {
-                CodeBlock(text: output, tint: item.body["isError"] == .bool(true) ? c.danger : nil, copyLabel: "Copy output", shares: true)
+                CodeBlock(text: output, tint: item.body["isError"] == .bool(true) && item.status != "blocked" ? c.danger : nil, copyLabel: "Copy output", shares: true)
             } else if item.status != "running" {
                 NoOutput()
             }
@@ -463,7 +463,8 @@ struct StepRow<Detail: View>: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        let failed = item.status == "failed"
+        // A refused call reads like a failed one; the word at the end says which it was.
+        let failed = item.status == "failed" || item.status == "blocked"
         let expanded = hasDetail && open.contains(item.id) != startsOpen
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -540,6 +541,7 @@ struct StateWord: View {
         case "failed": "Failed"
         case "interrupted": "Stopped"
         case "declined": "Denied"
+        case "blocked": "Blocked"
         default: nil
         }
     }
@@ -552,9 +554,9 @@ struct StateWord: View {
                 .rotationEffect(.degrees(spin ? 360 : 0))
                 .onAppear { if !reduceMotion { withAnimation(OPMotion.spin) { spin = true } } }
                 .accessibilityLabel("Running")
-        case "waiting", "failed", "interrupted", "declined":
+        case "waiting", "failed", "interrupted", "declined", "blocked":
             Text(Self.word(status) ?? "").opFont(.footnoteStrong)
-                .foregroundStyle(status == "waiting" ? c.warning : status == "failed" ? c.danger : c.mutedForeground)
+                .foregroundStyle(status == "waiting" ? c.warning : status == "failed" || status == "blocked" ? c.danger : c.mutedForeground)
         default:
             EmptyView()
         }

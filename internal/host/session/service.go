@@ -1376,7 +1376,7 @@ func (s *Service) ingest(sessionID string, rt Runtime) {
 }
 
 func terminal(status string) bool {
-	return status == ItemCompleted || status == ItemFailed || status == ItemInterrupted || status == ItemDeclined
+	return status == ItemCompleted || status == ItemFailed || status == ItemInterrupted || status == ItemDeclined || status == ItemBlocked
 }
 
 func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev AdapterEvent) error {

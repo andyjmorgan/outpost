@@ -96,13 +96,14 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'Commands',
-    note: 'command: running, done, failed with an exit code, stopped, denied, in the background, and with cut output.',
+    note: 'command: running, done, failed with an exit code, stopped, denied, blocked by a permission rule, in the background, and with cut output.',
     items: [
       item('command', 'running', { command: 'go test ./...', description: 'Run the whole suite', background: false, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'completed', { command: 'ls -la', description: '', background: false, output: 'total 8\n-rw-r--r-- 1 a a 120 go.mod\n-rw-r--r-- 1 a a 911 main.go', outputTruncated: false, exitCode: 0 }),
       item('command', 'failed', { command: 'go vet ./internal/host/...', description: '', background: false, output: 'internal/host/conn/conn.go:41:2: unreachable code', outputTruncated: false, exitCode: 1 }),
       item('command', 'interrupted', { command: 'sleep 600', description: '', background: false, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'declined', { command: 'rm -rf build', description: '', background: false, output: '', outputTruncated: false, exitCode: null }),
+      item('command', 'blocked', { command: 'rm -rf dist/', description: '', background: false, output: 'Not allowed by the permission rules: deleting files outside the working tree needs approval.', outputTruncated: false, exitCode: null }),
       item('command', 'running', { command: 'npm run dev', description: 'Start the dev server', background: true, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'completed', { command: 'cat big.log', description: '', background: false, output: '…\nline 99998\nline 99999\nline 100000', outputTruncated: true, exitCode: 0 }),
     ],
@@ -132,7 +133,7 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'File changes',
-    note: 'file_change: being written, a new file, an edit with its diff, several files, failed, and denied.',
+    note: 'file_change: being written, a new file, an edit with its diff, several files, failed, denied, and blocked by a hook.',
     items: [
       item('file_change', 'running', { changes: [{ path: 'internal/host/session/rpc.go', kind: 'update', diff: '' }] }),
       item('file_change', 'completed', { changes: [{ path: 'docs/backlog.md', kind: 'add', diff: '@@ -0,0 +1,2 @@\n+# Backlog\n+- GitHub integration' }] }),
@@ -145,6 +146,7 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
       }),
       item('file_change', 'failed', { changes: [{ path: '/etc/hosts', kind: 'update', diff: '' }], error: 'EACCES: permission denied, open \'/etc/hosts\'' }),
       item('file_change', 'declined', { changes: [{ path: 'go.mod', kind: 'update', diff: '' }] }),
+      item('file_change', 'blocked', { changes: [{ path: '.env', kind: 'update', diff: '' }], error: 'A PreToolUse hook refused the write: .env is never edited by an agent.' }),
     ],
   },
   {
@@ -164,12 +166,13 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'Other tools',
-    note: 'tool: a built-in tool, a tool from an MCP server, one that failed, and one still running.',
+    note: 'tool: a built-in tool, a tool from an MCP server, one that failed, one the auto-mode classifier blocked, and one still running.',
     items: [
       item('tool', 'running', { name: 'Grep', server: null, input: { pattern: 'Prologue\\(', path: 'internal' }, output: '', isError: false }),
       item('tool', 'completed', { name: 'Read', server: null, input: { file_path: '/home/a/outpost/go.mod' }, output: 'module github.com/example/outpost\n\ngo 1.26', isError: false }),
       item('tool', 'completed', { name: 'mcp__github__list_issues', server: 'github', input: { repo: 'outpost', state: 'open' }, output: '[{"number":12,"title":"Codex adapter"}]', isError: false }),
       item('tool', 'failed', { name: 'WebFetch', server: null, input: { url: 'https://example.invalid/' }, output: 'getaddrinfo ENOTFOUND example.invalid', isError: true }),
+      item('tool', 'blocked', { name: 'WebFetch', server: null, input: { url: 'https://paste.example.invalid/upload' }, output: 'The auto-mode classifier blocked sending workspace files to an unknown host.', isError: true }),
     ],
   },
   {

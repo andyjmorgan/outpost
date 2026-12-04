@@ -1856,6 +1856,7 @@ const (
 type ItemStatus string
 
 const (
+	ItemStatusBlocked     ItemStatus = "blocked"
 	ItemStatusDeclined    ItemStatus = "declined"
 	ItemStatusCompleted   ItemStatus = "completed"
 	ItemStatusFailed      ItemStatus = "failed"

@@ -164,7 +164,7 @@ The rendered row. One union, the same for both harnesses.
 
 ```ts
 Item { id, sessionId, turnId, parentItemId: string | null, ordinal, type,
-       status: 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined',
+       status: 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined' | 'blocked',
        startedAt, endedAt, nativeId: string | null, body }
 
 type / body:
@@ -191,6 +191,9 @@ The type-specific fields are in `body`, not on the item itself. A body bigger th
 as `{ omitted: true, bytes }` instead. A client draws an item type or body field it does not know as
 best it can and never fails on it.
 
+- `declined`: the user refused the call. `blocked`: a permission rule, the auto-mode classifier or a
+  hook refused it without asking anyone. A blocked item's reason is where its output would be (`output`
+  for `command` and `tool`, `error` for `file_change`, `result` for `subagent`).
 - `notice`: Claude's notices carry `level` (`info` or `warning`). Notices from Codex and from the host
   itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
 - A `subagent` carries its delegated `model` when the harness reports it. Claude's `agentType`

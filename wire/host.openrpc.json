@@ -975,7 +975,7 @@
       "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, the same four for both harnesses." },
       "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
       "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
-      "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined"], "description": "An item's status." },
+      "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined", "blocked"], "description": "An item's status." },
       "RequestKind": { "type": "string", "enum": ["command", "file_change", "tool", "question", "elicitation", "plan"], "description": "What a request asks the user for." },
       "RequestStatus": { "type": "string", "enum": ["pending", "resolved", "expired", "cancelled"], "description": "A request's status." },
       "AnswerBy": { "type": "string", "enum": ["live", "message", "none"], "description": "How a request can be answered. live: the agent is waiting for a decision; message: only by sending the session a message; none: it cannot be answered." },
