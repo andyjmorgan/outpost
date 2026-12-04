@@ -1390,7 +1390,10 @@ for (const engine of engines) {
     await page.goto(base + '/preferences#device-security')
     const levels = page.getByTestId('mcp-machines')
     await levels.locator('[data-machine]').first().waitFor()
-    await page.waitForFunction(() => { const r = document.getElementById('device-security')?.getBoundingClientRect(); return !!r && r.top >= -2 && r.top < window.innerHeight / 2 }, null, { timeout: 6000 })
+    await page.waitForFunction(() => {
+      const section = document.getElementById('device-security')?.getBoundingClientRect()
+      return section && section.top >= 0 && section.bottom <= window.innerHeight
+    }, null, { timeout: 6000 })
     ok('a link to Preferences#device-security opens at Device security', true)
     // The machine proved its key on connecting, so its level (View) is in effect.
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
@@ -1410,11 +1413,9 @@ for (const engine of engines) {
     await page.getByRole('menuitem', { name: /^View/ }).click()
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
     ok('lowering to View needs no confirmation', await page.getByRole('dialog').count() === 0)
-    const activity = page.locator('section', { has: page.getByRole('heading', { name: 'Activity', exact: true }) })
-    await activity.getByText(/No activity yet|recent/).first().waitFor()
     await levels.scrollIntoViewIfNeeded()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-access-preferences.png`), animations: 'disabled', fullPage: true })
-    ok('Preferences lists machine-to-machine activity', true)
+    ok('Device security omits the activity log', await page.locator('#device-security').getByRole('heading', { name: 'Activity', exact: true }).count() === 0)
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
     await page.locator('main').getByText(/^Agent /).last().click()

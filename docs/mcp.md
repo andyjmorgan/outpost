@@ -270,7 +270,7 @@ machine's level, set under Preferences → Device security, is what its agents m
 
 Changing a level closes that machine's open channels; the next call is judged at the new level.
 Sessions it already started keep running. A machine whose key changes (a reinstall) goes back to
-View. Calls and refusals are counted per minute under Preferences → Device security → Activity, kept 30 days.
+View. The relay keeps no history of machine-to-machine calls or refusals.
 
 Two server switches turn this off for every machine in its next directory snapshot:
 `OUTPOST_LOCAL_MCP=off` (named agents go back to the public entry only) and

@@ -18,9 +18,6 @@ import (
 
 // Handler is the server's routes.
 func (s *Server) Handler() http.Handler {
-	s.access.mu.Lock()
-	s.startAccess()
-	s.access.mu.Unlock()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Auth.Public()) })

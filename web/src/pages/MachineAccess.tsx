@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react'
-import { Activity, ChevronDown } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { Cell, ListBar, ListCard, ListEmpty, ListHead, ListRow, ListRows } from '../components/ListCard'
-import { StatusPill } from '../components/StatusPill'
-import { listAccessEvents, setMachineLevel, type AccessEvent, type MachineLevel, type RelayHost } from '../outpost/hosts'
-import { absoluteTime, cn, relativeTime } from '../lib'
+import { setMachineLevel, type MachineLevel, type RelayHost } from '../outpost/hosts'
+import { cn } from '../lib'
 
 export const levels: Record<MachineLevel, string> = { view: 'View', steer: 'Steer', terminal: 'Terminal' }
 
@@ -83,59 +81,5 @@ export function LevelControl({ row, label, onChanged }: { row: RelayHost; label:
         onConfirm={() => asking && void apply(asking)}
       />
     </span>
-  )
-}
-
-const ACTIVITY_COLS = 'minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr) 130px 70px'
-
-/** What your machines did to each other, and what was refused, newest first. */
-export function AccessActivity({ names }: { names: Map<string, string> }) {
-  const [events, setEvents] = useState<AccessEvent[] | null>(null)
-  const [error, setError] = useState(false)
-  useEffect(() => {
-    let live = true
-    const load = () =>
-      listAccessEvents()
-        .then((e) => live && (setEvents(e), setError(false)))
-        .catch(() => live && setError(true))
-    void load()
-    const timer = setInterval(load, 10000)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [])
-  const name = (id: string) => names.get(id) ?? id
-  return (
-    <ListCard>
-      <ListBar>
-        <span>{events ? `${events.length} recent` : error ? 'Could not load activity' : 'Loading…'}</span>
-      </ListBar>
-      <ListHead cols={ACTIVITY_COLS}>
-        <span>From</span>
-        <span>To</span>
-        <span>What</span>
-        <span>Outcome</span>
-        <span>When</span>
-      </ListHead>
-      <ListRows>
-        {events?.length === 0 && <ListEmpty icon={Activity} title="No activity yet" hint="Calls between your machines show here." />}
-        {events?.map((e, i) => (
-          <ListRow key={i} cols={ACTIVITY_COLS}>
-            <Cell label="From"><span className="truncate text-sm">{name(e.source)}</span></Cell>
-            <Cell label="To"><span className="truncate text-sm">{name(e.target)}</span></Cell>
-            <Cell label="What">
-              <span className="truncate font-mono text-xs">{e.method}{e.count > 1 ? ` ×${e.count}` : ''}</span>
-            </Cell>
-            <Cell label="Outcome">
-              <StatusPill tone={e.outcome === 'allowed' ? 'success' : 'danger'}>{e.outcome === 'allowed' ? 'Allowed' : `Refused${e.outcome.startsWith('refused:') ? ` (${e.outcome.slice(8)})` : ''}`}</StatusPill>
-            </Cell>
-            <Cell label="When">
-              <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(e.at)}>{relativeTime(e.at)}</span>
-            </Cell>
-          </ListRow>
-        ))}
-      </ListRows>
-    </ListCard>
   )
 }

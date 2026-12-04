@@ -51,11 +51,6 @@ type Table struct {
 	// Directory is the account's other machines and their levels (nil: no machine-to-machine
 	// channels either way).
 	Directory *Directory
-	// Report sends a notification to the control plane (host.access).
-	Report func(method string, params any) error
-	// AccessEvery is how often host.access goes (default a minute; tests).
-	AccessEvery time.Duration
-	access      accessLog
 
 	// mcp.set: the order changes were asked in, and the last one applied.
 	mcpSeq     atomic.Uint64
@@ -141,7 +136,6 @@ func (t *Table) Attach(send func([]byte) error) {
 	t.peers = map[uint32]*Peer{}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	go t.sweep(t.ctx)
-	go t.reportAccess(t.ctx)
 }
 
 // Detach ends every channel: the socket they ran on is gone. Processes are untouched.
