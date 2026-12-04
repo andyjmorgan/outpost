@@ -18,6 +18,10 @@ const FeatureGitHub = "github"
 // FeatureAPNS enables Apple push for registered app installations.
 const FeatureAPNS = "apns"
 
+// FeatureClientMux serves API v2: one socket per client, a channel per machine
+// (clientmux.go, docs/relay-mux.md). Off, its paths answer 404 and clients stay on v1.
+const FeatureClientMux = "client_mux"
+
 // FeaturesFromEnv reads the switches from environ (os.Environ()).
 func FeaturesFromEnv(environ []string) Features {
 	f := Features{}
@@ -45,4 +49,15 @@ func (s *Server) listFeatures(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	writeJSON(w, out)
+}
+
+// ifFeature serves next only while the named switch is on.
+func (s *Server) ifFeature(name string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.Features.On(name) {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	}
 }

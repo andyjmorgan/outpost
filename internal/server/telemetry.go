@@ -129,6 +129,10 @@ type relayStats struct {
 	meshMessages, meshBytes [2]atomic.Int64
 	closes                  [closeReasons]atomic.Int64
 	corrections             [correctionKinds]atomic.Int64
+	// muxChannels are the channels open now on clients' v2 sockets at this process, and
+	// muxDials the attempts to open one: answered, and refused.
+	muxChannels atomic.Int64
+	muxDials    [2]atomic.Int64
 	// listens is how often the event listener started: once, plus once for each time it lost
 	// its connection.
 	listens atomic.Int64

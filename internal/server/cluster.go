@@ -271,6 +271,7 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	_ = s.Start()
 	s.logf("draining: waiting %s to stop receiving connections", settle)
 	time.Sleep(settle)
+	s.drainUntil.Store(time.Now().Add(grace).UnixNano())
 	s.draining.Store(true)
 	s.mu.Lock()
 	hosts := make([]*hostConn, 0, len(s.hosts))
@@ -281,9 +282,18 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	for e := range s.edges {
 		edges = append(edges, e)
 	}
+	muxes := make([]*muxSocket, 0, len(s.muxes))
+	for m := range s.muxes {
+		muxes = append(muxes, m)
+	}
 	s.mu.Unlock()
-	s.logf("draining: asking %d machines to move and %d clients to connect again, within %s", len(hosts), len(edges), grace)
-	began, asked, askedClients := time.Now(), len(hosts), len(edges)
+	s.logf("draining: asking %d machines to move and %d clients to connect again, within %s", len(hosts), len(edges)+len(muxes), grace)
+	began, asked, askedClients := time.Now(), len(hosts), len(edges)+len(muxes)
+	// A client with one socket for all its machines opens another at a process that stays,
+	// moves its channels and closes this one.
+	for _, m := range muxes {
+		go m.relocate(grace)
+	}
 	for _, h := range hosts {
 		go func() {
 			_ = h.notify(wire.MethodHostRelocate, wire.HostRelocateParams{WithinSeconds: int64(grace.Seconds())})
@@ -301,7 +311,7 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	deadline := time.Now().Add(grace)
 	for time.Now().Before(deadline) {
 		s.mu.Lock()
-		left := len(s.hosts) + len(s.edges)
+		left := len(s.hosts) + len(s.edges) + len(s.muxes)
 		s.mu.Unlock()
 		if left == 0 {
 			break
@@ -317,15 +327,30 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	for e := range s.edges {
 		edges = append(edges, e)
 	}
+	muxes = muxes[:0]
+	for m := range s.muxes {
+		muxes = append(muxes, m)
+	}
 	s.mu.Unlock()
 	s.stats.drainMoved.Add(int64(max(asked-len(hosts), 0)))
 	s.stats.drainClosed.Add(int64(len(hosts)))
-	s.stats.drainClientsLeft.Add(int64(max(askedClients-len(edges), 0)))
-	s.stats.drainClientsClosed.Add(int64(len(edges)))
+	clientsLeft := len(edges) + len(muxes)
+	s.stats.drainClientsLeft.Add(int64(max(askedClients-clientsLeft, 0)))
+	s.stats.drainClientsClosed.Add(int64(clientsLeft))
 	s.stats.closes[closedRestarting].Add(int64(len(hosts)))
 	s.logf("draining: after %s, %d of %d machines moved and %d of %d clients left; closing the %d machines and %d clients that are left",
-		time.Since(began).Round(time.Millisecond), asked-len(hosts), asked, askedClients-len(edges), askedClients, len(hosts), len(edges))
+		time.Since(began).Round(time.Millisecond), asked-len(hosts), asked, askedClients-clientsLeft, askedClients, len(hosts), clientsLeft)
+	// The clients' sockets first, so that each channel is told the path has gone before the
+	// machines' sockets closing can tell it the machine has.
+	var telling sync.WaitGroup
+	for _, m := range muxes {
+		telling.Go(func() { m.tell(sc.ReasonRelayMoved) })
+	}
+	telling.Wait()
 	var closing sync.WaitGroup
+	for _, m := range muxes {
+		closing.Go(m.shut)
+	}
 	for _, h := range hosts {
 		closing.Go(func() { h.ws.Close(closeGoingAway, "this server is restarting") })
 	}

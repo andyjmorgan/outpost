@@ -121,6 +121,18 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 	if err != nil {
 		return err
 	}
+	muxSockets, err := m.Int64ObservableGauge("outpost.relay.mux.sockets")
+	if err != nil {
+		return err
+	}
+	muxChannels, err := m.Int64ObservableGauge("outpost.relay.mux.channels")
+	if err != nil {
+		return err
+	}
+	muxDials, err := m.Int64ObservableCounter("outpost.relay.mux.dials")
+	if err != nil {
+		return err
+	}
 	draining, err := m.Int64ObservableGauge("outpost.relay.draining")
 	if err != nil {
 		return err
@@ -154,13 +166,20 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 		o.ObserveInt64(drainMachines, st.drainClosed.Load(), metric.WithAttributes(attribute.String("outcome", "closed")))
 		o.ObserveInt64(drainClients, st.drainClientsLeft.Load(), metric.WithAttributes(attribute.String("outcome", "moved")))
 		o.ObserveInt64(drainClients, st.drainClientsClosed.Load(), metric.WithAttributes(attribute.String("outcome", "closed")))
+		s.mu.Lock()
+		sockets := len(s.muxes)
+		s.mu.Unlock()
+		o.ObserveInt64(muxSockets, int64(sockets))
+		o.ObserveInt64(muxChannels, st.muxChannels.Load())
+		o.ObserveInt64(muxDials, st.muxDials[0].Load(), metric.WithAttributes(attribute.String("result", "ok")))
+		o.ObserveInt64(muxDials, st.muxDials[1].Load(), metric.WithAttributes(attribute.String("result", "failed")))
 		var d int64
 		if s.notReady.Load() {
 			d = 1
 		}
 		o.ObserveInt64(draining, d)
 		return nil
-	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining)
+	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining, muxSockets, muxChannels, muxDials)
 	if err != nil {
 		return err
 	}

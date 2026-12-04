@@ -82,4 +82,6 @@ The mesh series are counted at the process that opened the channel, so their sum
 
 What to watch during a restart: `drain.machines` with `outcome:closed` should be zero once every agent understands `host.relocate`; `host.closes` with `reason:fenced` should rise by the number of machines moved and then stop. `fenced` rising steadily with no restart is two copies of one enrolment taking a machine from each other.
 
+The series for clients on one socket (API v2), `outpost.relay.mux.*`, are described in [relay-mux.md](relay-mux.md#telemetry).
+
 [Datadog Agent OTLP setup](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/) · [OTLP metric types in Datadog](https://docs.datadoghq.com/opentelemetry/reference/otlp_metric_types/)
