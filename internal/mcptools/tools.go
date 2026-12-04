@@ -70,6 +70,7 @@ var places = map[string]Place{
 	"notify_operator":      Device,
 	"agent_profile":        Both,
 	"agent_create":         Both,
+	"agent_delete":         Both,
 	"session_start":        Both,
 	"session_answer":       Both,
 	"session_send":         Both,
@@ -133,10 +134,13 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		Description: "Read, set or cancel a named agent's recurring assignment: every X hours from a first run, or daily at a local time in an IANA zone. Outpost runs it in the permanent chat and maintains recurrence even when the previous turn has finished. For a one-off run use agent_wake with a message. get also lists the pending wakes. Needs steer access."}, s.agentSchedule)
 	tool(s, srv, place, &mcp.Tool{Name: "agent_wake", Title: "Schedule a named agent wake", Annotations: acts(false),
 		Description: "Add or cancel a wake for a named agent on one of the user's machines, then end the current turn. With at (and an optional plain-text message of up to 4 KiB) it adds a wake and returns its id; an agent may have several. With cancel and an id it removes that wake; with cancel alone it removes them all. When due, including after downtime, Outpost resumes the permanent conversation with an outpost-notification block followed by the message. agent_schedule get lists pending wakes. Needs steer access."}, s.agentWake)
-	tool(s, srv, place, &mcp.Tool{Name: "agent_profile", Title: "Read or edit a named agent's standing prompt", Annotations: acts(false),
-		Description: "Read a named agent's profile and its exact standing prompt, or replace that prompt. get returns the name, job, harness, run settings, prompt and a revision. set takes the complete new prompt and the revision get returned; if the profile changed since, it is refused, so get again and reapply the edit. Only the prompt can change here: the name, job, harness and permission mode stay as the user set them in the Outpost web app. Edit the stored profile this way, not the AGENT.md file, which is only its copy. Needs steer access."}, s.agentProfile)
+	tool(s, srv, place, &mcp.Tool{Name: "agent_profile", Title: "Read, rename or edit a named agent", Annotations: acts(false),
+		Description: "Read a named agent's profile and its exact standing prompt, replace that prompt, or rename the agent. get returns the name, job, harness, run settings, prompt and a revision. set takes the complete new prompt and the revision get returned; rename takes the new name and that revision. If the profile changed since, either is refused, so get again and reapply the edit. A rename keeps the agent's session ID, permanent chat, schedule and wakes. Only the prompt and name can change here: the job, harness and permission mode stay as the user set them in the Outpost web app. Edit the stored profile this way, not the AGENT.md file, which is only its copy. Needs steer access."}, s.agentProfile)
+	tool(s, srv, place, &mcp.Tool{Name: "agent_delete", Title: "Delete a named agent", Annotations: acts(true),
+		Description: "Permanently delete a named agent, only when the user asked to delete that agent. Without confirm it deletes nothing: it shows the agent, its schedule and pending wakes, and the revision. " +
+			"To delete, call again with confirm set to the agent's exact name and that revision. Deleting removes the agent's profile, permanent chat, schedule and pending wakes, as the web app's Delete does; other sessions and worktrees are untouched. It cannot be undone. Needs steer access."}, s.agentDelete)
 	tool(s, srv, place, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
-		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The chat starts idle in Ask mode. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
+		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The chat starts idle in the user's Default permissions from Outpost Preferences, or Ask when none is saved or full access is not allowed; permissions in the result is the mode it got, which its scheduled and woken runs use. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
 	tool(s, srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code, Codex or Gemini through Antigravity) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +

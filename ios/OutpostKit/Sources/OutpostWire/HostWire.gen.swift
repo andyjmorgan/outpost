@@ -7490,23 +7490,29 @@ public struct WorktreeDraft: Codable, Hashable, Sendable {
 
 public struct AgentIdParams: Codable, Hashable, Sendable {
     public var id: String
+    /// agents.delete only: the profile revision the caller read. Required without the admin scope.
+    public var revision: String?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case revision
     }
 
-    public init(id: String) {
+    public init(id: String, revision: String? = nil) {
         self.id = id
+        self.revision = revision
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(String.self, forKey: .id)
+        self.revision = try c.decodeIfPresent(String.self, forKey: .revision)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(revision, forKey: .revision)
     }
 }
 

@@ -810,17 +810,17 @@
     },
     {
       "name": "agents.create",
-      "summary": "Create a named agent's idle permanent session (Ask mode, home directory). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, mode, plan and model. Reachable by the Outpost MCP key.",
+      "summary": "Create a named agent's idle permanent session (home directory). mode is optional (default ask); full-access needs the terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, plan and model. Reachable by the Outpost MCP key.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentProfile" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/Session" } },
-      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
       "name": "agents.saveProfile",
-      "summary": "Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.",
+      "summary": "Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt and name, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
@@ -850,9 +850,9 @@
     },
     {
       "name": "agents.delete",
-      "summary": "Remove a named agent: its definition file, permanent session, profile and pending timers.",
+      "summary": "Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.",
       "x-direction": "plane",
-      "x-scope": "admin",
+      "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentIdParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
@@ -2819,7 +2819,10 @@
       },
       "AgentIdParams": {
         "type": "object",
-        "properties": { "id": { "type": "string" } },
+        "properties": {
+          "id": { "type": "string" },
+          "revision": { "type": "string", "description": "agents.delete only: the profile revision the caller read. Required without the admin scope." }
+        },
         "required": ["id"]
       },
       "AgentProfile": {

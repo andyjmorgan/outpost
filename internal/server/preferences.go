@@ -78,22 +78,12 @@ func decodePreferences(raw []byte, doc map[string]any) error {
 }
 
 func (s *Server) preferences(ctx context.Context, owner string) (map[string]any, error) {
-	out := maps.Clone(defaultPreferences)
-	store, ok := s.Devices.(PreferenceStore)
-	if !ok {
-		return out, nil
-	}
-	raw, err := store.Preferences(ctx, owner)
+	saved, err := s.savedPreferences(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > 0 {
-		saved := make(map[string]any)
-		if err := decodePreferences(raw, saved); err != nil {
-			return nil, err
-		}
-		maps.Copy(out, saved)
-	}
+	out := maps.Clone(defaultPreferences)
+	maps.Copy(out, saved)
 	return out, nil
 }
 
@@ -235,12 +225,34 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	prefs, err := s.preferences(r.Context(), owner)
+	saved, err := s.savedPreferences(r.Context(), owner)
 	if err != nil {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}
-	enabled := prefs["mcp"] == true
-	steer := enabled && prefs["mcpSteer"] == true
-	writeJSON(w, map[string]bool{"enabled": enabled, "steer": steer, "fullAccess": steer && prefs["mcpFullAccess"] == true})
+	// The MCP keys default to false, so the saved values are the setting.
+	enabled := saved["mcp"] == true
+	steer := enabled && saved["mcpSteer"] == true
+	out := map[string]any{"enabled": enabled, "steer": steer, "fullAccess": steer && saved["mcpFullAccess"] == true}
+	// defaultMode is the person's saved Default permissions, for agent_create. Only a mode they
+	// saved is sent: unset, the tool starts agents in Ask. It grants nothing: full access still
+	// needs fullAccess here and the terminal scope on the machine.
+	if mode, ok := saved["defaultMode"]; ok && validPreference("defaultMode", mode) {
+		out["defaultMode"] = mode
+	}
+	writeJSON(w, out)
+}
+
+// savedPreferences is what the account has saved, without the defaults filled in.
+func (s *Server) savedPreferences(ctx context.Context, owner string) (map[string]any, error) {
+	saved := map[string]any{}
+	store, ok := s.Devices.(PreferenceStore)
+	if !ok {
+		return saved, nil
+	}
+	raw, err := store.Preferences(ctx, owner)
+	if err != nil || len(raw) == 0 {
+		return saved, err
+	}
+	return saved, decodePreferences(raw, saved)
 }

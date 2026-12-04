@@ -126,10 +126,11 @@ func restoreDocument(root, id, doc string) error {
 const scopeAdmin = "admin"
 
 // promptOnly holds an agents.saveProfile from a caller without the admin scope (the Outpost MCP
-// key) to the standing prompt of an existing named agent, at the revision it read. The profile's
-// name, job, icon, harness and run settings stay as stored: run settings decide what the agent
-// may do on the machine, which is the owner's call. Fields it leaves out are taken from the
-// stored profile; any it sends must match it.
+// key) to the standing prompt and name of an existing named agent, at the revision it read. A
+// rename keeps the agent's id, permanent chat, schedule and wakes. The profile's job, icon,
+// harness and run settings stay as stored: run settings decide what the agent may do on the
+// machine, which is the owner's call. Fields it leaves out are taken from the stored profile;
+// any it sends must match it.
 func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) error {
 	if p.Revision == "" {
 		return wire.Errorf(wire.CodeBadParams, "send the revision you read; only an existing named agent's standing prompt can change")
@@ -151,9 +152,12 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 		}
 		return *field == stored
 	}
-	if !keep(&p.Name, *sess.Title) || !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
+	if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
+		p.Name = *sess.Title
+	}
+	if !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
 		!keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
-		return wire.Errorf(403, "only the standing prompt can change without the admin scope; edit the rest of the profile in the Outpost web app")
+		return wire.Errorf(403, "only the standing prompt and name can change without the admin scope; edit the rest of the profile in the Outpost web app")
 	}
 	return nil
 }
@@ -246,8 +250,13 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 	if svc != nil {
 		router.Handle(wire.MethodAgentsCreate, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
 			p := profileFromWire(in)
-			if p.Mode != "" || p.Model != nil || p.Plan != nil {
+			if p.Model != nil || p.Plan != nil {
 				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
+			}
+			// The caller may pick the starting mode, as a session start does. Full access runs
+			// commands without asking, so it needs the terminal scope; an empty mode is Ask.
+			if p.Mode == session.ModeFullAccess && !c.Caller.Has(session.ScopeTerminal) {
+				return nil, wire.Errorf(403, "full-access mode runs commands without asking, which needs the terminal scope this key lacks")
 			}
 			if p.ID != "" || p.Revision != "" {
 				return nil, wire.Errorf(wire.CodeBadParams, "agents.create cannot target an existing profile")
@@ -273,11 +282,17 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			if err != nil {
 				return nil, err
 			}
+			// Without admin (the Outpost MCP key), only the named agent at the revision the
+			// caller read: it confirmed that agent, and a rename or edit since needs a fresh look.
+			revision := wire.Val(p.Revision, "")
+			if !c.Caller.Has(scopeAdmin) && revision == "" {
+				return nil, wire.Errorf(wire.CodeBadParams, "send the revision you read to delete this named agent")
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			unpublish := func() error { return os.RemoveAll(filepath.Dir(path)) }
 			restore := func(doc string) error { return restoreDocument(root, p.ID, doc) }
-			if err := svc.DeleteAgent(c.Ctx, p.ID, unpublish, restore); err != nil {
+			if err := svc.DeleteAgent(c.Ctx, p.ID, revision, unpublish, restore); err != nil {
 				return nil, session.WireError(err)
 			}
 			return wire.EmptyResult{}, nil

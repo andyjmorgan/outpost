@@ -39,8 +39,8 @@ var methodScope = map[string]string{
 	wire.MethodAgentsSetSchedule:    ScopeSteer,
 	wire.MethodAgentsSetWake:        ScopeSteer,
 	wire.MethodAgentsCreate:         ScopeSteer,
-	wire.MethodAgentsSaveProfile:    ScopeSteer, // without admin, a named agent's standing prompt only (agent/definition.go)
-	wire.MethodAgentsDelete:         ScopeAdmin,
+	wire.MethodAgentsSaveProfile:    ScopeSteer, // without admin, a named agent's standing prompt and name only (agent/definition.go)
+	wire.MethodAgentsDelete:         ScopeSteer, // without admin, only at the revision read (agent/definition.go)
 	wire.MethodAgentsSaveDefinition: ScopeAdmin,
 	wire.MethodAgentsReadDefinition: ScopeSteer, // without admin, named agents only
 	wire.MethodSessionSubscribe:     ScopeView,

@@ -2005,6 +2005,11 @@ export interface WorktreeDraft {
 
 export interface AgentIdParams {
     id: string;
+    /**
+     * agents.delete only: the profile revision the caller read. Required without the admin
+     * scope.
+     */
+    revision?: string;
 }
 
 /**
