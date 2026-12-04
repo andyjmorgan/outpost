@@ -1,10 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
@@ -13,24 +17,43 @@ import (
 // is closed: a slow machine fills its own queue, never the other machine's read loop.
 const linkQueue = 256
 
-// link is one end of a machine-to-machine channel: frames that arrive on channel ch of the
-// machine it belongs to go, through its queue, to channel peerCh of peer.
+// link is one machine's end of a machine-to-machine channel. Frames the machine sends on
+// channel ch wait in its queue and go to the far end; frames from the far end are written to
+// the machine on ch. The far end is the other machine's link when both sockets are at this
+// process, and a stream on the mesh when the other machine's socket is at another.
 type link struct {
-	host   *hostConn // the machine this end is on
-	ch     uint32
-	peer   *hostConn
-	peerCh uint32
-	out    chan []byte // kind + payload, for peer
-	done   chan struct{}
-	once   sync.Once
-	other  *link
+	host *hostConn // the machine this end is on
+	ch   uint32
+	out  chan []byte // kind + payload, from this machine, for the far end
+	done chan struct{}
+
+	mu    sync.Mutex
+	ended bool
+	// send writes one frame to the far end; hangup tells the far end this end has closed, and
+	// why. Both are set once the far end is found (wire).
+	send   func(kind byte, payload []byte) error
+	hangup func(reason []byte)
+}
+
+// wire joins the link to its far end. It reports false when the link ended while the far end
+// was being found; the far end is then told at once.
+func (l *link) wire(send func(byte, []byte) error, hangup func([]byte)) bool {
+	l.mu.Lock()
+	if l.ended {
+		l.mu.Unlock()
+		hangup([]byte(sc.ReasonHostGone))
+		return false
+	}
+	l.send, l.hangup = send, hangup
+	l.mu.Unlock()
+	return true
 }
 
 func (l *link) writer() {
 	for {
 		select {
 		case b := <-l.out:
-			if l.peer.frame(l.peerCh, b[0], b[1:]) != nil {
+			if l.send(b[0], b[1:]) != nil {
 				l.shut([]byte(sc.ReasonHostGone))
 				return
 			}
@@ -51,19 +74,67 @@ func (l *link) enqueue(kind byte, payload []byte) bool {
 	}
 }
 
+// end closes this end once, telling its machine why when tell is set. It returns how to tell
+// the far end, when this call was the one that closed it and the far end is known.
+func (l *link) end(tell bool, reason []byte) (hangup func([]byte), closed bool) {
+	l.mu.Lock()
+	if l.ended {
+		l.mu.Unlock()
+		return nil, false
+	}
+	l.ended = true
+	hangup = l.hangup
+	l.mu.Unlock()
+	close(l.done)
+	l.host.mu.Lock()
+	if l.host.links[l.ch] == l {
+		delete(l.host.links, l.ch)
+	}
+	l.host.mu.Unlock()
+	if tell {
+		go func() { _ = l.host.frame(l.ch, sc.KindClose, reason) }()
+	}
+	return hangup, true
+}
+
 // shut ends the channel at both ends: each machine is told why, once.
 func (l *link) shut(reason []byte) {
-	for _, end := range []*link{l, l.other} {
-		end.once.Do(func() {
-			close(end.done)
-			end.host.mu.Lock()
-			if end.host.links[end.ch] == end {
-				delete(end.host.links, end.ch)
-			}
-			end.host.mu.Unlock()
-			go func() { _ = end.host.frame(end.ch, sc.KindClose, reason) }()
-		})
+	if hangup, ok := l.end(true, reason); ok && hangup != nil {
+		hangup(reason)
 	}
+}
+
+// hungUp is the machine closing its own end: only the far end is told.
+func (l *link) hungUp(reason []byte) {
+	if hangup, ok := l.end(false, nil); ok && hangup != nil {
+		hangup(reason)
+	}
+}
+
+// farGone is the far end closing: only this end's machine is told.
+func (l *link) farGone(reason []byte) { l.end(true, reason) }
+
+// addLink gives the machine a link. With ch 0 the relay numbers the channel; otherwise ch is
+// the one the machine picked for a dial. It reports false when the machine's socket has gone
+// or the channel is taken.
+func (h *hostConn) addLink(l *link, ch uint32) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.clients == nil {
+		return false
+	}
+	if h.links == nil {
+		h.links = map[uint32]*link{}
+	}
+	if ch == 0 {
+		h.nextID++
+		ch = h.nextID
+	} else if h.links[ch] != nil {
+		return false
+	}
+	l.ch = ch
+	h.links[ch] = l
+	return true
 }
 
 // relayLink forwards a frame from a machine on one of its machine-to-machine channels; it
@@ -78,13 +149,7 @@ func (h *hostConn) relayLink(ch uint32, kind byte, payload []byte) bool {
 	switch {
 	case kind == sc.KindClose:
 		// The machine hung up: tell the other end, not this one.
-		l.once.Do(func() {
-			close(l.done)
-			h.mu.Lock()
-			delete(h.links, ch)
-			h.mu.Unlock()
-		})
-		l.other.shut(payload)
+		l.hungUp(payload)
 	case !l.enqueue(kind, payload):
 		l.shut([]byte(sc.ReasonBackpressure))
 	}
@@ -100,6 +165,10 @@ func validDialTarget(id string) bool {
 // directory, belong to one account, and the server's siblingAccess switch must be on. The
 // relay forwards the channel's frames and reads none of them; the target checks every call
 // (CHECK 2).
+//
+// The dialling machine does not wait for an answer before it sends its first frame, so the
+// channel is registered here, on the read loop, and its frames queue while the target is
+// found: at this process, or at another through the mesh.
 func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 	var p struct {
 		Target string `json:"target"`
@@ -117,59 +186,87 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 	}
 	s.mu.Lock()
 	registered := s.hosts[h.id] == h
-	t := s.hosts[p.Target]
 	s.mu.Unlock()
-	switch {
-	case !registered || !h.siblingReady():
-		refuse(sc.ReasonNotAllowed)
-		return
-	case t == nil || t.owner != h.owner:
-		// One answer for "not connected" and "not yours", as for browsers.
-		refuse(sc.ReasonTargetOffline)
-		return
-	case t == h || !t.siblingReady():
+	if !registered || !h.siblingReady() || p.Target == h.id {
 		refuse(sc.ReasonNotAllowed)
 		return
 	}
-	src := &link{host: h, ch: ch, peer: t, out: make(chan []byte, linkQueue), done: make(chan struct{})}
-	dst := &link{host: t, peer: h, peerCh: ch, out: make(chan []byte, linkQueue), done: make(chan struct{}), other: src}
-	src.other = dst
-	t.mu.Lock()
-	if t.clients == nil {
-		t.mu.Unlock()
-		refuse(sc.ReasonTargetOffline)
-		return
-	}
-	if t.links == nil {
-		t.links = map[uint32]*link{}
-	}
-	t.nextID++
-	dst.ch, src.peerCh = t.nextID, t.nextID
-	t.links[dst.ch] = dst
-	t.mu.Unlock()
+	src := &link{host: h, out: make(chan []byte, linkQueue), done: make(chan struct{})}
 	h.mu.Lock()
-	if h.clients == nil {
-		h.mu.Unlock()
-		dst.shut([]byte(sc.ReasonHostGone))
-		return
-	}
-	if h.links == nil {
-		h.links = map[uint32]*link{}
-	}
-	if old := h.links[ch]; old != nil {
-		h.mu.Unlock()
-		old.shut([]byte(sc.ReasonProtocolError))
-		dst.shut([]byte(sc.ReasonProtocolError))
-		return
-	}
-	h.links[ch] = src
+	old := h.links[ch]
 	h.mu.Unlock()
-	go src.writer()
-	go dst.writer()
-	// The target learns who is calling from the relay, and checks it against the key the
-	// handshake proves.
+	if old != nil {
+		old.shut([]byte(sc.ReasonProtocolError))
+		refuse(sc.ReasonProtocolError)
+		return
+	}
+	if !h.addLink(src, ch) {
+		refuse(sc.ReasonHostGone)
+		return
+	}
+	go s.connectLink(src, p.Target)
+}
+
+// connectLink finds the target of a dialled link and joins the two ends.
+func (s *Server) connectLink(src *link, target string) {
+	h := src.host
+	ctx, cancel := context.WithTimeout(context.Background(), 2*meshDial)
+	defer cancel()
+	route, err := s.Devices.Route(ctx, target)
+	if err != nil || route == nil || route.Owner != h.owner {
+		// One answer for "not connected" and "not yours", as for browsers.
+		src.shut([]byte(sc.ReasonTargetOffline))
+		return
+	}
 	open, _ := json.Marshal(map[string]any{"v": 1, "sibling": h.id, "pattern": "IK"})
-	src.enqueue(sc.KindOpen, open)
+	if route.Pod.ID == s.pod.ID {
+		t := s.local(target, route.Gen)
+		switch {
+		case t == nil || t.owner != h.owner:
+			src.shut([]byte(sc.ReasonTargetOffline))
+			return
+		case t == h || !t.siblingReady():
+			src.shut([]byte(sc.ReasonNotAllowed))
+			return
+		}
+		dst := &link{host: t, out: make(chan []byte, linkQueue), done: make(chan struct{})}
+		if !t.addLink(dst, 0) {
+			src.shut([]byte(sc.ReasonTargetOffline))
+			return
+		}
+		dst.wire(func(kind byte, payload []byte) error { return h.frame(src.ch, kind, payload) }, src.farGone)
+		if !src.wire(func(kind byte, payload []byte) error { return t.frame(dst.ch, kind, payload) }, dst.farGone) {
+			return
+		}
+		// The target learns who is calling from the relay, and checks it against the key the
+		// handshake proves. It goes ahead of whatever the caller has already sent.
+		if t.frame(dst.ch, sc.KindOpen, open) != nil {
+			src.shut([]byte(sc.ReasonHostGone))
+			return
+		}
+		go src.writer()
+		go dst.writer()
+		return
+	}
+	up, err := s.mesh.open(ctx, route, meshLink, target, h.id, "")
+	if err != nil {
+		reason := sc.ReasonTargetOffline
+		if status.Code(err) == codes.PermissionDenied {
+			reason = sc.ReasonNotAllowed
+		}
+		src.shut([]byte(reason))
+		return
+	}
+	if !src.wire(func(kind byte, payload []byte) error { return up.send(append([]byte{kind}, payload...)) },
+		func(reason []byte) {
+			_ = up.send(append([]byte{sc.KindClose}, reason...))
+			up.finish()
+		}) {
+		return
+	}
+	go src.writer()
+	s.pumpLink(context.Background(), src, func(context.Context) ([]byte, error) { return up.recv() })
+	up.close()
 }
 
 // dropLinks ends every machine-to-machine channel of a machine that went away.

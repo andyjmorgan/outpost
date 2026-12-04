@@ -93,29 +93,34 @@ func (s *Server) pushEnabled(h *hostConn) bool {
 }
 
 // An open app receives lifecycle events in place. Explicit operator alerts always go to the phone.
+// The app may be open on a machine whose socket is at another process, so when none is open
+// here the store is asked whether any process vouches for one.
 func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.hosts[host.id] != host {
+	current := s.hosts[host.id] == host
+	var mine []*hostConn
+	for _, h := range s.hosts {
+		if h.owner == host.owner {
+			mine = append(mine, h)
+		}
+	}
+	s.mu.Unlock()
+	if !current {
 		return false
 	}
 	if alert.attention == "" {
 		return true
 	}
-	for _, h := range s.hosts {
-		if h.owner != host.owner {
-			continue
+	for _, h := range mine {
+		if h.hasApp() {
+			return false
 		}
-		h.mu.Lock()
-		for _, c := range h.clients {
-			if c.clientType == "browser" || c.clientType == "ios" {
-				h.mu.Unlock()
-				return false
-			}
-		}
-		h.mu.Unlock()
 	}
-	return true
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	present, err := s.Devices.Present(ctx, host.owner)
+	// When the store cannot say, send: an extra notification is better than a missed one.
+	return err != nil || !present
 }
 
 func (s *Server) queuePush(h *hostConn, msg *wire.Message) {

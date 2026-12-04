@@ -131,6 +131,8 @@ const (
 	MethodHostWakeDue = "host.wake.due"
 	// MethodHostProve: Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info "outpost-host-prove/1") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.
 	MethodHostProve = "host.prove"
+	// MethodHostRelocate: Sent by a control plane process that is about to stop for maintenance: open a new connection now, and keep this one until the new one has taken over. The new connection lands on another process; once it has proved the machine's key the control plane closes this one with 4410, and the machine is never offline. After withinSeconds this socket is closed with 4411 whatever has happened. An agent from before this method ignores it and reconnects when the socket closes.
+	MethodHostRelocate = "host.relocate"
 	// MethodDirectorySnapshot: The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
 	MethodDirectorySnapshot = "directory.snapshot"
 	// MethodAuthToken: Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
@@ -281,6 +283,7 @@ var Methods = []MethodInfo{
 	{Name: MethodGithubList, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeDue, Direction: "plane", Notification: true},
 	{Name: MethodHostProve, Direction: "plane", Notification: false},
+	{Name: MethodHostRelocate, Direction: "plane", Notification: true},
 	{Name: MethodDirectorySnapshot, Direction: "plane", Notification: true},
 	{Name: MethodAuthToken, Direction: "plane", Notification: false},
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},

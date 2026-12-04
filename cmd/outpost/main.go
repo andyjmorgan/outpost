@@ -29,6 +29,13 @@ func env(key, def string) string {
 	return def
 }
 
+func envDuration(key string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(key)); err == nil {
+		return d
+	}
+	return def
+}
+
 // switchOn reads an on-by-default switch: off only when set to off, false, 0 or no.
 func switchOn(key string) bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
@@ -50,6 +57,10 @@ func main() {
 	otherClients := flag.Bool("accept-other-clients", env("OUTPOST_ACCEPT_OTHER_CLIENTS", "") == "true",
 		"accept user tokens from clients other than the web client (the MCP service forwards claude.ai's, whose client id is registered on the fly)")
 	githubClient := flag.String("github-client-id", env("OUTPOST_GITHUB_CLIENT_ID", ""), "GitHub OAuth app client ID (secret in OUTPOST_GITHUB_CLIENT_SECRET)")
+	meshListen := flag.String("mesh-listen", env("OUTPOST_MESH_LISTEN", ""), "address the other server processes reach this one on (for example :9090); empty when this is the only process")
+	meshAdvertise := flag.String("mesh-advertise", env("OUTPOST_MESH_ADVERTISE", ""), "host:port the other server processes dial for this one (its pod IP and the mesh port)")
+	drainSettle := flag.Duration("drain-settle", envDuration("OUTPOST_DRAIN_SETTLE", 5*time.Second), "on SIGTERM, how long to keep serving while the load balancer stops sending new connections")
+	drainGrace := flag.Duration("drain-grace", envDuration("OUTPOST_DRAIN_GRACE", 30*time.Second), "on SIGTERM, how long machines and clients have to move to another process")
 	githubCallback := flag.String("github-callback-url", env("OUTPOST_GITHUB_CALLBACK_URL", ""), "GitHub OAuth callback URL (default: this server's /api/v1/github/callback)")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -67,6 +78,8 @@ func main() {
 			log.Fatal(server.ErrNotLoopback)
 		}
 		s.Auth, s.Devices, s.AutoEnrol = server.DevAuth{}, &server.MemoryStore{}, true
+		// One process and nowhere to move to: stop at once.
+		*drainSettle, *drainGrace = 0, 0
 		log.Printf("dev mode: no sign-in")
 	case *issuer == "":
 		log.Fatal("set --oidc-issuer (or OUTPOST_OIDC_ISSUER), or run with --dev on a loopback address")
@@ -105,6 +118,13 @@ func main() {
 		s.GitHub = &server.GitHub{ClientID: *githubClient, ClientSecret: secret, CallbackURL: *githubCallback}
 		log.Printf("GitHub sign-in on (app %s)", *githubClient)
 	}
+	if (*meshListen == "") != (*meshAdvertise == "") {
+		log.Fatal("set --mesh-listen and --mesh-advertise together")
+	}
+	s.MeshListen, s.MeshAdvertise = *meshListen, *meshAdvertise
+	if err := s.Start(); err != nil {
+		log.Fatalf("mesh: %v", err)
+	}
 	log.Printf("switches: local MCP %t, sibling access %t", s.LocalMCP, s.SiblingAccess)
 	for name := range s.Features {
 		log.Printf("feature on: %s", name)
@@ -113,7 +133,9 @@ func main() {
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		if err := ready(c); err != nil {
+		// Not ready once asked to stop: the load balancer sends new connections elsewhere while
+		// the sockets already here are moved off (Server.Drain).
+		if err := ready(c); err != nil || !s.Ready() {
 			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
@@ -132,15 +154,21 @@ func main() {
 		log.Fatalf("telemetry: %v", err)
 	}
 	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	if provider != nil {
-		stop, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-		defer cancel()
-		go func() {
-			<-stop.Done()
-			_ = srv.Close()
-		}()
-	}
+	stop, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	drained := make(chan struct{})
+	go func() {
+		<-stop.Done()
+		// Move the machines and clients off first, so a restart is not an outage for them.
+		// The pod's termination grace period must be longer than settle and grace together.
+		s.Drain(*drainSettle, *drainGrace)
+		_ = srv.Close()
+		close(drained)
+	}()
 	err = srv.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		<-drained
+	}
 	if provider != nil {
 		flush, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
