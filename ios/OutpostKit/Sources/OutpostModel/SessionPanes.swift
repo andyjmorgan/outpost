@@ -351,6 +351,7 @@ public enum ToolServerState {
     public static func label(_ server: SessionMcpServer) -> String {
         switch server.status {
         case "connected": server.tools == 1 ? "1 tool" : "\(server.tools) tools"
+        case "configured": "Configured"
         case "connecting": "Connecting"
         case "needs_auth": "Needs sign-in"
         case "failed": "Failed"

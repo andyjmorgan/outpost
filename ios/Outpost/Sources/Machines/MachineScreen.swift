@@ -70,7 +70,7 @@ struct MachineDetail: View {
             PerformanceSection(status: model.metrics.status, readings: model.metrics.readings)
             sessionsSection
             if model.connected, !software.isEmpty {
-                SoftwareList(items: software, busy: model.busy, canUpdate: model.canSteer) { model.update($0) }
+                SoftwareList(items: software, busy: model.busy, canUpdate: model.canUpdate) { model.update($0) }
             }
             if let r = model.metrics.readings.last, model.connected, !(r.disks.isEmpty && r.top.isEmpty) {
                 let wide = regularWidth && !dynamicTypeSize.isAccessibilitySize
@@ -197,6 +197,7 @@ struct MachineDetail: View {
         var items: [SoftwareItem] = []
         if let v = model.version("claude") { items.append(SoftwareItem(kind: .claude, version: v, latest: model.newer["claude"])) }
         if let v = model.version("codex") { items.append(SoftwareItem(kind: .codex, version: v, latest: model.newer["codex"])) }
+        if let v = model.version("antigravity") { items.append(SoftwareItem(kind: .gemini, version: v, latest: model.newer["antigravity"])) }
         if let v = model.info?.host?.agentVersion, !v.isEmpty { items.append(SoftwareItem(kind: .agent, version: v)) }
         return items
     }
