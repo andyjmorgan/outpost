@@ -68,6 +68,7 @@ extension OPIcon {
     static let globe = OPIcon.symbol("globe")
     static let hardDrive = OPIcon.symbol("internaldrive")
     static let home = OPIcon.symbol("house")
+    static let image = OPIcon.symbol("photo")
     static let imagePlus = OPIcon.symbol("photo.badge.plus")
     static let info = OPIcon.symbol("info.circle")
     static let keyRound = OPIcon.symbol("key")

@@ -2,8 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
-	"time"
+	"unicode/utf8"
 
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
@@ -90,6 +91,10 @@ func (h *hostConn) relayLink(ch uint32, kind byte, payload []byte) bool {
 	return true
 }
 
+func validDialTarget(id string) bool {
+	return id != "" && len(id) <= 128 && utf8.ValidString(id) && !strings.ContainsRune(id, 0)
+}
+
 // dial opens a machine-to-machine channel for h on its channel ch, to the machine its frame
 // names: CHECK 1. Both machines' connections must have proved their keys and been sent their
 // directory, belong to one account, and the server's siblingAccess switch must be on. The
@@ -99,18 +104,15 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 	var p struct {
 		Target string `json:"target"`
 	}
-	refuse := func(target, reason string) {
+	refuse := func(reason string) {
 		_ = h.frame(ch, sc.KindClose, []byte(reason))
-		if target != "" {
-			s.recordAccess(h.owner, h.id, target, []AccessEvent{{At: time.Now(), Source: h.id, Method: "relay.dial", Outcome: "refused:" + reason, Count: 1}})
-		}
 	}
-	if ch&sc.DialBit == 0 || json.Unmarshal(payload, &p) != nil || p.Target == "" || !storable(p.Target) {
-		refuse("", sc.ReasonProtocolError)
+	if ch&sc.DialBit == 0 || json.Unmarshal(payload, &p) != nil || !validDialTarget(p.Target) {
+		refuse(sc.ReasonProtocolError)
 		return
 	}
 	if !s.SiblingAccess {
-		refuse(p.Target, sc.ReasonSiblingOff)
+		refuse(sc.ReasonSiblingOff)
 		return
 	}
 	s.mu.Lock()
@@ -119,14 +121,14 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 	s.mu.Unlock()
 	switch {
 	case !registered || !h.siblingReady():
-		refuse(p.Target, sc.ReasonNotAllowed)
+		refuse(sc.ReasonNotAllowed)
 		return
 	case t == nil || t.owner != h.owner:
 		// One answer for "not connected" and "not yours", as for browsers.
-		refuse("", sc.ReasonTargetOffline)
+		refuse(sc.ReasonTargetOffline)
 		return
 	case t == h || !t.siblingReady():
-		refuse(p.Target, sc.ReasonNotAllowed)
+		refuse(sc.ReasonNotAllowed)
 		return
 	}
 	src := &link{host: h, ch: ch, peer: t, out: make(chan []byte, linkQueue), done: make(chan struct{})}
@@ -135,7 +137,7 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 	t.mu.Lock()
 	if t.clients == nil {
 		t.mu.Unlock()
-		refuse("", sc.ReasonTargetOffline)
+		refuse(sc.ReasonTargetOffline)
 		return
 	}
 	if t.links == nil {

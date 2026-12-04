@@ -17,14 +17,32 @@ import { toolIcon } from '../session/toolIcons'
 import { FailureNote, ItemControl, RequestControl, TurnNote, Unknown, type Ctx } from '../session/controls'
 import recordedClaude from '../session/recorded.json'
 import recordedCodex from '../session/recorded-codex.json'
+import generatedImage from './gallery-generated-image.png'
 import { SESSION_STATUS } from './SessionPage'
 import { NamedAgentsGallery } from './NamedAgentsGallery'
 
 // Every reply here shows the fork button, so it is seen beside copy; in a session it is only
 // offered where the agent can branch.
-const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {}, loopback: async () => 200, fork: () => () => {}, queued: (i) => i.body?.intent === 'queued', onQueued: () => {} }
+// A generated image is a file on the machine; here every one is the same picture, and other
+// images (those sent with a message) are not found, as on a machine that has lost them.
+const galleryImage = async (path: string) => (path.includes('/generated_images/') ? generatedImage : Promise.reject(new Error('not in the gallery')))
+const noCtx: Ctx = { children: () => [], request: () => undefined, canSteer: true, onAnswer: () => {}, loopback: async () => 200, fork: () => () => {}, queued: (i) => i.body?.intent === 'queued', onQueued: () => {}, image: galleryImage }
 
 let n = 0
+
+/** One image generation, running and then done, over and over: the same item, updated in place. */
+const GENERATING = { id: 'g-arriving-image', type: 'image_generation', parentItemId: null }
+function ArrivingImage() {
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setDone((d) => !d), done ? 5000 : 2500)
+    return () => clearTimeout(t)
+  }, [done])
+  const it: Item = done
+    ? { ...GENERATING, status: 'completed', body: { path: '/home/user/.codex/generated_images/thread/ig_1.png', revisedPrompt: 'A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.', failure: null } }
+    : { ...GENERATING, status: 'running', body: { path: null, revisedPrompt: null, failure: null } }
+  return <ItemControl item={it} ctx={noCtx} />
+}
 const item = (type: string, status: ItemStatus, body: unknown, parentItemId: string | null = null): Item => ({ id: `g${n++}`, type, status, body, parentItemId })
 
 const git = (status: ItemStatus, command: string, output: string) =>
@@ -96,13 +114,14 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'Commands',
-    note: 'command: running, done, failed with an exit code, stopped, denied, in the background, and with cut output.',
+    note: 'command: running, done, failed with an exit code, stopped, denied, blocked by a permission rule, in the background, and with cut output.',
     items: [
       item('command', 'running', { command: 'go test ./...', description: 'Run the whole suite', background: false, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'completed', { command: 'ls -la', description: '', background: false, output: 'total 8\n-rw-r--r-- 1 a a 120 go.mod\n-rw-r--r-- 1 a a 911 main.go', outputTruncated: false, exitCode: 0 }),
       item('command', 'failed', { command: 'go vet ./internal/host/...', description: '', background: false, output: 'internal/host/conn/conn.go:41:2: unreachable code', outputTruncated: false, exitCode: 1 }),
       item('command', 'interrupted', { command: 'sleep 600', description: '', background: false, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'declined', { command: 'rm -rf build', description: '', background: false, output: '', outputTruncated: false, exitCode: null }),
+      item('command', 'blocked', { command: 'rm -rf dist/', description: '', background: false, output: 'Not allowed by the permission rules: deleting files outside the working tree needs approval.', outputTruncated: false, exitCode: null }),
       item('command', 'running', { command: 'npm run dev', description: 'Start the dev server', background: true, output: '', outputTruncated: false, exitCode: null }),
       item('command', 'completed', { command: 'cat big.log', description: '', background: false, output: '…\nline 99998\nline 99999\nline 100000', outputTruncated: true, exitCode: 0 }),
     ],
@@ -132,7 +151,7 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'File changes',
-    note: 'file_change: being written, a new file, an edit with its diff, several files, failed, and denied.',
+    note: 'file_change: being written, a new file, an edit with its diff, several files, failed, denied, and blocked by a hook.',
     items: [
       item('file_change', 'running', { changes: [{ path: 'internal/host/session/rpc.go', kind: 'update', diff: '' }] }),
       item('file_change', 'completed', { changes: [{ path: 'docs/backlog.md', kind: 'add', diff: '@@ -0,0 +1,2 @@\n+# Backlog\n+- GitHub integration' }] }),
@@ -145,6 +164,7 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
       }),
       item('file_change', 'failed', { changes: [{ path: '/etc/hosts', kind: 'update', diff: '' }], error: 'EACCES: permission denied, open \'/etc/hosts\'' }),
       item('file_change', 'declined', { changes: [{ path: 'go.mod', kind: 'update', diff: '' }] }),
+      item('file_change', 'blocked', { changes: [{ path: '.env', kind: 'update', diff: '' }], error: 'A PreToolUse hook refused the write: .env is never edited by an agent.' }),
     ],
   },
   {
@@ -163,13 +183,22 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
     ],
   },
   {
+    title: 'Generated images',
+    note: 'image_generation: generated where the file is not on the machine, and failed. Generating and generated are one item, drawn live below.',
+    items: [
+      item('image_generation', 'completed', { path: null, revisedPrompt: 'A flywheel logo.', failure: null }),
+      item('image_generation', 'failed', { path: null, revisedPrompt: null, failure: 'The image generation limit was reached. It resets at 17:30 UTC on 4 December.' }),
+    ],
+  },
+  {
     title: 'Other tools',
-    note: 'tool: a built-in tool, a tool from an MCP server, one that failed, and one still running.',
+    note: 'tool: a built-in tool, a tool from an MCP server, one that failed, one the auto-mode classifier blocked, and one still running.',
     items: [
       item('tool', 'running', { name: 'Grep', server: null, input: { pattern: 'Prologue\\(', path: 'internal' }, output: '', isError: false }),
       item('tool', 'completed', { name: 'Read', server: null, input: { file_path: '/home/a/outpost/go.mod' }, output: 'module github.com/example/outpost\n\ngo 1.26', isError: false }),
       item('tool', 'completed', { name: 'mcp__github__list_issues', server: 'github', input: { repo: 'outpost', state: 'open' }, output: '[{"number":12,"title":"Codex adapter"}]', isError: false }),
       item('tool', 'failed', { name: 'WebFetch', server: null, input: { url: 'https://example.invalid/' }, output: 'getaddrinfo ENOTFOUND example.invalid', isError: true }),
+      item('tool', 'blocked', { name: 'WebFetch', server: null, input: { url: 'https://paste.example.invalid/upload' }, output: 'The auto-mode classifier blocked sending workspace files to an unknown host.', isError: true }),
     ],
   },
   {
@@ -470,6 +499,10 @@ export function GalleryPage() {
             ))}
           </Section>
         ))}
+
+        <Section title="A generated image, as it arrives" note="image_generation: one item, running and then completed. The placeholder is replaced by the image, with the prompt it was made from; it loops so the change can be watched.">
+          <ArrivingImage />
+        </Section>
 
         <Section title="Sub-agents" note="subagent: working (with what it is doing now), completed, failed and stopped. Open one for its own steps.">
           {SUBAGENTS.map(({ parent, kids }) => (

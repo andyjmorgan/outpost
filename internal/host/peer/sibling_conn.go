@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
-	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -36,7 +34,6 @@ func (p *Peer) runSibling(source string) string {
 	}
 	sib := d.SiblingByID(source)
 	if sib == nil {
-		t.access.add(source, "", "relay.dial", "refused:unknown_sibling")
 		return sc.ReasonUnknownSibling
 	}
 	want, err := hex.DecodeString(sib.NoisePub)
@@ -66,7 +63,6 @@ func (p *Peer) runSibling(source string) string {
 	// The key the caller proved must be the one the directory lists for the machine the relay
 	// says is calling. A browser's key, or a machine's key under another id, is refused.
 	if string(hs.PeerStatic()) != string(want) {
-		t.access.add(source, sib.Level, "relay.dial", "refused:unknown_key")
 		return sc.ReasonUnknownSibling
 	}
 	// And still the key, and the switch still on, now that the handshake is done.
@@ -150,7 +146,7 @@ func (p *Peer) currentLevel() string {
 }
 
 // siblingCheck is CHECK 2 for one call: the method, and a session command's kind, against the
-// source's level. Each decision is counted for the Activity tab.
+// source's level.
 func (p *Peer) siblingCheck(msg *wire.Message) error {
 	level := p.currentLevel()
 	method, op := msg.Method, ""
@@ -166,7 +162,6 @@ func (p *Peer) siblingCheck(msg *wire.Message) error {
 		what = "command:" + op
 	}
 	if level == "" || !SiblingAllows(level, method, op) {
-		p.t.access.add(p.sibling, level, what, "refused:level")
 		need := SiblingMethodLevel(method)
 		if method == wire.MethodCommand {
 			need = SiblingCommandLevel(op)
@@ -176,7 +171,6 @@ func (p *Peer) siblingCheck(msg *wire.Message) error {
 		}
 		return wire.Errorf(CodeForbidden, "%s needs %s access for your machine here (it has %s): set it in Outpost under Preferences → Device security.", what, need, level)
 	}
-	p.t.access.add(p.sibling, level, what, "allowed")
 	return nil
 }
 
@@ -455,80 +449,3 @@ func (c *SiblingConn) Call(ctx context.Context, method string, params, out any) 
 
 // Close ends the channel.
 func (c *SiblingConn) Close() { c.o.close() }
-
-// Access events: what siblings did here, counted per minute and sent to the control plane.
-
-type accessKey struct {
-	at                             time.Time
-	source, class, method, outcome string
-}
-
-type accessLog struct {
-	mu     sync.Mutex
-	counts map[accessKey]int64
-}
-
-func (a *accessLog) add(source, class, method, outcome string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.counts == nil {
-		a.counts = map[accessKey]int64{}
-	}
-	if len(a.counts) >= 1000 {
-		return // the control plane takes far fewer a minute anyway
-	}
-	// The method is the caller's to choose: a long one is cut, so a report stays far below the
-	// relay's frame limit.
-	a.counts[accessKey{time.Now().UTC().Truncate(time.Minute), label(source), class, label(method), label(outcome)}]++
-}
-
-// label bounds one audit field (real method names are far shorter): even escaped six times
-// over in JSON, a full report stays under the relay's 1 MiB frame limit.
-func label(s string) string {
-	cut := len(s) > 64
-	if cut {
-		s = s[:60]
-	}
-	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
-	if cut {
-		s += "…"
-	}
-	return s
-}
-
-func (a *accessLog) take() []wire.AccessEvent {
-	a.mu.Lock()
-	counts := a.counts
-	a.counts = nil
-	a.mu.Unlock()
-	out := make([]wire.AccessEvent, 0, len(counts))
-	for k, n := range counts {
-		out = append(out, wire.AccessEvent{At: k.at.Format(time.RFC3339), Source: k.source, Class: wire.MachineLevel(k.class), Method: k.method, Outcome: k.outcome, Count: n})
-	}
-	return out
-}
-
-// reportAccess sends what siblings did about once a minute, while the socket lasts.
-func (t *Table) reportAccess(ctx context.Context) {
-	every := t.AccessEvery
-	if every <= 0 {
-		every = time.Minute
-	}
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-		if t.Report == nil {
-			continue
-		}
-		if events := t.access.take(); len(events) > 0 {
-			if err := t.Report(wire.MethodHostAccess, wire.HostAccessParams{Events: events}); err != nil {
-				t.logf("reporting machine access: %v", err)
-			}
-		}
-	}
-}

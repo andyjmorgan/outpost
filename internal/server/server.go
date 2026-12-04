@@ -79,11 +79,8 @@ type Server struct {
 	// ProveTimeout is how long a machine has to answer host.prove (default
 	// DefaultProveTimeout).
 	ProveTimeout time.Duration
-	// AccessFlush is how often access events are written (default a minute; tests).
-	AccessFlush time.Duration
 
 	traffic *relayTraffic
-	access  accessAgg
 
 	// prefsMu makes each preference change one read and write, so two at once cannot take the
 	// same Outpost MCP revision. One server process serves an account's preferences.
@@ -429,8 +426,6 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 		s.githubToken(h, &msg)
 	case wire.MethodGithubList:
 		s.githubList(h, &msg)
-	case wire.MethodHostAccess:
-		s.hostAccess(h, &msg)
 	case wire.MethodHostLifecycle:
 		s.queuePush(h, &msg)
 	case wire.MethodHostNotifyOperator:

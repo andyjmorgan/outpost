@@ -619,15 +619,6 @@
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/DirectorySnapshotParams" } }]
     },
     {
-      "name": "host.access",
-      "summary": "What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.",
-      "x-direction": "agent",
-      "x-notification": true,
-      "x-transport": "socket",
-      "paramStructure": "by-name",
-      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/HostAccessParams" } }]
-    },
-    {
       "name": "auth.token",
       "summary": "Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.",
       "x-direction": "plane",
@@ -971,11 +962,11 @@
       "Unavailable": { "code": 503, "message": "unavailable (the host is shutting down, or has no wake scheduler)" }
     },
     "schemas": {
-      "Harness": { "type": "string", "enum": ["claude", "codex"], "description": "The coding agent a session runs." },
-      "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, the same four for both harnesses." },
+      "Harness": { "type": "string", "enum": ["claude", "codex", "antigravity"], "description": "The coding agent a session runs." },
+      "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, subject to the harness's supported modes." },
       "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
       "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
-      "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined"], "description": "An item's status." },
+      "ItemStatus": { "type": "string", "enum": ["running", "waiting", "completed", "failed", "interrupted", "declined", "blocked"], "description": "An item's status." },
       "RequestKind": { "type": "string", "enum": ["command", "file_change", "tool", "question", "elicitation", "plan"], "description": "What a request asks the user for." },
       "RequestStatus": { "type": "string", "enum": ["pending", "resolved", "expired", "cancelled"], "description": "A request's status." },
       "AnswerBy": { "type": "string", "enum": ["live", "message", "none"], "description": "How a request can be answered. live: the agent is waiting for a decision; message: only by sending the session a message; none: it cannot be answered." },
@@ -984,7 +975,7 @@
       "Offset": { "type": "integer", "minimum": 0, "description": "Absolute byte offset in one direction of a channel (for a process stream, the offset in that stream since the process started)." },
       "ToolVersion": {
         "type": "object",
-        "properties": { "version": { "type": "string" }, "profiles": { "type": "array", "items": { "type": "string" }, "description": "Additional named subscription profiles on this host." } },
+        "properties": { "version": { "type": "string" }, "profiles": { "type": "array", "items": { "type": "string" }, "description": "Additional named subscription profiles on this host." }, "permissionModes": { "type": "array", "items": { "$ref": "#/components/schemas/SessionMode" }, "description": "Supported permission modes, when restricted by the harness adapter." } },
         "required": ["version"],
         "additionalProperties": false
       },
@@ -1004,6 +995,7 @@
           "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Feature flags (host.metrics, session.inspect.ifRunning) and method names: every routed method, the channel's own host.info, auth.token, grants.list and mcp.set, and stream.*." },
           "codex": { "$ref": "#/components/schemas/ToolVersion" },
           "claude": { "$ref": "#/components/schemas/ToolVersion" },
+          "antigravity": { "$ref": "#/components/schemas/ToolVersion" },
           "python": { "$ref": "#/components/schemas/ToolVersion" }
         },
         "required": ["deviceId", "instanceId", "startedAt", "hostname", "os", "arch", "user", "home", "agentVersion", "protocol", "capabilities"],
@@ -2201,25 +2193,6 @@
         },
         "required": ["owner", "revision", "localMcp", "siblingAccess", "siblings"]
       },
-      "AccessEvent": {
-        "type": "object",
-        "x-go-ordered": true,
-        "properties": {
-          "at": { "type": "string", "format": "date-time", "description": "The start of the minute." },
-          "source": { "type": "string", "description": "The calling machine's device id." },
-          "class": { "$ref": "#/components/schemas/MachineLevel" },
-          "method": { "type": "string", "description": "The method, or command:<op> for a session command." },
-          "outcome": { "type": "string", "description": "allowed, or refused:<reason>." },
-          "count": { "type": "integer" }
-        },
-        "required": ["at", "source", "class", "method", "outcome", "count"]
-      },
-      "HostAccessParams": {
-        "type": "object",
-        "x-go-ordered": true,
-        "properties": { "events": { "type": "array", "items": { "$ref": "#/components/schemas/AccessEvent" } } },
-        "required": ["events"]
-      },
       "GithubListParams": {
         "type": "object",
         "x-go-ordered": true,
@@ -2592,7 +2565,7 @@
           "turnId": { "type": "string" },
           "parentItemId": { "type": ["string", "null"] },
           "ordinal": { "type": "integer" },
-          "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can." },
+          "type": { "type": "string", "description": "user_message, assistant_message, reasoning, command, file_change, web_search, tool, image_generation (an image the agent generated, by its path on the machine), plan, subagent, request, notice, compaction, conversation_reset, link (a sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a client draws a type it does not know as best it can." },
           "status": { "$ref": "#/components/schemas/ItemStatus" },
           "startedAt": { "type": "string", "format": "date-time" },
           "endedAt": { "type": ["string", "null"], "format": "date-time" },
@@ -2966,6 +2939,7 @@
         "properties": {
           "id": { "type": "string" },
           "label": { "type": "string" },
+          "group": { "type": "string", "description": "Provider label for the model pool sharing this quota." },
           "usedPercent": { "type": "number", "description": "0 to 100." },
           "resetsAt": { "type": "string", "format": "date-time" },
           "windowSeconds": { "type": "integer" }

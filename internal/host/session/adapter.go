@@ -17,6 +17,17 @@ type Adapter interface {
 	Open(ctx context.Context, s Session) (Runtime, error)
 }
 
+// A harness may support only a subset of the host's permission modes. Check the
+// requested policy before persisting a session or handing any work to the CLI.
+func checkPolicy(a Adapter, mode string, plan bool) error {
+	if v, ok := a.(interface{ ValidatePolicy(string, bool) error }); ok {
+		if err := v.ValidatePolicy(mode, plan); err != nil {
+			return errf("invalid", "%s", err)
+		}
+	}
+	return nil
+}
+
 // Capabilities are what a harness can do that the service has to decide around.
 type Capabilities struct {
 	Steer bool // a message can be delivered into a running turn
@@ -169,6 +180,8 @@ type RequestOpen struct {
 // terminal says "I saved it to chart.png"; here the person is on a phone, and the client can
 // show the file, but only if the agent points at it.
 const ClientNotes = `You are running inside Outpost. The user reads this conversation in a phone or browser app, not in a terminal, and cannot see this machine's screen or open its files directly.
+
+When showing code, prefer a fenced Markdown code block with the appropriate language identifier. When the code comes from GitHub, include a working GitHub web link to the original file and relevant lines; prefer a commit permalink when available. Keep local-only examples readable inline in the conversation, and do not present filesystem paths as tappable source links.
 
 Outpost shows images inline. Whenever you create, capture or find an image file the user would want to see (a screenshot, chart, diagram, rendered page, photo), show it by writing a Markdown image with its path on this machine, for example ![what it shows](/absolute/path/to/file.png). A path relative to the working directory or starting with ~/ also works. A path written as plain text or in backticks is not shown, so do not just say where the file is. Only files on this machine are shown; an image on the web appears as a link.
 

@@ -37,7 +37,7 @@ export function taskCard(task: BackgroundTask, ended?: number): Item {
 
 export function agentState(item: Item) {
   if (item.status === 'running' && item.body?.activity === 'idle') return 'Idle'
-  return { running: 'Working', completed: 'Complete', waiting: 'Waiting', interrupted: 'Stopped', failed: 'Failed', declined: 'Denied' }[
+  return { running: 'Working', completed: 'Complete', waiting: 'Waiting', interrupted: 'Stopped', failed: 'Failed', declined: 'Denied', blocked: 'Blocked' }[
     item.status
   ]
 }
@@ -45,7 +45,7 @@ export function agentState(item: Item) {
 export function StatusMark({ item }: { item: Item }) {
   const state = agentState(item)
   const Icon =
-    state === 'Complete' ? Check : state === 'Idle' ? Circle : state === 'Waiting' ? Clock : state === 'Failed' ? CircleAlert : OctagonX
+    state === 'Complete' ? Check : state === 'Idle' ? Circle : state === 'Waiting' ? Clock : state === 'Failed' || state === 'Blocked' ? CircleAlert : OctagonX
   return (
     <span
       role="img"
@@ -54,7 +54,7 @@ export function StatusMark({ item }: { item: Item }) {
       className={cn(
         'inline-grid size-3.5 shrink-0 place-items-center text-muted-foreground',
         state === 'Waiting' && 'text-warning',
-        state === 'Failed' && 'text-danger',
+        (state === 'Failed' || state === 'Blocked') && 'text-danger',
       )}
     >
       {state === 'Working' ? (

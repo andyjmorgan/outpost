@@ -133,8 +133,6 @@ const (
 	MethodHostProve = "host.prove"
 	// MethodDirectorySnapshot: The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
 	MethodDirectorySnapshot = "directory.snapshot"
-	// MethodHostAccess: What this machine let its owner's other machines do, and what it refused, counted per minute: one entry per (minute, source machine, method, outcome). Sent about once a minute while there was any. The control plane keeps 30 days and may drop entries past a per-machine limit.
-	MethodHostAccess = "host.access"
 	// MethodAuthToken: Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
 	MethodAuthToken = "auth.token"
 	// MethodHostInfo: Who the client is talking to and what its key may do. host (the full host.hello, naming the machine, its user and its tools) is only included for a key with view.
@@ -282,7 +280,6 @@ var Methods = []MethodInfo{
 	{Name: MethodHostWakeDue, Direction: "plane", Notification: true},
 	{Name: MethodHostProve, Direction: "plane", Notification: false},
 	{Name: MethodDirectorySnapshot, Direction: "plane", Notification: true},
-	{Name: MethodHostAccess, Direction: "agent", Notification: true},
 	{Name: MethodAuthToken, Direction: "plane", Notification: false},
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},
 	{Name: MethodGrantsList, Direction: "plane", Notification: false},

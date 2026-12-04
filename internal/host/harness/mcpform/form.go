@@ -1,4 +1,5 @@
-package codex
+// Package mcpform maps native MCP forms to Outpost questions and back.
+package mcpform
 
 import (
 	"cmp"
@@ -11,10 +12,10 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
-// form is an MCP form elicitation put as the contract's questions: one question per field, and
+// Form is an MCP form elicitation put as the contract's questions: one question per field, and
 // what is needed to turn the answers back into the object the tool server asked for.
-type form struct {
-	questions []session.Question
+type Form struct {
+	Questions []session.Question
 	fields    map[string]field
 }
 
@@ -29,10 +30,10 @@ type field struct {
 	values map[string]string // for a choice: the label shown -> the value sent
 }
 
-// parseForm reads a flat MCP form schema: an object whose properties are strings, numbers,
+// Parse reads a flat MCP form schema: an object whose properties are strings, numbers,
 // booleans, single-choice enums and multi-choice arrays of enums. Anything else (a nested
 // object, a type it does not know) is not a form this client can draw, and false says so.
-func parseForm(raw json.RawMessage) (*form, bool) {
+func Parse(raw json.RawMessage) (*Form, bool) {
 	var schema struct {
 		Type       string                     `json:"type"`
 		Properties map[string]json.RawMessage `json:"properties"`
@@ -73,7 +74,7 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 		}
 		return names[i] < names[j]
 	})
-	fm := &form{fields: map[string]field{}, questions: []session.Question{}}
+	fm := &Form{fields: map[string]field{}, Questions: []session.Question{}}
 	choices := func(enum, names []string, opts []option) map[string]string {
 		values := map[string]string{}
 		for i, v := range enum {
@@ -123,7 +124,7 @@ func parseForm(raw json.RawMessage) (*form, bool) {
 			q.Options = append(q.Options, session.QuestionOption{Label: label})
 		}
 		fm.fields[name] = f
-		fm.questions = append(fm.questions, q)
+		fm.Questions = append(fm.Questions, q)
 	}
 	return fm, true
 }
@@ -205,9 +206,9 @@ func labels(enum, names []string, opts []option) []string {
 	return out
 }
 
-// content is the object sent back for the answers given. A field left unanswered, or given
+// Content is the object sent back for the answers given. A field left unanswered, or given
 // something its type cannot hold, is left out, and the tool server says what is missing.
-func (fm *form) content(answers map[string][]string) map[string]any {
+func (fm *Form) Content(answers map[string][]string) map[string]any {
 	out := map[string]any{}
 	choose := func(f field, given string) (string, bool) {
 		if v, ok := f.values[given]; ok {

@@ -36,6 +36,7 @@ type Model struct {
 
 // Limit is one usage window of the signed-in account.
 type Limit struct {
+	Group         string  `json:"group,omitempty"`
 	ID            string  `json:"id"`
 	Label         string  `json:"label"`
 	UsedPercent   float64 `json:"usedPercent"`             // 0 to 100
@@ -298,7 +299,7 @@ func (r UsageResult) wire() wire.UsageReadResult {
 }
 
 func (l Limit) wire() wire.CatalogLimit {
-	return wire.CatalogLimit{ID: l.ID, Label: l.Label, UsedPercent: l.UsedPercent, ResetsAt: wire.Opt(l.ResetsAt),
+	return wire.CatalogLimit{ID: l.ID, Label: l.Label, Group: wire.Opt(l.Group), UsedPercent: l.UsedPercent, ResetsAt: wire.Opt(l.ResetsAt),
 		WindowSeconds: wire.Opt(l.WindowSeconds)}
 }
 

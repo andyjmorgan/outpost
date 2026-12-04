@@ -46,6 +46,8 @@ struct CanvasItemView: View {
             }
         case "tool":
             ToolStepView(item: item, serverIcons: serverIcons, open: $open)
+        case "image_generation":
+            GeneratedImageView(item: item, open: $open)
         case "plan":
             PlanStepView(item: item, open: $open)
         case "request":
@@ -161,7 +163,7 @@ struct ToolStepView: View {
                 copies: (hasInput ? [("Copy input", inputText)] : []) + (output.isEmpty ? [] : [("Copy output", output)])) {
             if hasInput { CodeBlock(text: inputText, copyLabel: "Copy input") }
             if !output.isEmpty {
-                CodeBlock(text: output, tint: item.body["isError"] == .bool(true) ? c.danger : nil, copyLabel: "Copy output", shares: true)
+                CodeBlock(text: output, tint: item.body["isError"] == .bool(true) && item.status != "blocked" ? c.danger : nil, copyLabel: "Copy output", shares: true)
             } else if item.status != "running" {
                 NoOutput()
             }
@@ -463,7 +465,8 @@ struct StepRow<Detail: View>: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        let failed = item.status == "failed"
+        // A refused call reads like a failed one; the word at the end says which it was.
+        let failed = item.status == "failed" || item.status == "blocked"
         let expanded = hasDetail && open.contains(item.id) != startsOpen
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -540,6 +543,7 @@ struct StateWord: View {
         case "failed": "Failed"
         case "interrupted": "Stopped"
         case "declined": "Denied"
+        case "blocked": "Blocked"
         default: nil
         }
     }
@@ -552,9 +556,9 @@ struct StateWord: View {
                 .rotationEffect(.degrees(spin ? 360 : 0))
                 .onAppear { if !reduceMotion { withAnimation(OPMotion.spin) { spin = true } } }
                 .accessibilityLabel("Running")
-        case "waiting", "failed", "interrupted", "declined":
+        case "waiting", "failed", "interrupted", "declined", "blocked":
             Text(Self.word(status) ?? "").opFont(.footnoteStrong)
-                .foregroundStyle(status == "waiting" ? c.warning : status == "failed" ? c.danger : c.mutedForeground)
+                .foregroundStyle(status == "waiting" ? c.warning : status == "failed" || status == "blocked" ? c.danger : c.mutedForeground)
         default:
             EmptyView()
         }
@@ -629,6 +633,55 @@ struct StepDiff: View {
         if line.hasPrefix("+") { return "added " + line.dropFirst() }
         if line.hasPrefix("-") { return "removed " + line.dropFirst() }
         return "context " + line
+    }
+}
+
+/// An image the agent generated. While it runs, a placeholder holds its place; once done, the picture (a file on the
+/// machine, read like any other image here) with the prompt it was made from; if it failed, why. Its data is never in the item.
+struct GeneratedImageView: View {
+    let item: SessionItem
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let path = item.text("path") ?? ""
+        let revised = (item.text("revisedPrompt") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let failure = item.text("failure") ?? ""
+        let running = item.status == "running"
+        let failed = item.status == "failed" || item.status == "blocked"
+        let label = running ? "Generating an image" : failed ? "The image was not generated"
+            : item.status == "completed" ? "Generated an image" : "Image generation"
+        // Once there is a picture, it takes the step's place: the image, and the prompt under it.
+        if !path.isEmpty && !running && !failed {
+            VStack(alignment: .leading, spacing: 6) {
+                MachineImage(path: path, label: revised.isEmpty ? "Generated image" : revised, wide: true)
+                if !revised.isEmpty { revisedLine(revised) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+        StepRow(item: item, icon: .icon(.image), label: label, summary: "", mono: false, open: $open, startsOpen: true,
+                copies: revised.isEmpty ? [] : [("Copy prompt", revised)]) {
+            if running {
+                RoundedRectangle(cornerRadius: OPRadius.sm).fill(c.elevated)
+                    .frame(maxWidth: 320).frame(height: 160)
+                    .opBorder(c.border, radius: OPRadius.sm)
+                    .pulsing()
+                    .accessibilityLabel("The image is being generated")
+            }
+            if !running && !failed {
+                Text("The image is not on this machine.").opFont(.footnote).foregroundStyle(c.faintForeground)
+            }
+            if !revised.isEmpty { revisedLine(revised) }
+            if !failure.isEmpty {
+                Text(verbatim: failure).opFont(.footnote).foregroundStyle(c.danger).textSelection(.enabled)
+            }
+        }
+        }
+    }
+
+    private func revisedLine(_ revised: String) -> some View {
+        (Text("Revised prompt: ").italic().foregroundStyle(c.faintForeground) + Text(verbatim: revised))
+            .opFont(.footnote).foregroundStyle(c.mutedForeground).textSelection(.enabled)
     }
 }
 

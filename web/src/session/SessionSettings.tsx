@@ -80,7 +80,7 @@ function SettingsFields({ hostId, session, onConfigure }: SettingsProps) {
       live = false
     }
   }, [hostId, session.harness, session.profile])
-  const modes = MODES.filter((m) => session.harness === 'claude' || !m.plan)
+  const modes = MODES.filter((m) => session.harness === 'antigravity' ? m.mode === 'full-access' : session.harness === 'claude' || !m.plan)
   const mode = modeOf(session)
   // The session's model may be one the machine no longer lists, or the agent's own default.
   const current = modelOf(models, session.model)

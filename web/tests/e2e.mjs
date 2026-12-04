@@ -1,5 +1,5 @@
 // Drives the built web client in real browsers against the real server and host agent, with
-// stand-in `claude` and `codex` CLIs on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
+// stand-in Claude, Codex and Antigravity CLIs on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
 // Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
@@ -32,7 +32,6 @@ const mcpService = createHttp((req, res) => {
 }).listen(0, '127.0.0.1')
 await new Promise((r) => mcpService.once('listening', r))
 const workProfile = join(home, 'config', 'profiles', 'codex', 'Work')
-mkdirSync(workProfile, { recursive: true })
 // A real git repository, for the worktree option.
 const repo = join(home, 'repo')
 mkdirSync(repo)
@@ -49,7 +48,7 @@ git('commit', '-q', '-m', 'first')
 // Codex is out, Claude Code is current.
 const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:/usr/bin:/bin` }
 // A private tmux fixture keeps terminal navigation independent of the runner's sessions.
 const tmuxBin = join(home, 'tmux-bin')
 mkdirSync(tmuxBin)
@@ -192,7 +191,7 @@ for (const engine of engines) {
 
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
+      await page.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('claude')
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByLabel('Folder path').fill(home)
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
@@ -279,6 +278,43 @@ for (const engine of engines) {
     await page.getByRole('heading', { name: 'Activity' }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('activity is the home screen', page.url().endsWith('/activity'))
+    if (engine === engines[0]) {
+      const pairs = page.getByTestId('usage-pair')
+      const checkCentered = async () => {
+        await pairs.nth(2).waitFor()
+        return pairs.evaluateAll(buttons => {
+          const box = buttons[0].closest('section').getBoundingClientRect()
+          const rects = buttons.map(b => b.getBoundingClientRect())
+          return rects.length === 3 && Math.abs(rects[0].left - box.left - (box.right - rects[2].right)) <= 1
+            && rects[2].right - rects[0].left === 160
+            && rects.every((r, i) => r.width >= 44 && r.height >= 44 && r.y === rects[0].y
+              && (!i || r.left - rects[i - 1].right === 8))
+        })
+      }
+      const usageTitle = page.getByRole('region', { name: 'Usage' }).getByRole('heading', { name: 'Usage', level: 2 })
+      await usageTitle.waitFor()
+      ok('three subscriptions form a centered 160px group on desktop', await checkCentered())
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      await page.locator('#app-navigation').evaluate(async el => {
+        await Promise.all(el.getAnimations().map(anim => anim.finished))
+      })
+      ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered())
+      if (shots) {
+        const drawer = await page.locator('#app-navigation').boundingBox()
+        const usage = await page.getByRole('region', { name: 'Usage' }).boundingBox()
+        await page.screenshot({ path: join(shots, 'usage-heading-centered-drawer.png'), animations: 'disabled',
+          clip: { x: drawer.x, y: usage.y - 84, width: drawer.width, height: drawer.y + drawer.height - usage.y + 84 } })
+      }
+      await pairs.getByRole('meter', { name: /^Gemini/ }).click()
+      const google = page.getByRole('dialog', { name: 'Usage' })
+      await google.getByRole('heading', { name: 'Gemini Models' }).waitFor()
+      ok('one Google subscription opens both pools and all four windows', await google.getByRole('heading', { name: 'Claude and GPT models' }).isVisible()
+        && await google.getByRole('meter').count() === 4 && await google.getByTestId('usage-detail').count() === 1)
+      await google.getByRole('button', { name: 'Close' }).click()
+      await page.locator('#app-navigation').getByRole('button', { name: 'Close navigation' }).click()
+      await page.setViewportSize({ width: 1280, height: 800 })
+    }
     await shot('1-sessions-empty')
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.getByText('1 of 1 online').waitFor()
@@ -301,6 +337,21 @@ for (const engine of engines) {
     await agentQuota.filter({ hasText: '58% remaining' }).waitFor()
     await agentQuota.getByText('Fable 93% remaining', { exact: true }).waitFor()
     ok('the subscription quotas describe the agent picker', (await page.getByRole('radiogroup', { name: 'Agent' }).getAttribute('aria-describedby')) === 'new-session-agent-usage')
+    await page.setViewportSize({ width: 390, height: 844 })
+    const mobileAgent = page.getByRole('combobox', { name: 'Agent', exact: true })
+    await mobileAgent.selectOption('antigravity')
+    const permission = page.getByLabel('Permissions', { exact: true })
+    const createSession = page.getByRole('button', { name: 'Create', exact: true })
+    await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Gemini Fixture' }).waitFor({ state: 'attached' })
+    await agentQuota.getByText('Claude and GPT models', { exact: false }).first().waitFor()
+    ok('Gemini requires an explicit permission even with Full access saved', await permission.inputValue() === '' && await createSession.isDisabled())
+    await permission.selectOption('full-access')
+    ok('choosing Full access enables Gemini', await createSession.isEnabled())
+    await mobileAgent.selectOption('codex')
+    await mobileAgent.selectOption('antigravity')
+    ok('switching back to Gemini asks for permissions again', await permission.inputValue() === '' && await createSession.isDisabled())
+    await mobileAgent.selectOption('claude')
+    await page.setViewportSize({ width: 1280, height: 800 })
     // The folder is chosen in its own panel, by browsing the machine.
     const pick = async (name) => {
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
@@ -718,6 +769,9 @@ for (const engine of engines) {
     await page.locator('[data-current-sessions] a').first().waitFor()
     agent.kill()
     await page.getByText(/^Reconnecting to /).waitFor()
+    // Two named subscriptions join the machine. Five accounts now exercise the drawer overflow.
+    mkdirSync(workProfile, { recursive: true })
+    mkdirSync(join(home, 'config', 'profiles', 'claude', 'Personal'), { recursive: true })
     agent = startAgent()
     await page.getByText(/^Reconnected to /).waitFor({ timeout: 40000 })
     const afterRestart = page.locator('[data-needs-you]')
@@ -1390,7 +1444,10 @@ for (const engine of engines) {
     await page.goto(base + '/preferences#device-security')
     const levels = page.getByTestId('mcp-machines')
     await levels.locator('[data-machine]').first().waitFor()
-    await page.waitForFunction(() => { const r = document.getElementById('device-security')?.getBoundingClientRect(); return !!r && r.top >= -2 && r.top < window.innerHeight / 2 }, null, { timeout: 6000 })
+    await page.waitForFunction(() => {
+      const section = document.getElementById('device-security')?.getBoundingClientRect()
+      return section && section.top >= 0 && section.bottom <= window.innerHeight
+    }, null, { timeout: 6000 })
     ok('a link to Preferences#device-security opens at Device security', true)
     // The machine proved its key on connecting, so its level (View) is in effect.
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
@@ -1410,11 +1467,9 @@ for (const engine of engines) {
     await page.getByRole('menuitem', { name: /^View/ }).click()
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
     ok('lowering to View needs no confirmation', await page.getByRole('dialog').count() === 0)
-    const activity = page.locator('section', { has: page.getByRole('heading', { name: 'Activity', exact: true }) })
-    await activity.getByText(/No activity yet|recent/).first().waitFor()
     await levels.scrollIntoViewIfNeeded()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-access-preferences.png`), animations: 'disabled', fullPage: true })
-    ok('Preferences lists machine-to-machine activity', true)
+    ok('Device security omits the activity log', await page.locator('#device-security').getByRole('heading', { name: 'Activity', exact: true }).count() === 0)
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
     await page.locator('main').getByText(/^Agent /).last().click()
@@ -1501,21 +1556,26 @@ for (const engine of engines) {
     ok('a JSON file is shown as a tree', /name:\s*"demo"/.test(await page.getByTestId('file-preview').innerText()) && (await page.getByTestId('file-preview').locator('details').count()) >= 2)
     await page.getByRole('button', { name: 'Close' }).first().click()
 
-    // Usage sits in the sidebar: each agent's limits, whichever machine they were read from.
-    await page.getByTestId('usage-card').nth(1).waitFor()
-    ok('usage shows one row per subscription', (await page.getByTestId('usage-card').count()) === 3 && (await page.getByTestId('usage-card').last().innerText()).includes('Weekly'))
-    await page.getByRole('button', { name: 'Usage', exact: true }).click()
-    await page.getByTestId('usage-detail').nth(1).waitFor()
-    const usageIcons = page.locator('[data-testid="usage-card"] [role="img"], [data-testid="usage-detail"] [role="img"]')
-    ok('both provider marks have transparent backgrounds in the usage menu and dialog', await usageIcons.evaluateAll((icons) =>
-      icons.length === 6 && icons.every((icon) => getComputedStyle(icon).backgroundColor === 'rgba(0, 0, 0, 0)')))
-    ok('opening usage says when each limit resets', /Resets in \d/.test(await page.getByRole('dialog').innerText()), (await page.getByRole('dialog').innerText()).slice(0, 200))
+    // Five subscriptions share four slots. Every seat remains reachable via overflow.
+    await page.getByRole('button', { name: 'Show all 5 subscriptions' }).click()
+    const usageDialog = page.getByRole('dialog', { name: 'Usage' })
+    await usageDialog.getByTestId('usage-detail').nth(4).waitFor()
+    ok('overflow keeps all five accounts available', await usageDialog.getByTestId('usage-detail').count() === 5)
+    ok('opening usage says when a limit resets', /Resets in \d/.test(await usageDialog.innerText()))
     await shot('5e-usage')
     await page.keyboard.press('Escape')
+    const pairs = page.getByTestId('usage-pair')
+    ok('the last slot shows the number of hidden subscriptions', await pairs.count() === 3 && await page.getByRole('button', { name: 'Show all 5 subscriptions' }).innerText() === '+2')
+    const personal = page.getByRole('button', { name: /^Claude Code · .* · Personal usage$/ })
+    await personal.click()
+    ok('a named subscription opens its own details', await usageDialog.getByTestId('usage-detail').count() === 1 && (await usageDialog.innerText()).includes('Personal'))
+    await usageDialog.getByRole('button', { name: 'Close' }).click()
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
-    ok('collapsed, usage is a wheel per account', (await page.getByTestId('usage-wheel').count()) === 3 && !(await page.getByTestId('usage-card').first().isVisible()))
-    ok('with a ring for each limit', (await page.getByTestId('usage-wheel').first().locator('[data-ring]').count()) === 2)
+    await pairs.nth(4).waitFor()
+    const rail = await pairs.evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().x))
+    ok('the collapsed rail stacks each subscription', rail.length === 5 && rail.every(x => x === rail[0]) && await page.getByRole('region', { name: 'Usage' }).getByRole('heading').count() === 0)
+    ok('the Google wheel has one ring per model pool', await pairs.last().locator('[data-ring]').count() === 2)
     await page.waitForTimeout(300)
     await shot('5f-rail')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
@@ -1840,7 +1900,7 @@ for (const engine of engines) {
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('7-sessions-phone')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
+      await page.getByRole('combobox', { name: 'Agent', exact: true }).waitFor()
       await page.waitForTimeout(500)
       await shot('8-new-session-phone')
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
@@ -2018,6 +2078,15 @@ for (const engine of engines) {
       await page.locator('[data-group]').first().waitFor()
       ok('and it is connected again once the machine is back', true)
     }
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await mobileAgent.selectOption('antigravity')
+    await permission.selectOption('full-access')
+    await page.getByLabel('First prompt').fill('test the Gemini session')
+    await createSession.click()
+    await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
+    ok('a mobile Gemini session delivers the first reply through the host', true)
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).

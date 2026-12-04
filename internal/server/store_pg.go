@@ -90,18 +90,8 @@ CREATE TABLE IF NOT EXISTS directory (
 	owner    text PRIMARY KEY,
 	revision bigint NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS access_events (
-	id            bigserial PRIMARY KEY,
-	owner         text NOT NULL,
-	at            timestamptz NOT NULL DEFAULT now(),
-	source_device text NOT NULL,
-	target_device text NOT NULL,
-	class         text NOT NULL,
-	method        text NOT NULL,
-	outcome       text NOT NULL,
-	count         integer NOT NULL DEFAULT 1
-);
-CREATE INDEX IF NOT EXISTS access_events_owner_at ON access_events (owner, at DESC);`
+-- Retire the machine-access log and erase its history on upgrade.
+DROP TABLE IF EXISTS access_events;`
 
 // deviceColumns is what Get, List and Directory read, in scanDevice's order.
 const deviceColumns = `id, owner, os, arch, agent_version, enrolled_at, name, display_name, noise_pub, key_proven_at, key_changed_at, level`

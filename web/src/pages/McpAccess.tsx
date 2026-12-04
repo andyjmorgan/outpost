@@ -12,7 +12,7 @@ import { refusal } from '../outpost/sessions'
 import { useFeature } from '../features'
 import { freshPreferences, getPreferences, savePreferences, usePreferences } from '../preferences'
 import { cn } from '../lib'
-import { AccessActivity, LevelControl } from './MachineAccess'
+import { LevelControl } from './MachineAccess'
 
 // Outpost MCP, on Preferences: one setting for the account. MCP clients the person signs in to
 // Outpost with (claude.ai, Claude Code, Codex, named agents) share one key; this says whether it
@@ -183,7 +183,6 @@ export function McpAccess() {
         }}
       />
       {outside && (
-        // What your machines may do to each other: one level per machine, and what they did.
         <FormSection id="device-security" title="Device security">
           <div data-testid="mcp-machines" className="divide-y divide-border rounded-xl border border-border bg-card">
             {loadError && <p className="px-4 py-3 text-sm text-danger">Your machines could not be loaded: {loadError}</p>}
@@ -198,8 +197,6 @@ export function McpAccess() {
             ))}
           </div>
           <p className="text-xs text-muted-foreground">What each machine's agents can do on your other machines.</p>
-          <h3 className="pt-2 text-xs font-semibold text-muted-foreground">Activity</h3>
-          <AccessActivity names={new Map((hosts ?? []).map((h) => [h.hostId, label(h)]))} />
         </FormSection>
       )}
     </>

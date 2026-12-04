@@ -1,6 +1,7 @@
 import OutpostModel
 import OutpostTransport
 import SwiftUI
+import UIKit
 
 /// Debug-only: every canvas shape drawn from fixed data, the iOS counterpart of the web's /gallery.
 struct CanvasGallery: View {
@@ -527,6 +528,9 @@ private struct StepGallery: View {
             "command": "npm run build", "output": "error TS2339: Property 'seal' does not exist", "exitCode": 1], status: "failed")),
         ("command · interrupted, no output", true, CanvasGallery.item(313, "command", ["command": "sleep 30"], status: "interrupted")),
         ("command · declined", false, CanvasGallery.item(314, "command", ["command": "rm -rf build"], status: "declined")),
+        ("command · blocked by a permission rule", true, CanvasGallery.item(326, "command", [
+            "command": "rm -rf dist/", "output": "Not allowed by the permission rules: deleting files outside the working tree needs approval."],
+            status: "blocked")),
         ("command · background", false, CanvasGallery.item(315, "command", [
             "command": "npm run dev -- --port 5173", "background": true], status: "running")),
         ("command · cut output", true, CanvasGallery.item(316, "command", [
@@ -557,6 +561,9 @@ private struct StepGallery: View {
             "changes": [["path": "/etc/hosts", "kind": "update"]], "error": "Permission denied: /etc/hosts is outside the workspace."], status: "failed")),
         ("file change · declined", false, CanvasGallery.item(335, "file_change", [
             "changes": [["path": "README.md", "kind": "update"]]], status: "declined")),
+        ("file change · blocked by a hook", true, CanvasGallery.item(336, "file_change", [
+            "changes": [["path": ".env", "kind": "update"]], "error": "A PreToolUse hook refused the write: .env is never edited by an agent."],
+            status: "blocked")),
         ("tool · running Grep", true, CanvasGallery.item(340, "tool", [
             "name": "Grep", "input": ["pattern": "seal\\(", "path": "OutpostKit/Sources"]], status: "running")),
         ("tool · Read", true, CanvasGallery.item(341, "tool", [
@@ -569,7 +576,16 @@ private struct StepGallery: View {
         ("tool · failed WebFetch", true, CanvasGallery.item(344, "tool", [
             "name": "WebFetch", "input": ["url": "https://noiseprotocol.org/noise.html"], "output": "Request failed with status 503", "isError": true],
             status: "failed")),
+        ("tool · blocked WebFetch", true, CanvasGallery.item(346, "tool", [
+            "name": "WebFetch", "input": ["url": "https://paste.example.invalid/upload"],
+            "output": "The auto-mode classifier blocked sending workspace files to an unknown host.", "isError": true],
+            status: "blocked")),
         ("tool · no output", true, CanvasGallery.item(345, "tool", ["name": "Glob", "input": ["pattern": "**/*.proto"]])),
+        ("image generation · completed, not on this machine", false, CanvasGallery.item(382, "image_generation", [
+            "path": nil, "revisedPrompt": "A flywheel logo.", "failure": nil])),
+        ("image generation · failed", false, CanvasGallery.item(383, "image_generation", [
+            "path": nil, "revisedPrompt": nil, "failure": "The image generation limit was reached. It resets at 17:30 UTC on 4 December."],
+            status: "failed")),
         ("notice · muted", false, CanvasGallery.item(350, "notice", ["text": "This machine restarted in the middle of a turn. Picking up where it left off.", "tone": "muted"])),
         ("notice · warning", false, CanvasGallery.item(351, "notice", ["text": "Approaching the context limit; older turns may be summarised.", "level": "warning"])),
         ("notice · info", false, CanvasGallery.item(352, "notice", ["text": "The model was switched to Model One for this turn.", "level": "info"])),
@@ -587,15 +603,64 @@ private struct StepGallery: View {
         ForEach(Self.cases, id: \.2.id) { label, _, item in
             if !label.isEmpty { GalleryLabel(label) }
             CanvasItemView(item: item, model: model, open: $open)
+                .environment(\.machineImages, Self.images)
         }
+        GalleryLabel("image generation · as it arrives: the placeholder becomes the image")
+        ArrivingImage(model: model, open: $open)
+            .environment(\.machineImages, Self.images)
         GalleryLabel("run · tool stack icons")
         RunLine(items: Self.run, working: false, model: model, open: $open)
+    }
+
+    /// A generated image is a file on the machine; here every one is the same drawn picture, and any other image is
+    /// not found, as on a machine that has lost it.
+    static let images = MachineImageLoader { path in
+        guard path.contains("/generated_images/") else { throw CocoaError(.fileNoSuchFile) }
+        return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512)).image { ctx in
+            UIColor(red: 0.09, green: 0.11, blue: 0.10, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+            let sage = UIColor(red: 0.64, green: 0.69, blue: 0.54, alpha: 1)
+            sage.setStroke()
+            let rim = UIBezierPath(ovalIn: CGRect(x: 136, y: 136, width: 240, height: 240))
+            rim.lineWidth = 22
+            rim.stroke()
+            for k in 0..<6 {
+                let a = CGFloat(k) * .pi / 3
+                let spoke = UIBezierPath()
+                spoke.move(to: CGPoint(x: 256, y: 256))
+                spoke.addLine(to: CGPoint(x: 256 + 120 * cos(a), y: 256 + 120 * sin(a)))
+                spoke.lineWidth = 14
+                spoke.stroke()
+            }
+            sage.setFill()
+            UIBezierPath(ovalIn: CGRect(x: 232, y: 232, width: 48, height: 48)).fill()
+        }
     }
 
     private static let run: [SessionItem] = [320, 322, 322, 341, 343, 343, 343, 344].enumerated().compactMap { i, n in
         guard var item = cases.first(where: { $0.2.id == "g\(n)" })?.2 else { return nil }
         item.id = "run-step-\(i)"
         return item
+    }
+}
+
+/// One image generation, running and then done, over and over: the same item, updated in place.
+private struct ArrivingImage: View {
+    let model: SessionScreenModel
+    @Binding var open: Set<String>
+    @State private var done = false
+
+    var body: some View {
+        let item = done
+            ? CanvasGallery.item(381, "image_generation", [
+                "path": "/home/user/.codex/generated_images/thread/ig_1.png",
+                "revisedPrompt": "A minimal sage-green flywheel mark on a dark charcoal background, six spokes, no text.", "failure": nil])
+            : CanvasGallery.item(381, "image_generation", ["path": nil, "revisedPrompt": nil, "failure": nil], status: "running")
+        CanvasItemView(item: item, model: model, open: $open)
+            .task(id: done) {
+                try? await Task.sleep(for: .seconds(done ? 5 : 2.5))
+                if !Task.isCancelled { done.toggle() }
+            }
     }
 }
 

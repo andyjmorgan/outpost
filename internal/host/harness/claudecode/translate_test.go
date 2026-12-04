@@ -897,3 +897,43 @@ func TestRepositorySignalsFromClaude(t *testing.T) {
 		t.Fatalf("publication: %+v", pr.Events)
 	}
 }
+
+// A call a permission rule, the classifier or a hook refused is a blocked step, its reason where
+// the output would be, even though the error result that follows would read as a failure.
+func TestAPermissionDeniedCallIsBlocked(t *testing.T) {
+	r := run(t, "claude_permission_denied")
+	if len(r.unknown) != 0 {
+		t.Fatalf("unknown shapes: %v", r.unknown)
+	}
+	cmds := r.ofType("command")
+	if len(cmds) != 1 || cmds[0].Status != session.ItemBlocked || field(cmds[0], "command") != "touch blocked.txt" ||
+		field(cmds[0], "output") != "Permission to use Bash with command touch blocked.txt has been denied." {
+		t.Fatalf("recorded denial: %+v", cmds)
+	}
+	for _, e := range r.kinds(session.EventItem) {
+		if e.Item.Key == cmds[0].Key && e.Item.Status == session.ItemFailed {
+			t.Fatal("the refusal's error result marked the step failed")
+		}
+	}
+
+	// decision_reason is preferred to message, and an MCP or other tool says it as an error.
+	tr := NewTranslator()
+	tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_w","name":"WebFetch","input":{"url":"https://example.invalid/"}}]}}`))
+	res := tr.Line([]byte(`{"type":"system","subtype":"permission_denied","uuid":"p1","session_id":"s1","tool_name":"WebFetch","tool_use_id":"toolu_w","message":"Permission to use WebFetch has been denied.","decision_reason":"The auto-mode classifier blocked a request to an unknown host.","decision_reason_type":"classifier"}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Status != session.ItemBlocked || res.Events[0].Item.Key != "tool:toolu_w" ||
+		field(res.Events[0].Item, "output") != "The auto-mode classifier blocked a request to an unknown host." || field(res.Events[0].Item, "isError") != true {
+		t.Fatalf("classifier denial: %+v", res.Events)
+	}
+	res = tr.Line([]byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_w","is_error":true,"content":"Permission to use WebFetch has been denied."}]}}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Status != session.ItemBlocked ||
+		field(res.Events[0].Item, "output") != "The auto-mode classifier blocked a request to an unknown host." {
+		t.Fatalf("result after the denial: %+v", res.Events)
+	}
+
+	// With no step to mark, it is a warning.
+	res = tr.Line([]byte(`{"type":"system","subtype":"permission_denied","uuid":"p2","session_id":"s1","tool_name":"Write","tool_use_id":"toolu_gone","message":"","decision_reason":"A PreToolUse hook refused the write."}`))
+	if len(res.Events) != 1 || res.Events[0].Item.Type != "notice" || res.Events[0].Item.Key != "notice:p2" ||
+		field(res.Events[0].Item, "level") != "warning" || field(res.Events[0].Item, "text") != "Write was blocked: A PreToolUse hook refused the write." {
+		t.Fatalf("unmatched denial: %+v", res.Events)
+	}
+}

@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"fmt"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -297,116 +295,24 @@ func TestSettingALevelClearsAKeyChange(t *testing.T) {
 	}
 }
 
-// Machines report what they let siblings do; the relay adds its refusals. Events are kept per
-// account and minute, capped per machine, listed newest first, and pruned after 30 days.
-func TestAccessEventsAreKeptPerAccount(t *testing.T) {
-	store := &MemoryStore{}
-	r := newDirRig(t, store)
-	r.s.SiblingAccess = true
-	r.enrol("alice", "box1", "box2")
-	a := startRelayHost(t, r, "alice", "box1")
-	startRelayHost(t, r, "alice", "box2")
-	now := time.Now().UTC().Truncate(time.Minute)
-	report, _ := wire.NewNotification(wire.MethodHostAccess, wire.HostAccessParams{Events: []wire.AccessEvent{
-		{At: now.Format(time.RFC3339), Source: "box2", Class: wire.MachineLevelView, Method: "command:session.start", Outcome: "refused:level", Count: 3},
-		{At: now.Add(-40 * 24 * time.Hour).Format(time.RFC3339), Source: "box2", Class: wire.MachineLevelView, Method: "old", Outcome: "allowed", Count: 1},
-	}})
-	a.send(report)
-	// A NUL (Postgres text refuses it) is dropped, not left to sink the owner's batch.
-	bad, _ := wire.NewNotification(wire.MethodHostAccess, wire.HostAccessParams{Events: []wire.AccessEvent{
-		{At: now.Format(time.RFC3339), Source: "box2", Class: wire.MachineLevelView, Method: "bad\x00name", Outcome: "refused:level", Count: 1},
-	}})
-	a.send(bad)
-	a.dial(dialCh, "box1") // itself: refused at the relay
-	a.frame(t)
-	var events []AccessEvent
-	deadline := time.Now().Add(5 * time.Second)
-	for len(events) < 2 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-		r.s.flushAccessOnce(context.Background())
-		_, body := r.h.do("GET", "/api/v1/access-events", "web:alice", "")
-		var out struct{ Events []AccessEvent }
-		json.Unmarshal([]byte(body), &out)
-		events = out.Events
+func TestOlderHostsCanSendRetiredAccessReports(t *testing.T) {
+	r := siblingRig(t, true)
+	r.enrol("alice", "box1")
+	h := startRelayHost(t, r, "alice", "box1")
+	report, err := wire.NewNotification("host.access", map[string]any{"events": []map[string]any{{
+		"at": time.Now().UTC().Format(time.RFC3339), "source": "box2", "class": "view",
+		"method": "sessions.watch", "outcome": "allowed", "count": 1,
+	}}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := map[string]AccessEvent{}
-	for _, e := range events {
-		got[e.Method] = e
+	h.send(report)
+	h.dial(dialCh, "box1")
+	if _, kind, reason := h.frame(t); kind != sc.KindClose || string(reason) != sc.ReasonNotAllowed {
+		t.Fatalf("dial after legacy report: %d %q", kind, reason)
 	}
-	if e := got["command:session.start"]; e.Source != "box2" || e.Target != "box1" || e.Count != 3 || e.Outcome != "refused:level" {
-		t.Fatalf("reported: %+v", events)
-	}
-	if e := got["relay.dial"]; e.Source != "box1" || e.Target != "box1" || !strings.HasPrefix(e.Outcome, "refused:") {
-		t.Fatalf("relay refusal: %+v", events)
-	}
-	if _, ok := got["bad\x00name"]; ok {
-		t.Fatal("a NUL method was kept")
-	}
-	if _, ok := got["old"]; ok {
-		t.Fatal("an event past retention was kept")
-	}
-	if _, body := r.h.do("GET", "/api/v1/access-events", "web:bob", ""); !strings.Contains(body, `"events":[]`) {
-		t.Fatalf("bob sees alice's events: %s", body)
-	}
-	// Retention.
-	store.RecordAccess(context.Background(), "alice", []AccessEvent{{At: time.Now().Add(-31 * 24 * time.Hour), Source: "x", Target: "y", Method: "m", Outcome: "allowed", Count: 1}})
-	if n, _ := store.PruneAccess(context.Background(), time.Now().Add(-accessRetention)); n != 1 {
-		t.Fatalf("pruned %d", n)
-	}
-	// A machine past its per-minute share has the rest folded into one dropped entry.
-	r.s.access.mu.Lock()
-	r.s.access.counts, r.s.access.perHost = nil, nil
-	r.s.access.mu.Unlock()
-	many := make([]AccessEvent, accessPerHost+50)
-	for i := range many {
-		many[i] = AccessEvent{At: now, Source: "box2", Method: "m" + string(rune('A'+i%26)) + string(rune('a'+i/26)), Outcome: "allowed", Count: 1}
-	}
-	r.s.recordAccess("alice", "box9", "box9", many)
-	r.s.access.mu.Lock()
-	n, dropped := 0, 0
-	for k, c := range r.s.access.counts {
-		if k.target == "box9" {
-			n++
-			if k.outcome == "dropped" {
-				dropped = c
-			}
-		}
-	}
-	r.s.access.mu.Unlock()
-	if n != accessPerHost+1 || dropped != 50 {
-		t.Fatalf("%d entries, %d dropped", n, dropped)
-	}
-	// Refused dials are charged to the caller, whatever target each names.
-	for i := range accessPerHost + 10 {
-		r.s.recordAccess("alice", "box8", fmt.Sprintf("t%d", i), []AccessEvent{{At: now, Source: "box8", Method: "relay.dial", Outcome: "refused:not_allowed", Count: 1}})
-	}
-	// A huge count is bounded per report, and a total to what the column holds.
-	big := AccessEvent{At: now, Source: "box2", Method: "big", Outcome: "allowed", Count: math.MaxInt64}
-	r.s.recordAccess("alice", "box7", "box7", []AccessEvent{big})
-	r.s.access.mu.Lock()
-	for k, c := range r.s.access.counts {
-		if k.method == "big" && c != accessMaxCount {
-			t.Errorf("one report counted %d", c)
-		}
-		if k.method == "big" {
-			r.s.access.counts[k] = math.MaxInt32 - 1
-		}
-	}
-	r.s.access.mu.Unlock()
-	r.s.recordAccess("alice", "box7", "box7", []AccessEvent{big})
-	r.s.access.mu.Lock()
-	n = 0
-	for k, c := range r.s.access.counts {
-		if k.source == "box8" || (k.outcome == "dropped" && k.target == "box8") {
-			n++
-		}
-		if k.method == "big" && c != math.MaxInt32 {
-			t.Errorf("big count %d", c)
-		}
-	}
-	r.s.access.mu.Unlock()
-	if n != accessPerHost+1 {
-		t.Fatalf("refused dials made %d entries", n)
+	if code, body := r.h.do("GET", "/api/v1/access-events", "web:alice", ""); code != 200 || strings.TrimSpace(body) != `{"events":[]}` {
+		t.Fatalf("legacy feed: %d %s", code, body)
 	}
 }
 

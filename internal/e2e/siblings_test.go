@@ -46,12 +46,11 @@ func startNode(t *testing.T, ctx context.Context, url, id string) *node {
 	must(t, err)
 	dir := &peer.Directory{Dir: store.Dir, Owner: "dev", DeviceID: id}
 	table := &peer.Table{HostID: id, Static: static, Store: store, Router: a.Router, Info: a.Hello, Logf: t.Logf,
-		Owner: "dev", Verifier: peer.DevVerifier{}, Directory: dir, AccessEvery: 50 * time.Millisecond}
+		Owner: "dev", Verifier: peer.DevVerifier{}, Directory: dir}
 	dir.Changed = table.SiblingsChanged
 	c := conn.New(conn.Config{URL: "ws" + strings.TrimPrefix(url, "http") + "/api/v1/hosts/connect", DeviceID: id, Peers: table, Directory: dir,
 		Hello: a.SafeHello, Backoff: []time.Duration{50 * time.Millisecond}, PingEvery: 200 * time.Millisecond, Logf: t.Logf,
 		Prove: func(p wire.HostProveParams) (*wire.HostProveResult, error) { return peer.Prove(static, id, "dev", p) }})
-	table.Report = c.Notify
 	cctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { c.Run(cctx); close(done) }()
@@ -76,8 +75,7 @@ func startPair(t *testing.T, siblingAccess bool) *pair {
 	t.Cleanup(func() { fakeBin = "../host/agent/testdata/fakebin" })
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	t.Cleanup(cancel)
-	srv := &server.Server{Auth: server.DevAuth{}, Devices: &server.MemoryStore{}, AutoEnrol: true, LocalMCP: true, SiblingAccess: siblingAccess,
-		AccessFlush: 50 * time.Millisecond}
+	srv := &server.Server{Auth: server.DevAuth{}, Devices: &server.MemoryStore{}, AutoEnrol: true, LocalMCP: true, SiblingAccess: siblingAccess}
 	hs := httptest.NewServer(srv.Handler())
 	t.Cleanup(hs.Close)
 	p := &pair{t: t, ctx: ctx, srv: srv, url: hs.URL}
@@ -180,14 +178,6 @@ func TestMachinesReachEachOtherAtTheirLevel(t *testing.T) {
 	// Levels go one way: box-b never got more than view on box-a.
 	back := p.dial(p.b, p.a)
 	forbidden(t, "the reverse direction", sendCommand(p.ctx, back, "r-1", "session.start", startArgs(p.a, "ses_r", session.ModeAsk)))
-
-	// Each decision is counted for the Activity tab.
-	waitFor(t, "the access events", func() bool {
-		events := accessEvents(t, p.url)
-		return hasEvent(events, "box-a", "box-b", "command:session.start", "allowed") &&
-			hasEvent(events, "box-a", "box-b", wire.MethodTerminalOpen, "refused:level") &&
-			hasEvent(events, "box-b", "box-a", "command:session.start", "refused:level")
-	})
 }
 
 // The local caller (a named agent on this machine through outpost-local) may start a
@@ -197,30 +187,6 @@ func TestALocalFullAccessStartIsAllowed(t *testing.T) {
 	local := (&localmcp.Server{Router: p.a.a.Router, DeviceID: "box-a"}).Dial()
 	defer local.Close()
 	must(t, sendCommand(p.ctx, local, "l-1", "session.start", startArgs(p.a, "ses_l", session.ModeFullAccess)))
-}
-
-type accessEvent struct {
-	Source, Target, Method, Outcome string
-	Count                           int
-}
-
-func accessEvents(t *testing.T, url string) []accessEvent {
-	t.Helper()
-	resp, err := http.Get(url + "/api/v1/access-events")
-	must(t, err)
-	defer resp.Body.Close()
-	var out struct{ Events []accessEvent }
-	json.NewDecoder(resp.Body).Decode(&out)
-	return out.Events
-}
-
-func hasEvent(events []accessEvent, source, target, method, outcome string) bool {
-	for _, e := range events {
-		if e.Source == source && e.Target == target && e.Method == method && e.Outcome == outcome && e.Count > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // With the server's siblingAccess switch off, machines refuse to dial and the relay refuses a

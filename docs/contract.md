@@ -20,7 +20,7 @@ open are listed in section 13. A part that is not built yet says so.
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp
                         ▲
                     relay (ciphertext)
 ```
@@ -111,7 +111,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 
 ```ts
 Session {
-  id, harness: 'claude' | 'codex', nativeId: string | null
+  id, harness: 'claude' | 'codex' | 'antigravity', nativeId: string | null
   agent?: { job: string, iconUrl: string, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
@@ -160,11 +160,11 @@ named agent's wake or scheduled assignment starts a turn with `trigger: 'schedul
 
 ### Item
 
-The rendered row. One union, the same for both harnesses.
+The rendered row. Each harness writes the same item union.
 
 ```ts
 Item { id, sessionId, turnId, parentItemId: string | null, ordinal, type,
-       status: 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined',
+       status: 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted' | 'declined' | 'blocked',
        startedAt, endedAt, nativeId: string | null, body }
 
 type / body:
@@ -177,6 +177,8 @@ type / body:
     | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete', diff }[], error? }
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
     | 'tool'           { name, server: string | null, input, output, isError, icon? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry
+    | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
+                                                  // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }
     | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, agentId?, role?, activity?, idleAt?, canAcceptDirectInput?, toolCount?, turnCount?, lastTool?, background? }
     | 'request'        { requestId }                                             // the card
@@ -191,6 +193,9 @@ The type-specific fields are in `body`, not on the item itself. A body bigger th
 as `{ omitted: true, bytes }` instead. A client draws an item type or body field it does not know as
 best it can and never fails on it.
 
+- `declined`: the user refused the call. `blocked`: a permission rule, the auto-mode classifier or a
+  hook refused it without asking anyone. A blocked item's reason is where its output would be (`output`
+  for `command` and `tool`, `error` for `file_change`, `result` for `subagent`).
 - `notice`: Claude's notices carry `level` (`info` or `warning`). Notices from Codex and from the host
   itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
 - A `subagent` carries its delegated `model` when the harness reports it. Claude's `agentType`
@@ -200,6 +205,12 @@ best it can and never fails on it.
   a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
   native session id, reported by the `system/init` that follows, and the session's `nativeId`
   moves to it, so resume and fork continue the conversation after the reset.
+- `image_generation`: running while the image is made, with no `path`. Completed, `path` is the
+  file a client reads with `files.read` and shows, like a `user_message` image; it is where Codex
+  saved the image, or, when Codex sent only the image's data, a file the host wrote under
+  `$CODEX_HOME/generated_images`. The image's data is never in the item. `revisedPrompt` is the
+  prompt the image was made from. It is one item throughout: the running step's placeholder is
+  replaced by the image itself. Failed, `failure` says why.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
 
@@ -430,7 +441,7 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
 
 - **The fork point is the end of a turn.** `fromItemId` names a reply; the fork carries the
   conversation through the end of that reply's turn, so anything the agent did after it in the same
-  turn comes along. Left out, it is the latest turn. The turn must have finished. Both agents fork at
+  turn comes along. Left out, it is the latest turn. The turn must have finished. The adapters fork at
   a turn boundary or not at all, so nothing finer is offered.
 - **Where an agent can fork** is a capability of its adapter (`fork`):
   - Codex, `turn`: `thread/fork` with `lastTurnId`, at the end of any finished turn Outpost holds
@@ -439,6 +450,7 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
   - Claude Code, `latest`: `--resume <id> --fork-session` copies the whole conversation, so only the
     latest turn, and only while the session is not working. (The CLI has a hidden
     `--resume-session-at`; it is not in `--help`, so it is not relied on.)
+  - Gemini supports `latest` through ACP `session/fork` on an idle conversation.
   - A turn with no native id can be forked while it is the latest. Anything else is `conflict`.
   A client offers the fork on the last reply of each turn that qualifies.
 - **History is copied.** The source's turns, items and requests up to the fork point are written into
@@ -566,7 +578,7 @@ Rules every adapter obeys (T3's hard-won list):
 
 ## 6a. How each harness is driven
 
-Both are the CLI's own machine interface, the same one the vendors' desktop apps use.
+Each adapter drives the installed CLI through its native machine interface.
 
 **Claude Code** is one `claude` process per open session, JSON lines on stdin and stdout. This is how
 Claude Desktop's SSH remote works too: a thin Go agent on the machine with the CLI as its child (the
@@ -608,9 +620,16 @@ is not built yet; that is what `Session.external` is for.
 Anthropic's Agent SDK wraps the same Claude protocol for Node and Python. Outpost does not use it,
 because the agent is one Go binary; the SDK's type definitions are the reference for the protocol.
 
+**Gemini** runs one `agy acp` process per open session and authenticates with the machine's personal
+Google login. The wire ID is `antigravity`. ACP `session/resume` must return the stored native ID.
+A steer sends another `session/prompt` to the same conversation while the original is pending.
+Outpost waits for all overlapping replies before completing the turn. Model and thought-level
+changes apply before the next turn. [Host tests and proposed web surfaces](design/gemini/README.md)
+
 ## 7. Permission modes
 
-Four modes for both harnesses, plus a separate plan toggle.
+The table gives the Claude and Codex mappings. Gemini requires an explicit `full-access` choice
+with Plan off. Clients can discover that restriction in `host.info.host.antigravity.permissionModes`.
 
 | Mode | Claude | Codex |
 |---|---|---|
@@ -715,6 +734,7 @@ Alerts are best effort and missed transitions are not replayed.
   `defaultReasoningEffort`, `serviceTiers`, `isDefault`, `hidden`.
 - Claude: the `initialize` control response carries `models[]` (`value`, `displayName`,
   `supportsEffort`, `supportedEffortLevels`), `commands[]` and `account`.
+- Gemini reads the ID and label from `agy models` and groups the advertised reasoning levels by model.
 
 ```ts
 ModelsResult { models: Model[], fetchedAt }
@@ -727,9 +747,13 @@ The optional `profile` selects one of the local sign-ins advertised in `host.inf
 **Limits** (`usage.read { harness, profile? }`, after T3's normalised shape):
 
 ```ts
-UsageResult { limits: { id, label, usedPercent /* 0-100 */, resetsAt?, windowSeconds? }[],
+UsageResult { limits: { id, label, group?, usedPercent /* 0-100 */, resetsAt?, windowSeconds? }[],
               accountKey?, plan?, reason?: 'unsupported' | 'failed' | 'unavailable' | 'none', fetchedAt }
 ```
+
+Gemini uses the host's default sign-in. Its `agy usage --json` buckets carry a provider group,
+such as Gemini models or Claude and GPT models. Each group has separate five-hour and weekly
+windows. A missing reset time is omitted. Session context size travels in `Session.contextUsage`.
 
 `reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
 (the CLI could not be asked), and from Codex `unavailable` (signed in with an API key, or not signed
@@ -759,7 +783,7 @@ Preferences {
   wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
-  defaultModel?: { claude?: string, codex?: string }
+  defaultModel?: { claude?: string, codex?: string, antigravity?: string }
   palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run

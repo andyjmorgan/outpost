@@ -1144,31 +1144,6 @@ export interface DirectorySibling {
  */
 export type MachineLevel = "view" | "steer" | "terminal";
 
-export interface HostAccessParams {
-    events: AccessEvent[];
-}
-
-export interface AccessEvent {
-    /**
-     * The start of the minute.
-     */
-    at:    string;
-    class: MachineLevel;
-    count: number;
-    /**
-     * The method, or command:<op> for a session command.
-     */
-    method: string;
-    /**
-     * allowed, or refused:<reason>.
-     */
-    outcome: string;
-    /**
-     * The calling machine's device id.
-     */
-    source: string;
-}
-
 export interface GithubListParams {
     kind: Kind;
     /**
@@ -1208,6 +1183,7 @@ export interface HostInfoResult {
 
 export interface HostHelloParams {
     agentVersion: string;
+    antigravity?: ToolVersion;
     /**
      * GOARCH: amd64, arm64
      */
@@ -1244,11 +1220,20 @@ export interface HostHelloParams {
 
 export interface ToolVersion {
     /**
+     * Supported permission modes, when restricted by the harness adapter.
+     */
+    permissionModes?: SessionMode[];
+    /**
      * Additional named subscription profiles on this host.
      */
     profiles?: string[];
     version:   string;
 }
+
+/**
+ * A session's permission mode, subject to the harness's supported modes.
+ */
+export type SessionMode = "ask" | "accept-edits" | "auto" | "full-access";
 
 export interface McpSetting {
     enabled: boolean;
@@ -1440,7 +1425,7 @@ export interface SessionGit {
 /**
  * The coding agent a session runs.
  */
-export type Harness = "claude" | "codex";
+export type Harness = "claude" | "codex" | "antigravity";
 
 export interface SessionFailure {
     /**
@@ -1450,11 +1435,6 @@ export interface SessionFailure {
     message:  string;
     resetAt?: string;
 }
-
-/**
- * A session's permission mode, the same four for both harnesses.
- */
-export type SessionMode = "ask" | "accept-edits" | "auto" | "full-access";
 
 export interface PendingRequest {
     createdAt: string;
@@ -1615,7 +1595,8 @@ export interface SessionItem {
     status:       ItemStatus;
     turnId:       string;
     /**
-     * user_message, assistant_message, reasoning, command, file_change, web_search, tool, plan,
+     * user_message, assistant_message, reasoning, command, file_change, web_search, tool,
+     * image_generation (an image the agent generated, by its path on the machine), plan,
      * subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
      * session's CLI opened) or unknown (a native message no adapter maps); a client draws a
      * type it does not know as best it can.
@@ -1626,7 +1607,7 @@ export interface SessionItem {
 /**
  * An item's status.
  */
-export type ItemStatus = "running" | "waiting" | "completed" | "failed" | "interrupted" | "declined";
+export type ItemStatus = "running" | "waiting" | "completed" | "failed" | "interrupted" | "declined" | "blocked";
 
 /**
  * Something the harness waits on the person for.
@@ -2197,6 +2178,10 @@ export interface UsageReadResult {
 }
 
 export interface CatalogLimit {
+    /**
+     * Provider label for the model pool sharing this quota.
+     */
+    group?:    string;
     id:        string;
     label:     string;
     resetsAt?: string;
@@ -2437,7 +2422,6 @@ export interface HostMethods {
     "host.wake.due": { params: HostWakeDueParams; result: void };
     "host.prove": { params: HostProveParams; result: HostProveResult };
     "directory.snapshot": { params: DirectorySnapshotParams; result: void };
-    "host.access": { params: HostAccessParams; result: void };
     "auth.token": { params: AuthTokenParams; result: AuthTokenResult };
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };
