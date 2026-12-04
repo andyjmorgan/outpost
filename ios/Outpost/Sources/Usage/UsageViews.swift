@@ -13,18 +13,7 @@ struct UsageRailItem: View {
             VStack(spacing: 8) {
                 ForEach(accounts) { account in
                     VStack(spacing: 4) {
-                        ZStack {
-                            ForEach(Array(account.usage.limits.prefix(3).enumerated()), id: \.offset) { index, limit in
-                                let inset = CGFloat(index) * 4
-                                let used = UsageText.percent(limit.usedPercent) / 100
-                                Circle().stroke(c.border, lineWidth: 2).padding(inset)
-                                Circle().trim(from: 0, to: max(0, min(1, used)))
-                                    .stroke(used >= 0.9 ? c.danger : c.foreground, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                                    .rotationEffect(.degrees(-90))
-                                    .padding(inset)
-                            }
-                        }
-                        .frame(width: 24, height: 24)
+                        UsageWheel(account: account, side: 24)
                         UsageHarnessTile(harness: account.harness, size: .sm).scaleEffect(0.67).frame(width: 16, height: 16)
                     }
                 }
@@ -51,13 +40,49 @@ struct UsageNavItem: View {
     @Environment(\.op) private var c
 
     var body: some View {
+        if accounts.count > 2 { wheels } else { bars }
+    }
+
+    /// From three subscriptions the bars give way to one centered row of marks and wheels; past four, the last shows the rest.
+    private var wheels: some View {
+        let shown = accounts.count > 4 ? Array(accounts.prefix(3)) : accounts
+        return HStack(spacing: 8) {
+            ForEach(shown) { account in
+                Button(action: open) {
+                    HStack(spacing: 4) {
+                        Image(account.harness.mark).resizable().scaledToFit().frame(width: 18, height: 18)
+                        UsageWheel(account: account, side: 26)
+                    }
+                    .frame(minWidth: OPSize.hitTarget, minHeight: OPSize.hitTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("\(account.harness.displayName) usage")
+                .accessibilityValue(UsageText.summary(account).map { "\($0.label) \(Int(UsageText.percent($0.usedPercent).rounded()))%" }
+                    .joined(separator: ", "))
+            }
+            if shown.count < accounts.count {
+                Button(action: open) {
+                    Text("+\(accounts.count - shown.count)").opFont(.footnoteMedium).monospacedDigit().foregroundStyle(c.mutedForeground)
+                        .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show all \(accounts.count) subscriptions")
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var bars: some View {
         Button(action: open) {
             VStack(spacing: 10) {
                 ForEach(accounts) { account in
                     HStack(alignment: .top, spacing: 10) {
                         UsageHarnessTile(harness: account.harness, size: .sm)
                         VStack(spacing: 6) {
-                            ForEach(account.usage.limits, id: \.id) { limit in
+                            ForEach(UsageText.summary(account), id: \.id) { limit in
                                 let p = UsageText.percent(limit.usedPercent)
                                 VStack(spacing: 2) {
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -119,7 +144,7 @@ struct UsageDetail: View {
         let reset = UsageText.resetsIn(limit.resetsAt, now: now)
         return VStack(spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(limit.label).opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
+                Text(UsageText.label(limit)).opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
                 Spacer(minLength: 0)
                 Text("\(Int(p.rounded()))%").opFont(.mono).monospacedDigit().foregroundStyle(c.foreground)
             }
@@ -206,6 +231,51 @@ struct UsageBar: View {
         .frame(height: height)
         .animation(OPMotion.meter, value: p)
         .accessibilityHidden(true)
+    }
+}
+
+/// Up to three limits as concentric rings, the first outermost; Gemini's rings follow its pools.
+struct UsageWheel: View {
+    let account: UsageStore.Account
+    let side: CGFloat
+    @Environment(\.op) private var c
+
+    private static let radii: [CGFloat] = [13.5, 8.5, 3.5]
+
+    private var rings: [CatalogLimit?] {
+        let limits = UsageText.summary(account)
+        guard account.harness == .gemini else { return Array(limits.prefix(3)) }
+        return [limits.first { $0.id.hasPrefix("gemini-") }, limits.first { $0.id.hasPrefix("3p-") },
+                limits.first { !$0.id.hasPrefix("gemini-") && !$0.id.hasPrefix("3p-") }]
+    }
+
+    var body: some View {
+        let scale = side / 32
+        ZStack {
+            ForEach(Array(rings.enumerated()), id: \.offset) { index, limit in
+                if let limit {
+                    let r = Self.radii[index] * scale
+                    let p = UsageText.percent(limit.usedPercent)
+                    Circle().stroke(c.border, lineWidth: 3.25 * scale).frame(width: r * 2, height: r * 2)
+                    if p > 0 {
+                        Circle().trim(from: 0, to: p / 100)
+                            .stroke(color(limit.usedPercent), style: StrokeStyle(lineWidth: 3.25 * scale, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: r * 2, height: r * 2)
+                    }
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
+    }
+
+    private func color(_ used: Double) -> Color {
+        switch UsageText.level(used) {
+        case .danger: c.danger
+        case .warning: c.warning
+        case .normal: c.accent
+        }
     }
 }
 

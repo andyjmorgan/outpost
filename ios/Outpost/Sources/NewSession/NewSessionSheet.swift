@@ -5,6 +5,7 @@ struct NewSessionSheet: View {
     let onCreated: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var discard = false
     @State private var source: ImageSource?
     @State private var path = NavigationPath()
@@ -214,6 +215,32 @@ struct NewSessionSheet: View {
 
     private var agentRow: some View {
         line("Agent", hint: model.usageLine) {
+            if sizeClass == .compact { agentMenu } else { agentSegments }
+        }
+    }
+
+    /// Three agents don't fit a phone's row as segments, so the phone gets the native picker.
+    private var agentMenu: some View {
+        Menu {
+            Picker("Agent", selection: Binding(get: { model.harness }, set: { if let h = $0 { model.pick(h) } })) {
+                ForEach(model.candidates) { h in
+                    Label { Text(h.name) } icon: { Image(h.mark) }.tag(Optional(h))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 5) {
+                if let h = model.harness, model.info != nil {
+                    Image(h.mark).resizable().scaledToFit().frame(width: 13, height: 13)
+                }
+                menuValue(model.info == nil ? "…" : model.harness?.name ?? "Choose")
+            }
+        }
+        .disabled(model.candidates.isEmpty)
+        .accessibilityLabel("Agent")
+    }
+
+    private var agentSegments: some View {
             HStack(spacing: 0) {
                 ForEach(NewSessionModel.Harness.allCases) { h in
                     let selected = model.harness == h && model.info != nil
@@ -222,7 +249,7 @@ struct NewSessionSheet: View {
                         model.pick(h)
                     } label: {
                         HStack(spacing: 5) {
-                            Image(h == .claude ? "HarnessClaude" : "HarnessCodex").resizable().scaledToFit()
+                            Image(h.mark).resizable().scaledToFit()
                                 .frame(width: 13, height: 13)
                             Text(h.name).opFont(selected ? .footnoteMedium : .footnote).lineLimit(1)
                         }
@@ -243,7 +270,6 @@ struct NewSessionSheet: View {
             .opBorder(c.border, radius: OPRadius.md)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Agent")
-        }
     }
 
     private var permission: PermissionMode {
@@ -254,7 +280,7 @@ struct NewSessionSheet: View {
         line("Permissions", hint: permission.hint) {
             Menu {
                 Picker("Permissions", selection: $model.mode) {
-                    ForEach(PermissionMode.allCases.filter { $0 != .plan || model.harness != .codex }, id: \.id) {
+                    ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
                         Text($0.label).tag($0.id)
                     }
                 }

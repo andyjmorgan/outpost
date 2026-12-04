@@ -14,15 +14,6 @@ final class NotificationTapDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         return true
     }
 
-    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
-                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        if let response = options.notificationResponse, response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-           let tap = NotificationTap(response.notification.request.content.userInfo) {
-            receive(tap, id: response.notification.request.identifier)
-        }
-        return session.configuration
-    }
-
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,

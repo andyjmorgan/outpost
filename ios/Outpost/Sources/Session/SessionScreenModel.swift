@@ -109,7 +109,7 @@ final class SessionScreenModel {
         if !canSteer { return "This device can only view this session" }
         if working { return followUp == "queue" ? "Add to the queue…" : "Steer the agent…" }
         if session?.agent != nil, let title = session?.title { return "Message \(title)…" }
-        return session?.harness == "codex" ? "Message Codex…" : "Message Claude…"
+        return "Message \(Harness(session?.harness.rawValue ?? "").shortName)…"
     }
 
     var linkedRequestId: String?

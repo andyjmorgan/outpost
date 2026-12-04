@@ -97,9 +97,14 @@ final class UsageStore {
               let info = try? await conn.call(HostMethods.hostInfo, NoParams()) else { return nil }
         let machine = names[host.hostId] ?? host.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? info.host?.hostname ?? host.name ?? "Unnamed machine"
         var found: [(Harness, String?, UsageReadResult)] = []
-        for harness in [Harness.claude, .codex] {
-            guard let tool = harness == .claude ? info.host?.claude : info.host?.codex, !tool.version.isEmpty else { continue }
-            let profiles: [String?] = [nil] + (tool.profiles ?? []).map { Optional($0) }
+        for harness in Harness.allCases {
+            let tool = switch harness {
+            case .claude: info.host?.claude
+            case .codex: info.host?.codex
+            case .gemini: info.host?.antigravity
+            }
+            guard let tool, !tool.version.isEmpty else { continue }
+            let profiles: [String?] = [nil] + (harness == .gemini ? [] : (tool.profiles ?? []).map { Optional($0) })
             for profile in profiles {
                 guard let usage = try? await conn.call(HostMethods.usageRead,
                     HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue), profile: profile),
@@ -120,6 +125,27 @@ final class UsageStore {
 /// The web's wording and thresholds for a limit.
 enum UsageText {
     static func percent(_ used: Double) -> Double { min(100, max(0, used)) }
+
+    /// The sidebar's rows: Gemini's tightest window per pool, under the pool's name; every limit for the others.
+    static func summary(_ account: UsageStore.Account) -> [CatalogLimit] {
+        guard account.harness == .gemini else { return account.usage.limits }
+        var order: [String] = []
+        var tightest: [String: CatalogLimit] = [:]
+        for limit in account.usage.limits {
+            let name = limit.group ?? ""
+            if tightest[name] == nil { order.append(name) }
+            if limit.usedPercent >= tightest[name]?.usedPercent ?? -1 { tightest[name] = limit }
+        }
+        return order.compactMap { name in
+            tightest[name].map { var l = $0; if !name.isEmpty { l.label = name }; return l }
+        }
+    }
+
+    /// Google reports several model pools on one subscription, so its windows carry the pool's name.
+    static func label(_ limit: CatalogLimit) -> String {
+        guard let group = limit.group, !group.isEmpty else { return limit.label }
+        return "\(group) · \(limit.label)"
+    }
 
     enum Level { case normal, warning, danger }
 
