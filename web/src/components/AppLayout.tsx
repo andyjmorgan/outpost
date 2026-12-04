@@ -20,11 +20,7 @@ import { NeedsYou } from '../session/NeedsYou'
 import { NewSessionButton } from '../pages/NewSessionDialog'
 
 
-type NavItem = { name: string; href: string; icon: typeof Server; color: string }
-
-const ACTIVITY: NavItem = { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' }
-
-const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors'
+const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-elevated/50 aria-[current=page]:bg-elevated'
 const ROW_REST = 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground'
 
 const RING: Record<string, string> = { warning: 'outline outline-1 outline-offset-1 outline-warning', danger: 'outline outline-1 outline-offset-1 outline-danger' }
@@ -229,22 +225,22 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <nav className={cn('flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')} aria-label="Main">
           <div className="flex items-center gap-1">
             <NavLink
-              to={ACTIVITY.href} end
+              to="/activity" end
               onClick={() => setOpen(false)}
-              title={collapsed ? ACTIVITY.name : undefined}
-              aria-label={ACTIVITY.name}
-              className={({ isActive }) => cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+              title={collapsed ? 'Activity' : undefined}
+              aria-label="Activity"
+              className={cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0')}
             >
-              <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
-              <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
+              <Activity className="size-4 shrink-0" />
+              <span className={cn('truncate', collapsed && 'md:hidden')}>Activity</span>
             </NavLink>
             {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
           </div>
           <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           {collapsed && <div aria-hidden className="mx-2 !my-3 hidden border-t border-border md:block" />}
           <NavLink to="/agents" end onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
-            className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}>
-            <Bot className="size-5 shrink-0 text-accent" />
+            className={cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0')}>
+            <Bot className="size-5 shrink-0" />
             <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
           </NavLink>
           <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />
@@ -256,7 +252,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             to="/machines" end={fill}
             onClick={() => setOpen(false)}
             title={collapsed ? 'Machines' : undefined} aria-label="Machines"
-            className={({ isActive }) => cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+            className={cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0')}
           >
             <Server className="size-4 shrink-0" />
             <span className={cn('truncate', collapsed && 'md:hidden')}>Machines</span>
@@ -267,9 +263,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
               onClick={() => setOpen(false)}
               title={collapsed ? 'Preferences' : undefined}
               aria-label="Preferences"
-              className={({ isActive }) =>
-                cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2', isActive ? 'bg-elevated text-foreground' : ROW_REST)
-              }
+              className={cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2')}
             >
               <SlidersHorizontal className="size-4 shrink-0" />
               <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>

@@ -194,7 +194,7 @@
     background: color-mix(in srgb, var(--accent) 28%, transparent);
   }
   :focus-visible:not(input, textarea, select) {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--foreground);
     outline-offset: 2px;
   }
 }

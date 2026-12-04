@@ -1075,11 +1075,9 @@ for (const engine of engines) {
     // an image goes to the machine as it is attached.
     ok('the status line says the model and the mode', /GPT Fake.*Ask/.test(await page.getByTestId('session-status-line').innerText()) && (await page.getByLabel('Context used').innerText()).endsWith('%'))
     const composer = page.getByPlaceholder('Message Codex…')
-    await composer.fill('short')
-    const oneRow = await page.locator('[data-open]').count()
-    await composer.fill('a message that is far too long to sit on one line between the attach button and the send button of the box, '.repeat(4))
-    ok('the box opens only when the message outgrows one line', oneRow === 0 && (await page.locator('[data-open]').count()) === 1)
-    await composer.fill('')
+    const controlsBelowDraft = () => composer.evaluate((field) =>
+      field.form.querySelector('[aria-label="Send"]').getBoundingClientRect().top >= field.getBoundingClientRect().bottom)
+    ok('desktop starts with the controls below the empty draft', await controlsBelowDraft())
     const settingsCog = page.getByRole('button', { name: 'Session settings' })
     const sessionSettings = page.getByRole('dialog', { name: 'This session' })
     await settingsCog.click()
@@ -1097,6 +1095,11 @@ for (const engine of engines) {
     ok('clicking the composer dismisses the popup and lets you type', await composer.evaluate((el) => el === document.activeElement))
 
     await page.setViewportSize({ width: 390, height: 844 })
+    await composer.fill('short')
+    ok('a short phone draft fits between the controls', !(await controlsBelowDraft()))
+    await composer.fill('a message that is far too long to sit on one line between the attach button and the send button of the box, '.repeat(4))
+    ok('a long phone draft puts the controls on a second row', await controlsBelowDraft())
+    await composer.fill('')
     await settingsCog.click()
     const closeSettings = sessionSettings.getByRole('button', { name: 'Close' })
     await closeSettings.hover()

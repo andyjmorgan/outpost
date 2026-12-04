@@ -360,19 +360,18 @@ function SessionPage() {
 
   // A session still setting up its worktree reports 'starting', but has no turn to stop or steer yet.
   const working = !session?.preparation && (session?.status === 'running' || session?.status === 'starting')
-  // Whether the message still fits on the one line between the controls. It is measured
-  // against that narrow space whichever layout is showing, so the box does not flip back and
-  // forth as the text reflows.
   const stopShown = (working || session?.status === 'waiting') && canSteer
+  // Desktop always puts the controls below the draft. On phones measure against the compact
+  // row even while expanded, so the box doesn't flip back and forth as the draft reflows.
   const open = useMemo(() => {
-    if (draft.includes('\n')) return true
+    if (wide || draft.includes('\n')) return true
     if (!draft) return false
     const room = (box.current?.clientWidth ?? 320) - (stopShown ? 142 : 108)
     const ctx = (measure.current ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return draft.length > 34
     ctx.font = `13px ${getComputedStyle(box.current ?? document.body).fontFamily}`
     return ctx.measureText(draft).width > room
-  }, [draft, stopShown])
+  }, [wide, draft, stopShown])
   const uploading = attachments.some((a) => !a.path && !a.error)
   const sendable = attachments.filter((a) => a.path)
   const canSend = canSteer && !!session && !session.preparation && !uploading && !sending && (draft.trim() !== '' || sendable.length > 0)
@@ -705,8 +704,6 @@ function SessionPage() {
               )}
             </p>
           )}
-          {/* One row while the message fits between the controls. Once it runs past that, the
-              text takes the whole width and the controls move to a row beneath it. */}
           <div
             data-open={open || undefined}
             ref={box}
@@ -747,7 +744,7 @@ function SessionPage() {
                   <Square className="fill-current" />
                 </Button>
               )}
-              <Button variant="primary" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
+              <Button variant="solid" size="iconSm" className="order-4" type="submit" aria-label="Send" disabled={!canSend}>
                 {sending ? <LoaderCircle className="animate-spin" /> : <SendHorizontal />}
               </Button>
             </div>
