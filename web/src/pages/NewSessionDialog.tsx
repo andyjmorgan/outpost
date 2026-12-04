@@ -163,15 +163,14 @@ export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () =>
   const { machines } = useActivity();
   return (
     <Button
-      variant="outline"
-      className={iconOnly ? undefined : "border-foreground/50"}
+      variant="navigation"
       size={iconOnly ? "iconSm" : "sm"}
       aria-label="New session"
       title={iconOnly ? "New session" : undefined}
       disabled={!machines?.online}
       onClick={onClick}
     >
-      <Plus /> {!iconOnly && <span>New session</span>}
+      <Plus /> {!iconOnly && <span>New</span>}
     </Button>
   );
 }

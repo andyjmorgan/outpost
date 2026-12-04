@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { orderRows, type ActivityRow } from './activity'
+import { orderRows, sidebarAgents, type ActivityRow } from './activity'
 import { needsYou } from '../outpost/sessions'
 
 const row = (id: string, status: string, updatedAt: string) =>
   ({ hostId: 'h', machine: 'm', title: id, folder: '~', session: { id, status, updatedAt } }) as unknown as ActivityRow
 const ids = (rows: ActivityRow[]) => rows.map((r) => r.session.id)
+
+it('lists active sidebar agents before idle agents as their work changes', () => {
+  const agent = (name: string, status: string) => {
+    const r = row(name, status, '1')
+    r.session.agent = { job: 'test', iconUrl: '', revision: '1' }
+    return r
+  }
+  const background = agent('Bravo', 'idle')
+  background.session.backgroundTasks = [{ id: 'bg', title: 'Build', kind: 'command' }]
+  const archived = agent('Archived', 'running')
+  archived.session.archivedAt = '2'
+  const rows = [agent('Alpha', 'idle'), agent('Delta', 'waiting'), background, agent('Zulu', 'running'), archived, row('Session', 'running', '1')]
+  expect(ids(sidebarAgents(rows))).toEqual(['Bravo', 'Delta', 'Zulu', 'Alpha'])
+  background.session.backgroundTasks = []
+  expect(ids(sidebarAgents(rows))).toEqual(['Delta', 'Zulu', 'Alpha', 'Bravo'])
+})
 
 describe('orderRows', () => {
   it('keeps active sessions where they landed as they move', () => {

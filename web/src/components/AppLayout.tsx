@@ -8,7 +8,7 @@ import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
-import { useActivity, type ActivityRow } from '../session/activity'
+import { isBusyAgent, sidebarAgents, useActivity, type ActivityRow } from '../session/activity'
 import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
@@ -20,27 +20,18 @@ import { NeedsYou } from '../session/NeedsYou'
 import { NewSessionButton } from '../pages/NewSessionDialog'
 
 
-type NavItem = { name: string; href: string; icon: typeof Server; color: string }
-
-const ACTIVITY: NavItem = { name: 'Activity', href: '/activity', icon: Activity, color: 'text-accent' }
-
-const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors'
+const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-elevated/50 aria-[current=page]:bg-elevated'
 const ROW_REST = 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground'
 
 const RING: Record<string, string> = { warning: 'outline outline-1 outline-offset-1 outline-warning', danger: 'outline outline-1 outline-offset-1 outline-danger' }
 const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors'
 
-/**
- * Under Activity in the sidebar: the first ten sessions still in play, in Activity's order. With
- * `named`, under Agents: every named agent, by name. Each agent's mark shows what it is doing.
- */
 function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: boolean; named?: boolean; onOpen: () => void }) {
   const { rows } = useActivity()
-  const eligible = rows.filter((r) => !r.session.archivedAt && !!r.session.agent === named)
-  const current = named ? eligible.sort((a, b) => a.title.localeCompare(b.title)) : eligible.slice(0, 10)
+  const current = named ? sidebarAgents(rows) : rows.filter((r) => !r.session.agent && !r.session.archivedAt).slice(0, 10)
   if (current.length === 0) return null
   return (
-    <div data-current-sessions={named ? undefined : true} className="space-y-px">
+    <div data-current-sessions={named ? undefined : true} className={named ? 'sidebar-agents' : 'space-y-px'}>
       {current.map((r) => (
         <SessionLink key={r.hostId + r.session.id} row={r} collapsed={collapsed} onOpen={onOpen} />
       ))}
@@ -51,6 +42,7 @@ function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: bool
 /** One session in the sidebar; resting the mouse on it shows what it is in full. */
 function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapsed: boolean; onOpen: () => void }) {
   const st = sessionState(r.session, r.stale)
+  const busyAgent = !!r.session.agent && isBusyAgent(r.session)
   const { handlers, peek } = useSessionPeek(r)
   return (
     <>
@@ -65,7 +57,10 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
         data-state={r.session.status}
         className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
-        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'} working={st.live} count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)} dim={st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', RING[st.tone])} />
+        <SessionIcon session={r.session} size={r.session.agent ? 'inline' : 'sm'}
+          working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
+          count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
+          dim={!busyAgent && st.tone === 'muted'} className={cn('size-6 rounded-md bg-transparent', !busyAgent && RING[st.tone])} />
         <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}
@@ -226,28 +221,31 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             <X className="size-5" />
           </Button>
         </div>
-        <nav className={cn('flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')} aria-label="Main">
-          <div className="flex items-center gap-1">
-            <NavLink
-              to={ACTIVITY.href} end
-              onClick={() => setOpen(false)}
-              title={collapsed ? ACTIVITY.name : undefined}
-              aria-label={ACTIVITY.name}
-              className={({ isActive }) => cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-            >
-              <ACTIVITY.icon className={cn('size-4 shrink-0', ACTIVITY.color)} />
-              <span className={cn('truncate', collapsed && 'md:hidden')}>{ACTIVITY.name}</span>
-            </NavLink>
-            {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
+        <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-label="Main">
+          <div className={cn('min-h-14 flex-1 space-y-1 overflow-y-auto p-4', collapsed && 'md:px-2')}>
+            <div className="flex items-center gap-1">
+              <NavLink
+                to="/activity" end
+                onClick={() => setOpen(false)}
+                title={collapsed ? 'Activity' : undefined}
+                aria-label="Activity"
+                className={cn(ROW, 'min-w-0 flex-1 py-2', collapsed && 'md:justify-center md:px-0')}
+              >
+                <Activity className="size-4 shrink-0" />
+                <span className={cn('truncate', collapsed && 'md:hidden')}>Activity</span>
+              </NavLink>
+              {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
+            </div>
+            <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
           </div>
-          <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
-          {collapsed && <div aria-hidden className="mx-2 !my-3 hidden border-t border-border md:block" />}
-          <NavLink to="/agents" end onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
-            className={({ isActive }) => cn(ROW, 'py-2', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}>
-            <Bot className="size-5 shrink-0 text-accent" />
-            <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
-          </NavLink>
-          <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />
+          <section aria-label="Agents" className={cn('flex min-h-0 flex-col gap-1 border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
+            <NavLink to="/agents" end onClick={() => setOpen(false)} title={collapsed ? 'Agents' : undefined} aria-label="Agents"
+              className={cn(ROW, 'shrink-0 py-2', collapsed && 'md:justify-center md:px-0')}>
+              <Bot className="size-5 shrink-0" />
+              <span className={cn('truncate', collapsed && 'md:hidden')}>Agents</span>
+            </NavLink>
+            <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />
+          </section>
         </nav>
         <Terminals collapsed={collapsed} tmux={tmux} />
         <SidebarUsage collapsed={collapsed} />
@@ -256,7 +254,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             to="/machines" end={fill}
             onClick={() => setOpen(false)}
             title={collapsed ? 'Machines' : undefined} aria-label="Machines"
-            className={({ isActive }) => cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+            className={cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0')}
           >
             <Server className="size-4 shrink-0" />
             <span className={cn('truncate', collapsed && 'md:hidden')}>Machines</span>
@@ -267,9 +265,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
               onClick={() => setOpen(false)}
               title={collapsed ? 'Preferences' : undefined}
               aria-label="Preferences"
-              className={({ isActive }) =>
-                cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2', isActive ? 'bg-elevated text-foreground' : ROW_REST)
-              }
+              className={cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2')}
             >
               <SlidersHorizontal className="size-4 shrink-0" />
               <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>

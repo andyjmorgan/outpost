@@ -118,8 +118,8 @@ export function MachinesPage() {
       <PageHeader
         title="Machines"
         actions={
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            <Plus /> <span>Add a machine</span>
+          <Button variant="navigation" aria-label="Add a machine" onClick={() => setAdding(true)}>
+            <Plus /> <span>Add</span>
           </Button>
         }
       />
