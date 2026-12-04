@@ -345,11 +345,15 @@ func TestAMachineMovingEndsOnlyItsChannel(t *testing.T) {
 	c := newCluster(t, 2)
 	c.enrol("alice", "mover", "stays")
 	key := newKey(t)
-	c.machine(0, "alice", "mover", key)
+	first := c.machine(0, "alice", "mover", key)
 	stays := c.machine(0, "alice", "stays", newKey(t))
 	local, remote := c.mux(0, 0, "alice"), c.mux(1, 1, "alice")
 	for _, m := range []*muxClient{local, remote} {
+		// Both channels are in place before the machine moves: a dial still on its way would
+		// simply find the machine at its new home.
 		m.dial(1, "mover")
+		m.send(1, sc.KindOpen, `{}`)
+		first.frame(t)
 		m.dial(2, "stays")
 		m.send(2, sc.KindOpen, `{}`)
 		stays.frame(t)
