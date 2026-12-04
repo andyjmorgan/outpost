@@ -3,15 +3,13 @@ import { cn } from '../lib'
 import { resetsIn } from '../session/Limits'
 import { useAccounts, type Account } from '../session/usage'
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { HarnessGlyph } from './HarnessIcon'
+import { HarnessGlyph, harnessNames } from './HarnessIcon'
 
 // Your limits, where they are always in view: a meter per limit in the open sidebar, and one
 // wheel per account, showing its tightest limit, when the sidebar is a rail.
 
-const NAME = { claude: 'Claude Code', codex: 'Codex' }
-
 function UsageIcon({ harness, px }: { harness: Account['harness']; px: number }) {
-  return <span role="img" aria-label={NAME[harness]} title={NAME[harness]} className="shrink-0">
+  return <span role="img" aria-label={harnessNames[harness]} title={harnessNames[harness]} className="shrink-0">
     <HarnessGlyph harness={harness} px={px} />
   </span>
 }
@@ -28,7 +26,7 @@ function Wheel({ account, now }: { account: Account; now: number }) {
   const worst = clamp(Math.max(...account.usage.limits.map((l) => l.usedPercent)))
   const said = account.usage.limits.map((l) => `${l.label} ${Math.round(clamp(l.usedPercent))}%${resetsIn(l.resetsAt, now) ? ', ' + resetsIn(l.resetsAt, now) : ''}`).join('\n')
   return (
-    <span data-testid="usage-wheel" role="meter" aria-label={`${NAME[account.harness]} usage`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(worst)} title={`${NAME[account.harness]}\n${said}`} className="relative grid size-6 place-items-center">
+    <span data-testid="usage-wheel" role="meter" aria-label={`${harnessNames[account.harness]} usage`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(worst)} title={`${harnessNames[account.harness]}\n${said}`} className="relative grid size-6 place-items-center">
       <svg viewBox="0 0 32 32" className="absolute inset-0 -rotate-90">
         {limits.map((l, i) => {
           const c = 2 * Math.PI * RINGS[i]
@@ -65,10 +63,10 @@ function UsageDialog({ accounts, now, onClose }: { accounts: Account[]; now: num
         <DialogBody>
           <div className="space-y-5">
             {accounts.map((a) => (
-              <section key={a.key} aria-label={`${NAME[a.harness]} usage`} data-testid="usage-detail">
+              <section key={a.key} aria-label={`${harnessNames[a.harness]} usage`} data-testid="usage-detail">
                 <div className="mb-2.5 flex items-center gap-2.5">
                   <UsageIcon harness={a.harness} px={28} />
-                  <p className="min-w-0 flex-1 truncate text-sm font-semibold">{NAME[a.harness]}</p>
+                  <p className="min-w-0 flex-1 truncate text-sm font-semibold">{harnessNames[a.harness]}</p>
                   <p className="shrink-0 truncate text-xs text-muted-foreground">{[a.usage.plan, several(a) ? a.machines.join(', ') : ''].filter(Boolean).join(' · ')}</p>
                 </div>
                 <ul className="space-y-3">
