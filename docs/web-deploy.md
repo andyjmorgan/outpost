@@ -2,8 +2,10 @@
 
 The web client ships in its own image, `outpost/web`, served by `outpost-web`, apart from the
 server image `outpost/server`. A change to the client rolls out across two or more web pods
-without restarting the server, which runs as one pod (`Recreate`) and holds every machine's and
-browser's socket in memory.
+without touching the server, whose pods hold every machine's and browser's socket. A server
+roll drains each pod in turn and moves its machines to another (see
+[Running more than one relay](relay-ha.md)), but it is still a bigger event than a
+client change, which moves no socket at all.
 
 The server does not serve the client: it has no `--web` flag, and any path that is not one of
 its own is a plain `404`. The server image carries no client and building it runs no npm.
@@ -113,8 +115,8 @@ new server.
 - A bad web image: `kubectl -n outpost rollout undo deploy/outpost-web`, or put the previous
   tag back. Tabs on the newer build that need a chunk the older image lacks get the reload
   prompt.
-- A bad server image: redeploy the previous server image. It takes the server pod down for a
-  few seconds, as every server deploy does.
+- A bad server image: redeploy the previous server image. It rolls one pod at a time with the
+  usual drain, as every server deploy does.
 - Undoing the split: the server no longer carries the client, so pointing the tunnel back at it
   alone is not enough. Redeploy a server image from before the client was taken out (any
   `outpost/server` up to `06fca64`, which serve the client from `/web`), then restore the
