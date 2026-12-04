@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, Copy, Pencil, Plus, Server, Trash2, X } from 'lucide-react'
+import { Check, Copy, Pencil, Server, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { PageHeader } from '../components/PageHeader'
+import { PageAddButton, PageHeader } from '../components/PageHeader'
 import { Cell, ListBar, ListCard, ListEmpty, ListHead, ListRow, ListRows, Primary } from '../components/ListCard'
 import { IconTile } from '../components/IconTile'
 import { StatusPill } from '../components/StatusPill'
@@ -117,11 +117,7 @@ export function MachinesPage() {
     <>
       <PageHeader
         title="Machines"
-        actions={
-          <Button variant="navigation" aria-label="Add a machine" onClick={() => setAdding(true)}>
-            <Plus /> <span>Add</span>
-          </Button>
-        }
+        actions={<PageAddButton label="Add a machine" onClick={() => setAdding(true)} />}
       />
       {error && <Callout tone="danger">Your machines could not be loaded. Trying again.</Callout>}
       <ListCard>

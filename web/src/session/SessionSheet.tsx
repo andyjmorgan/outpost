@@ -2,7 +2,7 @@ import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
-import { X } from 'lucide-react'
+import { Scissors, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
 import type { HostConnection } from '../outpost/connection'
@@ -172,8 +172,8 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
     <div className="flex shrink-0 items-center justify-end border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <Button variant="outline" size="sm" data-testid="compact" disabled={busy || compacting || !conn} onClick={() => void compact()}>
-        {compacting ? 'Compacting…' : 'Compact'}
+      <Button variant="outline" data-testid="compact" disabled={busy || compacting || !conn} onClick={() => void compact()}>
+        <Scissors aria-hidden="true" /> {compacting ? 'Compacting…' : 'Compact'}
       </Button>
     </div>
   )
