@@ -142,6 +142,10 @@ reports as a [presence lease](docs/contract.md#presence-leases). Set
 out: until then an open browser tab or desktop app holds alerts back as well, whether or not
 anyone is looking at it.
 
+While someone is using an app, an approval or question waits 10 seconds for the app to say it
+showed them the request ([contract](docs/contract.md#alerts-seen-in-an-app)). If no app does,
+the phone is alerted.
+
 A question push carries a generic `aps.alert`, `attention: "question"`, and an optional opaque
 `sessionId`. Open the session or Activity and read the pending question over the encrypted channel.
 The future `ask_operator` tool can use the existing session request of kind `question` to trigger

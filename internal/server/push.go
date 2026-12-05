@@ -92,14 +92,32 @@ func (s *Server) pushEnabled(h *hostConn) bool {
 	return ok && err == nil
 }
 
+// What to do with an alert.
+type pushRoute int
+
+const (
+	// pushNo: someone is using an app and sees it there, or the machine's connection is not
+	// the current one.
+	pushNo pushRoute = iota
+	// pushNow: alert the phone.
+	pushNow
+	// pushHold: someone is using an app; wait for it to say they saw this (alerts.go).
+	pushHold
+)
+
 // A person using an app sees lifecycle events there, so the phone is left alone. Explicit
 // operator alerts always go to the phone.
 //
-// Someone is using an app when a client of the account holds an active lease (presence.go),
-// or when an app's socket is open: the iOS app's, and until FeaturePresenceOnly a browser's
-// too. The socket may be to a machine held by another process, so when none is open here the
-// store is asked whether any process vouches for one.
-func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
+// Someone is using an app when an app's socket is open (the iOS app's, and until
+// FeaturePresenceOnly a browser's too), or when a client of the account holds an active lease
+// (presence.go). The socket may be to a machine held by another process, so when none is open
+// here the store is asked whether any process vouches for one.
+//
+// A lease says someone is there, not that they saw this alert. A request that needs a decision
+// is therefore held until an app says it was seen, when every client in use is one that says
+// (Lease.Seen). A socket, or a lease from a client that does not say, is taken at its word as
+// before: someone is using that app, and it holds the alert back.
+func (s *Server) routePush(host *hostConn, alert pushAlert) pushRoute {
 	s.mu.Lock()
 	current := s.hosts[host.id] == host
 	var mine []*hostConn
@@ -110,25 +128,36 @@ func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
 	}
 	s.mu.Unlock()
 	if !current {
-		return false
+		return pushNo
 	}
 	if alert.attention == "" {
-		return true
+		return pushNow
 	}
 	browsers := !s.Features.On(FeaturePresenceOnly)
 	for _, h := range mine {
 		if h.hasApp(browsers) {
-			return false
+			return pushNo
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// When the store cannot say, send: an extra notification is better than a missed one.
-	if present, err := s.Devices.Present(ctx, host.owner); err != nil || present {
-		return err != nil
+	present, err := s.Devices.Present(ctx, host.owner)
+	if err != nil {
+		return pushNow
 	}
-	active, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
-	return err != nil || !active
+	if present {
+		return pushNo
+	}
+	active, allSeen, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
+	switch {
+	case err != nil || !active:
+		return pushNow
+	// A client in use that does not say what it shows is taken at its word, as a socket is.
+	case steer(alert) && allSeen:
+		return pushHold
+	}
+	return pushNo
 }
 
 func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
@@ -154,8 +183,13 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	if p.SessionID != nil {
 		alert.hostID = h.id
 	}
-	if !s.needsPush(h, alert) {
+	switch s.routePush(h, alert) {
+	case pushNo:
 		return
+	case pushHold:
+		if s.hold(h.owner, alert) {
+			return
+		}
 	}
 	select {
 	case h.push <- alert:
@@ -191,7 +225,7 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	if p.SessionID != nil {
 		alert.hostID = h.id
 	}
-	if !s.needsPush(h, alert) {
+	if s.routePush(h, alert) == pushNo {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "host connection is no longer current")))
 		return
 	}
@@ -223,23 +257,34 @@ func (s *Server) deliverPush(ctx context.Context, h *hostConn) {
 		case <-ctx.Done():
 			return
 		case p := <-h.push:
-			targets, err := s.Devices.pushTargets(ctx, h.owner, s.APNS.topic, string(p.attention))
-			if err != nil {
-				s.logf("could not load push registrations")
-				continue
-			}
-			for _, target := range targets {
-				if ctx.Err() != nil || !s.needsPush(h, p) {
-					break
-				}
-				invalid, err := s.APNS.send(ctx, target, p)
-				if err != nil {
-					s.logf("sending Apple push: %v", err)
-				}
-				if invalid && s.Devices.expirePush(ctx, target) != nil {
-					s.logf("could not expire push registration")
-				}
-			}
+			// Asked again before each phone: someone may have opened an app since. An alert
+			// that would now be held was held once already, or could not be.
+			s.sendPush(ctx, h.owner, p, func() bool { return s.routePush(h, p) != pushNo })
+		}
+	}
+}
+
+// sendPush alerts each of owner's phones that asked for this kind of alert, for as long as
+// still (when there is one) says to.
+func (s *Server) sendPush(ctx context.Context, owner string, p pushAlert, still func() bool) {
+	if s.APNS == nil {
+		return
+	}
+	targets, err := s.Devices.pushTargets(ctx, owner, s.APNS.topic, string(p.attention))
+	if err != nil {
+		s.logf("could not load push registrations")
+		return
+	}
+	for _, target := range targets {
+		if ctx.Err() != nil || (still != nil && !still()) {
+			break
+		}
+		invalid, err := s.APNS.send(ctx, target, p)
+		if err != nil {
+			s.logf("sending Apple push: %v", err)
+		}
+		if invalid && s.Devices.expirePush(ctx, target) != nil {
+			s.logf("could not expire push registration")
 		}
 	}
 }

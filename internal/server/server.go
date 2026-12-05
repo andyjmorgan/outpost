@@ -110,6 +110,8 @@ type Server struct {
 	stop      context.CancelFunc
 	housekept chan struct{}
 	stats     relayStats
+	// holds are the alerts waiting for an app to say the person saw them (alerts.go).
+	holds alertHolds
 	// meshOpenTime records how long opening a channel on the mesh took, when telemetry is on.
 	meshOpenTime atomic.Pointer[func(seconds float64, kind string, failed bool)]
 	mesh         *mesh

@@ -198,6 +198,13 @@ func (s *Server) onEvent(e Event) {
 		if held {
 			s.directoryChanged(e.Owner)
 		}
+	case EventSeen:
+		s.mu.Lock()
+		h := s.hosts[e.ID]
+		s.mu.Unlock()
+		if h != nil && h.owner == e.Owner {
+			s.seen(e.Owner, e.ID, e.Session, e.Request)
+		}
 	case EventResync:
 		s.stats.listens.Add(1)
 		go s.recheck(context.Background(), 15*time.Second)
@@ -392,6 +399,8 @@ func (s *Server) Drain(settle, grace time.Duration) {
 func (s *Server) Close() {
 	s.notReady.Store(true)
 	s.draining.Store(true)
+	// Alerts still waiting to be seen would be lost with the process.
+	s.flushHolds()
 	if s.stop == nil {
 		return
 	}
