@@ -13,6 +13,7 @@ final class AppModel {
     private(set) var activity: ActivityStore
     let preferences: AccountPreferences
     let usage: UsageStore
+    let favorites = FavoriteAgents()
     private(set) var dev = true
     /// Renames made here that the server doesn't have yet.
     private(set) var machineNames: [String: String]

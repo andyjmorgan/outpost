@@ -27,6 +27,11 @@ struct AuthGate: View {
         }
         .task { await auth.start() }
         .onChange(of: auth.state) { _, state in
+            switch state {
+            case .signedIn: app.favorites.use(account: auth.subject)
+            case .dev: app.favorites.use(account: "dev")
+            default: app.favorites.use(account: nil)
+            }
             if state == .signedIn {
                 app.resume()
                 Task { await PushNotifications.shared.start(relay: app.transport.relay) }

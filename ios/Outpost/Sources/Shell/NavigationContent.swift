@@ -44,10 +44,25 @@ struct NavigationContent: View {
             }
     }
 
+    private var favorites: [ActivityRow] {
+        app.favorites.ids.compactMap { id in agents.first { FavoriteAgents.id(hostId: $0.hostId, sessionId: $0.session.id) == id } }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
+                    if !rail, !favorites.isEmpty {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(favorites) { row in
+                                FavoriteAgentTile(row: row) {
+                                    navigation.open(hostId: row.hostId, session: row.session.id, agent: true)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                    }
                     destinationRow(.activity, badge: app.badge(agents: false))
                     VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
                 }
@@ -328,6 +343,38 @@ struct NavigationContent: View {
             return (icon, tone)
         default: return nil
         }
+    }
+}
+
+private struct FavoriteAgentTile: View {
+    let row: ActivityRow
+    let open: () -> Void
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let state = SessionDisplayState(row.session, stale: row.stale)
+        let mark = NavigationContent.statusMark(row.session, tone: state.tone)
+        Button(action: open) {
+            VStack(spacing: 4) {
+                OPSessionIcon(harness: Harness(row.session.harness.rawValue),
+                              agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
+                              size: .lg, tinted: false, dim: row.session.status == "idle", working: state.live,
+                              count: row.session.backgroundTasks.count)
+                    .overlay(alignment: .topTrailing) {
+                        if let mark {
+                            Circle().fill(mark.tone == .danger ? c.danger : c.warning).frame(width: 8, height: 8).offset(x: 2, y: -2)
+                        }
+                    }
+                Text(row.title).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1)
+            }
+            .frame(width: 72)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(row.title)
+        .accessibilityValue(state.label)
+        .accessibilityHint("Opens chat")
     }
 }
 
