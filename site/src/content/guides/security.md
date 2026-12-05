@@ -25,3 +25,9 @@ This design relies on the identity provider, the first host key and the server t
 ## When you enable MCP
 
 When another agent delegates a coding task, the Agent Outpost MCP server is the endpoint that decrypts the session information it returns to that agent. Outpost Cloud forwards encrypted traffic between the MCP server and your machine. You choose whether clients can read session summaries or start and steer coding sessions. See [MCP setup and permissions](/docs/mcp/).
+
+Agents inside Outpost use `outpost-local` without signing in to the external service. Calls to your other machines use an encrypted connection between the two machines. **Preferences → Device security** controls how far agents on each source machine can reach.
+
+## Notification messages
+
+Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay and Apple receive that text. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
