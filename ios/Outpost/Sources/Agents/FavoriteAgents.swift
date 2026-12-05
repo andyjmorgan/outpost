@@ -1,36 +1,58 @@
 import CryptoKit
 import Foundation
 import Observation
+import OutpostModel
+import OutpostTransport
 
-/// Up to three agents shown above Activity. Kept on this device only, one list per account.
+/// Device-local stars from earlier builds, waiting for their home machines to support the import.
 @MainActor @Observable
 final class FavoriteAgents {
-    static let limit = 3
+    private var pending: [String] = []
 
-    private(set) var ids: [String] = []
-    @ObservationIgnored private var key: String?
-
-    static func id(hostId: String, sessionId: String) -> String { hostId + "/" + sessionId }
-
-    func use(account: String?) {
-        key = account.map { account in
-            "outpost.favoriteAgents." + SHA256.hash(data: Data(account.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        }
-        ids = key.flatMap { UserDefaults.standard.stringArray(forKey: $0) } ?? []
+    func contains(_ row: ActivityRow) -> Bool {
+        guard let agent = row.session.agent else { return false }
+        return agent.favoritedAt != nil || (agent.favoriteCleared != true && pending.contains(row.id))
     }
 
-    func contains(_ id: String) -> Bool { ids.contains(id) }
-
-    /// False when the list is already full and `id` is not in it.
-    @discardableResult
-    func toggle(_ id: String) -> Bool {
-        if let index = ids.firstIndex(of: id) {
-            ids.remove(at: index)
-        } else {
-            guard ids.count < Self.limit else { return false }
-            ids.append(id)
+    func shortcuts(in agents: [ActivityRow]) -> [ActivityRow] {
+        let starred = agents.compactMap { row -> (row: ActivityRow, at: Date)? in
+            guard let stamp = row.session.agent?.favoritedAt, let at = Timestamp.parse(stamp) else { return nil }
+            return (row, at)
+        }.sorted { a, b in
+            a.at == b.at ? a.row.id < b.row.id : a.at > b.at
+        }.map { $0.row }
+        let legacy = pending.compactMap { id in
+            agents.first { $0.id == id && $0.session.agent?.favoritedAt == nil && $0.session.agent?.favoriteCleared != true }
         }
-        if let key { UserDefaults.standard.set(ids, forKey: key) }
-        return true
+        return Array((starred + legacy).prefix(3))
+    }
+
+    func migrate(account: String?, hosts: [String], manager: ConnectionManager) async {
+        guard let account else { pending = []; return }
+        let key = "outpost.favoriteAgents." + SHA256.hash(data: Data(account.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        let defaults = UserDefaults.standard
+        pending = defaults.stringArray(forKey: key) ?? []
+        // Import in reverse so the original first shortcut receives the most recent timestamp.
+        while !Task.isCancelled {
+            var retry = false
+            for id in pending.reversed() {
+                guard !Task.isCancelled else { return }
+                guard let host = hosts.first(where: { id.hasPrefix($0 + "/") }) else { continue }
+                let params = AgentsSetFavoriteParams(sessionId: String(id.dropFirst(host.count + 1)), action: "import")
+                do {
+                    _ = try await manager.connect(host).call(HostMethods.agentsSetFavorite, params)
+                } catch let error as RpcError where error.code == 404 {
+                    // This capable host no longer has the named agent.
+                } catch {
+                    retry = true
+                    continue
+                }
+                guard !Task.isCancelled else { return }
+                pending = (defaults.stringArray(forKey: key) ?? []).filter { $0 != id }
+                if pending.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(pending, forKey: key) }
+            }
+            guard retry else { return }
+            try? await Task.sleep(for: .seconds(30))
+        }
     }
 }

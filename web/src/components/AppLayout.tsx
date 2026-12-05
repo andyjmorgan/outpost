@@ -7,7 +7,7 @@ import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
-import { isBusyAgent, sidebarAgents, useActivity, type ActivityRow } from '../session/activity'
+import { isBusyAgent, sidebarAgentGroups, useActivity, type ActivityRow } from '../session/activity'
 import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
@@ -38,24 +38,19 @@ function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
   )
 }
 
-function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: boolean; named?: boolean; onOpen: () => void }) {
-  const { rows } = useActivity()
-  // A desk has the room for every open session; a phone's drawer keeps the latest ten.
-  const desktop = useMedia(DESKTOP)
-  const open = rows.filter((r) => !r.session.agent && !r.session.archivedAt)
-  const current = named ? sidebarAgents(rows) : desktop ? open : open.slice(0, 10)
-  if (current.length === 0) return null
+function CurrentSessions({ rows, collapsed, named = false, onOpen }: { rows: ActivityRow[]; collapsed: boolean; named?: boolean; onOpen: () => void }) {
+  if (!rows.length) return null
   return (
     <div data-current-sessions={named ? undefined : true} className={named ? 'sidebar-agents' : 'space-y-px'}>
-      {current.map((r) => (
-        <SessionLink key={r.hostId + r.session.id} row={r} collapsed={collapsed} onOpen={onOpen} />
+      {rows.map((r) => (
+        <SessionLink key={r.hostId + '/' + r.session.id} row={r} collapsed={collapsed} onOpen={onOpen} />
       ))}
     </div>
   )
 }
 
 /** One session in the sidebar; resting the mouse on it shows what it is in full. */
-function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapsed: boolean; onOpen: () => void }) {
+function SessionLink({ row: r, collapsed, tile = false, onOpen }: { row: ActivityRow; collapsed: boolean; tile?: boolean; onOpen: () => void }) {
   const st = sessionState(r.session, r.stale)
   const busyAgent = !!r.session.agent && isBusyAgent(r.session)
   const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
@@ -65,23 +60,59 @@ function SessionLink({ row: r, collapsed, onOpen }: { row: ActivityRow; collapse
       <NavLink
         to={chatPath(r.hostId, r.session)}
         aria-label={r.title}
-        aria-description={attention ? st.label : undefined}
+        aria-description={tile ? `${r.machine}, ${st.label}` : attention ? st.label : undefined}
         {...handlers}
         onClick={() => {
           handlers.onClick()
           onOpen()
         }}
         data-state={r.session.status}
-        className={({ isActive }) => cn(SUB, 'max-md:py-1.5', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+        className={({ isActive }) => cn(SUB, 'max-md:py-1.5', tile && 'min-w-0 w-16 flex-col gap-1 px-1 py-1', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
-        <SessionIcon session={r.session} size="inline" attention={attention}
+        <SessionIcon session={r.session} size={tile ? 'lg' : 'inline'} attention={attention}
           working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
           count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
-          dim={!busyAgent && st.tone === 'muted'} className="size-6 bg-transparent" />
-        <span className={cn('truncate', collapsed && 'md:hidden')}>{r.title}</span>
+          dim={!busyAgent && st.tone === 'muted'} className={cn('bg-transparent', !tile && 'size-6')} />
+        <span className={cn('max-w-full truncate', collapsed && 'md:hidden')}>{r.title}</span>
       </NavLink>
       {peek}
     </>
+  )
+}
+
+function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: {
+  desktop: boolean; collapsed: boolean; onOpen: () => void; onNewSession: () => void
+}) {
+  const { rows } = useActivity()
+  const { favorites, others } = sidebarAgentGroups(rows)
+  const sessions = rows.filter(({ session }) => !session.agent && !session.archivedAt)
+  const [agentsFolded, toggleAgents] = useSidebarCollapsed('outpost-sidebar-agents-collapsed')
+  const rail = desktop && collapsed
+  return (
+    <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
+      <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', collapsed && 'md:px-2')}>
+        {favorites.length > 0 && (
+          <div role="group" aria-label="Favorite agents" className={cn('flex shrink-0 justify-center gap-1 py-2', rail && 'flex-col border-b border-border')}>
+            {favorites.map((row) => <SessionLink key={row.hostId + '/' + row.session.id} row={row}
+              collapsed={rail} tile={!rail} onOpen={onOpen} />)}
+          </div>
+        )}
+        <div className="flex shrink-0 items-center gap-1">
+          <SidebarDestination title="Activity" to="/activity" icon={Activity} rail={rail} onOpen={onOpen} />
+          {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
+        </div>
+        <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <CurrentSessions rows={desktop ? sessions : sessions.slice(0, 10)} collapsed={collapsed} onOpen={onOpen} />
+        </div>
+      </div>
+      <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
+        <div className="flex shrink-0 items-center">
+          <SidebarDestination title="Agents" to="/agents" icon={Bot} rail={rail} onOpen={onOpen} />
+          {!rail && <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} />}
+        </div>
+        {(rail || !agentsFolded) && <CurrentSessions rows={others} named collapsed={collapsed} onOpen={onOpen} />}
+      </section>
+    </nav>
   )
 }
 
@@ -173,7 +204,6 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   const [open, setOpen] = useState(false)
   // Collapsed applies from md up, where the sidebar is a rail of icons; the mobile drawer is always full.
   const [collapsed, toggleCollapsed] = useSidebarCollapsed('outpost-sidebar-collapsed')
-  const [agentsFolded, toggleAgents] = useSidebarCollapsed('outpost-sidebar-agents-collapsed')
   const tmux = useTmux()
   useKeyboardViewport()
   // Below md the sidebar is a drawer moved off screen when closed: it must then be out of the tab
@@ -211,24 +241,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
           collapsed && 'md:w-16',
         )}
       >
-        <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
-          <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', collapsed && 'md:px-2')}>
-            <div className="flex shrink-0 items-center gap-1">
-              <SidebarDestination title="Activity" to="/activity" icon={Activity} rail={rail} onOpen={() => setOpen(false)} />
-              {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
-            </div>
-            <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              <CurrentSessions collapsed={collapsed} onOpen={() => setOpen(false)} />
-            </div>
-          </div>
-          <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
-            <div className="flex shrink-0 items-center">
-              <SidebarDestination title="Agents" to="/agents" icon={Bot} rail={rail} onOpen={() => setOpen(false)} />
-              {!rail && <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} />}
-            </div>
-            {(rail || !agentsFolded) && <CurrentSessions named collapsed={collapsed} onOpen={() => setOpen(false)} />}
-          </section>
-        </nav>
+        <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => setOpen(false)} onNewSession={onNewSession} />
         <Terminals collapsed={collapsed} tmux={tmux} />
         <SidebarUsage collapsed={rail} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>

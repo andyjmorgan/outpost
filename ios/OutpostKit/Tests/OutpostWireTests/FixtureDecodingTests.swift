@@ -120,6 +120,19 @@ func decodeAll(_ records: [Recorded]) -> (decoded: Int, failures: [String], unkn
 }
 
 struct FixtureDecodingTests {
+    @Test func namedAgentFavoriteRoundTrips() throws {
+        let old = Data(#"{"job":"Reports","iconUrl":"","revision":"r"}"#.utf8)
+        var profile = try JSONDecoder().decode(SessionAgent.self, from: old)
+        #expect(profile.favoritedAt == nil && profile.favoriteCleared == nil)
+        profile.favoritedAt = "2026-12-05T14:18:00.123Z"
+        let starred = try JSONEncoder().encode(profile)
+        #expect(try JSONDecoder().decode(SessionAgent.self, from: starred) == profile)
+        profile.favoritedAt = nil
+        profile.favoriteCleared = true
+        let cleared = try JSONEncoder().encode(profile)
+        #expect(try JSONDecoder().decode(SessionAgent.self, from: cleared) == profile)
+    }
+
     @Test func everyGoldenExchangeDecodes() throws {
         let records = Golden.parse(String(decoding: try fixture("wire.golden"), as: UTF8.self))
         #expect(records.count > 40)

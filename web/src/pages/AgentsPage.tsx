@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bot, LoaderCircle, Pencil } from 'lucide-react'
+import { Bot, LoaderCircle, Pencil, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import { chatPath, refusal } from '../outpost/sessions'
-import { cancelWake, deleteAgent, readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
+import { cancelWake, setAgentFavorite, deleteAgent, readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty, ListRows } from '../components/ListCard'
@@ -26,7 +26,7 @@ export function AgentsPage() {
   const [editor, setEditor] = useState<Editor>()
   const [opening, setOpening] = useState<string>()
   const openEditor = async (row: ActivityRow, host: Activity['hosts'][number]) => {
-    setOpening(row.hostId + row.session.id)
+    setOpening(row.hostId + '/' + row.session.id)
     try {
       const [definition, schedule] = await Promise.all([
         host.manageAgents ? readProfile(row.hostId, row.session) : undefined,
@@ -67,9 +67,9 @@ export function AgentsPage() {
             const profile = session.agent!
             const status = sessionState(session)
             return (
-              <div key={hostId + session.id} className="group relative hover:bg-elevated focus-within:bg-elevated">
+              <div key={hostId + '/' + session.id} className="group flex items-center pr-1 hover:bg-elevated focus-within:bg-elevated">
                 <Link to={chatPath(hostId, session)} aria-label={`Open ${title}`}
-                  className="flex min-w-0 items-center gap-3 py-3 pr-12 pl-4 focus-visible:-outline-offset-2 @min-[700px]/agents:min-h-[67px]">
+                  className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 focus-visible:-outline-offset-2 @min-[700px]/agents:min-h-[67px]">
                   <SessionIcon session={session} size="lg" working={status.live} count={session.backgroundTasks?.length} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{title}</span>
@@ -82,9 +82,17 @@ export function AgentsPage() {
                     <StatusPill tone={status.tone} className={status.tone === 'muted' ? 'font-medium' : undefined}>{status.label}</StatusPill>
                   </span>
                 </Link>
+                {(profile.favoritedAt || host?.favoriteAgents) && (
+                  <Button variant="ghost" size="icon" className="size-11 shrink-0 text-muted-foreground"
+                    aria-label={`Favorite ${title}`} aria-pressed={!!profile.favoritedAt}
+                    title={profile.favoritedAt ? 'Remove favorite' : 'Favorite'} disabled={row.stale || !host?.favoriteAgents}
+                    onClick={() => void setAgentFavorite(hostId, session.id, !profile.favoritedAt).catch((e) => toast.error(refusal(e)))}>
+                    <Star fill={profile.favoritedAt ? 'currentColor' : 'none'} />
+                  </Button>
+                )}
                 {host && (host.manageAgents || host.manageSchedules) && (
-                  <Button variant="ghost" size="icon" className="list-row-action absolute top-1/2 right-1 size-11 -translate-y-1/2 text-faint-foreground" aria-label={`Edit ${title}`} title={`Edit ${title}`} disabled={!!opening} onClick={() => void openEditor(row, host)}>
-                    {opening === hostId + session.id ? <LoaderCircle className="animate-spin" /> : <Pencil />}
+                  <Button variant="ghost" size="icon" className="list-row-action size-11 shrink-0 text-faint-foreground" aria-label={`Edit ${title}`} title={`Edit ${title}`} disabled={!!opening} onClick={() => void openEditor(row, host)}>
+                    {opening === hostId + '/' + session.id ? <LoaderCircle className="animate-spin" /> : <Pencil />}
                   </Button>
                 )}
               </div>

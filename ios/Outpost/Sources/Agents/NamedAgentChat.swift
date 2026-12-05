@@ -66,6 +66,6 @@ extension AgentListItem {
     @MainActor init?(app: AppModel, hostId: String, session: Session?) {
         guard let session, session.agent != nil,
               let row = app.activity.rows.first(where: { $0.hostId == hostId && $0.session.id == session.id }) else { return nil }
-        self.init(row: row, host: app.activity.hosts.first { $0.hostId == hostId })
+        self.init(row: row, host: app.activity.hosts.first { $0.hostId == hostId }, favorite: app.favorites.contains(row))
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { orderRows, sidebarAgents, type ActivityRow } from './activity'
+import { orderRows, sidebarAgents, sidebarAgentGroups, type ActivityRow } from './activity'
 import { needsYou } from '../outpost/sessions'
 
 const row = (id: string, status: string, updatedAt: string) =>
@@ -20,6 +20,24 @@ it('lists active sidebar agents before idle agents as their work changes', () =>
   expect(ids(sidebarAgents(rows))).toEqual(['Bravo', 'Delta', 'Zulu', 'Alpha'])
   background.session.backgroundTasks = []
   expect(ids(sidebarAgents(rows))).toEqual(['Delta', 'Zulu', 'Alpha', 'Bravo'])
+})
+
+it('promotes three favorites across hosts, keeping overflow agents and excluding archived chats', () => {
+  const agent = (hostId: string, id: string, day: number) => {
+    const r = row(id, 'idle', '1')
+    r.hostId = hostId
+    r.session.agent = { job: '', iconUrl: '', revision: 'r', favoritedAt: `2026-12-0${day}T08:00:00Z` }
+    return r
+  }
+  const first = agent('a', 'same', 3), second = agent('b', 'same', 3)
+  const third = agent('a', 'third', 2), overflow = agent('a', 'fourth', 1)
+  const archived = agent('b', 'done', 5)
+  archived.session.archivedAt = 'later'
+  const { favorites, others } = sidebarAgentGroups([second, overflow, archived, third, first, row('session', 'idle', '1')])
+  expect(favorites).toEqual([first, second, third])
+  expect(others).toEqual([overflow])
+  delete second.session.agent!.favoritedAt
+  expect(sidebarAgentGroups([second, third, first, overflow])).toEqual({ favorites: [first, third, overflow], others: [second] })
 })
 
 describe('orderRows', () => {

@@ -137,10 +137,12 @@ type BackgroundTask struct {
 // AgentProfile is the small, listable part of a named agent. Its permanent chat
 // ID is its identity. The private document is stored separately from watch events.
 type AgentProfile struct {
-	Job       string `json:"job"`
-	IconURL   string `json:"iconUrl"`
-	IconColor string `json:"iconColor,omitempty"`
-	Revision  string `json:"revision"`
+	Job             string     `json:"job"`
+	IconURL         string     `json:"iconUrl"`
+	IconColor       string     `json:"iconColor,omitempty"`
+	FavoritedAt     *time.Time `json:"favoritedAt,omitempty"`
+	FavoriteCleared bool       `json:"favoriteCleared,omitempty"`
+	Revision        string     `json:"revision"`
 }
 
 // Session is one conversation with a harness, in one folder on this machine.

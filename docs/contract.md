@@ -67,8 +67,16 @@ an empty string restores the theme accent.
 The browser generates the ID once at creation and offers the account's default permissions.
 The host starts the chat in the user's home directory, using Ask when no mode was supplied.
 It returns the session, including
-`agent: { job, iconUrl, iconColor?, revision }`. Agents appear in the existing session watch.
+`agent: { job, iconUrl, iconColor?, favoritedAt?, favoriteCleared?, revision }`. Agents appear in the existing session watch.
 The name is the session title. Renaming through the profile editor preserves the chat ID.
+
+Each named agent's home machine keeps its favorite state. Owner clients with the admin scope use
+`agents.setFavorite { sessionId, action }` over the encrypted channel. `add` stamps an unstarred
+agent with the host's UTC time. `remove` clears the timestamp and records `favoriteCleared`. An
+`import` of an earlier iOS star succeeds without changing an existing choice. Repeating an action
+preserves the timestamp, the profile revision and the chat's activity time. The session watch
+carries the change to connected clients. Across reachable machines, the three most recently
+starred agents appear above Activity. Only those three are omitted from the sidebar's Agents list.
 
 `agents.readDefinition { id }` returns the editable profile and the exact standing prompt.
 An edit carries the revision read by that editor. Concurrent stale edits are refused and
@@ -119,7 +127,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 ```ts
 Session {
   id, harness: 'claude' | 'codex' | 'antigravity', nativeId: string | null
-  agent?: { job: string, iconUrl: string, iconColor?: string, revision: string }  // a named agent's permanent session
+  agent?: { job: string, iconUrl: string, iconColor?: string, favoritedAt?: string, favoriteCleared?: boolean, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
   git: { repo: string, branch: string | null, worktree: string | null } | null

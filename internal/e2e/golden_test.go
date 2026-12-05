@@ -382,6 +382,8 @@ func TestWireGolden(t *testing.T) {
 	g.call(c, "stale", wire.MethodAgentsSaveProfile, map[string]any{"id": agent.ID, "name": "Navi", "job": "Releases", "harness": "claude",
 		"prompt": "Coordinate releases.", "revision": "stale"})
 	g.call(c, "edited", wire.MethodAgentsReadDefinition, map[string]any{"id": agent.ID})
+	g.call(c, "star", wire.MethodAgentsSetFavorite, wire.AgentsSetFavoriteParams{SessionID: agent.ID, Action: "add"})
+	g.call(c, "ordinary session", wire.MethodAgentsSetFavorite, wire.AgentsSetFavoriteParams{SessionID: sid, Action: "add"})
 	g.call(c, "none", wire.MethodAgentsGetSchedule, map[string]any{"sessionId": agent.ID})
 	g.call(c, "not an agent", wire.MethodAgentsGetSchedule, map[string]any{"sessionId": sid})
 	g.call(c, "daily", wire.MethodAgentsSetSchedule, map[string]any{"sessionId": agent.ID,

@@ -4625,6 +4625,29 @@ public struct HostWakeDueParams: Codable, Hashable, Sendable {
     }
 }
 
+public struct HostRelocateParams: Codable, Hashable, Sendable {
+    /// How long this socket stays open for the new connection to take over.
+    public var withinSeconds: Int
+
+    enum CodingKeys: String, CodingKey {
+        case withinSeconds
+    }
+
+    public init(withinSeconds: Int) {
+        self.withinSeconds = withinSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.withinSeconds = try c.decode(Int.self, forKey: .withinSeconds)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(withinSeconds, forKey: .withinSeconds)
+    }
+}
+
 public struct HostProveParams: Codable, Hashable, Sendable {
     /// Hex, 32 random bytes, fresh for this proof.
     public var nonce: String
@@ -5795,25 +5818,61 @@ public struct SessionUsage: Codable, Hashable, Sendable {
     }
 }
 
+public struct AgentsSetFavoriteParams: Codable, Hashable, Sendable {
+    public var sessionId: String
+    /// add, remove or import (an existing device-local star).
+    public var action: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId
+        case action
+    }
+
+    public init(sessionId: String, action: String) {
+        self.sessionId = sessionId
+        self.action = action
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.action = try c.decode(String.self, forKey: .action)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(action, forKey: .action)
+    }
+}
+
 /// Set on a named agent's permanent session.
 public struct SessionAgent: Codable, Hashable, Sendable {
     public var job: String
     public var iconUrl: String
     /// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
     public var iconColor: String?
+    /// When the home machine starred this agent.
+    public var favoritedAt: String?
+    /// An explicit unstar takes precedence over a later import from an older client.
+    public var favoriteCleared: Bool?
     public var revision: String
 
     enum CodingKeys: String, CodingKey {
         case job
         case iconUrl
         case iconColor
+        case favoritedAt
+        case favoriteCleared
         case revision
     }
 
-    public init(job: String, iconUrl: String, iconColor: String? = nil, revision: String) {
+    public init(job: String, iconUrl: String, iconColor: String? = nil, favoritedAt: String? = nil, favoriteCleared: Bool? = nil, revision: String) {
         self.job = job
         self.iconUrl = iconUrl
         self.iconColor = iconColor
+        self.favoritedAt = favoritedAt
+        self.favoriteCleared = favoriteCleared
         self.revision = revision
     }
 
@@ -5822,6 +5881,8 @@ public struct SessionAgent: Codable, Hashable, Sendable {
         self.job = try c.decode(String.self, forKey: .job)
         self.iconUrl = try c.decode(String.self, forKey: .iconUrl)
         self.iconColor = try c.decodeIfPresent(String.self, forKey: .iconColor)
+        self.favoritedAt = try c.decodeIfPresent(String.self, forKey: .favoritedAt)
+        self.favoriteCleared = try c.decodeIfPresent(Bool.self, forKey: .favoriteCleared)
         self.revision = try c.decode(String.self, forKey: .revision)
     }
 
@@ -5830,6 +5891,8 @@ public struct SessionAgent: Codable, Hashable, Sendable {
         try c.encode(job, forKey: .job)
         try c.encode(iconUrl, forKey: .iconUrl)
         try c.encodeIfPresent(iconColor, forKey: .iconColor)
+        try c.encodeIfPresent(favoritedAt, forKey: .favoritedAt)
+        try c.encodeIfPresent(favoriteCleared, forKey: .favoriteCleared)
         try c.encode(revision, forKey: .revision)
     }
 }
@@ -8167,7 +8230,7 @@ public struct ToolsCheckResult: Codable, Hashable, Sendable {
 }
 
 public struct ToolsUpdateParams: Codable, Hashable, Sendable {
-    /// claude | codex
+    /// claude | codex | antigravity
     public var tool: String
 
     enum CodingKeys: String, CodingKey {
