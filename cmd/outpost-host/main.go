@@ -412,6 +412,12 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	// One agent for a state directory, ever: a second one refuses to start.
+	release, err := claimInstance(dir, instanceHandover)
+	if err != nil {
+		return err
+	}
+	defer release()
 	bin, binErr := binaryPath()
 	// A version that was just installed is on probation: before anything that could fail, count
 	// this start, and go back to the previous binary if it keeps failing (docs/releases.md).
