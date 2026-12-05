@@ -982,6 +982,7 @@ struct RequestCard: View {
             if let maxBody {
                 ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading) }
                     .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
                     .frame(maxHeight: maxBody)
                     .fixedSize(horizontal: false, vertical: true)
             } else {

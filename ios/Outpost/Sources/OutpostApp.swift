@@ -22,6 +22,7 @@ struct OutpostApp: App {
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }
             }
+            .background(KeyboardDismissal())
             .onAppear { applyAppearance() }
             .onChange(of: appearance) { applyAppearance() }
         }
