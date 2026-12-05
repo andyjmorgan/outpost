@@ -13,8 +13,9 @@ the iOS app and the agent, and what a deployment needs.
 - A client that arrives at a process which does not hold its machine is carried to the one that
   does over a gRPC connection between the two. Machine-to-machine channels cross the same way.
   The frames are not read or changed on the way.
-- Tickets, the directory, preferences, and "has this account an app open" are all in PostgreSQL,
-  so every process gives the same answer.
+- Tickets, the directory, preferences, "has this account an app open" and each client's
+  presence lease ([contract.md](contract.md#presence-leases)) are all in PostgreSQL, so every
+  process gives the same answer.
 - A machine that says nothing for 75 seconds is taken for dead (the agent pings every 15).
 
 ## What clients see

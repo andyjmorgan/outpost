@@ -8,6 +8,7 @@ import { App } from './App'
 import { LoginPage } from './pages/LoginPage'
 import { initAuth } from './auth'
 import { watchForUpdates } from './staleBuild'
+import { startPresence } from './outpost/presence'
 
 watchForUpdates()
 
@@ -17,6 +18,8 @@ initAuth().then(
   ({ signedIn, returnTo }) => {
     // After the identity provider's redirect, put the address back to where the person was.
     if (returnTo) history.replaceState(null, '', returnTo)
+    // Phone alerts are held back only while someone is using an app, so say when this one is.
+    if (signedIn) startPresence()
     root.render(
       <StrictMode>
         {signedIn ? (

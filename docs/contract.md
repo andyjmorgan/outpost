@@ -743,11 +743,59 @@ can also receive the host-minted request ID. Linked pushes carry `hostId` and `s
 Tapping a request link opens its live prompt over the authenticated session channel.
 If the request has already been handled, the app opens the conversation.
 
-If the account has no connected browser or iOS channel, the relay sends matching registered
+If nobody is using an app on the account (below), the relay sends matching registered
 installations a generic alert such as “A session has a question for you”. The app must
 open its encrypted channel and check the current pending request before displaying the
 question or submitting an answer. The host starts with a fresh baseline on reconnect.
 Alerts are best effort and missed transitions are not replayed.
+
+### Presence leases
+
+A phone alert is held back while a person can see the request in an app. An open socket
+doesn't show that: a background tab or the desktop app in the tray keeps its socket for hours.
+So each web, desktop and iOS client tells the relay its own state, as a short lease.
+
+```http
+PUT /api/v1/presence
+Authorization: Bearer <client access token>
+Content-Type: application/json
+
+{"client":"<uuid>","kind":"web","state":"active"}
+```
+
+| Field | Values |
+| --- | --- |
+| `client` | A UUID the window or app installation makes up once and keeps. |
+| `kind` | `web`, `desktop` or `ios`. |
+| `state` | `active`: the window is showing and focused, and had input in the last 3 minutes. `nearby`: not active, but the person is at this computer (desktop app only; nothing reports it yet). `away`: anything else. |
+
+The answer is 204. A lease runs out 45 seconds after the relay received it; the client's clock
+is never used. A client sends on every change of state, and every 15 seconds while `active`
+or `nearby`. `away` gives the lease up and is sent once. No lease, or one that ran out, means
+away, so a client that crashes, sleeps or goes offline stops counting within 45 seconds.
+
+- Only the account's own clients may report (the token `PUT /api/v1/push/installations` takes).
+  Machines, and tokens the MCP service forwards, get 401. A machine can't say a person is
+  present.
+- A relay that takes leases lists `"presence": true` in `GET /api/v1/features`. A client
+  reports only where it is listed.
+- The relay stores the owner, the client's UUID, its kind, its state and when the lease runs
+  out, in an unlogged table that any relay process can read. It keeps no history and writes
+  none of it to its log. It never receives idle times, input events or which session is on
+  screen. Leases are deleted with the account.
+
+A lifecycle alert goes to the phone unless one of these holds:
+
+- a client of the account holds an `active` lease;
+- the iOS app has a channel open through the relay;
+- a browser or the desktop app has a channel open through the relay, and the relay doesn't
+  have `OUTPOST_FEATURE_PRESENCE_ONLY=true`.
+
+The last one is how the relay decided before leases, and it stays until the clients that
+report leases are out. With `presence_only` on, a client from before leases holds nothing
+back, so the phone gets every alert until that tab reloads or that app updates. When the
+relay can't read the leases, it sends the alert. An explicit `notify_operator` alert always
+goes to the phone.
 
 ## 10. Models and limits
 
@@ -844,7 +892,8 @@ and anonymous requests receive 401.
 
 On success the response is **204 No Content**. Both clients clear their local sign-in.
 Outpost revokes the owner's GitHub grant, forgets the GitHub credentials, push installations,
-preferences, reported shapes and sightings, wake timers, socket tickets and enrolled machines.
+preferences, reported shapes and sightings, wake timers, socket tickets, presence leases and
+enrolled machines.
 Machine removal closes live hosts (4403) and their client channels across the relay. The
 owner's multiplexed client sockets also close. Sessions and files stay on the machines.
 Deleting the user in the issuing Keycloak realm invalidates online and offline refresh tokens.

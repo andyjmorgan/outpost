@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS relay_presence (
 	pod     text NOT NULL,
 	expires timestamptz NOT NULL,
 	PRIMARY KEY (owner, pod)
+);
+-- Unlogged: a lease lasts under a minute and is renewed every 15 seconds, so nothing is lost
+-- with it, and its changes stay out of the write-ahead log and so out of archives and backups.
+CREATE UNLOGGED TABLE IF NOT EXISTS relay_leases (
+	owner   text NOT NULL,
+	client  text NOT NULL,
+	kind    text NOT NULL,
+	state   text NOT NULL,
+	expires timestamptz NOT NULL,
+	PRIMARY KEY (owner, client)
 );`
 
 // podLive is the SQL for "the process holding this device's socket is running".
@@ -64,6 +74,7 @@ func (p *PostgresStore) Heartbeat(ctx context.Context, pod Pod) error {
 	// Processes that ended without saying so, and what they left behind.
 	_, _ = p.pool.Exec(ctx, `WITH old AS (DELETE FROM relay_pods WHERE heartbeat < now() - interval '1 hour' RETURNING id)
 		DELETE FROM relay_presence WHERE pod IN (SELECT id FROM old) OR expires < now() - interval '1 hour'`)
+	_, _ = p.pool.Exec(ctx, `DELETE FROM relay_leases WHERE expires <= now()`)
 	_, err = p.pool.Exec(ctx, `DELETE FROM revoked_accounts WHERE expires <= now()`)
 	return err
 }
@@ -294,6 +305,26 @@ func (p *PostgresStore) Present(ctx context.Context, owner string) (bool, error)
 	var ok bool
 	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM relay_presence r JOIN relay_pods p ON p.id = r.pod
 		WHERE r.owner = $1 AND r.expires > now() AND p.heartbeat > now() - make_interval(secs => $2))`, owner, seconds(podStale)).Scan(&ok)
+	return ok, err
+}
+
+func (p *PostgresStore) SetLease(ctx context.Context, l Lease, ttl time.Duration) error {
+	return p.withActiveAccount(ctx, l.Owner, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO relay_leases (owner, client, kind, state, expires) VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))
+			ON CONFLICT (owner, client) DO UPDATE SET kind = EXCLUDED.kind, state = EXCLUDED.state, expires = EXCLUDED.expires`,
+			l.Owner, l.Client, l.Kind, l.State, seconds(ttl))
+		return err
+	})
+}
+
+func (p *PostgresStore) DropLease(ctx context.Context, owner, client string) error {
+	_, err := p.pool.Exec(ctx, `DELETE FROM relay_leases WHERE owner = $1 AND client = $2`, owner, client)
+	return err
+}
+
+func (p *PostgresStore) LeaseHeld(ctx context.Context, owner, state string) (bool, error) {
+	var ok bool
+	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM relay_leases WHERE owner = $1 AND state = $2 AND expires > now())`, owner, state).Scan(&ok)
 	return ok, err
 }
 

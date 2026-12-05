@@ -22,6 +22,16 @@ const FeatureAPNS = "apns"
 // (clientmux.go, docs/relay-mux.md). Off, its paths answer 404 and clients stay on v1.
 const FeatureClientMux = "client_mux"
 
+// FeaturePresence is announced by every server that takes presence leases (presence.go); it
+// is not a switch. A client reports its presence only where it is listed.
+const FeaturePresence = "presence"
+
+// FeaturePresenceOnly stops an open browser socket from holding a phone alert back: only a
+// client's active lease does (and, for now, the iOS app's socket). Turn it on once the web
+// and desktop clients that report leases are out. A client from before then holds nothing
+// back, so the phone gets every alert until it reloads or updates.
+const FeaturePresenceOnly = "presence_only"
+
 // FeaturesFromEnv reads the switches from environ (os.Environ()).
 func FeaturesFromEnv(environ []string) Features {
 	f := Features{}
@@ -42,7 +52,7 @@ func FeaturesFromEnv(environ []string) Features {
 func (f Features) On(name string) bool { return f[name] }
 
 func (s *Server) listFeatures(w http.ResponseWriter, _ *http.Request) {
-	out := Features{}
+	out := Features{FeaturePresence: true}
 	for k, v := range s.Features {
 		if v {
 			out[k] = true

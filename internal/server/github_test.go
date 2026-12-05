@@ -293,7 +293,7 @@ func TestGitHubBehindItsFeature(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	h := &harness{t, srv}
-	if code, body := h.do("GET", "/api/v1/features", "", ""); code != 200 || strings.TrimSpace(body) != "{}" {
+	if code, body := h.do("GET", "/api/v1/features", "", ""); code != 200 || strings.TrimSpace(body) != `{"presence":true}` {
 		t.Fatalf("features: %d %s", code, body)
 	}
 	if code, _ := h.do("POST", "/api/v1/github/authorize", "web:alice", ""); code == 200 {
