@@ -107,6 +107,7 @@ type MemoryStore struct {
 	sighted   map[string]map[string]map[string]bool // owner, shape id, host line (see ReportedShape.Sighting)
 	github    memoryGitHub
 	push      []pushRegistration
+	agents    memAgentVersions
 
 	// What several Servers sharing this store coordinate through (relay_store.go).
 	pods    map[string]memPod
@@ -245,6 +246,7 @@ func (m *MemoryStore) Remove(_ context.Context, owner, id string) (bool, error) 
 	}
 	delete(m.devices, id)
 	delete(m.wakes, id)
+	delete(m.agents.pins, id)
 	delete(m.claims, id)
 	m.bump(owner)
 	m.publish(Event{Kind: EventGone, ID: id})

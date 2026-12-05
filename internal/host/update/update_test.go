@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -557,5 +558,52 @@ func TestFromEnv(t *testing.T) {
 	}
 	if _, err := FromEnv(env(nil), "", dir, "t"); err == nil {
 		t.Error("the server source needs a server")
+	}
+}
+
+func TestServerSourceIdentifiesTheMachine(t *testing.T) {
+	f := newFixture(t, "v0.1.2")
+	var mu sync.Mutex
+	seen := map[string]string{}
+	inner := f.srv.Config.Handler
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path] = r.Header.Get("X-Device-Id") + " " + r.Header.Get("Authorization")
+		mu.Unlock()
+		inner.ServeHTTP(w, r)
+	})
+	u := f.updater("v0.1.1")
+	src := u.Source.(*ServerSource)
+	src.DeviceID = "box1"
+	src.Token = func(context.Context) (string, error) { return "tok", nil }
+	rel, newer, err := u.Check(context.Background())
+	if err != nil || !newer {
+		t.Fatalf("Check = %v %v", newer, err)
+	}
+	// The download can come hours after the check: it carries a token fetched for it.
+	src.Token = func(context.Context) (string, error) { return "tok2", nil }
+	if err := u.Apply(context.Background(), rel); err != nil {
+		t.Fatal(err)
+	}
+	// Every request of the check and the download says which machine asks: the server picks
+	// the release from it, so all of them must agree.
+	mu.Lock()
+	for path, want := range map[string]string{"/api/v1/agent/latest": "box1 Bearer tok", "/download/SHA256SUMS": "box1 Bearer tok",
+		"/download/SHA256SUMS.sig": "box1 Bearer tok", "/download/outpost-host-linux-amd64": "box1 Bearer tok2"} {
+		if seen[path] != want {
+			t.Errorf("%s: %q, want %q", path, seen[path], want)
+		}
+	}
+	mu.Unlock()
+
+	// Without a token the check goes ahead anonymously.
+	src.Token = func(context.Context) (string, error) { return "", errors.New("signed out") }
+	if _, _, err := u.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if seen["/api/v1/agent/latest"] != " " {
+		t.Errorf("a failed token still identified the machine: %q", seen["/api/v1/agent/latest"])
 	}
 }

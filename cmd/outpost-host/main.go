@@ -406,14 +406,10 @@ func cmdRun(args []string) error {
 		if devErr != nil {
 			return devErr
 		}
-		store, err := config.OpenStore(dir, dev.CredentialStore, dev.DeviceID)
+		ts, err := deviceTokens(dir, dev)
 		if err != nil {
 			return err
 		}
-		ts := &enrol.TokenSource{Client: httpClient, ClientID: dev.ClientID, Store: store}
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		ts.Endpoint = enrol.Discover(ctx, httpClient, pick(os.Getenv("OUTPOST_ISSUER"), dev.Issuer, config.DefaultIssuer))
-		cancel()
 		tokens = ts
 		target = *hub
 		if target == "" {
@@ -539,7 +535,7 @@ func cmdRun(args []string) error {
 		// On a dev hub there is no enrolment to follow: only a server named outright.
 		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))
 	}
-	if u := autoUpdater(dir, bin, binErr, updateFrom, *noUpdate); u != nil {
+	if u := autoUpdater(dir, bin, binErr, updateFrom, *noUpdate, dev.DeviceID, tokens); u != nil {
 		go func() {
 			first := update.DefaultFirst
 			if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_FIRST")); err == nil {
@@ -686,9 +682,34 @@ func restartInto(bin string) error {
 	return fmt.Errorf("restarting into %s: %w", bin, err)
 }
 
+// deviceTokens is the source of this machine's host access tokens, from its enrolment.
+func deviceTokens(dir string, dev *config.Device) (*enrol.TokenSource, error) {
+	store, err := config.OpenStore(dir, dev.CredentialStore, dev.DeviceID)
+	if err != nil {
+		return nil, err
+	}
+	ts := &enrol.TokenSource{Client: httpClient, ClientID: dev.ClientID, Store: store}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ts.Endpoint = enrol.Discover(ctx, httpClient, pick(os.Getenv("OUTPOST_ISSUER"), dev.Issuer, config.DefaultIssuer))
+	cancel()
+	return ts, nil
+}
+
+// identify lets a server source say which machine is asking, so the server can offer the
+// release pinned to it.
+func identify(src update.Source, deviceID string, tokens conn.TokenSource) {
+	if ss, ok := src.(*update.ServerSource); ok && tokens != nil && deviceID != "" {
+		ss.DeviceID = deviceID
+		ss.Token = func(ctx context.Context) (string, error) {
+			token, _, err := tokens.Token(ctx)
+			return token, err
+		}
+	}
+}
+
 // autoUpdater is the updater the running agent uses, or nil when this agent does not update
 // itself. Why not is logged and shown by `outpost-host status`.
-func autoUpdater(dir, bin string, binErr error, controlPlane string, off bool) *update.Updater {
+func autoUpdater(dir, bin string, binErr error, controlPlane string, off bool, deviceID string, tokens conn.TokenSource) *update.Updater {
 	reason := update.Disabled(version, off, os.Getenv)
 	var src update.Source
 	if reason == "" && binErr != nil {
@@ -699,6 +720,8 @@ func autoUpdater(dir, bin string, binErr error, controlPlane string, off bool) *
 		if src, err = update.FromEnv(os.Getenv, controlPlane, dir, userAgent()); err != nil {
 			reason = err.Error()
 		}
+		// The server offers this machine the release pinned to it, if there is one.
+		identify(src, deviceID, tokens)
 	}
 	// A fresh state for this run, keeping what an update or a rollback left for status and probation.
 	fresh := func(prev *update.State) update.State {
@@ -781,12 +804,19 @@ func cmdUpdate(args []string) error {
 		return restartService(*noRestart, "the previous binary")
 	}
 	controlPlane := os.Getenv("OUTPOST_CONTROL_PLANE")
-	if dev, err := config.LoadDevice(dir); err == nil {
+	dev, devErr := config.LoadDevice(dir)
+	if devErr == nil {
 		controlPlane = pick(controlPlane, dev.ControlPlane)
 	}
 	src, err := update.FromEnv(os.Getenv, pick(controlPlane, config.DefaultControlPlane), dir, userAgent())
 	if err != nil {
 		return err
+	}
+	if devErr == nil {
+		// As the service does, so a machine pinned to a release is offered that one here too.
+		if ts, err := deviceTokens(dir, dev); err == nil {
+			identify(src, dev.DeviceID, ts)
+		}
 	}
 	bin, err := binaryPath()
 	if err != nil {

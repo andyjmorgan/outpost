@@ -42,6 +42,10 @@ exactly the bytes CI built and signed.
 
     docker build --build-arg VERSION=v0.1.N .
 
+That baked-in release is now only the fallback. Once a target version is set, the server offers
+that release instead, fetched from Cloudflare R2, with no new image and no restart. See
+[Shipping an agent](#shipping-an-agent).
+
 The image carries no web client. The client ships in its own image, `outpost/web`, from
 `Dockerfile.web`, deployed apart from the server so a client change doesn't restart the
 server's pod. See [Deploying the web client on its own](web-deploy.md).
@@ -103,6 +107,97 @@ signatures. They take one last update the old way, trusting the server's checksu
 build that verifies. From then on every update must be signed. The first signed release needs
 a server image built from it before machines move to it.
 
+## Shipping an agent
+
+A new agent ships without rebuilding or restarting the server. The servers keep the release they
+offer in the database, and every server process reads it on each request, so a change reaches
+all of them at once.
+
+1. Merge the change. CI publishes the release `v0.1.N` to GitHub Releases and uploads its four
+   agents, `SHA256SUMS` and `SHA256SUMS.sig` to R2 under `v0.1.N/` (the "Upload the agents to R2"
+   step of the release job).
+2. Try it on one machine first. In a server pod:
+
+       kubectl exec deploy/outpost -- /outpost agent-release pin easternkingdoms v0.1.N
+
+   The machine is named by its device id or its name. `pin` fetches the release from R2 and
+   checks its signature and checksums first, and refuses a release that fails.
+3. Wait for the machine to update (within four hours, or run `outpost-host update` on it), and
+   check it connects and works.
+4. Offer it to every machine, and drop the pin:
+
+       kubectl exec deploy/outpost -- /outpost agent-release set v0.1.N
+       kubectl exec deploy/outpost -- /outpost agent-release unpin easternkingdoms
+
+`/outpost agent-release` on its own shows the target and the pins. `clear` removes the target, so
+the servers go back to the release in their image. A server ships an older agent only to new
+installs: installed agents never move to an older or equal version, so a rollback means
+publishing a fixed release (or `outpost-host update --rollback` on the machine).
+
+The command needs `OUTPOST_DATABASE_URL` and `OUTPOST_AGENT_RELEASES_URL`, which the server pod
+already has. `--no-check` skips the fetch and check (for example while R2 is down), and the
+servers still refuse to serve a release that doesn't verify.
+
+### What the server serves
+
+On each request for `/api/v1/agent/latest` or `/download/…` the server picks:
+
+1. the machine's pin, when the request comes from an enrolled machine with its own token,
+2. else the target version,
+3. else, when the target can't be served yet, the last target this process served,
+4. else the release in its image (`/downloads`, `OUTPOST_DOWNLOADS`),
+5. else its own version, from R2.
+
+A release is fetched from `OUTPOST_AGENT_RELEASES_URL/<version>/` the first time it's needed
+(each server also looks for a new target or pin every 15 seconds and fetches it ahead of time).
+The server checks `SHA256SUMS.sig` against the same built-in keys as the agent, for exactly that
+version, and each binary against the signed `SHA256SUMS`, before it serves anything. Verified
+releases are kept in `OUTPOST_AGENT_CACHE` (by default `/tmp/outpost-agent-releases`, about
+100 MB a release). A cached release is checked again when a process starts using it, and a
+release nothing offers any more is deleted. When R2 can't be reached the server keeps serving
+what it served, logs `agent releases: fetching v0.1.N: …`, and tries again after 30 seconds.
+Enrolment and `install.sh` never depend on R2.
+
+When the target changes between an agent's check and its download, the agent finds that the
+signature names another version and refuses it. It installs the new target on its next check.
+
+### Setting up Cloudflare R2 (once)
+
+1. In the Cloudflare dashboard, open **R2 Object Storage** and turn R2 on for the account.
+2. Create a bucket called `outpost-releases` (location automatic, Standard storage).
+3. Make it publicly readable: in the bucket's **Settings**, under **Public access**, either
+   connect a custom domain (for example `releases.agentoutpost.app`) or allow the
+   `r2.dev` subdomain. Note the public URL, for example
+   `https://pub-<hash>.r2.dev`. Only reading is public; the servers check everything they fetch.
+4. Under **R2 Object Storage → Manage API tokens**, create an API token:
+   - permission **Object Read & Write**,
+   - **Apply to specific buckets only**: `outpost-releases`,
+   - no expiry, or a long one with a reminder to rotate it.
+
+   Copy the **Access Key ID** and **Secret Access Key** it shows (only once), and the account ID
+   (on the R2 overview page, or in the S3 endpoint `https://<account-id>.r2.cloudflarestorage.com`).
+5. In GitHub, under the repository's **Settings → Secrets and variables → Actions**, add:
+
+   | Kind | Name | Value |
+   | --- | --- | --- |
+   | Variable | `R2_ACCOUNT_ID` | the Cloudflare account ID |
+   | Variable | `R2_BUCKET` | `outpost-releases` |
+   | Variable | `OUTPOST_AGENT_RELEASES_URL` | the public URL from step 3 (optional: CI reads the upload back and verifies it) |
+   | Secret | `R2_ACCESS_KEY_ID` | the token's Access Key ID |
+   | Secret | `R2_SECRET_ACCESS_KEY` | the token's Secret Access Key |
+
+   Until these exist the upload step is skipped with a notice, and releases go to GitHub only.
+6. Give the server deployment `OUTPOST_AGENT_RELEASES_URL=<the public URL>`. If its root
+   filesystem is read-only, mount an `emptyDir` and point `OUTPOST_AGENT_CACHE` at it.
+
+The first release published after step 5 is the first in R2. To put an earlier one there too:
+
+    gh release download v0.1.N --repo andyjmorgan/outpost --dir v0.1.N \
+      -p 'outpost-host-*' -p SHA256SUMS -p SHA256SUMS.sig
+    for f in v0.1.N/*; do
+      aws s3 cp "$f" "s3://outpost-releases/$f" --endpoint-url https://<account-id>.r2.cloudflarestorage.com
+    done
+
 ## How the agent updates
 
 A release build of `outpost-host` checks for something newer about 45 seconds after it starts
@@ -163,10 +258,12 @@ the previous version keeps running, and the next release updates it as usual.
 ### Where updates come from
 
 By default the agent follows the server it is enrolled with: `GET /api/v1/agent/latest` on the
-server names the version of the agent binaries it ships, and the agent downloads from
+server names the version of the agent binaries it offers, and the agent downloads from
 `/download/…` as the install script does, together with `/download/SHA256SUMS` and
-`/download/SHA256SUMS.sig`. A machine therefore runs what its server was deployed with, and
-needs no token. Deploying a newer server image updates every machine.
+`/download/SHA256SUMS.sig`. Which release that is, is a setting on the server (see
+[Shipping an agent](#shipping-an-agent)). The agent sends its device id (`X-Device-Id`) and its
+sign-in token with these requests, so a machine pinned to another release gets that one. An agent
+without them, or the install script, gets the default.
 
 The agent can read GitHub Releases directly instead:
 

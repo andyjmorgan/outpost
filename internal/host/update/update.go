@@ -130,14 +130,14 @@ func (u *Updater) verify(ctx context.Context, rel *Release) error {
 	if rel.SigURL == "" {
 		return fmt.Errorf("%w: the release has no %s", ErrSignature, SigName)
 	}
-	sig, err := u.fetch(ctx, rel.SigURL, rel.header, 64<<10)
+	sig, err := u.fetch(ctx, rel.SigURL, rel.requestHeader(ctx), 64<<10)
 	if errors.Is(err, ErrNoRelease) {
 		return fmt.Errorf("%w: %s is missing (%v)", ErrSignature, SigName, err)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", SigName, err)
 	}
-	sums, err := u.fetch(ctx, rel.SumsURL, rel.header, 1<<20)
+	sums, err := u.fetch(ctx, rel.SumsURL, rel.requestHeader(ctx), 1<<20)
 	if err != nil {
 		return fmt.Errorf("SHA256SUMS: %w", err)
 	}
@@ -246,7 +246,7 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 			_ = os.Remove(tmp.Name())
 		}
 	}()
-	resp, err := get(ctx, u.client(), rel.URL, rel.header)
+	resp, err := get(ctx, u.client(), rel.URL, rel.requestHeader(ctx))
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
