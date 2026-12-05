@@ -792,7 +792,7 @@ struct RequestItemView: View {
     var body: some View {
         if let id = item.text("requestId"), let request = model.view.state.requests[id] {
             if request.status == "pending" && model.pinnedRequest?.id == request.id {
-                WaitingMarker(request: request)
+                EmptyView()
             } else if request.status == "pending" {
                 RequestCard(request: request, model: model, pinned: false)
             } else {
@@ -931,6 +931,7 @@ struct RequestCard: View {
     var preview = false
     var maxBody: CGFloat? = nil
     var collapsed = false
+    var fill = false
     var onToggle: (() -> Void)? = nil
     @State private var browsing: BrowsedLink?
     @State private var copied = false
@@ -938,6 +939,7 @@ struct RequestCard: View {
     @State private var showsSchema = false
     @FocusState private var chatFocused: Bool
     @FocusState private var typing: String?
+    @State private var bodyHeight: CGFloat?
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -991,6 +993,19 @@ struct RequestCard: View {
             }
             if collapsed {
                 EmptyView()
+            } else if fill {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        content(sent: sent).frame(maxWidth: .infinity, alignment: .leading)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 + 8 }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                    .contentMargins(.vertical, 4, for: .scrollContent)
+                    .frame(maxHeight: bodyHeight ?? .infinity)
+                    .onChange(of: bodyHeight) { _, _ in reveal(typing, proxy) }
+                    .onChange(of: typing) { _, field in reveal(field, proxy) }
+                }
             } else if let maxBody {
                 ScrollViewReader { proxy in
                     ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading) }

@@ -40,8 +40,6 @@ private struct SessionContent: View {
     @State private var pinnedToBottom = true
     @State private var sent = 0
     @State private var userScrolling = false
-    @State private var available: CGFloat = 800
-    @State private var keyboardUp = false
     @State private var pinnedCollapsed = false
     @State private var showsJump = false
     @State private var renaming = false
@@ -212,9 +210,7 @@ private struct SessionContent: View {
                 if let pinned = model.pinnedRequest {
                     RequestCard(request: pinned, model: model, pinned: true,
                                 pendingCount: model.view.state.pendingRequests.count,
-                                maxBody: keyboardUp && composerFocused
-                                    ? max(120, available * 0.6 - 120) : max(120, available - 210),
-                                collapsed: pinnedCollapsed,
+                                collapsed: pinnedCollapsed, fill: true,
                                 onToggle: { withAnimation(OPMotion.pinnedIn) { pinnedCollapsed.toggle() } })
                         .padding(.horizontal, regular ? 32 : 16)
                         .padding(.bottom, 8)
@@ -228,9 +224,7 @@ private struct SessionContent: View {
             .background(c.background)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onChange(of: composerFocused) { _, focused in if focused { collapsePinned() } }
         .onAppear {
             if panes == nil { panes = SessionPanes(sessionId: model.sessionId) { [model] in try await model.channel() } }
         }
