@@ -135,3 +135,12 @@ public struct StickyModifier: Equatable, Sendable {
         armedAt = nil
     }
 }
+
+/// OSC 52 lets whatever runs in the shell write the clipboard: only small writes, while the person is in that terminal.
+public enum TerminalClipboard {
+    public static let maxBytes = 100_000
+
+    public static func accepts(bytes: Int, onScreen: Bool, focused: Bool) -> Bool {
+        bytes <= maxBytes && onScreen && focused
+    }
+}

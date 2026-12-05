@@ -247,8 +247,11 @@ final class SessionScreenModel {
     }
 
     nonisolated static func prepare(_ data: Data, type: UTType?) -> (Data, String)? {
-        let passThrough: [UTType: String] = [.png: "png", .jpeg: "jpg", .webP: "webp", .gif: "gif"]
-        if data.count <= 1_500_000, let type, let ext = passThrough[type] { return (data, ext) }
+        if data.count <= 1_500_000, let type {
+            if type == .gif { return (data, "gif") }
+            let kept: [UTType: String] = [.png: "png", .jpeg: "jpg"]
+            if let ext = kept[type], let clean = ImageMetadata.stripped(data, typeIdentifier: type.identifier) { return (clean, ext) }
+        }
         guard let image = UIImage(data: data) else { return nil }
         let scale = min(1, 2000 / max(image.size.width, image.size.height))
         let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
