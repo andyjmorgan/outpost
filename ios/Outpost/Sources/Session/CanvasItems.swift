@@ -572,6 +572,7 @@ struct CodeBlock: View {
     var tint: Color?
     var copyLabel = "Copy"
     var shares = false
+    var reading: Binding<ReadState>? = nil
     @Environment(\.op) private var c
 
     var body: some View {
@@ -581,9 +582,11 @@ struct CodeBlock: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 8).padding(.horizontal, 10)
+                .readsContent(reading)
         }
         .frame(maxHeight: 320)
         .fixedSize(horizontal: false, vertical: true)
+        .tracksReading(reading)
         .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
         .contextMenu {
             Button(copyLabel, systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
@@ -940,8 +943,18 @@ struct RequestCard: View {
     @FocusState private var chatFocused: Bool
     @FocusState private var typing: String?
     @State private var bodyHeight: CGFloat?
+    @State private var armed = false
+    @State private var reads: [String: ReadState] = [:]
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
+
+    /// Positive answers wait a moment after a card appears, so a tap meant for the last one can't land on it,
+    /// and until every scrolled region has been read to its end. Refusing never waits.
+    private var ready: Bool { (armed || preview) && !reads.values.contains(where: \.unread) }
+
+    private func reading(_ region: String) -> Binding<ReadState> {
+        Binding(get: { reads[region] ?? ReadState() }, set: { reads[region] = $0 })
+    }
 
     private static let known: Set<String> = ["command", "file_change", "tool", "question", "elicitation", "plan"]
 
@@ -997,7 +1010,9 @@ struct RequestCard: View {
                     ScrollView {
                         content(sent: sent).frame(maxWidth: .infinity, alignment: .leading)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 + 8 }
+                            .readsContent(reading("card"))
                     }
+                    .tracksReading(reading("card"))
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)
                     .contentMargins(.vertical, 4, for: .scrollContent)
@@ -1007,7 +1022,8 @@ struct RequestCard: View {
                 }
             } else if let maxBody {
                 ScrollViewReader { proxy in
-                    ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading) }
+                    ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading).readsContent(reading("card")) }
+                        .tracksReading(reading("card"))
                         .scrollBounceBehavior(.basedOnSize)
                         .scrollDismissesKeyboard(.interactively)
                         .contentMargins(.vertical, 4, for: .scrollContent)
@@ -1019,6 +1035,7 @@ struct RequestCard: View {
             } else {
                 content(sent: sent)
             }
+            if !collapsed, reads["card"]?.unread == true { moreBelow.padding(.top, 6) }
             if !collapsed { footer(sent: sent) }
         }
         .padding(collapsed ? 10 : 12)
@@ -1028,6 +1045,19 @@ struct RequestCard: View {
         .sheet(item: $browsing) { link in
             RequestSafariView(url: link.url).ignoresSafeArea()
         }
+        .task(id: request.id) {
+            armed = false
+            try? await Task.sleep(for: .milliseconds(700))
+            armed = !Task.isCancelled
+        }
+    }
+
+    private var moreBelow: some View {
+        HStack(spacing: 4) {
+            OPIcon.chevronDown.view(size: 10)
+            Text("Scroll to the end to allow").opFont(.caption)
+        }
+        .foregroundStyle(c.warning)
     }
 
     private func reveal(_ field: String?, _ proxy: ScrollViewProxy) {
@@ -1059,7 +1089,8 @@ struct RequestCard: View {
     @ViewBuilder private func content(sent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let command = request.detail["command"]?.stringValue {
-                CodeBlock(text: command).padding(.top, 12)
+                CodeBlock(text: ApprovalText.visible(command), reading: reading("command")).padding(.top, 12)
+                if reads["command"]?.unread == true { moreBelow.padding(.top, 4) }
             }
             if case .array(let paths)? = request.detail["paths"] {
                 pathRows(paths.compactMap(\.stringValue)).padding(.top, 12)
@@ -1069,12 +1100,14 @@ struct RequestCard: View {
                 Text(message).opFont(.footnote).foregroundStyle(c.foreground).padding(.top, 8)
             }
             if request.kind == "plan", let plan = request.detail["plan"]?.stringValue {
-                ScrollView { MarkdownView(text: plan).padding(12) }
+                ScrollView { MarkdownView(text: plan).padding(12).readsContent(reading("plan")) }
                     .frame(maxHeight: 240)
                     .fixedSize(horizontal: false, vertical: true)
+                    .tracksReading(reading("plan"))
                     .background(c.background, in: RoundedRectangle(cornerRadius: OPRadius.sm))
                     .opBorder(c.border, radius: OPRadius.sm)
                     .padding(.top, 12)
+                if reads["plan"]?.unread == true { moreBelow.padding(.top, 4) }
             }
             if let link { destination(link, sent: sent).padding(.top, 8) }
             if showsTool, let tool = request.detail["tool"]?.stringValue, !tool.isEmpty {
@@ -1123,9 +1156,9 @@ struct RequestCard: View {
     private func pathRows(_ paths: [String]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(paths.enumerated()), id: \.offset) { _, path in
-                Text(verbatim: path).opFont(.mono).foregroundStyle(c.codeForeground)
-                    .lineLimit(1).truncationMode(.head)
+                Text(verbatim: ApprovalText.visible(path)).opFont(.mono).foregroundStyle(c.codeForeground)
                     .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                     .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
                     .contentShape(RoundedRectangle(cornerRadius: OPRadius.sm))
@@ -1176,8 +1209,8 @@ struct RequestCard: View {
     private func destination(_ link: String, sent: Bool) -> some View {
         HStack(spacing: 0) {
             let origin = WebLink.origin(link)
-            (Text(verbatim: origin ?? link).foregroundStyle(c.foreground)
-                + Text(verbatim: origin == nil ? "" : "  " + link).foregroundStyle(c.faintForeground))
+            (Text(verbatim: origin ?? ApprovalText.visible(link)).foregroundStyle(c.foreground)
+                + Text(verbatim: origin == nil ? "" : "  " + ApprovalText.visible(link)).foregroundStyle(c.faintForeground))
                 .opFont(.mono)
                 .lineLimit(1).truncationMode(.tail)
                 .padding(.leading, 10)
@@ -1489,7 +1522,7 @@ struct RequestCard: View {
             }
             .opStyle(isAccept || option.decision == "accept_session" ? .accentOutline
                      : option.decision == "cancel" ? .dangerOutline : .outline, size: .small)
-            .disabled(sent || !canAct || (isAccept && !canAccept))
+            .disabled(sent || !canAct || (isAccept && !canAccept) || (!["decline", "cancel"].contains(option.decision) && !ready))
             .accessibilityHint(option.warning ?? "")
             .keyboardShortcut(shortcut.map { KeyboardShortcut(KeyEquivalent($0), modifiers: []) })
         }
@@ -1561,7 +1594,7 @@ struct RequestCard: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(sent || !canAct)
+                    .disabled(sent || !canAct || !ready)
                     .keyboardShortcut(digit.map { KeyboardShortcut(KeyEquivalent($0), modifiers: []) })
                     .accessibilityValue(on ? "selected" : "not selected")
                 }
@@ -1581,8 +1614,8 @@ struct RequestCard: View {
                 .submitLabel(request.questions.count == 1 || isForm ? .send : .next)
                 .onSubmit {
                     if isForm {
-                        if canAccept { answer("accept", answers) }
-                    } else if !(answers[q.id] ?? []).isEmpty {
+                        if canAccept, ready { answer("accept", answers) }
+                    } else if ready, !(answers[q.id] ?? []).isEmpty {
                         if wizard { next() } else { answer("accept", answers) }
                     }
                 }
@@ -1924,5 +1957,20 @@ struct JSONOrText: View {
         } else {
             CodeBlock(text: value.stringValue ?? compactJSON(value))
         }
+    }
+}
+
+extension View {
+    /// On a scroll view's content: how tall all of it is.
+    func readsContent(_ state: Binding<ReadState>?) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in state?.wrappedValue.content = height }
+    }
+
+    /// On the scroll view: how much shows, and whether its end has been reached.
+    func tracksReading(_ state: Binding<ReadState>?) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in state?.wrappedValue.container = height }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.containerSize.height >= $0.contentSize.height - 2 } action: { _, end in
+                if end { state?.wrappedValue.reached = true }
+            }
     }
 }
