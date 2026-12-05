@@ -86,8 +86,9 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - if: matrix.target == 'linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev libfuse2t64
+      # The wails3 CLI links GTK on Linux even when it only packages for Windows.
       - if: matrix.target == 'windows'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
       - id: version
         run: echo "version=v${VERSION_BASE}.$(git rev-list --count HEAD)" | tee -a "$GITHUB_OUTPUT"
