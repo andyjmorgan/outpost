@@ -15,11 +15,11 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/flynn/noise"
 
+	"github.com/andyjmorgan/outpost/internal/host/filelock"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
@@ -142,10 +142,10 @@ func (s *Store) update(fn func(st *state) error) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Lock(lock); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer filelock.Unlock(lock)
 	path := filepath.Join(s.Dir, "peers.json")
 	var st state
 	before, err := os.ReadFile(path)

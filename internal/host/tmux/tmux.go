@@ -1,6 +1,10 @@
 // Package tmux answers tmux.list: the user's tmux sessions, read with `tmux list-sessions -F`.
 // It only ever reads: it never starts a server, and never kills, renames or sends keys to a
 // session. Attaching is terminal.open with a tmux argv, which the client builds.
+//
+// There is no tmux on Windows (one inside WSL or MSYS2 is another system's, and its sessions are
+// not this agent's to attach): there tmux.list answers that tmux is not installed, as it does on a
+// machine without it, and never looks.
 package tmux
 
 import (
@@ -9,6 +13,7 @@ import (
 	"errors"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +48,9 @@ func (s *Service) List(c *rpc.Call, p *wire.TmuxListParams) (wire.TmuxListResult
 	socket := wire.Val(p.Socket, "")
 	if socket != "" && !socketName.MatchString(socket) {
 		return wire.TmuxListResult{}, wire.Errorf(wire.CodeBadParams, "socket must be 1 to 64 letters, digits, _ or -")
+	}
+	if runtime.GOOS == "windows" {
+		return wire.TmuxListResult{Installed: false, Sessions: []wire.TmuxSession{}}, nil
 	}
 	// $TMUX would point a bare `tmux ls` at whichever server the agent was started inside.
 	env := hostenv.Merge(s.Env(), map[string]*string{"TMUX": nil, "TMUX_PANE": nil})

@@ -1,0 +1,6 @@
+# Every text file is checked out with LF endings, whatever core.autocrlf says: the Go tests compare
+# embedded files, generated code and recorded fixtures byte for byte, and a CRLF checkout on
+# Windows fails them.
+* text=auto eol=lf
+# Third-party licence text, kept exactly as it came.
+ios/Outpost/Resources/Fonts/OFL.txt -text

@@ -18,8 +18,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/outpost-mcp ./cmd/outpost-mcp
 RUN CGO_ENABLED=0 go build -o /out/releasesign ./internal/tools/releasesign
 
-# The host agent for every platform the install script offers: the release's own binaries, with
-# its SHA256SUMS and the signature over it, which installed agents check before they update.
+# The host agent for every platform the release carries: its own binaries, with its SHA256SUMS
+# and the signature over it, which installed agents check before they update. Every release has
+# the four Linux and macOS agents; the Windows ones (outpost-host-windows-*.exe) are taken when
+# the release lists them, so a release from before them still builds.
 FROM alpine:3.22 AS agents
 RUN apk add --no-cache curl
 COPY --from=build /out/releasesign /usr/local/bin/releasesign
@@ -30,13 +32,19 @@ RUN set -eu; \
     case "$VERSION" in v[0-9]*.[0-9]*.[0-9]*) ;; \
       *) echo "error: build with --build-arg VERSION=v0.1.N, a published release (got '$VERSION')" >&2; exit 1 ;; \
     esac; \
-    for f in SHA256SUMS SHA256SUMS.sig outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64; do \
-      curl -fsSL --retry 3 -o "$f" "$RELEASES/$VERSION/$f" || { \
-        echo "error: cannot download $f of release $VERSION from $RELEASES/$VERSION/: is $VERSION published, and signed?" >&2; exit 1; }; \
-    done; \
+    fetch() { \
+      curl -fsSL --retry 3 -o "$1" "$RELEASES/$VERSION/$1" || { \
+        echo "error: cannot download $1 of release $VERSION from $RELEASES/$VERSION/: is $VERSION published, and signed?" >&2; exit 1; }; \
+    }; \
+    fetch SHA256SUMS; fetch SHA256SUMS.sig; \
     releasesign verify -version "$VERSION" -sums SHA256SUMS -sig SHA256SUMS.sig; \
-    grep ' outpost-host-' SHA256SUMS > /tmp/agents.sums; \
-    test "$(wc -l < /tmp/agents.sums)" -eq 4 || { echo "error: SHA256SUMS of $VERSION does not list the four agents" >&2; exit 1; }; \
+    unix="outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64"; \
+    windows=$(grep -oE ' outpost-host-windows-(amd64|arm64)\.exe$' SHA256SUMS | tr -d ' ' || true); \
+    : > /tmp/agents.sums; \
+    for f in $unix $windows; do \
+      fetch "$f"; \
+      grep " $f\$" SHA256SUMS >> /tmp/agents.sums || { echo "error: SHA256SUMS of $VERSION does not list $f" >&2; exit 1; }; \
+    done; \
     sha256sum -c /tmp/agents.sums; \
     chmod 0755 outpost-host-*; \
     printf '%s\n' "$VERSION" > VERSION

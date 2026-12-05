@@ -54,7 +54,7 @@ func Rollback(ctx context.Context, stateDir, binary, from, reason string, probe 
 		return "", fmt.Errorf("the previous binary is %s too: nothing to go back to", back)
 	}
 	dir := filepath.Dir(binary)
-	tmp, err := os.CreateTemp(dir, ".outpost-host.new-*")
+	tmp, err := os.CreateTemp(dir, ".outpost-host.new-*"+exeSuffix)
 	if err != nil {
 		return "", fmt.Errorf("cannot write beside %s: %w", binary, err)
 	}
@@ -75,7 +75,7 @@ func Rollback(ctx context.Context, stateDir, binary, from, reason string, probe 
 			return "", fmt.Errorf("recording the rollback: %w", err)
 		}
 	}
-	if err := os.Rename(name, binary); err != nil {
+	if err := replaceBinary(name, binary); err != nil {
 		_ = os.Remove(name)
 		return "", err
 	}

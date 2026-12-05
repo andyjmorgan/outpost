@@ -1,3 +1,7 @@
+//go:build unix
+
+// Sessions here run in Unix folders such as /work, which are not absolute paths on Windows.
+
 package session
 
 import (

@@ -43,7 +43,17 @@ case ":$PATH:" in
 esac
 `
 
-var downloadName = regexp.MustCompile(`^outpost-host-(linux|darwin)-(amd64|arm64)$`)
+var downloadName = regexp.MustCompile(`^outpost-host-(linux|darwin|windows)-(amd64|arm64)(\.exe)?$`)
+
+// agentBinary reads an agent binary's name: outpost-host-<os>-<arch>, with .exe for Windows and
+// only for Windows. ok is false for any other name.
+func agentBinary(name string) (goos, goarch string, ok bool) {
+	m := downloadName.FindStringSubmatch(name)
+	if m == nil || (m[1] == "windows") != (m[3] == ".exe") {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
 
 // publicOrigin is the address this request was made to, as the person typed it.
 func publicOrigin(r *http.Request) string {

@@ -5,10 +5,13 @@
 // forwards the rings to channels on one connection and feeds its stdin channel back. When the
 // socket drops the attachment ends and the process keeps running; process.reattach opens new
 // channels on the next connection and replays from the offsets the client had reached.
+//
+// On Windows a pty is a pseudo console (internal/host/conpty), each process runs in a Job Object
+// of its own (internal/host/procgroup) so ending it ends all it started, and of the signals only
+// those whose effect is to end a process can be sent.
 package process
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,9 +24,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/creack/pty"
-
+	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/ring"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -107,9 +110,10 @@ type Process struct {
 
 	streams []string
 	rings   map[string]*ring.Ring
-	cmd     *exec.Cmd
-	ptmx    *os.File
-	stdin   io.WriteCloser
+	// wait waits for the child to exit (cmd.Wait, or the pseudo console's process on Windows).
+	wait  func() (*os.ProcessState, error)
+	ptmx  ptyMaster
+	stdin io.WriteCloser
 
 	inMu        sync.Mutex
 	stdinPos    int64
@@ -175,20 +179,21 @@ func (m *Manager) start(o SpawnOptions) (*Process, error) {
 	cmd := &exec.Cmd{Path: path, Args: o.Argv, Dir: o.Cwd, Env: o.Env}
 	p := &Process{
 		ID: o.ID, Kind: o.Kind, Argv: append([]string(nil), o.Argv...), Cwd: o.Cwd, PTY: o.PTY != nil,
-		rings: map[string]*ring.Ring{}, cmd: cmd, exited: make(chan struct{}), StartedAt: time.Now().UTC(),
+		rings: map[string]*ring.Ring{}, exited: make(chan struct{}), StartedAt: time.Now().UTC(),
 	}
 	var pumps []func()
 	if o.PTY != nil {
-		ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: o.PTY.Cols, Rows: o.PTY.Rows})
+		ptmx, pid, wait, err := startPTY(cmd, *o.PTY)
 		if err != nil {
 			return nil, wire.Errorf(wire.CodeAgentError, "spawn failed: %v", err)
 		}
-		p.ptmx, p.stdin = ptmx, ptmx
+		p.ptmx, p.stdin, p.wait, p.PID = ptmx, ptmx, wait, pid
 		p.streams = []string{TTY}
 		p.rings[TTY] = ring.New(m.RingBytes)
 		pumps = append(pumps, func() { pump(ptmx, p.rings[TTY], p.touch) })
 	} else {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		// Its own session (Unix) or job (Windows), so a signal or a kill reaches all it starts.
+		procgroup.OwnSession(cmd)
 		var closeAfterStart []*os.File
 		var parentEnds []*os.File
 		cleanup := func() {
@@ -229,11 +234,13 @@ func (m *Manager) start(o SpawnOptions) (*Process, error) {
 			cleanup()
 			return nil, wire.Errorf(wire.CodeAgentError, "spawn failed: %v", err)
 		}
+		procgroup.Started(cmd)
 		for _, f := range closeAfterStart {
 			_ = f.Close()
 		}
+		p.PID = cmd.Process.Pid
+		p.wait = func() (*os.ProcessState, error) { err := cmd.Wait(); return cmd.ProcessState, err }
 	}
-	p.PID = cmd.Process.Pid
 	// Each pump closes its reader at the end of its stream (for a pty, the master after the
 	// last slave closed).
 	for _, f := range pumps {
@@ -263,31 +270,22 @@ func pump(r io.ReadCloser, rg *ring.Ring, touch func()) {
 func LookPath(name string, env []string) string { return lookPathIn(name, env) }
 
 func lookPathIn(name string, env []string) string {
-	if strings.Contains(name, "/") {
+	if hostenv.IsPath(name) {
 		return ""
 	}
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-			for _, dir := range strings.Split(v, ":") {
-				if dir == "" {
-					continue
-				}
-				candidate := dir + "/" + name
-				if st, err := os.Stat(candidate); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-					return candidate
-				}
-			}
-		}
-	}
-	return ""
+	return hostenv.LookPath(env, name)
 }
 
 func (m *Manager) reap(p *Process) {
-	err := p.cmd.Wait()
+	st, err := p.wait()
+	if p.ptmx != nil {
+		// On Windows the pseudo console's output ends only once it is closed.
+		p.ptmx.Hangup()
+	}
 	p.mu.Lock()
 	p.exitedAt = time.Now().UTC()
 	p.exitCode = 0
-	if st := p.cmd.ProcessState; st != nil {
+	if st != nil {
 		p.exitCode = st.ExitCode()
 		if ws, ok := st.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 			p.exitCode = -1
@@ -456,24 +454,20 @@ func (p *Process) Resize(cols, rows uint16) error {
 	if !p.Running() {
 		return wire.Errorf(wire.CodeConflict, "process %s has exited", p.ID)
 	}
-	if err := pty.Setsize(p.ptmx, &pty.Winsize{Cols: cols, Rows: rows}); err != nil {
+	if err := p.ptmx.Resize(cols, rows); err != nil {
 		return wire.Errorf(wire.CodeAgentError, "resize failed: %v", err)
 	}
 	return nil
 }
 
-// Signal signals the process's group (it runs in its own session).
+// Signal signals the process's group (it runs in its own session). On Windows only the signals
+// that end a process mean anything there, and they end its job; the others are refused (see
+// signal_windows.go).
 func (p *Process) Signal(sig syscall.Signal) error {
 	if !p.Running() {
 		return nil
 	}
-	if err := syscall.Kill(-p.PID, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
-		// Not a group leader after all (it changed its group): signal the process itself.
-		if err2 := syscall.Kill(p.PID, sig); err2 != nil && !errors.Is(err2, syscall.ESRCH) {
-			return wire.Errorf(wire.CodeAgentError, "kill failed: %v", err2)
-		}
-	}
-	return nil
+	return signalGroup(p.PID, sig)
 }
 
 // Offsets returns the end of each output stream and the stdin position.
@@ -529,12 +523,6 @@ func getOffset(o *wire.ProcessOffsets, stream string) int64 {
 		return wire.Val(o.TTY, 0)
 	}
 	return 0
-}
-
-var signals = map[string]syscall.Signal{
-	"HUP": syscall.SIGHUP, "INT": syscall.SIGINT, "QUIT": syscall.SIGQUIT, "KILL": syscall.SIGKILL,
-	"TERM": syscall.SIGTERM, "USR1": syscall.SIGUSR1, "USR2": syscall.SIGUSR2, "STOP": syscall.SIGSTOP,
-	"CONT": syscall.SIGCONT, "WINCH": syscall.SIGWINCH,
 }
 
 // ParseSignal reads TERM, SIGTERM, term or 15 (empty is TERM).

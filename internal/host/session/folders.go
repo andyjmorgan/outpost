@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -56,7 +57,7 @@ func (s *Service) Folders(ctx context.Context, limit int) ([]FolderUse, error) {
 	out := []FolderUse{}
 	seen := map[string]bool{}
 	for _, u := range uses {
-		if !strings.HasPrefix(u.Path, "/") || strings.Contains(u.Path+"/", worktreesDir) || seen[u.Path] {
+		if !filepath.IsAbs(u.Path) || strings.Contains(filepath.ToSlash(u.Path)+"/", worktreesDir) || seen[u.Path] {
 			continue
 		}
 		seen[u.Path] = true

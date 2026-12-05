@@ -23,13 +23,13 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/channel"
 	"github.com/andyjmorgan/outpost/internal/host/fence"
 	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -133,6 +133,9 @@ func (s *Service) Attach(c *rpc.Call, p *wire.CodexAttachParams) (wire.CodexAtta
 	if daemon != DaemonShared && daemon != DaemonProcess {
 		return wire.CodexAttachResult{}, wire.Errorf(wire.CodeBadParams, "daemon must be shared or process")
 	}
+	if daemon == DaemonShared && errNoSharedDaemon != nil {
+		return wire.CodexAttachResult{}, wire.Errorf(wire.CodeBadParams, "%v", errNoSharedDaemon)
+	}
 	cwd, err := s.Fence.Resolve(wire.Val(p.Cwd, "~"), wire.Val(p.AllowOutsideHome, false))
 	if err != nil {
 		return wire.CodexAttachResult{}, err
@@ -229,25 +232,10 @@ func (s *Service) Detach(c *rpc.Call, p *wire.CodexDetachParams) (wire.OkResult,
 	return wire.OkResult{Ok: true}, nil
 }
 
-func boot(ctx context.Context, cwd string, env []string) error {
-	ctx, cancel := context.WithTimeout(ctx, StepTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", CodexPath+" "+BOOT)
-	cmd.Dir, cmd.Env = cwd, env
-	// The daemon BOOT starts must outlive this exec and the agent's own process group.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	var errb tail
-	cmd.Stderr = &errb
-	if err := cmd.Run(); err != nil {
-		return wire.Errorf(wire.CodeAgentError, "codex boot failed: %v: %s", err, errb.String())
-	}
-	return nil
-}
-
 func start(bin string, args []string, cwd string, env []string) (*attachment, error) {
 	cmd := exec.Command(bin, args...)
 	cmd.Dir, cmd.Env = cwd, env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.Own(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -258,7 +246,7 @@ func start(bin string, args []string, cwd string, env []string) (*attachment, er
 	}
 	a := &attachment{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64*1024), stderr: &tail{}, exited: make(chan struct{})}
 	cmd.Stderr = a.stderr
-	if err := cmd.Start(); err != nil {
+	if err := procgroup.Start(cmd); err != nil {
 		return nil, wire.Errorf(wire.CodeAgentError, "starting codex: %v", err)
 	}
 	return a, nil
@@ -303,7 +291,7 @@ func connect(ctx context.Context, bin, cwd string, env []string, retry func(int,
 
 func (a *attachment) kill() {
 	if a.cmd.Process != nil {
-		_ = syscall.Kill(-a.cmd.Process.Pid, syscall.SIGKILL)
+		_ = procgroup.Kill(a.cmd.Process.Pid)
 		_ = a.cmd.Process.Kill()
 	}
 	<-a.reap()
@@ -453,7 +441,7 @@ func (s *Service) stop(a *attachment, reason string) {
 			select {
 			case <-a.reap():
 			case <-time.After(ExitGrace):
-				_ = syscall.Kill(-a.cmd.Process.Pid, syscall.SIGKILL)
+				_ = procgroup.Kill(a.cmd.Process.Pid)
 				<-a.reap()
 			}
 			if a.revoke != nil {
