@@ -76,11 +76,25 @@ tagged `desktop-v0.1.N`, with a `SHA256SUMS`. It is never marked latest, because
 release is the agents' release, which the server image is built from
 ([releases.md](releases.md)).
 
-Nothing is signed yet. macOS gets an ad hoc signature, which Apple silicon requires to run at
-all. Gatekeeper still warns on first open: right-click the app and choose **Open**. Windows
-SmartScreen warns about an unknown publisher. To sign later, macOS needs a Developer ID
-Application certificate and notarization (`wails3 tool sign --notarize`), and Windows needs a
-code-signing certificate or Azure Trusted Signing.
+**macOS** is signed with the Developer ID Application certificate of AndrewMorgan Ltd.
+(NYG9V7955H), with the hardened runtime, then notarized and stapled: first the app, then the
+`.dmg`, so both open with no Gatekeeper warning, even offline. The macOS job reads five
+repository secrets:
+
+| Secret | What it holds |
+| --- | --- |
+| `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD` | The certificate and its private key with Apple's G2 intermediate, base64, and the export password |
+| `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | An App Store Connect API key for `notarytool` |
+
+The certificate expires on 4 January 2028. The certificate and its key are kept in Bifrost as
+`apple-developer-id-application-outpost` and `apple-developer-id-application-outpost-key`.
+Without the secrets, as on a fork's pull request, the app is signed ad hoc, which Apple silicon
+requires to run at all. Gatekeeper then warns on first open: right-click the app and choose
+**Open**.
+
+**Windows and Linux** are not signed yet. Windows SmartScreen warns about an unknown publisher.
+The plan for Windows is Azure Artifact Signing, through AndrewMorgan Ltd., set up about a month
+before a public Windows release.
 
 ## Identity provider
 

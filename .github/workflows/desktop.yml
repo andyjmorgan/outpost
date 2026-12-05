@@ -101,6 +101,38 @@ jobs:
         working-directory: desktop
         run: go vet ./... && go test ./...
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+      # Developer ID signing and notarization, when the repository has the secrets (docs/desktop.md).
+      # Without them, as on a fork's pull request, the app is signed ad hoc.
+      - if: matrix.target == 'darwin'
+        name: macOS signing identity
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ]; then
+            echo "no signing certificate: the app is signed ad hoc"
+            exit 0
+          fi
+          kc=$RUNNER_TEMP/signing.keychain-db
+          pw=$(openssl rand -hex 16)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          id=$(security find-identity -v -p codesigning "$kc" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+          [ -n "$id" ] || { security find-identity -v -p codesigning "$kc"; exit 1; }
+          echo "MACOS_SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
+          if [ -n "$ASC_KEY_P8" ]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+            { echo "ASC_KEY_PATH=$RUNNER_TEMP/asc.p8"; echo "ASC_KEY_ID=$ASC_KEY_ID"; echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"; } >> "$GITHUB_ENV"
+          fi
       - id: version
         run: echo "version=v${VERSION_BASE}.$(git rev-list --count HEAD)" | tee -a "$GITHUB_OUTPUT"
       - name: package
@@ -140,9 +172,9 @@ jobs:
           fi
           (cd packages && sha256sum * > SHA256SUMS)
           cat > notes.md <<EOF
-          Outpost desktop $version, unsigned.
+          Outpost desktop $version. Windows and Linux builds are not signed yet.
 
-          - macOS: Outpost-$version-macos-universal.dmg. The app is not notarized: the first time, right-click it and choose Open.
+          - macOS: Outpost-$version-macos-universal.dmg, signed and notarized.
           - Windows: Outpost-$version-windows-amd64-setup.exe (or arm64). SmartScreen warns about an unknown publisher: choose More info, then Run anyway.
           - Linux: the .deb, .rpm, or the x86_64 AppImage.
           EOF
