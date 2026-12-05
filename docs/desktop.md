@@ -127,9 +127,10 @@ identity provider with "Invalid parameter: redirect_uri".
 The host agent stays its own process, the standalone `outpost-host`, so your phone can reach the
 computer when the app is closed, and a Mac can run the host with no app at all.
 
-Built: talking to it locally (above). Still to build: first-run setup, push presence, and the
-two reuse items. Also open: the first pairing still needs the relay's list of machines and the
-identity provider, so the local path does not yet work with no internet at all.
+Built: talking to it locally (above). Still to build: first-run setup and the two reuse items.
+Also open: the web client asks the relay for the list of machines before every connection,
+and the first pairing needs the identity provider, so the local path does not yet work with
+no internet at all. The agent's side does, once it knows a key.
 
 - **First-run setup.** After first sign-in, if `device.json` shows no host enrolled to this
   account, the app offers "Use this computer with Outpost". **Set up** copies the bundled
@@ -139,10 +140,12 @@ identity provider, so the local path does not yet work with no internet at all.
   The app runs the agent's own commands and doesn't reimplement them. There's no token exchange:
   the approval is the user's consent to make the computer reachable. A host enrolled to another
   account is left alone, and the app says so.
-- **Push presence.** The relay holds back phone alerts while a client is watching (`needsPush`
-  in `internal/server/push.go`). The host adds a "local client connected" flag to its relay
-  heartbeat, so a desktop that talks only locally still counts. The flag expires with the
-  heartbeat.
+- **Push presence (not the desktop's to build).** The relay holds back phone alerts while a
+  client is connected through it (`needsPush` in `internal/server/push.go`). It cannot see a
+  local channel, so a desktop that talks only locally does not hold alerts back. Do not add a
+  "local client connected" flag as first designed: an app hidden in the tray is connected but
+  nobody is watching it, and the same is true today of a background tab. Deciding when a
+  person is really using an app is a backend question, still open.
 - **Reuse.** The desktop's `alive_*.go` gives way to `procgroup` from the Windows port.
   Desktop releases sign `SHA256SUMS` with `releasesign`, the agent's signing tool and keys.
 

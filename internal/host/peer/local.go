@@ -18,8 +18,9 @@ import (
 // sessions included, and they must not become the machine's owner by doing so: a key is known
 // already (KK) or presents the owner's identity token (IK), exactly as through the relay.
 //
-// These channels are not the relay socket's. They stay open while it reconnects, and work with
-// no relay at all once a key is known.
+// These channels are not the relay socket's. They stay open while it reconnects, and this side
+// needs no relay at all once a key is known. (The web client still asks the relay for its list
+// of machines before it connects.)
 func (t *Table) ServeLocal(ctx context.Context, ln net.Listener) {
 	go t.sweep(ctx)
 	go func() {
