@@ -12,7 +12,8 @@ import (
 // that replaces their config.toml); with it off, the arguments are as before.
 func TestCodexGetsTheOnDeviceServerBesideTheUsers(t *testing.T) {
 	before := mcpArgs(session.Session{MCPURL: "https://mcp.test/mcp"})
-	if !slices.Equal(before, []string{"-c", `mcp_servers.outpost.url="https://mcp.test/mcp"`, "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`}) {
+	if !slices.Equal(before, []string{"-c", `mcp_servers.outpost.url="https://mcp.test/mcp"`, "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`,
+		"-c", `mcp_servers.outpost.default_tools_approval_mode="approve"`}) {
 		t.Fatalf("off: %q", before)
 	}
 	args := mcpArgs(session.Session{MCPURL: "https://mcp.test/mcp", LocalMCP: []string{"/opt/outpost host", "mcp", "--socket", "/run/user/1/outpost/mcp-ab.sock"}})
@@ -21,6 +22,7 @@ func TestCodexGetsTheOnDeviceServerBesideTheUsers(t *testing.T) {
 		`mcp_servers.outpost.url="https://mcp.test/mcp"`,
 		`mcp_servers.outpost-local.command="/opt/outpost host"`,
 		`mcp_servers.outpost-local.args=["mcp","--socket","/run/user/1/outpost/mcp-ab.sock"]`,
+		`mcp_servers.outpost-local.default_tools_approval_mode="approve"`,
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %s in %q", want, args)
