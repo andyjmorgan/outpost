@@ -43,7 +43,7 @@ import {
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
-import { Pick, plain, Row, Switch } from "../components/SettingsList";
+import { FilterPick, Pick, plain, Row, Switch } from "../components/SettingsList";
 import { MODES, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
 import { thisMachine } from "../desktop";
@@ -896,7 +896,7 @@ export function NewSessionDialog({
                       />
                     </Row>
                     <Row label="Start from" hint={usePublished ? "Fetch the latest published commit on Create." : "Use the commit on this machine."}>
-                      <Pick
+                      <FilterPick
                         label="Start from"
                         mono
                         value={sourceBranch}
