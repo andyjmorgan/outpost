@@ -22,11 +22,7 @@ struct CanvasGallery: View {
                 VStack(alignment: .leading, spacing: 12) {
                     GalleryLabel("request · pinned, long")
                     RequestCard(request: Self.longQuestion, model: model, pinned: true, preview: true, maxBody: 220)
-                    GalleryLabel("run · live, scripted, spicy")
-                    ScriptedRun(model: model, open: $open)
                     if let plain {
-                        GalleryLabel("run · live, scripted, not spicy")
-                        ScriptedRun(model: plain, open: $open)
                         GalleryLabel("run · folded, not spicy")
                         RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: plain, open: $open)
                     }
@@ -101,6 +97,12 @@ struct CanvasGallery: View {
                                       pasted: state.pasted, phase: state.phase)
                     }
                     SessionPanesGallery()
+                    GalleryLabel("run · live, scripted, spicy")
+                    ScriptedRun(model: model, open: $open)
+                    if let plain {
+                        GalleryLabel("run · live, scripted, not spicy")
+                        ScriptedRun(model: plain, open: $open)
+                    }
                     GalleryLabel("end of gallery").id("end")
                 }
                 .padding(16)
@@ -118,6 +120,7 @@ struct CanvasGallery: View {
         } action: { _, distance in
             showsJump = distance > 240
         }
+        .scrollDismissesKeyboard(.interactively)
         .overlay(alignment: .bottomTrailing) {
             if showsJump {
                 Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: {
