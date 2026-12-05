@@ -21,7 +21,7 @@ struct CanvasGallery: View {
             if let model {
                 VStack(alignment: .leading, spacing: 12) {
                     GalleryLabel("request · pinned, long")
-                    RequestCard(request: Self.longQuestion, model: model, pinned: true, preview: true, maxBody: 220)
+                    CollapsingPinned(request: Self.longQuestion, model: model, collapsed: false)
                     GalleryLabel("request · pinned, collapsed, tap to open")
                     CollapsingPinned(request: Self.longQuestion, model: model)
                     if let plain {
@@ -712,7 +712,7 @@ private struct ScriptedSetup: View {
 private struct CollapsingPinned: View {
     let request: SessionRequest
     let model: SessionScreenModel
-    @State private var collapsed = true
+    @State var collapsed = true
 
     var body: some View {
         RequestCard(request: request, model: model, pinned: true, preview: true, maxBody: 220, collapsed: collapsed,
