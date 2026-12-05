@@ -185,10 +185,12 @@ struct AgentMenuValue: View {
 }
 
 struct AgentProfileFields: View {
+    @Environment(\.colorScheme) private var scheme
     @Bindable var model: AgentEditorModel
     @Binding var expanded: Bool
     var nameFocused: FocusState<Bool>.Binding
     @Environment(\.op) private var c
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -213,7 +215,11 @@ struct AgentProfileFields: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    AgentMenuValue(text: model.permission.label, tint: model.permission == .fullAccess ? c.danger : nil)
+                    if model.permissionChosen {
+                        AgentMenuValue(text: model.permission.label, tint: model.permission == .fullAccess ? c.danger : nil)
+                    } else {
+                        AgentMenuValue(text: "Choose")
+                    }
                 }
                 .accessibilityLabel("Permissions")
             }
@@ -223,8 +229,22 @@ struct AgentProfileFields: View {
                     field("Optional", text: $model.draft.iconUrl)
                         .keyboardType(.URL).textContentType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    OPAgentIcon(name: model.draft.name, url: URL(string: model.draft.iconUrl.trimmingCharacters(in: .whitespaces)), side: 16)
+                    OPAgentIcon(name: model.draft.name, url: URL(string: model.draft.iconUrl.trimmingCharacters(in: .whitespaces)), side: 16, iconColor: model.draft.iconColor)
                         .accessibilityHidden(true)
+                }
+            }
+            if model.draft.trimmed.iconUrl.isEmpty || URL(string: model.draft.trimmed.iconUrl)?.isAgentSVG == true {
+                AgentHairline()
+                AgentLine(label: "Icon color") {
+                    HStack {
+                        if let color = model.draft.iconColor, !color.isEmpty {
+                            Button("Reset") { model.draft.iconColor = "" }.buttonStyle(.plain)
+                        }
+                        ColorPicker("Icon color", selection: Binding(
+                            get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent },
+                            set: { if let hex = $0.agentHex { model.draft.iconColor = hex } }
+                        ), supportsOpacity: false).labelsHidden()
+                    }
                 }
             }
             AgentHairline()
@@ -262,12 +282,26 @@ struct AgentProfileFields: View {
     @ViewBuilder private var harnessRow: some View {
         AgentLine(label: "Harness") {
             if model.creating {
-                OPSegmented(selection: Binding(get: { model.draft.harness }, set: { model.setHarness($0) }), options: ["codex", "claude"]) { h in
-                    Image(h == "claude" ? "HarnessClaude" : "HarnessCodex").resizable().scaledToFit().frame(width: 13, height: 13)
-                    Text(Harness(h).displayName).lineLimit(1)
+                if sizeClass == .compact, model.harnesses.count > 2 {
+                    Menu {
+                        Picker("Harness", selection: Binding(get: { model.draft.harness }, set: { model.setHarness($0) })) {
+                            ForEach(model.harnesses, id: \.self) { h in
+                                Label { Text(Harness(h).displayName) } icon: { Image(Harness(h).mark) }.tag(h)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        AgentMenuValue(text: model.harness.displayName)
+                    }
+                    .accessibilityLabel("Harness")
+                } else {
+                    OPSegmented(selection: Binding(get: { model.draft.harness }, set: { model.setHarness($0) }), options: model.harnesses) { h in
+                        Image(Harness(h).mark).resizable().scaledToFit().frame(width: 13, height: 13)
+                        Text(Harness(h).displayName).lineLimit(1)
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("Harness")
                 }
-                .fixedSize()
-                .accessibilityLabel("Harness")
             } else {
                 HarnessName(harness: model.harness)
             }

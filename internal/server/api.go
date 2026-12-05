@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,9 @@ import (
 
 // Handler is the server's routes.
 func (s *Server) Handler() http.Handler {
+	if err := s.Start(); err != nil {
+		s.logf("starting: %v", err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Auth.Public()) })
@@ -42,11 +46,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)
+	// API v2: one socket per client, a channel per machine (clientmux.go). v1 stays.
+	// Behind a switch while it is tried out: off, both paths are not found.
+	mux.HandleFunc("POST /api/v2/ws-ticket", s.ifFeature(FeatureClientMux, s.newTicket))
+	mux.HandleFunc("GET /api/v2/clients/connect", s.ifFeature(FeatureClientMux, s.muxSocket))
 	if s.Features.On(FeatureGitHub) {
 		s.registerGitHub(mux)
-	}
-	if s.Web != nil {
-		mux.Handle("/", s.Web)
 	}
 	if s.Auth.Public().Dev {
 		return sameOrigin(mux)
@@ -136,32 +141,23 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]row, 0, len(devices))
 	now := time.Now()
-	s.mu.Lock()
+	// Everything here is read from the store, so every process gives the same answer whichever
+	// one holds the machine's socket.
 	for _, d := range devices {
-		rw := row{Device: d, Level: d.Level}
+		rw := row{Device: d, Level: d.Level, Access: accessState(d, now)}
 		if rw.Level == "" {
 			rw.Level = LevelView
 		}
-		h := s.hosts[d.ID]
-		if h != nil && h.owner != owner {
-			h = nil
-		}
-		rw.Access = accessState(d, h, now)
-		if h != nil {
-			rw.Online, rw.ConnectedAt = true, &h.connectedAt
-			if k := h.provenKey.Load(); k != nil {
-				rw.HostKey = hex.EncodeToString(*k)
-			} else if k := h.key.Load(); k != nil {
-				rw.HostKey = *k
-			}
-			// What the agent reports now is fresher than what it enrolled with.
-			if hello := h.hello.Load(); hello != nil {
-				rw.OS, rw.Arch, rw.AgentVersion = hello.OS, hello.Arch, hello.AgentVersion
+		if d.Live {
+			rw.Online, rw.ConnectedAt = true, d.LiveSince
+			if d.Proof == ProofStateOK && len(d.NoisePub) == 32 {
+				rw.HostKey = hex.EncodeToString(d.NoisePub)
+			} else {
+				rw.HostKey = d.AnnouncedKey
 			}
 		}
 		rows = append(rows, rw)
 	}
-	s.mu.Unlock()
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 	writeJSON(w, map[string]any{"hosts": rows})
 }
@@ -237,6 +233,8 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The process that holds the machine's socket closes it: this one at once, another when
+	// the store tells it, or at its next check of what it holds.
 	s.mu.Lock()
 	h := s.hosts[id]
 	s.mu.Unlock()
@@ -298,18 +296,11 @@ func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := base64.RawURLEncoding.EncodeToString(raw)
-	now := time.Now()
-	s.mu.Lock()
-	if s.tickets == nil {
-		s.tickets = map[string]ticket{}
+	hash := sha256.Sum256([]byte(t))
+	if err := s.Devices.NewTicket(r.Context(), hash[:], owner, classifyClient(r, ""), ticketTTL); err != nil {
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
 	}
-	for k, v := range s.tickets {
-		if now.After(v.expires) {
-			delete(s.tickets, k)
-		}
-	}
-	s.tickets[t] = ticket{owner: owner, clientType: classifyClient(r, ""), expires: now.Add(ticketTTL)}
-	s.mu.Unlock()
 	writeJSON(w, map[string]string{"ticket": t})
 }
 

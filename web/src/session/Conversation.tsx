@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react'
-import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { cn } from '../lib'
 import { usePreferences } from '../preferences'
 import type { Item, Request, Turn } from '../outpost/sessions'
@@ -11,7 +11,7 @@ import { serverIconsOf } from './toolIcons'
 // run down a rule, and in quiet mode each run is a single line until it is opened.
 const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_search', 'plan'])
 
-/** A run of work is folded unless something in it needs an answer; failures fold too, shown red in its tool icons. */
+/** A run of work is folded unless something in it needs an answer. */
 const isWork = (i: Item, requests: Map<string, Request>) =>
   MECHANICS.has(i.type) ||
   // An approval once given is part of the run it belonged to; one still waiting never is.
@@ -126,7 +126,7 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
   // Under a second is not worth a number.
   const took = Number.isFinite(start) && Number.isFinite(end) && end - start >= 1000 ? clock(end - start) : ''
   const steps = items.reduce((count, item) => count + Number(item.type !== 'request'), 0) || items.length
-  // Shown as red tool icons; said aloud for screen readers, who do not see the icons.
+  // Announce failures in the summary and show their details on the expanded steps.
   const failed = items.reduce((count, item) => count + Number(item.status === 'failed'), 0)
   return (
     <div data-shape="work" data-status={live ? 'running' : 'completed'}>
@@ -136,17 +136,20 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
         onClick={() => setOpen((o) => !o)}
         className="-mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-elevated/70"
       >
-        {live ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent" /> : <span className="mx-[5px] size-1 shrink-0 rounded-full bg-faint-foreground" />}
-        <span className={cn('shrink-0 font-medium', live && 'text-foreground')}>
-          {live ? 'Working' : 'Worked'}
-          {took && ` for ${took}`}
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2">
+            <span className={cn('truncate font-medium tabular-nums', live && 'text-foreground')}>
+              {live ? 'Working' : 'Worked'}
+              {took && ` for ${took}`}
+            </span>
+            <span className="truncate">{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
+          </span>
+          {phrases && <WorkPhrase live={live} turn={items[0].turnId} turnRunning={turnRunning} />}
         </span>
-        <span className="min-w-0 flex-1 truncate">{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
         {failed > 0 && <span className="sr-only">{`, ${failed} failed`}</span>}
         <ToolStack items={items} serverIcons={ctx.serverIcons} />
         <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
       </button>
-      {phrases && <WorkPhrase live={live} turn={items[0].turnId} turnRunning={turnRunning} />}
       {open && <div className="mt-1">{renderRows()}</div>}
     </div>
   )

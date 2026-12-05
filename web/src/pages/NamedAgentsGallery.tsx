@@ -86,7 +86,7 @@ export function NamedAgentsGallery() {
         <nav aria-label="Named agents" className="min-w-0 border-b border-border bg-sidebar p-2.5 @2xl:border-r @2xl:border-b-0">
           <div className="mb-1.5 flex items-center justify-between pl-1.5">
             <h3 className="flex items-center gap-2 text-[13px] font-semibold"><Bot className="size-4 text-muted-foreground" />Agents</h3>
-            <Button size="iconSm" variant="ghost" title="Create agent" aria-label="Create agent" onClick={() => setDialog('create')}><Plus /></Button>
+            <Button size="iconSm" variant="outline" title="Add an agent" aria-label="Add an agent" onClick={() => setDialog('create')}><Plus /></Button>
           </div>
           <div className="grid grid-cols-1 gap-1">
             {agents.map((a) => (

@@ -20,8 +20,22 @@ final class NewSessionModel {
 
     enum Harness: String, CaseIterable, Identifiable {
         case claude, codex
+        case gemini = "antigravity"
         var id: String { rawValue }
-        var name: String { self == .claude ? "Claude Code" : "Codex" }
+        var name: String {
+            switch self {
+            case .claude: "Claude Code"
+            case .codex: "Codex"
+            case .gemini: "Gemini"
+            }
+        }
+        var mark: String {
+            switch self {
+            case .claude: "HarnessClaude"
+            case .codex: "HarnessCodex"
+            case .gemini: "HarnessGemini"
+            }
+        }
     }
 
     struct Attachment: Identifiable {
@@ -202,19 +216,37 @@ final class NewSessionModel {
 
     // MARK: Agent
 
+    private func tool(_ h: Harness) -> ToolVersion? {
+        switch h {
+        case .claude: info?.claude
+        case .codex: info?.codex
+        case .gemini: info?.antigravity
+        }
+    }
+
+    /// Gemini starts only in Full access for now, so a machine that can't offer it doesn't list Gemini.
     func installed(_ h: Harness) -> Bool {
-        guard let info else { return false }
-        return (h == .claude ? info.claude : info.codex) != nil
+        guard let tool = tool(h) else { return false }
+        return h != .gemini || modes(h).contains("full-access")
     }
 
     var candidates: [Harness] { Harness.allCases.filter(installed) }
 
     func profiles(_ h: Harness) -> [String] {
-        (h == .claude ? info?.claude : info?.codex)?.profiles ?? []
+        h == .gemini ? [] : tool(h)?.profiles ?? []
     }
 
+    /// The permission modes the machine accepts for this agent; Codex and Gemini have no Plan.
+    func modes(_ h: Harness?) -> [String] {
+        let all = ["full-access", "auto", "accept-edits", "ask", "plan"]
+        guard let h else { return all }
+        if let listed = tool(h)?.permissionModes { return all.filter { m in listed.contains { $0.rawValue == m } } }
+        return h == .claude ? all : all.filter { $0 != "plan" }
+    }
+
+    /// Most headroom compares Claude and Codex accounts only: which Google pool a model uses isn't known up front.
     private var choices: [Choice] {
-        candidates.flatMap { h in
+        candidates.filter { $0 != .gemini }.flatMap { h in
             [Choice(harness: h)] + profiles(h).map { Choice(harness: h, profile: $0) }
         }
     }
@@ -231,12 +263,15 @@ final class NewSessionModel {
 
     var harness: Harness? { selection?.harness }
     var profile: String? { selection?.profile }
-    var usable: Bool { selection.map { choices.contains($0) } ?? false }
+    var usable: Bool { selection.map { $0.harness == .gemini ? installed(.gemini) : choices.contains($0) } ?? false }
 
     func pick(_ h: Harness, profile: String? = nil) {
         guard installed(h) else { return }
+        let was = harness
         picked = Choice(harness: h, profile: profile)
-        if mode == "plan", h == .codex { mode = defaultMode == "plan" ? "full-access" : defaultMode }
+        let allowed = modes(h)
+        if was == .gemini, h != .gemini { mode = defaultMode }
+        if !allowed.contains(mode) { mode = allowed.contains(defaultMode) ? defaultMode : allowed.first ?? "full-access" }
     }
 
     func loadUsage() async {
@@ -254,9 +289,9 @@ final class NewSessionModel {
         }
     }
 
-    /// The fullest account-wide window: Claude Code's five-hour and weekly limits, every Codex limit.
+    /// The fullest account-wide window: Claude Code's five-hour and weekly limits, every Codex and Gemini limit.
     nonisolated static func used(_ result: UsageReadResult?, _ h: Harness) -> Double? {
-        let limits = (result?.limits ?? []).filter { h == .codex || ["five_hour", "seven_day"].contains($0.id) }
+        let limits = (result?.limits ?? []).filter { h != .claude || ["five_hour", "seven_day"].contains($0.id) }
         return limits.map(\.usedPercent).max()
     }
 

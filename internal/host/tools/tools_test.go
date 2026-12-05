@@ -111,7 +111,7 @@ func TestAntigravityUpdatesAgyAndRefreshesHostInfo(t *testing.T) {
 	esac`)
 	var executable, version string
 	s := Service{
-		Env: func() []string { return []string{"PATH=" + dir, "HOME=" + dir} },
+		Env:     func() []string { return []string{"PATH=" + dir, "HOME=" + dir} },
 		Refresh: func(name, v string) { executable, version = name, v },
 	}
 	res, err := s.Update(context.Background(), "antigravity")

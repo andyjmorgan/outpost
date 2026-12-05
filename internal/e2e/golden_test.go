@@ -370,7 +370,7 @@ func TestWireGolden(t *testing.T) {
 	g.call(c, "retried", wire.MethodAgentsCreate, map[string]any{"name": "Navi", "job": "Release coordinator", "harness": "claude",
 		"prompt": "Coordinate releases.", "iconUrl": "https://example.com/navi.png", "requestKey": "navi"})
 	g.call(c, "run settings", wire.MethodAgentsCreate, map[string]any{"name": "Navi", "job": "x", "harness": "claude", "prompt": "x",
-		"requestKey": "other", "mode": "auto"})
+		"requestKey": "other", "plan": true})
 	var agent struct {
 		ID    string
 		Agent struct{ Revision string }

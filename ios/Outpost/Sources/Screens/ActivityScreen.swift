@@ -233,7 +233,7 @@ struct ActivityRowView: View {
 
     private var mark: some View {
         OPSessionIcon(harness: Harness(row.session.harness.rawValue),
-                      agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
+                      agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
                       size: .inline, dim: row.session.status == "idle", working: state.live,
                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
     }
@@ -281,7 +281,7 @@ struct ActivityRowView: View {
                 HStack(spacing: 16) {
                     HStack(spacing: 12) {
                         OPSessionIcon(harness: Harness(row.session.harness.rawValue),
-                                      agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
+                                      agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
                                       size: .md, tinted: false, dim: row.session.status == "idle", working: state.live,
                                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
                         VStack(alignment: .leading, spacing: 4) {

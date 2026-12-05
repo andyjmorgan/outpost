@@ -39,6 +39,7 @@ import {
   type HostInfo,
   type RelayHost,
   machineLabel,
+  supportsGemini,
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
@@ -81,9 +82,9 @@ function harnessesOf(info: HostInfo | null): Harness[] {
     },
   ];
   const google = info?.host.antigravity;
-  if (google?.version && google.permissionModes?.includes("full-access")) {
+  if (supportsGemini(info?.host)) {
     agents.push({
-      id: "antigravity", name: "Gemini", version: clean(google.version),
+      id: "antigravity", name: "Gemini", version: clean(google?.version),
       installed: true, supported: true, modes: MODES.filter(m => m.id === "full-access"),
     });
   }
@@ -172,8 +173,8 @@ export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () =>
   const { machines } = useActivity();
   return (
     <Button
-      variant="navigation"
-      size={iconOnly ? "iconSm" : "sm"}
+      variant="outline"
+      size={iconOnly ? "iconSm" : "default"}
       aria-label="New session"
       title={iconOnly ? "New session" : undefined}
       disabled={!machines?.online}

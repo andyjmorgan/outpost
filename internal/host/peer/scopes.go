@@ -39,8 +39,8 @@ var methodScope = map[string]string{
 	wire.MethodAgentsSetSchedule:    ScopeSteer,
 	wire.MethodAgentsSetWake:        ScopeSteer,
 	wire.MethodAgentsCreate:         ScopeSteer,
-	wire.MethodAgentsSaveProfile:    ScopeSteer, // without admin, a named agent's standing prompt only (agent/definition.go)
-	wire.MethodAgentsDelete:         ScopeAdmin,
+	wire.MethodAgentsSaveProfile:    ScopeSteer, // without admin, a named agent's standing prompt and name only (agent/definition.go)
+	wire.MethodAgentsDelete:         ScopeSteer, // without admin, only at the revision read (agent/definition.go)
 	wire.MethodAgentsSaveDefinition: ScopeAdmin,
 	wire.MethodAgentsReadDefinition: ScopeSteer, // without admin, named agents only
 	wire.MethodSessionSubscribe:     ScopeView,
@@ -48,8 +48,9 @@ var methodScope = map[string]string{
 	wire.MethodSessionRecent:        ScopeView,
 	wire.MethodSessionRead:          ScopeSteer,
 	// Raw CLI traffic can include private agent instructions and tool credentials.
-	wire.MethodSessionDebug:   ScopeAdmin,
-	wire.MethodSessionInspect: ScopeView,
+	wire.MethodSessionDebug:    ScopeAdmin,
+	wire.MethodSessionInspect:  ScopeView,
+	wire.MethodSessionCommands: ScopeSteer,
 	// Signing a session's tool server in acts on the machine: its CLI keeps the credential.
 	wire.MethodSessionMcpSignIn:     ScopeSteer,
 	wire.MethodSessionMcpReconnect:  ScopeSteer,

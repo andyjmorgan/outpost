@@ -131,6 +131,8 @@ const (
 	MethodHostWakeDue = "host.wake.due"
 	// MethodHostProve: Sent by the control plane on every connection: prove the machine holds the private half of its Noise static key. The agent answers with its static public key and an HMAC-SHA256 keyed by HKDF-SHA256(DH(host static, control plane ephemeral), salt nonce, info "outpost-host-prove/1") over the label, nonce, device id, owner, host key and ephemeral key, each length-prefixed. An all-zero DH result is refused. The control plane stores the key it proved; a different key resets the machine's level to view. An agent from before this method answers -32601 and is shown as needing an update.
 	MethodHostProve = "host.prove"
+	// MethodHostRelocate: Sent by a control plane process that is about to stop for maintenance: open a new connection now, and keep this one until the new one has taken over. The new connection lands on another process; once it has proved the machine's key the control plane closes this one with 4410, and the machine is never offline. After withinSeconds this socket is closed with 4411 whatever has happened. An agent from before this method ignores it and reconnects when the socket closes.
+	MethodHostRelocate = "host.relocate"
 	// MethodDirectorySnapshot: The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
 	MethodDirectorySnapshot = "directory.snapshot"
 	// MethodAuthToken: Present the owner's identity token: the only call a key the machine does not know may make, within 30 s of the handshake. The token must be signed by the identity provider, name the account this machine is enrolled to, and carry this key's fingerprint as its nonce; the key is then trusted with every scope. A known key gets its record back. A refusal is 403 and closes the channel.
@@ -155,6 +157,8 @@ const (
 	MethodSessionRecent = "session.recent"
 	// MethodSessionRead: session.recent with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Reachable by the Outpost MCP key.
 	MethodSessionRead = "session.read"
+	// MethodSessionCommands: The active harness's composer commands in this session's workspace and profile. Opens a dormant session without sending a prompt. Tokens include the slash or dollar prefix used to invoke them.
+	MethodSessionCommands = "session.commands"
 	// MethodSessionInspect: What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).
 	MethodSessionInspect = "session.inspect"
 	// MethodSessionDebug: The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.
@@ -173,15 +177,15 @@ const (
 	MethodSessionEvents = "session.events"
 	// MethodSubscriptionClosed: The host ended a subscription (reason resume_required: the client fell more than 1,000 events or 8 MiB behind). Subscribe again from the last seq held.
 	MethodSubscriptionClosed = "subscription.closed"
-	// MethodAgentsCreate: Create a named agent's idle permanent session (Ask mode, home directory). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, mode, plan and model. Reachable by the Outpost MCP key.
+	// MethodAgentsCreate: Create a named agent's idle permanent session (home directory). mode is optional (default ask); full-access needs the terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, plan and model. Reachable by the Outpost MCP key.
 	MethodAgentsCreate = "agents.create"
-	// MethodAgentsSaveProfile: Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
+	// MethodAgentsSaveProfile: Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt and name, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
 	MethodAgentsSaveProfile = "agents.saveProfile"
 	// MethodAgentsSaveDefinition: Save a standalone definition (id and prompt only). Refused for a named agent's id (409).
 	MethodAgentsSaveDefinition = "agents.saveDefinition"
 	// MethodAgentsReadDefinition: A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt. A caller without the admin scope (the Outpost MCP key) reads named agents only.
 	MethodAgentsReadDefinition = "agents.readDefinition"
-	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile and pending timers.
+	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.
 	MethodAgentsDelete = "agents.delete"
 	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
 	MethodAgentsSetWake = "agents.setWake"
@@ -279,6 +283,7 @@ var Methods = []MethodInfo{
 	{Name: MethodGithubList, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeDue, Direction: "plane", Notification: true},
 	{Name: MethodHostProve, Direction: "plane", Notification: false},
+	{Name: MethodHostRelocate, Direction: "plane", Notification: true},
 	{Name: MethodDirectorySnapshot, Direction: "plane", Notification: true},
 	{Name: MethodAuthToken, Direction: "plane", Notification: false},
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},
@@ -291,6 +296,7 @@ var Methods = []MethodInfo{
 	{Name: MethodSessionPage, Direction: "plane", Notification: false},
 	{Name: MethodSessionRecent, Direction: "plane", Notification: false},
 	{Name: MethodSessionRead, Direction: "plane", Notification: false},
+	{Name: MethodSessionCommands, Direction: "plane", Notification: false},
 	{Name: MethodSessionInspect, Direction: "plane", Notification: false},
 	{Name: MethodSessionDebug, Direction: "plane", Notification: false},
 	{Name: MethodSessionMcpSignIn, Direction: "plane", Notification: false},

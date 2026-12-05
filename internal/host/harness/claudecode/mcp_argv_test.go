@@ -42,6 +42,6 @@ func TestClaudeGetsTheOnDeviceServerBesideTheUsers(t *testing.T) {
 		t.Fatalf("args: %s", args)
 	}
 	if mcpConfig(t, Argv("claude", session.Session{}, "", false, false)) != nil {
-		t.Fatal("an unnamed session got MCP servers")
+		t.Fatal("a session with no Outpost servers got MCP arguments")
 	}
 }

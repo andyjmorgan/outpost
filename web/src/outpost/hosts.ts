@@ -38,6 +38,11 @@ export type MachineLevel = 'view' | 'steer' | 'terminal'
  */
 export type HostInfo = Omit<HostInfoResult, 'host'> & { host: Partial<HostHelloParams> }
 
+export function supportsGemini(host?: HostInfo['host']): boolean {
+  const cli = host?.antigravity
+  return !!cli?.version && !!cli.permissionModes?.includes('full-access')
+}
+
 /**
  * What to call a machine: the owner's rename, then the machine's own hostname, then the name it
  * enrolled with.
@@ -155,7 +160,7 @@ async function dial(hostId: string): Promise<HostConnection> {
   if (!listed) throw new ChannelClosed('not_yours')
   names.set(hostId, listed.displayName || listed.name || known?.name || '')
   const recovery = recovering.get(hostId)
-  if (recovery && !relayPoll && (!recovery.afterRelay || recovery.attempt > 1)) {
+  if (recovery && !recovery.quiet && !relayPoll && (!recovery.afterRelay || recovery.attempt > 1)) {
     recovery.afterRelay = false
     toast.loading(`Reconnecting to ${names.get(hostId) || 'your machine'}…`, {
       id: 'connection-' + hostId,
@@ -193,11 +198,19 @@ async function dial(hostId: string): Promise<HostConnection> {
   return conn
 }
 
+/** The relay closed this path and the machine is still online: connect again, and say nothing. */
+export const MOVED = 'relay_moved'
+
 // Reasons that trying again cannot fix: a person has to do something.
 export const FINAL = new Set(['browser_key_changed', 'clock_skew', 'no_identity_token', 'not_yours', 'not_trusted', 'host_key_changed', 'host_key_mismatch', 'handshake_failed', 'approval_required', 'signed_out'])
 
 const names = new Map<string, string>()
-const recovering = new Map<string, { attempt: number; running: boolean; afterRelay: boolean; timer?: ReturnType<typeof setTimeout> }>()
+// quiet: the relay said the machine is still online and only this path closed (relay_moved).
+// Nothing is shown unless the first tries fail; quietTries counts them.
+const recovering = new Map<string, { attempt: number; running: boolean; afterRelay: boolean; quiet: boolean; quietTries: number; timer?: ReturnType<typeof setTimeout> }>()
+// A moved path is back within one round trip. A try can still land on the server that is
+// restarting (it answers 503), so two quick ones follow before this becomes an ordinary drop.
+const QUIET_WAITS = [300, 900]
 const gaveUp = new Set<string>()
 // Five tries, with a longer wait before each: 2 s, 5 s, 10 s and 20 s. A machine that restarts
 // its agent is back within the first two; one that is really off is not worth hammering.
@@ -263,14 +276,15 @@ function unwatch(hostId: string) {
 
 /**
  * A connection that drops is reopened here, whatever page is showing, and a small toast says
- * so. Only name the machine once the relay has answered.
+ * so. Only name the machine once the relay has answered. quiet is for a path the relay closed
+ * while the machine stayed online: it is reopened at once and nothing is shown.
  */
-export async function recover(hostId: string, now = false) {
+export async function recover(hostId: string, now = false, quiet = false) {
   if (removed.has(hostId)) return
   let state = recovering.get(hostId)
   if (state && (!now || state.running)) return
   if (!state) {
-    state = { attempt: 0, running: false, afterRelay: !!relayPoll }
+    state = { attempt: 0, running: false, afterRelay: !!relayPoll, quiet, quietTries: 0 }
     recovering.set(hostId, state)
   }
   gaveUp.delete(hostId)
@@ -285,7 +299,7 @@ export async function recover(hostId: string, now = false) {
     await connect(hostId)
     recovering.delete(hostId)
     if (removed.has(hostId)) return
-    if (!state.afterRelay && !relayPoll) {
+    if (!state.quiet && !state.afterRelay && !relayPoll) {
       toast.success(`Reconnected to ${names.get(hostId) || 'your machine'}`, { id, classNames: connectionToastClasses, description: undefined, duration: 2000, action: undefined })
     }
   } catch (e) {
@@ -295,6 +309,19 @@ export async function recover(hostId: string, now = false) {
     }
     if (relayPoll) return
     const reason = reasonOf(e)
+    if (state.quiet && !FINAL.has(reason)) {
+      const wait = QUIET_WAITS[state.quietTries++]
+      if (wait !== undefined) {
+        state.attempt--
+        state.timer = setTimeout(() => void recover(hostId, true), wait)
+        return
+      }
+      // Not back after all: from here it is a drop like any other, and says so.
+      state.quiet = false
+      state.attempt = 0
+      state.timer = setTimeout(() => void recover(hostId, true), 0)
+      return
+    }
     if (FINAL.has(reason)) {
       recovering.delete(hostId)
       toast.error(explain(reason), { id, classNames: undefined, description: undefined, duration: 8000, action: undefined })
@@ -373,7 +400,7 @@ function dialOnce(hostId: string): Promise<HostConnection> {
       c.onClose((reason) => {
         if (open.get(hostId) === attempt) open.delete(hostId)
         // Closed from the other end or by the network, not by this page.
-        if (reason !== 'local_close') recover(hostId)
+        if (reason !== 'local_close') recover(hostId, false, reason === MOVED)
       })
     },
     () => open.get(hostId) === attempt && open.delete(hostId),
@@ -415,6 +442,8 @@ export function explain(reason: string): string {
       return 'The encrypted connection was corrupted in transit and has been closed.'
     case 'host_gone':
       return 'The machine went offline.'
+    case 'relay_moved':
+      return 'The connection is moving to another server. It will be back in a moment.'
     case 'backpressure':
       return 'This connection fell too far behind and was closed.'
     default:

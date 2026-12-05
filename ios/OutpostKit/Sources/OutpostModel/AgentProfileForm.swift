@@ -10,12 +10,13 @@ public struct AgentProfileForm: Equatable, Sendable {
     public var model: String
     public var mode: String
     public var plan: Bool
+    public var iconColor: String?
     public var iconUrl: String
     public var prompt: String
     public var effort: String
 
     public init(name: String = "", job: String = "", machine: String = "", harness: String = "codex", model: String = "",
-                mode: String = "full-access", plan: Bool = false, iconUrl: String = "", prompt: String = "", effort: String = "") {
+                mode: String = "full-access", plan: Bool = false, iconUrl: String = "", iconColor: String? = nil, prompt: String = "", effort: String = "") {
         self.name = name
         self.job = job
         self.machine = machine
@@ -24,6 +25,7 @@ public struct AgentProfileForm: Equatable, Sendable {
         self.mode = mode
         self.plan = plan
         self.iconUrl = iconUrl
+        self.iconColor = iconColor
         self.prompt = prompt
         self.effort = effort
     }
@@ -34,7 +36,7 @@ public struct AgentProfileForm: Equatable, Sendable {
                   harness: (definition.harness ?? session.harness).rawValue,
                   model: (definition.mode != nil ? definition.model : session.model) ?? "",
                   mode: (definition.mode ?? session.mode).rawValue, plan: definition.plan ?? session.plan,
-                  iconUrl: definition.iconUrl ?? "", prompt: definition.prompt, effort: session.effort ?? "")
+                  iconUrl: definition.iconUrl ?? "", iconColor: definition.iconColor, prompt: definition.prompt, effort: session.effort ?? "")
     }
 
     /// The standing prompt is sent byte for byte.
@@ -58,7 +60,7 @@ public struct AgentProfileForm: Equatable, Sendable {
     }
 
     public func params(id: String, revision: String?) -> AgentProfile {
-        AgentProfile(id: id, prompt: prompt, name: name, job: job, iconUrl: iconUrl, harness: Harness(rawValue: harness),
+        AgentProfile(id: id, prompt: prompt, name: name, job: job, iconUrl: iconUrl, iconColor: iconColor, harness: Harness(rawValue: harness),
                      revision: revision, mode: SessionMode(rawValue: mode), plan: plan, model: model)
     }
 

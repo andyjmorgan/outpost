@@ -25,7 +25,7 @@ struct AgentsScreen: View {
     }
 
     private var homes: [AgentMachine] {
-        app.activity.hosts.filter(\.manageAgents).map { AgentMachine(id: $0.hostId, name: $0.machine) }
+        app.activity.hosts.filter(\.manageAgents).map { AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini) }
     }
 
     private var offline: Bool {
@@ -170,7 +170,7 @@ struct AgentRowView: View {
         HStack(spacing: 0) {
             Button(action: onOpen) {
                 HStack(spacing: 12) {
-                    OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL), size: .row,
+                    OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL, item.iconColor), size: .row,
                                   working: item.live, count: item.background)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(item.name).opFont(.bodyStrong).foregroundStyle(c.foreground)
@@ -228,7 +228,7 @@ struct HarnessName: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(harness == .claude ? "HarnessClaude" : "HarnessCodex").resizable().scaledToFit().frame(width: 14, height: 14)
+            Image(harness.mark).resizable().scaledToFit().frame(width: 14, height: 14)
             Text(harness.displayName).opFont(.footnoteMedium).lineLimit(1)
         }
         .foregroundStyle(c.mutedForeground)

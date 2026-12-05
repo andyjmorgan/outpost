@@ -8,9 +8,9 @@ description: Start a session in a desktop browser and continue it on Android whi
 
 ## Open the web console
 
-Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in your Android or desktop browser. Sign in with the account you used to connect your machine. Under **Activity**, open an existing session or choose **New session**.
+Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in your Android or desktop browser. Sign in with the account you used to connect your machine. Under **Activity**, open an existing session or choose **New**.
 
-Under **Machines**, you can see every host connected to your account. Choose a host when you create a session. The browser is your client. Claude Code or Codex runs on the connected Mac or Linux host, where it can use your repository, tools and signed-in coding account. If this is your first session, [connect a machine](/docs/).
+Under **Machines**, you can see every host connected to your account. Choose a host when you create a session. The browser is your client. Claude Code, Codex or Gemini runs on the connected Mac or Linux host, using its repositories, tools and signed-in account. If this is your first session, [connect a machine](/docs/).
 
 ## Move between desktop and Android
 
@@ -23,3 +23,19 @@ On desktop, you can also [open a shell or attach to tmux](/docs/terminal/). For 
 Ask the agent for a diagram, a screenshot or a chart and inspect it in the conversation. You can also fork a reply to try a different approach. See [diagrams, images and session forks](/docs/session-canvas/).
 
 If a CLI opens a sign-in URL or an MCP tool asks for input, the session gives you a place to act on it. See [sign-in links and tool requests](/docs/sign-ins-and-requests/).
+
+## Pick a command or skill
+
+Type `/` at the start of a message to open the command picker. In Codex, type `$` within a message to find an enabled workspace skill. Select a suggestion and add any arguments before sending it.
+
+Claude Code and Gemini supply their command lists through their CLIs. Codex offers `/compact`, `/review` and `/goal` alongside skills. A recognized slash command sent during a running turn waits for its own turn.
+
+## Follow repository work
+
+**Activity** and the session’s **Details** show repositories touched by the session and associated pull requests. Open a PR link to inspect its current status on GitHub.
+
+## Reload after configuration changes
+
+After changing MCP servers, skills or plugins, open the session menu and choose **Reload harness**. This restarts the coding CLI while keeping the conversation, settings and draft. First finish or stop the active turn and background work, and answer or dismiss pending requests.
+
+When the web console shows **Outpost was updated**, choose **Reload** to load the new web app. That reload refreshes the browser page; it does not reload the coding CLI.

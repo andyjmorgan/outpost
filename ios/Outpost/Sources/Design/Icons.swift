@@ -27,6 +27,7 @@ extension OPIcon {
     static let bot = OPIcon.asset("lucide.bot")
     static let brain = OPIcon.symbol("brain")
     static let check = OPIcon.symbol("checkmark")
+    static let chevronDown = OPIcon.symbol("chevron.down")
     static let chevronLeft = OPIcon.symbol("chevron.left")
     static let chevronRight = OPIcon.symbol("chevron.right")
     static let chevronsUpDown = OPIcon.symbol("chevron.up.chevron.down")

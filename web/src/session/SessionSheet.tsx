@@ -2,7 +2,7 @@ import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
-import { X } from 'lucide-react'
+import { Scissors, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
 import type { HostConnection } from '../outpost/connection'
@@ -18,6 +18,7 @@ const k = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n >= 10_00
 const TINTS = ['bg-accent', 'bg-info', 'bg-plum', 'bg-success', 'bg-warning', 'bg-danger']
 
 const SERVER: Record<string, { label: string; tone: string }> = {
+  configured: { label: 'Configured', tone: 'text-muted-foreground' },
   connected: { label: 'Connected', tone: 'text-success' },
   connecting: { label: 'Connecting', tone: 'text-info' },
   needs_auth: { label: 'Needs sign-in', tone: 'text-warning' },
@@ -171,8 +172,8 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
   const compactButton = onCompact && (
     // Pinned below everything else, apart from what is only read.
     <div className="flex shrink-0 items-center justify-end border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <Button variant="outline" size="sm" data-testid="compact" disabled={busy || compacting || !conn} onClick={() => void compact()}>
-        {compacting ? 'Compacting…' : 'Compact'}
+      <Button variant="outline" data-testid="compact" disabled={busy || compacting || !conn} onClick={() => void compact()}>
+        <Scissors aria-hidden="true" /> {compacting ? 'Compacting…' : 'Compact'}
       </Button>
     </div>
   )
@@ -322,9 +323,9 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
             )}
 
             {details && !details.dormant && (
-              <Section title="Tool servers" aside={details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
+              <Section title="Tool servers" aside={session.harness !== 'antigravity' && details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
                 {details.mcpServers.length === 0 ? (
-                  <p className="text-xs text-faint-foreground">None.</p>
+                  <p className="text-xs text-faint-foreground">{session.harness === 'antigravity' ? 'Gemini does not report its tool server list.' : 'None.'}</p>
                 ) : (
                   <ul className="space-y-1 text-[13px]" data-testid="mcp-servers">
                     {details.mcpServers.map((s) => {

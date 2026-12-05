@@ -2,7 +2,7 @@
 
 `cmd/outpost-mcp` lets claude.ai (or any MCP client) reach your machines. Tools so far:
 `whoami`, `machines_list`, `sessions_list`, `folders_list`, `github_repos_list`, `github_branches_list` and `session_read` read; `session_start`,
-`agent_create`, `agent_profile`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
+`agent_create`, `agent_profile`, `agent_delete`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
 
 Access is one setting on the account, under **Preferences → Outpost MCP**: **Allow MCP** (off by default)
 and **Allow steering** (off means read-only), and under **Danger zone** a third, **Allow full access**
@@ -82,11 +82,13 @@ Steering answer one or send a message.
 | `session_complete { machine, session, reopen? }` | Marks the session complete, as the web app's Complete does (`session.archive` with `archived: true`), or reopens it with `reopen: true`. Returns the session as it now stands; `archivedAt` is set while it is complete. A complete session shows in `sessions_list` only with `archived: true`. A named agent's permanent chat, or a session whose worktree is still being set up, is refused with a plain error. |
 | `agent_wake { machine, session, at?, message?, cancel?, id? }` | Adds a wake for a named agent at an RFC3339 timestamp, with an optional plain-text `message` of up to 4 KiB, and returns its `id` and time. `cancel: true` with an `id` removes that wake; without one it removes them all. The result's `cancelled` says how many. |
 | `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the recurring assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and the pending `wakes` (`id`, `at`, `message`). |
-| `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID and chat URL. |
-| `agent_profile { machine, session, action, prompt?, revision? }` | Read (`get`) a named agent’s profile (name, job, harness, icon, mode, plan, model), its exact standing prompt and its `revision`, or replace the prompt (`set` with the complete new `prompt` and the `revision` that `get` returned). A stale revision is refused; get again and reapply the edit. Only the prompt changes; the rest of the profile stays as the owner set it. |
+| `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID, chat URL and permission mode. |
+| `agent_profile { machine, session, action, prompt?, name?, revision? }` | Read (`get`) a named agent’s profile (name, job, harness, icon, mode, plan, model), its exact standing prompt and its `revision`; replace the prompt (`set` with the complete new `prompt` and the `revision` that `get` returned); or rename it (`rename` with the new `name` and that `revision`). A stale revision is refused; get again and reapply the edit. A rename keeps the session ID, permanent chat, schedule and wakes. Only the prompt and name change; the rest of the profile stays as the owner set it. |
+| `agent_delete { machine, session, confirm?, revision? }` | Without `confirm`, deletes nothing and shows the agent (name, job, harness), its schedule and pending wakes, and its `revision`. With `confirm` set to the agent’s exact name and that `revision`, deletes it as the web app’s Delete does: profile, permanent chat, AGENT.md, schedule and pending wakes. Other sessions and worktrees are untouched. A wrong name, or an agent changed since (409), deletes nothing. Through `outpost-local`, only this machine’s agents: deletion is never reachable machine to machine. |
 | `session_start { machine, agent, prompt, folder?, github?, name?, permissions?, plan?, branch?, from?, model?, effort? }` | Starts a session (`session.start`). `permissions` defaults to `ask`. `full-access` needs **Allow full access**. Choose a folder or a GitHub repository as described below. |
 
-`session_start` requires `machine`, `agent` (`claude` or `codex`) and a nonempty `prompt`.
+`session_start` requires `machine`, `agent` (`claude`, `codex` or `antigravity`) and a nonempty `prompt`.
+Gemini uses `antigravity` and requires explicit `permissions: "full-access"` with the corresponding access grant.
 Choose exactly one source:
 
 - `folder`: an absolute path on the machine. Omit `branch` to use that folder directly. With
@@ -141,9 +143,9 @@ For a daily report, call `agent_schedule` with `action: "set"` and a schedule su
 
 A daily schedule follows the chosen local time. If that time disappears when clocks move forward, it runs on the next matching date. Repeated local times run once. After downtime, the machine queues one missed assignment and resumes at the next future occurrence. If the MCP key may no longer steer at delivery (MCP turned off or read-only), the schedule or wake is cleared.
 
-For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in Ask mode. Use `session_send` to give the agent its first assignment.
+For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in the account's saved Default permissions (Preferences). Unset, it is Ask. Full access applies only when Allow full access is on and the machine has taken it; otherwise the agent starts in Ask and the result's `note` says why. The result's `permissions` is the mode the agent got; its scheduled runs and wakes use it. Use `session_send` to give the agent its first assignment.
 
-A named agent keeps its own standing prompt current with `agent_profile`: `get` it, edit the text, and `set` it with the revision it read. The stored profile is the source of truth; `<state>/agents/<id>/AGENT.md` is only its copy, and the next save overwrites a direct edit. The machine rebuilds AGENT.md from the shared Outpost prompt and the new standing prompt, as the web editor does. The change takes effect when a later turn can safely resume the harness: an agent that edits its own prompt keeps the old one for the rest of the current turn. Over MCP the tool cannot create an agent, rename it, or change its job, icon, harness, permission mode, plan or model: the machine refuses those from a key without `admin` (403), and they stay in the web app's Agents editor.
+A named agent keeps its own standing prompt current with `agent_profile`: `get` it, edit the text, and `set` it with the revision it read. The stored profile is the source of truth; `<state>/agents/<id>/AGENT.md` is only its copy, and the next save overwrites a direct edit. The machine rebuilds AGENT.md from the shared Outpost prompt and the new standing prompt, as the web editor does. The change takes effect when a later turn can safely resume the harness: an agent that edits its own prompt keeps the old one for the rest of the current turn. `rename` changes only the name. Over MCP the tool cannot change an agent's job, icon, harness, permission mode, plan or model: the machine refuses those from a key without `admin` (403), and they stay in the web app's Agents editor. `agents.delete` from a key without `admin` must carry the revision it read.
 
 Each creation key belongs to one connection on one home machine and defaults to the agent's name. Repeating the same request returns the same chat. A different profile under that key returns a conflict. Supply a distinct `requestKey` to create a second agent with the same display name. Owners can edit profiles in the Agents menu.
 
@@ -238,12 +240,15 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 
 ## On each machine: outpost-local
 
-Named agents reach Outpost through `outpost-local`, the same tools served by the agent on their
-own machine, with no sign-in. The harness runs `outpost-host mcp --socket <path>`, a stdio bridge
+Regular chats and named agents using Claude Code, Codex or Gemini reach Outpost through
+`outpost-local` on their home machine, with no sign-in. The harness runs
+`outpost-host mcp --socket <path>`, a stdio bridge
 to a per-user socket (0600). Only processes under a session the agent started may connect; any
 other caller is refused and logged (`outpost-local: refused a caller`). Calls on the machine itself
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
-The user's own MCP servers are left as they are.
+Outpost supplies the local server alongside the harness's own MCP configuration. Sessions pick
+up changes to the machine switch on their next idle turn. To create a named Gemini agent in the
+web app, choose **Agents → Add → Gemini** and select **Full access**.
 
 A named agent can call `notify_operator {"message":"Nightly backup finished. All checks passed."}`
 over stdio. The optional message is a single line of up to 200 Unicode code points. Choose

@@ -24,6 +24,10 @@ const maxOutput = 64 << 10
 
 // Translator holds what must be remembered between lines of one CLI process.
 type Translator struct {
+	commands        []session.ComposerCommand
+	commandsChanged bool
+	commandPrompt   string
+	localOutput     []string
 	// OnUnknown is told about a line or tool shape this code does not know (the shape flywheel).
 	OnUnknown func(where string, raw json.RawMessage)
 	// OnRateLimit is given each rate_limit_event line (the account's limits, during a turn).
@@ -127,6 +131,8 @@ func (t *Translator) InTurn() bool { return t.inTurn }
 
 // EndTurn ends the turn from our side: the CLI was interrupted and said nothing more.
 func (t *Translator) EndTurn(status string) session.AdapterEvent {
+	t.localOutput = nil
+	t.commandPrompt = ""
 	t.ended++
 	t.inTurn, t.interrupting, t.rejected, t.compacting = false, false, nil, ""
 	t.messages = map[string]*message{}
@@ -359,7 +365,28 @@ func (t *Translator) Line(raw []byte) (res Result) {
 	switch l.Type {
 	case "system":
 		switch {
+		case l.Subtype == "local_command_output" && parent == "" && !t.draining():
+			var output struct{ Content string }
+			if json.Unmarshal(raw, &output) == nil && output.Content != "" {
+				t.localOutput = append(t.localOutput, output.Content)
+			}
+		case l.Subtype == "commands_changed" && parent == "":
+			var update struct{ Commands []cliCommand }
+			if json.Unmarshal(raw, &update) == nil && update.Commands != nil {
+				t.commands = claudeCommands(update.Commands)
+				t.commandsChanged = true
+			}
 		case l.Subtype == "init":
+			if parent == "" && t.commands == nil {
+				var init struct {
+					Names []string `json:"slash_commands"`
+				}
+				if json.Unmarshal(raw, &init) == nil && init.Names != nil {
+					for _, name := range init.Names {
+						t.commands = append(t.commands, session.ComposerCommand{Token: "/" + name})
+					}
+				}
+			}
 			e := session.AdapterEvent{Kind: session.EventMeta}
 			if l.SessionID != "" {
 				e.NativeSessionID = &l.SessionID
@@ -773,6 +800,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		res.Control = &ControlResponse{RequestID: r.RequestID, OK: r.Subtype == "success", Error: r.Error, Body: r.Response}
 
 	case "result":
+		command := t.commandPrompt != "" && t.commandPrompt == t.Current()
 		if len(t.prompts) > 0 {
 			head := t.prompts[0]
 			t.prompts = t.prompts[1:]
@@ -808,6 +836,24 @@ func (t *Translator) Line(raw []byte) (res Result) {
 					}
 				}
 			}
+		}
+		if command && !l.IsError && l.Subtype == "success" && len(t.localOutput) == 0 && !t.hasAssistantText("") {
+			var text string
+			if json.Unmarshal(l.ResultText, &text) == nil && text != "" {
+				t.localOutput = append(t.localOutput, text)
+			}
+		}
+		for i, text := range t.localOutput {
+			if t.hasAssistantText(text) {
+				continue
+			}
+			b := &block{kind: "text", index: i}
+			b.text.WriteString(text)
+			emit(textItem("command:"+cmp.Or(l.UUID, t.commandPrompt), b, "", false))
+		}
+		t.localOutput = nil
+		if command {
+			t.commandPrompt = ""
 		}
 		stopped := t.interrupting
 		t.inTurn, t.interrupting, t.rejected, t.compacting = false, false, nil, ""
@@ -952,6 +998,17 @@ func (m *message) next(kind string) *block {
 	b := &block{index: 1000 + len(m.blocks), kind: kind}
 	m.blocks = append(m.blocks, b)
 	return b
+}
+
+func (t *Translator) hasAssistantText(text string) bool {
+	for _, m := range t.messages {
+		for _, b := range m.blocks {
+			if b.kind == "text" && b.text.Len() > 0 && (text == "" || b.text.String() == text) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func textItem(messageID string, b *block, parent string, streaming bool) session.AdapterEvent {

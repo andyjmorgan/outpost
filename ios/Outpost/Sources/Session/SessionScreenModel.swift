@@ -109,7 +109,7 @@ final class SessionScreenModel {
         if !canSteer { return "This device can only view this session" }
         if working { return followUp == "queue" ? "Add to the queue…" : "Steer the agent…" }
         if session?.agent != nil, let title = session?.title { return "Message \(title)…" }
-        return session?.harness == "codex" ? "Message Codex…" : "Message Claude…"
+        return "Message \(Harness(session?.harness.rawValue ?? "").shortName)…"
     }
 
     var linkedRequestId: String?
@@ -176,6 +176,12 @@ final class SessionScreenModel {
         } catch {
             self.error = Self.describe(error)
         }
+    }
+
+    func composerCommands() async throws -> [ComposerCommand] {
+        let conn = try await manager.connect(hostId)
+        return try await conn.call(HostMethods.sessionCommands, SessionIdParams(sessionId: sessionId),
+                                   timeout: .seconds(60)).commands
     }
 
     func send() async {

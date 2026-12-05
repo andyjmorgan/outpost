@@ -6,6 +6,7 @@ import OutpostTransport
 struct AgentMachine: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
+    var gemini = false
 }
 
 /// The host calls the Agents screens make, as web/src/agents/profiles.ts makes them.
@@ -82,6 +83,7 @@ struct AgentListItem: Identifiable, Hashable {
     var machine: String
     var harness: String
     var iconUrl: String
+    var iconColor: String?
     var status: String
     var tone: StatusTone
     var live: Bool
@@ -94,7 +96,7 @@ struct AgentListItem: Identifiable, Hashable {
     var canEdit: Bool { manageProfile || manageSchedule }
     var iconURL: URL? { URL(string: iconUrl.trimmingCharacters(in: .whitespaces)) }
 
-    init(hostId: String, sessionId: String, name: String, job: String, machine: String, harness: String, iconUrl: String = "",
+    init(hostId: String, sessionId: String, name: String, job: String, machine: String, harness: String, iconUrl: String = "", iconColor: String? = nil,
          status: String, tone: StatusTone, live: Bool = false, background: Int = 0,
          manageProfile: Bool = true, manageSchedule: Bool = true, deletable: Bool = true) {
         self.hostId = hostId
@@ -104,6 +106,7 @@ struct AgentListItem: Identifiable, Hashable {
         self.machine = machine
         self.harness = harness
         self.iconUrl = iconUrl
+        self.iconColor = iconColor
         self.status = status
         self.tone = tone
         self.live = live
@@ -116,7 +119,7 @@ struct AgentListItem: Identifiable, Hashable {
     init(row: ActivityRow, host: ActivityHost?) {
         let state = SessionDisplayState(row.session, stale: row.stale)
         self.init(hostId: row.hostId, sessionId: row.session.id, name: row.title, job: row.session.agent?.job ?? "",
-                  machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "",
+                  machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "", iconColor: row.session.agent?.iconColor,
                   status: state.label, tone: state.tone, live: state.live, background: row.session.backgroundTasks.count,
                   manageProfile: host?.manageAgents ?? false, manageSchedule: host?.manageSchedules ?? false,
                   deletable: host?.deleteAgents ?? false)
@@ -252,16 +255,27 @@ final class AgentEditorModel: Identifiable {
     var tabbed: Bool { original != nil && schedule != nil }
     var title: String { creating ? "New agent" : "Edit agent" }
     var confirmLabel: String { creating ? "Create" : "Save" }
-    var valid: Bool { scheduleOnly || (draft.complete && draft.iconUrlValid) }
+    var valid: Bool {
+        scheduleOnly || (draft.complete && draft.iconUrlValid && permissionChosen && (harness != .gemini || !creating || offersGemini))
+    }
     var dirty: Bool { (hasProfile && draft != (original ?? blank)) || timing != initialTiming || !removedWakes.isEmpty }
     var busy: Bool { saving || deleting }
 
     var harness: Harness { Harness(draft.harness) }
 
+    private var offersGemini: Bool { machines.contains { $0.id == draft.machine && $0.gemini } }
+
+    var harnesses: [String] { offersGemini ? ["codex", "claude", "antigravity"] : ["codex", "claude"] }
+
+    /// Gemini runs with every tool allowed, so a new Gemini agent waits for Full access to be picked, not defaulted.
+    private(set) var geminiFullAccess = false
+
     func setMachine(_ id: String) {
         guard id != draft.machine else { return }
         draft.machine = id
         draft.model = ""
+        geminiFullAccess = false
+        if harness == .gemini, !offersGemini { draft.harness = "codex" }
     }
 
     func setHarness(_ harness: String) {
@@ -269,15 +283,20 @@ final class AgentEditorModel: Identifiable {
         draft.harness = harness
         draft.model = ""
         draft.plan = false
+        geminiFullAccess = false
     }
+
+    var permissionChosen: Bool { harness != .gemini || !creating || geminiFullAccess }
 
     var permission: PermissionMode {
-        draft.plan ? .plan : PermissionMode.allCases.first { $0.id == draft.mode && $0 != .plan } ?? .fullAccess
+        if harness == .gemini { return .fullAccess }
+        return draft.plan ? .plan : PermissionMode.allCases.first { $0.id == draft.mode && $0 != .plan } ?? .fullAccess
     }
 
-    var permissions: [PermissionMode] { PermissionMode.allCases.filter { $0 != .plan || draft.harness == "claude" } }
+    var permissions: [PermissionMode] { PermissionMode.allCases.filter { PermissionMode.offered($0, harness: draft.harness) } }
 
     func setPermission(_ mode: PermissionMode) {
+        if harness == .gemini { geminiFullAccess = mode == .fullAccess }
         draft.plan = mode == .plan
         draft.mode = mode == .plan ? "ask" : mode.id
     }

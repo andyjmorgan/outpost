@@ -551,3 +551,123 @@ func TestMissingRolloutCannotReplaceEstablishedThread(t *testing.T) {
 		t.Fatalf("opened an empty thread after losing history: %v", err)
 	}
 }
+
+func TestComposerSkillsAndCommands(t *testing.T) {
+	r := newCLIRig(t, "FAKE_SKILLS_CHANGED=1")
+	opened, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: r.cwd, Mode: session.ModeAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	rt := opened.(*runtime)
+	list, err := rt.ComposerCommands()
+	if err != nil || !session.HasCommand(list, "$check-worktree") || session.HasCommand(list, "$disabled-skill") {
+		t.Fatalf("commands: %v %v", list, err)
+	}
+	for i := 0; i < 100; i++ {
+		rt.mu.Lock()
+		changed := rt.tr.skillRevision > 0
+		rt.mu.Unlock()
+		if changed {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	input := rt.skillInput(session.TurnInput{Text: "Please use $check-worktree and $check-worktree here"})
+	if len(r.sent("skills/list")) != 2 || len(input) != 2 || input[1]["type"] != "skill" || input[1]["path"] != filepath.Join(r.cwd, ".agents/skills/check-worktree/SKILL.md") {
+		t.Fatalf("skill input: %#v", input)
+	}
+	for _, turn := range []struct{ text, want string }{
+		{"/review find regressions", "Found a regression."}, {"/goal finish the test", ""}, {"/goal", "finish the test"},
+		{"/goal pause", "paused"}, {"/goal resume", ""}, {"/goal clear", "Goal cleared."},
+	} {
+		if err := rt.StartTurn(session.TurnInput{MessageID: turn.text, Text: turn.text}); err != nil {
+			t.Fatal(err)
+		}
+		var output string
+		for {
+			select {
+			case <-r.ctx.Done():
+				t.Fatal("missing turn end for", turn.text)
+			case event := <-rt.Events():
+				if event.Item != nil {
+					output += string(event.Item.Body)
+				}
+				if event.Kind != session.EventTurnEnded {
+					continue
+				}
+			}
+			break
+		}
+		if !strings.Contains(output, turn.want) {
+			t.Fatalf("%s output: %s", turn.text, output)
+		}
+	}
+	if len(r.sent("turn/start")) != 0 {
+		t.Fatal("a command was delivered as chat")
+	}
+}
+
+func TestSlashCommandWaitsForItsOwnTurn(t *testing.T) {
+	r := newCLIRig(t)
+	const id = "ses_queued_command"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "prompt": "hang"})
+	r.until(id, "running", func(s *session.Session) bool { return s.Status == session.StatusRunning })
+	r.cmd(id, "turn.send", map[string]any{"messageId": "review", "text": "/review", "delivery": "steer"})
+	queued, err := r.store.TurnsWithStatus(r.ctx, id, session.TurnQueued)
+	if err != nil || len(queued) != 1 {
+		t.Fatalf("queued review: %v, %v", queued, err)
+	}
+	_, err = r.svc.Execute(r.ctx, session.Command{ID: "send-now", SessionID: id, Op: "message.send_now", Args: json.RawMessage(`{"messageId":"review"}`)})
+	var refusal *session.Error
+	if !errors.As(err, &refusal) || refusal.Code != "conflict" {
+		t.Fatalf("send now while running: %v", err)
+	}
+	r.cmd(id, "turn.interrupt", map[string]any{})
+	r.until(id, "the queued review to finish", func(s *session.Session) bool {
+		return s.Status == session.StatusIdle && len(r.sent("review/start")) == 1
+	})
+	if len(r.sent("turn/steer")) != 0 {
+		t.Fatal("review was delivered as a steer")
+	}
+}
+
+func TestCommandMenuWhileWorkspaceSkillsAreUnavailable(t *testing.T) {
+	r := newCLIRig(t, "FAKE_CODEX_SKILLS_BUSY=1")
+	alias := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Symlink(r.cwd, alias); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := r.a.Open(r.ctx, session.Session{ID: "s", Cwd: alias, Mode: session.ModeAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	rt := opened.(*runtime)
+	list, err := rt.ComposerCommands()
+	if err != nil || !session.HasCommand(list, "/review") || session.HasCommand(list, "$check-worktree") {
+		t.Fatalf("menu during failed lookup: %v, %v", list, err)
+	}
+	list, err = rt.ComposerCommands()
+	if err != nil || !session.HasCommand(list, "$check-worktree") {
+		t.Fatalf("menu after retry in symlinked workspace: %v, %v", list, err)
+	}
+}
+
+func TestFollowUpDuringReviewIsDeliveredOnce(t *testing.T) {
+	r := newCLIRig(t, "FAKE_CODEX_HOLD_REVIEW=1")
+	const id = "ses_review_followup"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "prompt": "/review"})
+	r.until(id, "review running", func(s *session.Session) bool { return s.Status == session.StatusRunning })
+	r.cmd(id, "turn.send", map[string]any{"messageId": "followup", "text": "check the tests", "delivery": "steer"})
+	r.until(id, "follow-up queued", func(s *session.Session) bool {
+		queued, err := r.store.TurnsWithStatus(r.ctx, id, session.TurnQueued)
+		return err == nil && len(queued) == 1
+	})
+	r.cmd(id, "turn.interrupt", map[string]any{})
+	r.until(id, "follow-up running", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	steers, starts := r.sent("turn/steer"), r.sent("turn/start")
+	if len(steers) != 1 || steers[0]["expectedTurnId"] != "review-1" || len(starts) != 1 || starts[0]["clientUserMessageId"] != "followup" {
+		t.Fatalf("steers %v, starts %v", steers, starts)
+	}
+}

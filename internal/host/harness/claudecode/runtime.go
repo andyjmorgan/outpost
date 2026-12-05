@@ -166,7 +166,7 @@ func (a *Adapter) transcriptTitle(env []string, id string) string {
 	return title
 }
 
-// LocalMCPName is the on-device Outpost MCP server's name in a named agent's configuration
+// LocalMCPName is the on-device Outpost MCP server's name in a session's configuration
 // (mcptools.LocalName).
 const LocalMCPName = "outpost-local"
 
@@ -298,6 +298,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		_ = rt.Close()
 		return nil, fmt.Errorf("Claude Code did not start: %w", err)
 	}
+	rt.initCommands(init.Body)
 	if a.OnRateLimit != nil {
 		var info initBody
 		_ = json.Unmarshal(init.Body, &info)
@@ -533,6 +534,9 @@ func (rt *runtime) prompt(in session.TurnInput, priority string) error {
 	}
 	rt.mu.Lock()
 	if priority == "" {
+		if words := strings.Fields(in.Text); len(words) > 0 && strings.HasPrefix(words[0], "/") && len(in.Images) == 0 {
+			rt.tr.commandPrompt = id
+		}
 		rt.tr.Prompted(id) // a prompt of its own: the CLI will answer it with a result
 	} else if rt.tr.Current() == "" {
 		// Nothing to steer into: the CLI would make the message a turn of its own, which the

@@ -310,7 +310,7 @@ func TestDeletingANamedAgentTakesItsProfileAndWakes(t *testing.T) {
 		t.Fatal("an ordinary delete removed a named agent")
 	}
 	var unpublished bool
-	if err := r.svc.DeleteAgent(r.ctx, id, func() error { unpublished = true; return nil }, nil); err != nil || !unpublished {
+	if err := r.svc.DeleteAgent(r.ctx, id, "", func() error { unpublished = true; return nil }, nil); err != nil || !unpublished {
 		t.Fatal("not deleted", err)
 	}
 	if s, _ := r.store.Session(r.ctx, id); s != nil {
@@ -333,7 +333,7 @@ func TestDeletingANamedAgentTakesItsProfileAndWakes(t *testing.T) {
 			t.Fatalf("cloud timer %s was not cancelled", token)
 		}
 	}
-	if err := r.svc.DeleteAgent(r.ctx, id, func() error { return nil }, nil); err == nil {
+	if err := r.svc.DeleteAgent(r.ctx, id, "", func() error { return nil }, nil); err == nil {
 		t.Fatal("deleted a missing agent")
 	}
 	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Navi", Job: "Again", Harness: "fake"}, "instructions"); err != nil {
@@ -393,38 +393,50 @@ func TestALocalWakeFiresWithNoGrant(t *testing.T) {
 	}
 }
 
-// A named agent started while outpost-local was off gets it on its next turn once it is on.
-func TestANamedAgentPicksUpOutpostLocalWhenItTurnsOn(t *testing.T) {
-	r := newRig(t, false)
-	const id = "navi"
-	newAgent(t, r, id)
-	var on atomic.Bool
-	r.svc.LocalMCP = func() []string {
-		if on.Load() {
-			return []string{"/bin/outpost-host", "mcp", "--socket", "/run/x.sock"}
-		}
-		return nil
-	}
-	r.must(r.cmd(id, "turn.send", map[string]string{"text": "first"}))
-	rt := r.untilCalls(1)
-	if rt.session.LocalMCP != nil {
-		t.Fatal("outpost-local was given while off")
-	}
-	rt.events <- AdapterEvent{Kind: EventTurnStarted}
-	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
-	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
-	on.Store(true)
-	r.must(r.cmd(id, "turn.send", map[string]string{"text": "second"}))
-	deadline := time.After(10 * time.Second)
-	for r.fake.last() == rt || len(r.fake.last().Calls()) == 0 {
-		select {
-		case <-deadline:
-			t.Fatal("the next turn was not started with outpost-local")
-		case <-time.After(2 * time.Millisecond):
-		}
-	}
-	if next := r.fake.last(); len(next.session.LocalMCP) != 4 {
-		t.Fatalf("the next process: %+v", next.session.LocalMCP)
+// A regular chat or a named agent reopens with the current local MCP setting on the next turn.
+func TestSessionsFollowLocalMCPSwitch(t *testing.T) {
+	for _, kind := range []string{"regular", "named"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newRig(t, false)
+			var on atomic.Bool
+			r.svc.LocalMCP = func() []string {
+				if on.Load() {
+					return []string{"/bin/outpost-host", "mcp", "--socket", "/run/x.sock"}
+				}
+				return nil
+			}
+			r.svc.MCPURL = "https://mcp.test/mcp"
+			id := "navi"
+			if kind == "named" {
+				newAgent(t, r, id)
+				r.must(r.cmd(id, "turn.send", map[string]string{"text": "first"}))
+			} else {
+				id = r.start("first")
+			}
+			rt := r.untilCalls(1)
+			wantPublic := kind == "named"
+			if len(rt.session.LocalMCP) != 0 || (rt.session.MCPURL != "") != wantPublic {
+				t.Fatalf("initial configuration: local %v public %q", rt.session.LocalMCP, rt.session.MCPURL)
+			}
+			for _, enabled := range []bool{true, false} {
+				on.Store(enabled)
+				rt.events <- AdapterEvent{Kind: EventTurnStarted}
+				rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+				r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+				r.must(r.cmd(id, "turn.send", map[string]string{"text": "next"}))
+				for r.fake.last() == rt || len(r.fake.last().Calls()) == 0 {
+					select {
+					case <-r.ctx.Done():
+						t.Fatal("the runtime did not pick up the local MCP switch")
+					case <-time.After(2 * time.Millisecond):
+					}
+				}
+				rt = r.fake.last()
+				if (len(rt.session.LocalMCP) != 0) != enabled || (rt.session.MCPURL != "") != wantPublic {
+					t.Fatalf("local enabled %t: local %v public %q", enabled, rt.session.LocalMCP, rt.session.MCPURL)
+				}
+			}
+		})
 	}
 }
 

@@ -30,6 +30,14 @@ type Device struct {
 	KeyChangedAt *time.Time `json:"-"`
 	// Level is what this machine's agents may do to the owner's other machines.
 	Level string `json:"-"`
+
+	// Live is whether a running server process holds the machine's socket, and LiveSince when
+	// that connection was made. Proof is where the connection stands with host.prove (a
+	// ProofState value) and AnnouncedKey the key it announced. List and Directory fill these.
+	Live         bool       `json:"-"`
+	LiveSince    *time.Time `json:"-"`
+	Proof        string     `json:"-"`
+	AnnouncedKey string     `json:"-"`
 }
 
 // Machine levels (devices.level).
@@ -58,6 +66,7 @@ var ErrOtherOwner = errors.New("this device is enrolled to another account")
 type DeviceStore interface {
 	wakeStore
 	pushStore
+	relayStore
 	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner). A new
 	// name for a machine already enrolled bumps the owner's directory revision.
 	Enrol(ctx context.Context, d Device) error
@@ -98,6 +107,14 @@ type MemoryStore struct {
 	sighted   map[string]map[string]map[string]bool // owner, shape id, host line (see ReportedShape.Sighting)
 	github    memoryGitHub
 	push      []pushRegistration
+
+	// What several Servers sharing this store coordinate through (relay_store.go).
+	pods    map[string]memPod
+	claims  map[string]memClaim
+	gens    map[string]int64
+	tickets map[string]memTicket
+	present map[string]map[string]time.Time // pod, owner, until
+	subs    []chan Event
 }
 
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
@@ -129,6 +146,7 @@ func (m *MemoryStore) Get(_ context.Context, id string) (*Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if d, ok := m.devices[id]; ok {
+		d = m.withConn(d)
 		return &d, nil
 	}
 	return nil, nil
@@ -140,7 +158,7 @@ func (m *MemoryStore) List(_ context.Context, owner string) ([]Device, error) {
 	var out []Device
 	for _, d := range m.devices {
 		if d.Owner == owner {
-			out = append(out, d)
+			out = append(out, m.withConn(d))
 		}
 	}
 	return out, nil
@@ -159,12 +177,40 @@ func (m *MemoryStore) Rename(_ context.Context, owner, id, name string) (bool, e
 	return true, nil
 }
 
-// bump raises owner's directory revision; m.mu is held.
+// withConn fills in what is known of the device's connection; m.mu is held.
+func (m *MemoryStore) withConn(d Device) Device {
+	c, ok := m.claims[d.ID]
+	if !ok || !m.live(c) {
+		return d
+	}
+	since := c.since
+	d.Live, d.LiveSince, d.Proof, d.AnnouncedKey = true, &since, c.proof, c.announced
+	return d
+}
+
+// bump raises owner's directory revision and tells every process; m.mu is held.
 func (m *MemoryStore) bump(owner string) {
 	if m.revisions == nil {
 		m.revisions = map[string]int64{}
 	}
 	m.revisions[owner]++
+	m.publish(Event{Kind: EventDirectory, Owner: owner})
+}
+
+// prove applies a proven key to d as ProveKey does; m.mu is held.
+func (m *MemoryStore) prove(d *Device, pub []byte) KeyOutcome {
+	now := time.Now().UTC()
+	out := KeyFirst
+	switch {
+	case bytes.Equal(d.NoisePub, pub):
+		return KeySame
+	case d.NoisePub != nil:
+		out = KeyChanged
+		d.KeyChangedAt, d.Level = &now, LevelView
+	}
+	d.NoisePub, d.KeyProvenAt = bytes.Clone(pub), &now
+	m.bump(d.Owner)
+	return out
 }
 
 func (m *MemoryStore) ProveKey(_ context.Context, owner, id string, pub []byte) (KeyOutcome, error) {
@@ -174,18 +220,8 @@ func (m *MemoryStore) ProveKey(_ context.Context, owner, id string, pub []byte) 
 	if !ok || d.Owner != owner {
 		return KeySame, ErrNotEnrolled
 	}
-	now := time.Now().UTC()
-	out := KeyFirst
-	switch {
-	case bytes.Equal(d.NoisePub, pub):
-		return KeySame, nil
-	case d.NoisePub != nil:
-		out = KeyChanged
-		d.KeyChangedAt, d.Level = &now, LevelView
-	}
-	d.NoisePub, d.KeyProvenAt = bytes.Clone(pub), &now
+	out := m.prove(&d, pub)
 	m.devices[id] = d
-	m.bump(owner)
 	return out, nil
 }
 
@@ -195,7 +231,7 @@ func (m *MemoryStore) Directory(_ context.Context, owner string) (int64, []Devic
 	var out []Device
 	for _, d := range m.devices {
 		if d.Owner == owner {
-			out = append(out, d)
+			out = append(out, m.withConn(d))
 		}
 	}
 	return m.revisions[owner], out, nil
@@ -209,7 +245,9 @@ func (m *MemoryStore) Remove(_ context.Context, owner, id string) (bool, error) 
 	}
 	delete(m.devices, id)
 	delete(m.wakes, id)
+	delete(m.claims, id)
 	m.bump(owner)
+	m.publish(Event{Kind: EventGone, ID: id})
 	return true, nil
 }
 

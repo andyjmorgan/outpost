@@ -216,7 +216,7 @@ private enum Fixtures {
 
     static func profile(_ item: AgentListItem) -> AgentProfileForm {
         AgentProfileForm(name: item.name, job: item.job, machine: item.hostId, harness: item.harness, model: "", mode: "ask",
-                         iconUrl: item.iconUrl,
+                         iconUrl: item.iconUrl, iconColor: item.iconColor,
                          prompt: "Follow each change through merge. Steer the workers when you can, bring me decisions that need my input, and notify me when the batch ships.\n",
                          effort: "")
     }

@@ -2,7 +2,7 @@
 // showing it. The Activity page and the sidebar read the same watch.
 
 import { useSyncExternalStore } from 'react'
-import { connect, FINAL, listRelayHosts, machineLabel, reasonOf, type HostInfo, type RelayHost } from '../outpost/hosts'
+import { connect, FINAL, listRelayHosts, machineLabel, MOVED, reasonOf, supportsGemini, whenBack, type HostInfo, type RelayHost } from '../outpost/hosts'
 import { needsYou, watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
@@ -23,7 +23,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; manageAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; manageAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
 }
 
 const RANK: Record<string, number> = { failed: 0, idle: 1 }
@@ -62,6 +62,9 @@ export function orderRows(rows: ActivityRow[], pins: Map<string, number>): Activ
 
 const pins = new Map<string, number>()
 
+/** How long a machine whose path moved keeps its rows as they were, waiting for it to be back. */
+export const MOVE_GRACE = 5000
+
 let state: Activity = { loaded: false, rows: [], machines: null, hosts: [] }
 let known: Record<string, Activity['hosts'][number]> = {}
 let byHost: Record<string, ActivityRow[]> = {}
@@ -86,6 +89,9 @@ function start(): () => void {
   // Each watched machine's own hostname, so a rename on the server can be shown without
   // asking the machine again.
   const hostnames = new Map<string, string>()
+  // What the server last said about each machine, so a machine watched again after a move is
+  // named as it is now, not as it was when first watched.
+  const relays = new Map<string, RelayHost>()
   const drop = (hostId: string, only?: Watch) => {
     const w = watches.get(hostId)
     if (!w || (only && w !== only)) return
@@ -97,7 +103,31 @@ function start(): () => void {
     byHost = { ...byHost, [hostId]: rows }
     publish()
   }
-  const watch = async (hostId: string, relay: RelayHost) => {
+  // A moved path that did not come straight back: the rows stay as they were while hosts.ts
+  // tries again quietly. The machine is watched again as soon as it is back; if it is not back
+  // within MOVE_GRACE it is a drop like any other, and the next look starts it again.
+  const awaitMove = (hostId: string, relay: RelayHost, self: Watch) => {
+    const stop = () => {
+      offBack()
+      clearTimeout(timer)
+    }
+    const offBack = whenBack(hostId, () => {
+      if (!live || watches.get(hostId) !== self) return
+      stop()
+      void watch(hostId, relays.get(hostId) ?? relay)
+    })
+    const timer = setTimeout(() => {
+      if (!live || watches.get(hostId) !== self) return
+      stop()
+      failed.add(hostId)
+      watches.delete(hostId)
+      disconnected(hostId)
+    }, MOVE_GRACE)
+    self.off = stop
+  }
+  // moved: this replaces a watch whose path the relay moved, so what is on screen stays until
+  // the new snapshot replaces it.
+  const watch = async (hostId: string, relay: RelayHost, moved = false) => {
     const self: Watch = { off: () => {} }
     watches.set(hostId, self)
     try {
@@ -108,7 +138,7 @@ function start(): () => void {
       hostnames.set(hostId, info.host.hostname ?? '')
       const machine = machineLabel(relay, info.host.hostname)
       known = { ...known, [hostId]: {
-        hostId, machine,
+        hostId, machine, gemini: supportsGemini(info.host),
         manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')),
         deleteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.delete')),
         manageSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.getSchedule')),
@@ -133,6 +163,10 @@ function start(): () => void {
       const offClose = conn.onClose((reason) => {
         if (watches.get(hostId) !== self) return
         drop(hostId, self)
+        // A planned move: the machine is still online and hosts.ts is already opening a new
+        // path. Nothing changes on screen; the machine is watched again at once, and its new
+        // snapshot replaces the rows.
+        if (reason === MOVED) return void watch(hostId, relays.get(hostId) ?? relay, true)
         disconnected(hostId, FINAL.has(reason) || reason === 'revoked')
       })
       self.off = () => {
@@ -140,10 +174,13 @@ function start(): () => void {
         offClose()
       }
     } catch (e) {
-      if (watches.get(hostId) !== self) return
+      if (!live || watches.get(hostId) !== self) return
+      const reason = reasonOf(e)
+      const final = FINAL.has(reason) || reason === 'revoked'
+      if ((moved || reason === MOVED) && !final) return awaitMove(hostId, relay, self)
       failed.add(hostId)
       watches.delete(hostId)
-      disconnected(hostId, FINAL.has(reasonOf(e)) || reasonOf(e) === 'revoked')
+      disconnected(hostId, final)
     }
   }
   const load = async () => {
@@ -157,6 +194,7 @@ function start(): () => void {
       }
       // A machine renamed since it was watched: the new name, on its entry and its sessions.
       for (const h of online) {
+        relays.set(h.hostId, h)
         const was = known[h.hostId]
         const name = was && machineLabel(h, hostnames.get(h.hostId))
         if (!was || !name || name === was.machine) continue
@@ -199,4 +237,9 @@ function subscribe(fn: () => void) {
   }
 }
 
-export const useActivity = () => useSyncExternalStore(subscribe, () => state)
+const snapshot = () => state
+
+export const useActivity = () => useSyncExternalStore(subscribe, snapshot)
+
+/** The same store outside React, for tests. */
+export const activityStore = { subscribe, snapshot }

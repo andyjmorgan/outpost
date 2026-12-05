@@ -141,6 +141,7 @@ struct PhoneShell: View {
                     .transition(.opacity)
                 NavigationContent(app: app, navigation: navigation, inDrawer: true)
                     .frame(width: OPSize.sidebar)
+                    .ignoresSafeArea(.container, edges: .bottom)
                     .background(c.sidebar.ignoresSafeArea())
                     .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
                     .transition(reduceMotion ? .opacity : .move(edge: .leading))

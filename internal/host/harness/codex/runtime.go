@@ -102,12 +102,14 @@ func (p Policy) sandboxPolicy(cwd string) map[string]any {
 	return map[string]any{"type": "dangerFullAccess"}
 }
 
-// mcpArgs configures the Outpost MCP servers of a named agent, added to the user's own (from
+// mcpArgs configures the Outpost MCP servers of a session, added to the user's own (from
 // their config.toml): the public one, and the on-device one over stdio.
+// Outpost's own servers are trusted: without approve, Codex asks before every tool call.
 func mcpArgs(s session.Session) []string {
 	var args []string
 	if s.MCPURL != "" {
-		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`)
+		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`,
+			"-c", `mcp_servers.outpost.default_tools_approval_mode="approve"`)
 	}
 	if len(s.LocalMCP) > 0 {
 		quoted := make([]string, len(s.LocalMCP)-1)
@@ -115,7 +117,8 @@ func mcpArgs(s session.Session) []string {
 			quoted[i] = strconv.Quote(a)
 		}
 		args = append(args, "-c", "mcp_servers.outpost-local.command="+strconv.Quote(s.LocalMCP[0]),
-			"-c", "mcp_servers.outpost-local.args=["+strings.Join(quoted, ",")+"]")
+			"-c", "mcp_servers.outpost-local.args=["+strings.Join(quoted, ",")+"]",
+			"-c", `mcp_servers.outpost-local.default_tools_approval_mode="approve"`)
 	}
 	return args
 }
@@ -301,12 +304,15 @@ func (t *tailBuffer) String() string {
 }
 
 type runtime struct {
-	a      *Adapter
-	cmd    *exec.Cmd
-	stderr tailBuffer
-	gone   func()     // told when the process has exited
-	out    *feed.Feed // the only way events leave, and the only closer of the channel
-	done   chan struct{}
+	skillsMu       sync.Mutex
+	skills         []skill
+	skillsRevision uint64
+	a              *Adapter
+	cmd            *exec.Cmd
+	stderr         tailBuffer
+	gone           func()     // told when the process has exited
+	out            *feed.Feed // the only way events leave, and the only closer of the channel
+	done           chan struct{}
 
 	wmu   sync.Mutex // one line at a time on stdin
 	stdin io.WriteCloser
@@ -449,52 +455,9 @@ func (rt *runtime) StartTurn(in session.TurnInput) error {
 	thread, conf := rt.tr.ThreadID(), rt.conf
 	rt.tr.BeginStart()
 	rt.mu.Unlock()
-	policy := PolicyFor(conf.Mode)
-	params := map[string]any{"threadId": thread, "input": input(in), "approvalPolicy": policy.Approval, "sandboxPolicy": policy.sandboxPolicy(conf.Cwd)}
-	if policy.Reviewer != "" {
-		params["approvalsReviewer"] = policy.Reviewer
-	} else {
-		params["approvalsReviewer"] = "user"
-	}
-	if in.MessageID != "" {
-		params["clientUserMessageId"] = in.MessageID
-	}
-	if conf.Model != nil && *conf.Model != "" {
-		params["model"] = *conf.Model
-	}
-	if conf.Effort != nil && *conf.Effort != "" {
-		params["effort"] = *conf.Effort
-	}
-	method := "turn/start"
-	compacting := strings.TrimSpace(in.Text) == "/compact" && len(in.Images) == 0
-	if compacting {
-		// The app-server takes no slash commands. It compacts as a turn of its own, with the
-		// same turn/started and turn/completed as any other, but answers with no turn id.
-		method, params = "thread/compact/start", map[string]any{"threadId": thread}
-	}
+	id, err := rt.startInput(thread, conf, in)
 	rt.mu.Lock()
-	ended := rt.tr.LastEnded()
-	rt.mu.Unlock()
-	res, err := rt.call(method, params, 60*time.Second)
-	// turn/start answers with the turn's id before turn/started arrives. From here a stop or a
-	// steer can name the turn, and a stop that came while this was unanswered is sent now.
-	var started struct {
-		Turn struct {
-			ID string `json:"id"`
-		} `json:"turn"`
-	}
-	if err == nil {
-		_ = json.Unmarshal(res.Result, &started)
-	}
-	if err == nil && compacting {
-		// No id in the answer: the turn is still being started until turn/started names it, so
-		// a stop in the meantime is held and sent then, as for any other turn.
-		if started.Turn.ID = rt.awaitTurn(ended, 30*time.Second); started.Turn.ID == "" {
-			err = errors.New("Codex did not start compacting")
-		}
-	}
-	rt.mu.Lock()
-	rt.tr.Started(started.Turn.ID)
+	rt.tr.Started(id)
 	stop := rt.stopAsked && !rt.tr.Starting()
 	if stop {
 		rt.stopAsked = false
@@ -537,22 +500,25 @@ func (rt *runtime) awaitTurn(endedBefore string, limit time.Duration) string {
 // Steer adds a message to the turn in progress.
 func (rt *runtime) Steer(in session.TurnInput) error {
 	rt.mu.Lock()
-	thread, turn := rt.tr.ThreadID(), rt.tr.TurnID()
+	// Codex checks steers against the enclosing review, even when its worker has another ID.
+	thread, turn := rt.tr.ThreadID(), cmp.Or(rt.tr.reviewTurnID, rt.tr.TurnID())
 	rt.mu.Unlock()
 	if turn == "" {
 		return &session.TurnEndedError{Reason: "no turn is running"}
 	}
-	params := map[string]any{"threadId": thread, "expectedTurnId": turn, "input": input(in)}
+	params := map[string]any{"threadId": thread, "expectedTurnId": turn, "input": rt.skillInput(in)}
 	if in.MessageID != "" {
 		params["clientUserMessageId"] = in.MessageID
 	}
 	_, err := rt.call("turn/steer", params, 60*time.Second)
-	// A compaction cannot be steered either: the message waits for it to end, like one that
-	// missed its turn.
-	if err != nil && (strings.Contains(err.Error(), "no active turn") || strings.Contains(strings.ToLower(err.Error()), "expected turn") ||
-		strings.Contains(err.Error(), "cannot steer a compact turn")) {
-		// Codex refused because the turn it was meant for is over (seen as "no active turn to
-		// steer"), or a newer one has taken its place.
+	if err == nil {
+		return nil
+	}
+	// Review and compaction refuse follow-ups. Requeue the message just as we do when its
+	// target turn has already ended.
+	reason := strings.ToLower(err.Error())
+	if strings.Contains(reason, "no active turn") || strings.Contains(reason, "expected turn") || strings.Contains(reason, "expected active turn id") ||
+		strings.Contains(reason, "cannot steer a compact turn") || strings.Contains(reason, "cannot steer a review turn") {
 		return &session.TurnEndedError{Reason: err.Error()}
 	}
 	return err

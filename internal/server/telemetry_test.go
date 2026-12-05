@@ -151,7 +151,7 @@ func TestTelemetryClientType(t *testing.T) {
 	}
 }
 
-type series struct{ name, client, channel, direction string }
+type series struct{ name, client, channel, direction, label string }
 
 // captureOTLP starts the production exporter against a local receiver.
 func captureOTLP(t *testing.T, s *Server) func(context.Context) map[series]int64 {
@@ -209,6 +209,12 @@ func captureOTLP(t *testing.T, s *Server) func(context.Context) map[series]int64
 						points = data.Gauge.DataPoints
 					case *metrics.Metric_Sum:
 						points = data.Sum.DataPoints
+					case *metrics.Metric_Histogram:
+						// Kept as how many were recorded, under the name alone.
+						for _, p := range data.Histogram.DataPoints {
+							values[series{name: m.Name}] += int64(p.Count)
+						}
+						continue
 					default:
 						t.Fatalf("unexpected metric type for %s", m.Name)
 					}
@@ -222,6 +228,8 @@ func captureOTLP(t *testing.T, s *Server) func(context.Context) map[series]int64
 								key.channel = a.Value.GetStringValue()
 							case "direction":
 								key.direction = a.Value.GetStringValue()
+							case "kind", "result", "reason", "outcome":
+								key.label += a.Key + "=" + a.Value.GetStringValue() + " "
 							default:
 								t.Fatalf("unexpected metric attribute %q", a.Key)
 							}

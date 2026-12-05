@@ -30,18 +30,25 @@ struct MachineSection<Content: View>: View {
 // MARK: - Software
 
 struct SoftwareItem: Identifiable {
-    enum Kind { case claude, codex, agent }
+    enum Kind { case claude, codex, gemini, agent }
     let kind: Kind
     let version: String
     var latest: String?
     var id: Kind { kind }
 
-    var tool: String { kind == .codex ? "codex" : "claude" }
+    var tool: String {
+        switch kind {
+        case .codex: "codex"
+        case .gemini: "antigravity"
+        case .claude, .agent: "claude"
+        }
+    }
 
     var name: String {
         switch kind {
         case .claude: "Claude Code"
         case .codex: "Codex"
+        case .gemini: "Gemini"
         case .agent: "Outpost agent"
         }
     }
@@ -109,6 +116,7 @@ struct SoftwareList: View {
         switch kind {
         case .claude: OPSessionIcon(harness: .claude, size: .inline).frame(width: 20, height: 20)
         case .codex: OPSessionIcon(harness: .codex, size: .inline).frame(width: 20, height: 20)
+        case .gemini: OPSessionIcon(harness: .gemini, size: .inline).frame(width: 20, height: 20)
         case .agent: Image("BrandMark").resizable().scaledToFit().frame(width: 16, height: 16).frame(width: 20, height: 20)
                 .accessibilityHidden(true)
         }

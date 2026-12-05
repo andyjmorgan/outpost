@@ -388,7 +388,7 @@ func TestAKeyChangeIsRefusedWhileTheProvenConnectionIsLive(t *testing.T) {
 	// key and replaces it.
 	restart := startHost(t, r.h.srv.URL, "alice", "box1", key, answerGood)
 	restart.snapshot(t)
-	if code := real.closeCode(t); code != closeReplaced {
+	if code := real.closeCode(t); code != closeFenced {
 		t.Fatalf("the lingering connection closed with %d", code)
 	}
 	if c := r.conn("box1"); c == original || c == nil || !ready(c) {
@@ -533,7 +533,7 @@ func TestAWaitingConnectionThatLeftIsNotAdmitted(t *testing.T) {
 	real.snapshot(t)
 	original := r.conn("box1")
 	gone := &hostConn{id: "box1", owner: "alice", gone: true}
-	if r.s.admit(context.Background(), gone) {
+	if r.s.admit(context.Background(), gone, 0) {
 		t.Fatal("a connection whose handler finished was admitted")
 	}
 	if r.conn("box1") != original {

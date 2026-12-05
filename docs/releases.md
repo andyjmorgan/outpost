@@ -2,24 +2,38 @@
 
 ## How a version is made
 
-Every push to `main` that changes code runs `.github/workflows/ci.yml`: gofmt, `go vet`,
-`go test ./...`, the web typecheck, build and unit tests, and the browser tests in Chromium.
-When all of it passes, the same run publishes a GitHub Release. Nobody tags anything.
+Every pull request and push to `main` runs `.github/workflows/ci.yml`, which first works out
+what the change touched and runs only the checks for that:
+
+| The change touches | Runs |
+| --- | --- |
+| Go code, `go.mod`, the wire contract | gofmt, `go vet`, `go test ./...`; the web build and the browser tests in Chromium |
+| the web client (`web/`) | the web typecheck, build and unit tests; the browser tests |
+| what goes into the server image (Go code other than `outpost-web`'s, `Dockerfile`) | a build of the server image, which is then run and checked |
+| what goes into the web image (`web/`, `outpost-web`, `Dockerfile.web`) | a build of the web image, which is then run and checked |
+| `.github/workflows/ci.yml` | everything |
+
+A push to `main` that changes the server or the agents, once its checks pass, publishes a
+GitHub Release from the same run. Nobody tags anything. A change to the web client alone makes
+no release: it ships in its own image (see [Deploying the web client on its own](web-deploy.md)),
+and a release would only move every machine to identical agent binaries under a new number.
 
 The version is `v0.1.<commits on main>`: `v0.1.$(git rev-list --count HEAD)` gives the same
 answer on any checkout. It only ever grows, and a run that finishes after a newer release exists
-publishes nothing. Pushes that touch only `*.md` or `docs/` make no release. To start a new line
+publishes nothing. Versions skip the numbers of commits that made no release. To start a new line
 (`v0.2.x`), change `VERSION_BASE` in the workflow.
 
 A release carries:
 
 - `outpost-host-{linux,darwin}-{amd64,arm64}`: the agent
-- `outpost-linux-amd64` and `outpost-web.tar.gz`: the server and the web client it serves
+- `outpost-linux-amd64`: the server
 - `SHA256SUMS`: a SHA-256 of each of the above
 - `SHA256SUMS.sig`: the release key's signature over `SHA256SUMS` and the version (see below)
 
 The server image is built from the `Dockerfile` with `--build-arg VERSION=v0.1.N`, after CI has
-published that release. The build compiles the server and stamps it with the version. It does
+published that release. Use the latest release (`gh release view --json tagName --jq .tagName`):
+when the newest commits on `main` changed only the web client, `v0.1.$(git rev-list --count
+HEAD)` names a release that was never made. The build compiles the server and stamps it with the version. It does
 not compile agents: it downloads the release's four `outpost-host-*` binaries, `SHA256SUMS` and
 `SHA256SUMS.sig` from GitHub, checks the signature and the checksums, and puts them in
 `/downloads` with a `VERSION` file. The build fails if the release doesn't exist (yet), or isn't
@@ -27,6 +41,10 @@ signed. The server serves those files under `/download/`, so an agent following 
 exactly the bytes CI built and signed.
 
     docker build --build-arg VERSION=v0.1.N .
+
+The image carries no web client. The client ships in its own image, `outpost/web`, from
+`Dockerfile.web`, deployed apart from the server so a client change doesn't restart the
+server's pod. See [Deploying the web client on its own](web-deploy.md).
 
 ## Signed releases
 

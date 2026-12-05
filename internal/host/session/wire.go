@@ -35,7 +35,7 @@ func (a *AgentProfile) wire() *wire.SessionAgent {
 	if a == nil {
 		return nil
 	}
-	return &wire.SessionAgent{Job: a.Job, IconURL: a.IconURL, Revision: a.Revision}
+	return &wire.SessionAgent{Job: a.Job, IconURL: a.IconURL, IconColor: wire.Opt(a.IconColor), Revision: a.Revision}
 }
 
 func (g *Git) wire() *wire.SessionGit {

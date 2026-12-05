@@ -3,12 +3,14 @@ title: Connect your first machine
 nav: Quickstart
 group: Get started
 order: 1
-description: Connect a Mac or Linux machine to Agent Outpost and run your first Claude Code or Codex session from the web console.
+description: Connect a Mac or Linux machine to Agent Outpost and run Claude Code, Codex or Gemini from the web console.
 ---
 
 ## Prepare your machine
 
-Use a Mac or Linux machine that can stay online while the agent works. Install Claude Code or Codex, then open the CLI as your usual user. Sign in and send a short prompt to check that the CLI can reach its provider.
+Use a Mac or Linux machine that can stay online while the agent works. Install Claude Code, Codex or Antigravity CLI, then open it as your usual user. Sign in and send a short prompt to check that the CLI can reach its provider.
+
+Outpost labels Antigravity CLI as **Gemini**. It needs version 1.5.1 or later with ACP v1 support. Gemini sessions require you to select **Full access** explicitly. This lets the agent run commands and change files without asking.
 
 ## Add a machine
 
@@ -24,7 +26,7 @@ curl -fsSL https://dash.agentoutpost.app/install.sh | sh
 
 </div>
 
-Open the link the installer prints and sign in with your Agent Outpost account. In the [web console](https://dash.agentoutpost.app/), open **Machines** and look for the new host. You can also copy the command from **Machines → Add a machine**. If you run your own Outpost server, use the command from its console.
+Open the link the installer prints and sign in with your Agent Outpost account. In the [web console](https://dash.agentoutpost.app/), open **Machines** and look for the new host. You can also copy the command from **Machines → Add**. If you run your own Outpost server, use the command from its console.
 
 The installer runs the host as your user. The host connects out to Agent Outpost, so you can leave inbound ports closed. Check the service on the machine with the following command.
 
@@ -38,7 +40,7 @@ Repeat the installation on each Mac or Linux host you want to use. Sign in with 
 
 ## Start a session
 
-1. Open **Activity** and select **New session**.
+1. Open **Activity** and select **New**.
 2. Choose your machine and the coding agent you signed in to. Select a project folder on that machine.
 3. If the folder is a Git repository, turn on **New worktree** to give the session its own branch and working directory.
 4. Create the session and send a first prompt, such as “Run the tests and tell me which ones fail.”

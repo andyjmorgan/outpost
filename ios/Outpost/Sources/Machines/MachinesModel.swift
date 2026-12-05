@@ -102,6 +102,7 @@ final class MachineModel {
     private(set) var newer: [String: String] = [:]
     private(set) var busy: String?
     private(set) var versions: [String: String] = [:]
+    private var checked: [String: String] = [:]
     private(set) var accepting = false
 
     @ObservationIgnored private let manager: ConnectionManager
@@ -133,6 +134,7 @@ final class MachineModel {
     var scopes: Set<String> { Set(info?.scopes ?? []) }
     var connected: Bool { state == .ready }
     var canSteer: Bool { connected && scopes.contains("steer") }
+    var canUpdate: Bool { connected && scopes.contains("admin") }
     var hostname: String? { info?.host?.hostname }
     var home: String? { info?.host?.home }
 
@@ -210,6 +212,8 @@ final class MachineModel {
 
     private func checkTools(_ conn: HostConnection) async {
         guard let result = try? await conn.call(HostMethods.toolsCheck, timeout: .seconds(30)) else { return }
+        checked = Dictionary(result.tools.compactMap { t in t.current.isEmpty ? nil : (t.tool, MachineText.cleanVersion(t.current)) },
+                             uniquingKeysWith: { $1 })
         newer = Dictionary(result.tools.compactMap { t in
             guard t.available, let latest = t.latest, !latest.isEmpty else { return nil }
             return (t.tool, latest)
@@ -217,9 +221,13 @@ final class MachineModel {
     }
 
     func version(_ tool: String) -> String? {
-        if let after = versions[tool] { return after }
-        let raw = tool == "claude" ? info?.host?.claude?.version : info?.host?.codex?.version
-        return raw.map(MachineText.cleanVersion)
+        if let after = versions[tool] ?? checked[tool] { return after }
+        let raw = switch Harness(tool) {
+        case .claude: info?.host?.claude?.version
+        case .codex: info?.host?.codex?.version
+        case .gemini: info?.host?.antigravity?.version
+        }
+        return raw.flatMap { $0.isEmpty ? nil : MachineText.cleanVersion($0) }
     }
 
     func update(_ tool: String) {

@@ -67,7 +67,7 @@ struct SessionPeekCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
                 OPSessionIcon(harness: Harness(session.harness.rawValue),
-                              agent: session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
+                              agent: session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
                               size: .sm, tinted: false, dim: state.tone == .muted, working: state.live)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {

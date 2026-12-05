@@ -1,9 +1,9 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -94,20 +94,32 @@ CREATE TABLE IF NOT EXISTS directory (
 DROP TABLE IF EXISTS access_events;`
 
 // deviceColumns is what Get, List and Directory read, in scanDevice's order.
-const deviceColumns = `id, owner, os, arch, agent_version, enrolled_at, name, display_name, noise_pub, key_proven_at, key_changed_at, level`
+func deviceColumns() string {
+	return `id, owner, os, arch, agent_version, enrolled_at, name, display_name, noise_pub, key_proven_at, key_changed_at, level, ` +
+		podLive() + `, connected_at, conn_proof, announced_key`
+}
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
+	var since *time.Time
 	err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name, &d.DisplayName,
-		&d.NoisePub, &d.KeyProvenAt, &d.KeyChangedAt, &d.Level)
+		&d.NoisePub, &d.KeyProvenAt, &d.KeyChangedAt, &d.Level, &d.Live, &since, &d.Proof, &d.AnnouncedKey)
+	if d.Live {
+		d.LiveSince = since
+	} else {
+		d.Proof, d.AnnouncedKey = "", ""
+	}
 	return d, err
 }
 
-// bumpRevision raises owner's directory revision inside tx.
+// bumpRevision raises owner's directory revision inside tx, and tells every server process
+// when tx commits.
 func bumpRevision(ctx context.Context, tx pgx.Tx, owner string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO directory (owner, revision) VALUES ($1, 1)
-		ON CONFLICT (owner) DO UPDATE SET revision = directory.revision + 1`, owner)
-	return err
+	if _, err := tx.Exec(ctx, `INSERT INTO directory (owner, revision) VALUES ($1, 1)
+		ON CONFLICT (owner) DO UPDATE SET revision = directory.revision + 1`, owner); err != nil {
+		return err
+	}
+	return notify(ctx, tx, Event{Kind: EventDirectory, Owner: owner})
 }
 
 // OpenPostgres connects and applies the schema (idempotent).
@@ -116,7 +128,15 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema); err != nil {
+	// Several processes start at once on a deploy: one applies the schema at a time.
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7411001)`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, schema+relaySchema)
+		return err
+	})
+	if err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -157,7 +177,7 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 }
 
 func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
-	d, err := scanDevice(p.pool.QueryRow(ctx, `SELECT `+deviceColumns+` FROM devices WHERE id = $1`, id))
+	d, err := scanDevice(p.pool.QueryRow(ctx, `SELECT `+deviceColumns()+` FROM devices WHERE id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -174,7 +194,7 @@ func (p *PostgresStore) List(ctx context.Context, owner string) ([]Device, error
 func listDevices(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, owner string) ([]Device, error) {
-	rows, err := q.Query(ctx, `SELECT `+deviceColumns+` FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
+	rows, err := q.Query(ctx, `SELECT `+deviceColumns()+` FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +206,20 @@ func (p *PostgresStore) Rename(ctx context.Context, owner, id, name string) (boo
 }
 
 func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, error) {
-	return p.changeAndBump(ctx, owner, `DELETE FROM devices WHERE id = $1 AND owner = $2`, id, owner)
+	found := false
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND owner = $2`, id, owner)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		found = true
+		if err := bumpRevision(ctx, tx, owner); err != nil {
+			return err
+		}
+		// Whichever process holds the machine's socket closes it.
+		return notify(ctx, tx, Event{Kind: EventGone, ID: id})
+	})
+	return found, err
 }
 
 // changeAndBump runs one statement and, when it changed a row, bumps owner's directory revision
@@ -215,20 +248,8 @@ func (p *PostgresStore) ProveKey(ctx context.Context, owner, id string, pub []by
 		if err != nil {
 			return err
 		}
-		switch {
-		case bytes.Equal(old, pub):
-			return nil
-		case old == nil:
-			out = KeyFirst
-			_, err = tx.Exec(ctx, `UPDATE devices SET noise_pub = $2, key_proven_at = now() WHERE id = $1`, id, pub)
-		default:
-			out = KeyChanged
-			_, err = tx.Exec(ctx, `UPDATE devices SET noise_pub = $2, key_proven_at = now(), key_changed_at = now(), level = 'view' WHERE id = $1`, id, pub)
-		}
-		if err != nil {
-			return err
-		}
-		return bumpRevision(ctx, tx, owner)
+		out, err = proveInTx(ctx, tx, owner, id, old, pub)
+		return err
 	})
 	return out, err
 }

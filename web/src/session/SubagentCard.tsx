@@ -157,7 +157,7 @@ export function SubagentCard({
       <span className="isolate col-start-1 row-start-3 flex items-center gap-1.5 font-mono text-xs leading-5 text-muted-foreground">
         <span className="inline-flex items-center gap-1.5" aria-label={toolsLabel} title={toolsLabel}>
           {icons.some((i) => toolIcon(i)) ? (
-            <ToolStack items={icons} serverIcons={serverIconsOf(icons)} />
+            <ToolStack compact items={icons} serverIcons={serverIconsOf(icons)} />
           ) : (
             <Wrench className="size-3.5" />
           )}

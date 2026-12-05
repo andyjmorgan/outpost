@@ -30,6 +30,10 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
 - A client never sees a harness's native protocol. It gets sessions, turns, items and requests.
 - The server relays ciphertext. Hosts can also send automatic attention signals or an explicit
   lock-screen message for Apple push (section 9).
+- The relay may run as several processes. What that adds to the wire (the `relay_moved` close reason,
+  `host.relocate`, two close codes) is in [relay-ha.md](relay-ha.md).
+- A client may reach all its machines over one socket (API v2) where v1 took a socket per machine. The
+  contract for that socket is [relay-mux.md](relay-mux.md).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -57,10 +61,13 @@ A named agent has one permanent session on its home machine. On the encrypted ho
 connection, `agents.saveProfile` accepts `id`, `name`, `job`, `iconUrl`, `harness`,
 `prompt` and the optional session settings `mode`, `plan` and `model`. An empty model
 selects the harness default. Omitted settings keep their current values on edit.
+The optional `iconColor` field accepts a six-digit hex color such as `#538ecd` for the
+agent’s initial or SVG artwork. Omitting it preserves the saved color on edit. Sending
+an empty string restores the theme accent.
 The browser generates the ID once at creation and offers the account's default permissions.
 The host starts the chat in the user's home directory, using Ask when no mode was supplied.
 It returns the session, including
-`agent: { job, iconUrl, revision }`. Agents appear in the existing session watch.
+`agent: { job, iconUrl, iconColor?, revision }`. Agents appear in the existing session watch.
 The name is the session title. Renaming through the profile editor preserves the chat ID.
 
 `agents.readDefinition { id }` returns the editable profile and the exact standing prompt.
@@ -112,7 +119,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 ```ts
 Session {
   id, harness: 'claude' | 'codex' | 'antigravity', nativeId: string | null
-  agent?: { job: string, iconUrl: string, revision: string }  // a named agent's permanent session
+  agent?: { job: string, iconUrl: string, iconColor?: string, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
   git: { repo: string, branch: string | null, worktree: string | null } | null
@@ -320,6 +327,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
 | `session.inspect { sessionId, ifRunning? }` | "Session details", below. |
+| `session.commands { sessionId }` | Returns `{ commands: [{ token, description, argumentHint }] }` for the session's harness, profile and working directory. Scope `steer`. |
 | `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
 | `session.worktreeDraft { sessionId }` | A worktree draft's first prompt ("Commands", below). |
@@ -388,6 +396,13 @@ publishes the new session folder and records the first turn together.
   command returns the original result and does nothing (T3). This is what makes "the socket dropped
   after I pressed send" safe; Fabric sent the prompt twice.
 - The client mints `messageId`, so its optimistic bubble and the logged item are the same thing.
+- Typing `/` at the start of a message opens the session's command list. Claude supplies commands
+  during initialization and when its catalog changes. Gemini sends ACP available-command updates.
+  Codex supplies enabled workspace skills through `skills/list` and invalidates them on
+  `skills/changed`. A Codex skill inserts as `$name` and can also be completed inline by typing
+  `$`. Outpost maps the Codex shortcuts `/compact`, `/review` and `/goal` to app-server calls.
+- A recognized slash command sent during a turn waits for its own turn. An inline Codex skill
+  follows the message's normal delivery policy.
 - A reconnect never replays a mutation by itself. Retrying is the caller's job, and idempotency makes
   it safe (T3).
 - An unknown `op` is refused as `invalid`. Acknowledging `turn.interrupt` or `task.stop` writes no

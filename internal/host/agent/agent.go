@@ -57,7 +57,7 @@ type Options struct {
 	// StablePromptURL is the control plane's shared prompt for named agents.
 	StablePromptURL string
 	MCPURL          string
-	// LocalMCP is the command line a named agent's harness adds to reach outpost-local, or nil
+	// LocalMCP is the command line a session's harness adds to reach outpost-local, or nil
 	// while it is off. Set before sessions are recovered, so recovered agents get it too.
 	LocalMCP func() []string
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).

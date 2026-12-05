@@ -42,8 +42,8 @@ type Service struct {
 	wakeMu      sync.Mutex
 	ChangeWake  func(context.Context, string, *time.Time) error
 	CanWake     func(string) bool
-	// LocalMCP is the command line that serves the on-device Outpost MCP server to a named
-	// agent, or nil while it is off (the server's switch, or no socket).
+	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
+	// or nil while it is off (the server's switch, or no socket).
 	LocalMCP func() []string
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	// Once outpost-local reaches the account's other machines it serves everything, and the
@@ -820,7 +820,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		}
 		caps := adapter.Capabilities()
 		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
-		if steer && s.canSteer(l, sess) {
+		if steer && s.canSteer(l, sess) && !commandTurn(l.rt, in) {
 			if err := s.answerParked(ctx, sess, w, in); err != nil {
 				return nil, err
 			}
@@ -946,7 +946,7 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 		return nil, errf("conflict", "this message has nothing left to send")
 	}
 	now := time.Now().UTC()
-	if s.canSteer(l, sess) {
+	if s.canSteer(l, sess) && !commandTurn(l.rt, in) {
 		if err := s.answerParked(ctx, sess, w, in); err != nil {
 			return nil, err
 		}
@@ -1127,16 +1127,14 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 	if sess.Agent != nil {
 		revision = sess.Agent.Revision
 	}
-	// A named agent started while outpost-local was off gets it on a later turn, once on.
-	var local []string
-	mcpURL := s.MCPURL
-	if sess.Agent != nil && s.LocalMCP != nil {
-		local = s.LocalMCP()
+	// Re-evaluate the switches for every launch, including a resumed chat's next idle turn.
+	if s.LocalMCP != nil {
+		sess.LocalMCP = s.LocalMCP()
 	}
-	if s.PublicMCP != nil && !s.PublicMCP() {
-		mcpURL = ""
+	if sess.Agent != nil && (s.PublicMCP == nil || s.PublicMCP()) {
+		sess.MCPURL = s.MCPURL
 	}
-	localKey := strings.Join(append([]string{mcpURL}, local...), "\x00")
+	localKey := strings.Join(append([]string{sess.MCPURL}, sess.LocalMCP...), "\x00")
 	if l.rt != nil {
 		if revision == l.agentRevision && localKey == l.localMCP && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
 			return l.rt, nil
@@ -1170,8 +1168,6 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 		if err != nil {
 			return nil, err
 		}
-		sess.MCPURL = mcpURL
-		sess.LocalMCP = local
 		sess.Instructions = fmt.Sprintf("%s\n\nOutpost home machine ID: %q\nPermanent session ID: %q\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, s.HomeMachine, sess.ID, *sess.Title, sess.Agent.Job, doc)
 	}
 	rt, err := adapter.Open(ctx, *sess)

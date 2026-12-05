@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -65,6 +66,9 @@ type runtime struct {
 	config                  session.Config
 	current                 map[string]string
 	defaults                map[string]string
+	configuredServers       []session.MCPServer
+	commands                []session.ComposerCommand
+	pendingCommands         map[string][]session.ComposerCommand
 }
 
 func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime, error) {
@@ -147,11 +151,16 @@ func (rt *runtime) open(ctx context.Context, s session.Session) error {
 		return fmt.Errorf("personal Antigravity sign-in: %w", err)
 	}
 	servers := []object{}
+	addServer := func(name string, spec object) {
+		spec["name"] = name
+		servers = append(servers, spec)
+		rt.configuredServers = append(rt.configuredServers, session.MCPServer{Name: name, Status: "configured"})
+	}
 	if len(s.LocalMCP) > 0 {
-		servers = append(servers, object{"name": "outpost-local", "command": s.LocalMCP[0], "args": append([]string{}, s.LocalMCP[1:]...), "env": []any{}})
+		addServer("outpost-local", object{"command": s.LocalMCP[0], "args": append([]string{}, s.LocalMCP[1:]...), "env": []any{}})
 	}
 	if s.MCPURL != "" {
-		servers = append(servers, object{"name": "outpost", "type": "http", "url": s.MCPURL, "headers": []any{}})
+		addServer("outpost", object{"type": "http", "url": s.MCPURL, "headers": []any{}})
 	}
 	params := object{"cwd": s.Cwd, "mcpServers": servers, "_meta": object{"antigravity": object{"systemPrompt": object{"append": cmp.Or(s.Instructions, session.ClientNotes)}}}}
 	method := "new"
@@ -180,6 +189,8 @@ func (rt *runtime) open(ctx context.Context, s session.Session) error {
 	}
 	rt.mu.Lock()
 	rt.sid = result.ID
+	rt.commands = rt.pendingCommands[result.ID]
+	rt.pendingCommands = nil
 	rt.mu.Unlock()
 	rt.current = values(result.Options)
 	rt.defaults = values(result.Options)
@@ -190,6 +201,12 @@ func (rt *runtime) open(ctx context.Context, s session.Session) error {
 	rt.out.Send(meta)
 	return nil
 }
+
+// ACP accepts these entries at session setup. It does not report live MCP status or tool counts.
+func (rt *runtime) Inspect(context.Context) (*session.Details, error) {
+	return &session.Details{MCPServers: slices.Clone(rt.configuredServers)}, nil
+}
+
 func values(opts []selection) map[string]string {
 	m := map[string]string{}
 	for _, o := range opts {

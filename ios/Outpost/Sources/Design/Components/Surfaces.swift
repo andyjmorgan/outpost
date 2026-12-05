@@ -265,12 +265,29 @@ struct OPListEmpty<Action: View>: View {
 
 // MARK: - Harness and session marks
 
-enum Harness: String, Sendable {
+enum Harness: String, CaseIterable, Sendable {
     case claude, codex
+    case gemini = "antigravity"
 
-    init(_ raw: String) { self = raw == "codex" ? .codex : .claude }
+    init(_ raw: String) { self = Harness(rawValue: raw) ?? .claude }
 
-    var displayName: String { self == .claude ? "Claude Code" : "Codex" }
+    var displayName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
+    }
+
+    var shortName: String { self == .claude ? "Claude" : displayName }
+
+    var mark: String {
+        switch self {
+        case .claude: "HarnessClaude"
+        case .codex: "HarnessCodex"
+        case .gemini: "HarnessGemini"
+        }
+    }
 }
 
 enum OPMarkSize {
@@ -344,16 +361,16 @@ struct OPAgentIcon: View {
     let name: String
     let url: URL?
     let side: CGFloat
+    var iconColor: String?
     @Environment(\.colorScheme) private var scheme
 
-    /// Outpost's green in every palette until agents carry their own colour.
-    private var green: Color { (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent }
+    private var ink: Color { Color(agentHex: iconColor) ?? (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent }
 
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
-                    .foregroundStyle(green)
+                Image(uiImage: image).renderingMode(url?.isAgentSVG == true ? .template : .original).resizable().scaledToFit()
+                    .foregroundStyle(ink)
                     .padding(side * 0.06)
             } else {
                 initial
@@ -371,7 +388,7 @@ struct OPAgentIcon: View {
     private var initial: some View {
         Text(name.trimmingCharacters(in: .whitespaces).first.map(String.init) ?? "")
             .font(.custom(OPFont.Face.sansSemiBold, fixedSize: (side * 0.75).rounded()))
-            .foregroundStyle(green)
+            .foregroundStyle(ink)
     }
 }
 
@@ -408,7 +425,7 @@ final class AgentIcons {
 /// A harness or named-agent mark, with working dots and a background-task count.
 struct OPSessionIcon: View {
     let harness: Harness
-    var agent: (name: String, iconURL: URL?)?
+    var agent: (name: String, iconURL: URL?, iconColor: String?)?
     var size: OPMarkSize = .md
     var tinted = true
     var dim = false
@@ -420,9 +437,9 @@ struct OPSessionIcon: View {
         ZStack {
             Group {
                 if let agent {
-                    OPAgentIcon(name: agent.name, url: agent.iconURL, side: min(size.mark * 1.35, size.frame.width))
+                    OPAgentIcon(name: agent.name, url: agent.iconURL, side: min(size.mark * 1.35, size.frame.width), iconColor: agent.iconColor)
                 } else {
-                    Image(harness == .claude ? "HarnessClaude" : "HarnessCodex")
+                    Image(harness.mark)
                         .resizable().scaledToFit()
                         .frame(width: size.mark, height: size.mark)
                         .opacity(dim ? 0.6 : 1)

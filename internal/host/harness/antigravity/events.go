@@ -24,6 +24,10 @@ type tool struct {
 }
 type content struct{ Type, Text string }
 type update struct {
+	AvailableCommands []struct {
+		Name, Description string
+		Input             struct{ Hint string }
+	}
 	SessionUpdate, ToolCallID, Title, Name, Kind, Status string
 	Used, Size                                           int64
 	Content                                              json.RawMessage
@@ -47,7 +51,21 @@ func (rt *runtime) receive(f frame) {
 	}
 	match := p.SessionID == rt.sid && rt.sid != ""
 	if f.Method == "session/update" && len(f.ID) == 0 {
-		if match {
+		if p.Update.SessionUpdate == "available_commands_update" && (match || rt.sid == "" && p.SessionID != "") {
+			list := make([]session.ComposerCommand, 0, len(p.Update.AvailableCommands))
+			for _, c := range p.Update.AvailableCommands {
+				list = append(list, session.ComposerCommand{Token: "/" + c.Name, Description: c.Description, ArgumentHint: c.Input.Hint})
+			}
+			if match {
+				rt.commands = list
+			} else {
+				// ACP may advertise before session/new, resume or fork returns its ID.
+				if rt.pendingCommands == nil {
+					rt.pendingCommands = make(map[string][]session.ComposerCommand)
+				}
+				rt.pendingCommands[p.SessionID] = list
+			}
+		} else if match {
 			rt.update(p.Update)
 		}
 		return
@@ -240,4 +258,15 @@ func (rt *runtime) finishText() {
 	}
 	rt.item(rt.textKey, rt.textKind, session.ItemCompleted, object{"text": rt.text, "streaming": false})
 	rt.textKey, rt.textKind, rt.text = "", "", ""
+}
+
+func (rt *runtime) ComposerCommands() ([]session.ComposerCommand, error) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.commands, nil
+}
+
+func (rt *runtime) HasSlashCommand(token string) bool {
+	list, _ := rt.ComposerCommands()
+	return session.HasCommand(list, token)
 }
