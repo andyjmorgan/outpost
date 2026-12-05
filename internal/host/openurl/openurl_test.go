@@ -1,3 +1,7 @@
+//go:build unix
+
+// They check callers by their Unix process ancestry, with shell children and file modes.
+
 package openurl
 
 import (

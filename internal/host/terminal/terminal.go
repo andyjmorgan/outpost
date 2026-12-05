@@ -1,10 +1,10 @@
 // Package terminal answers terminal.open: the user's login shell on a pty (or, with command, that
 // argv, such as a tmux attach), as a process of kind "terminal" (so process.resize, process.kill,
-// process.reattach and process.list apply).
+// process.reattach and process.list apply). On Windows the pty is a pseudo console (ConPTY) and
+// the shell PowerShell.
 package terminal
 
 import (
-	"os"
 	"strings"
 
 	"github.com/andyjmorgan/outpost/internal/host/fence"
@@ -64,7 +64,7 @@ func (s *Service) Open(c *rpc.Call, p *wire.TerminalOpenParams) (wire.TerminalOp
 }
 
 // argv is what the pty runs: the given command as it is (looked up on the login PATH when spawned),
-// else the login shell (shell, else $SHELL, else /bin/sh) with -l.
+// else the user's shell (shellArgv: a login shell on Unix, PowerShell on Windows).
 func (s *Service) argv(p *wire.TerminalOpenParams, env []string) ([]string, error) {
 	if p.Command != nil {
 		if len(p.Command) == 0 || p.Command[0] == "" {
@@ -77,15 +77,5 @@ func (s *Service) argv(p *wire.TerminalOpenParams, env []string) ([]string, erro
 		}
 		return append([]string(nil), p.Command...), nil
 	}
-	shell := wire.Val(p.Shell, "")
-	if shell == "" {
-		shell = hostenv.Get(env, "SHELL")
-	}
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	if _, err := os.Stat(shell); err != nil {
-		return nil, wire.Errorf(wire.CodeBadParams, "shell %s: %v", shell, err)
-	}
-	return []string{shell, "-l"}, nil
+	return shellArgv(wire.Val(p.Shell, ""), env)
 }

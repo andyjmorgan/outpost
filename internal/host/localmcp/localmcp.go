@@ -2,13 +2,16 @@
 // registry as the public MCP service (internal/mcptools), served to sessions on this machine, with no sign-in.
 //
 // A session's harness starts `outpost-host mcp --socket <path>`, a stdio bridge to a
-// per-user unix socket (mode 0600 in a 0700 directory) the running agent serves. Nothing secret
+// per-user unix socket (mode 0600 in a 0700 directory) the running agent serves. Windows 10 and
+// later have unix sockets too; there the socket is in the state directory under the user's
+// profile, whose access control list stands in for the modes. Nothing secret
 // is passed in its arguments or environment: who is calling comes from the operating system.
 // The caller guard is best effort: the socket's peer must descend from a session process this
 // agent spawned (its ancestry, from the kernel), so a terminal or anything else the user runs is
-// refused and the refusal logged. Processes running as the same user are the user's
-// responsibility; when this agent tracks no spawns the guard is only the socket's permissions,
-// and it says so once.
+// refused and the refusal logged. (On Windows the kernel names the caller through
+// SIO_AF_UNIX_GETPEERPID, and its ancestry comes from a process snapshot: see openurl.)
+// Processes running as the same user are the user's responsibility; when this agent tracks no
+// spawns the guard is only the socket's permissions, and it says so once.
 //
 // Calls it makes run on this machine as the local caller (rpc.LocalCaller): everything an
 // owner's browser may do bar the account's own settings, always allowed, whatever the
@@ -113,7 +116,7 @@ func (s *Server) Listen(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+	if err := restrict(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
@@ -125,7 +128,7 @@ func (s *Server) Listen(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := restrict(path, 0o600); err != nil {
 		ln.Close()
 		return err
 	}
@@ -165,6 +168,16 @@ func (s *Server) Serve(ctx context.Context) {
 		}
 		go s.handle(ctx, c)
 	}
+}
+
+// restrict sets path's permission bits. Windows has none to set (Chmod there only marks a file
+// read-only, and a socket's attributes may not be changeable at all): the profile's access
+// control list keeps other users out.
+func restrict(path string, mode os.FileMode) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	return os.Chmod(path, mode)
 }
 
 func (s *Server) logf(format string, args ...any) {

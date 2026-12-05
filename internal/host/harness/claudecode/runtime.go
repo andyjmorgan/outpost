@@ -17,13 +17,14 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"context"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
 	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
+	"github.com/andyjmorgan/outpost/internal/host/hostenv"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -103,7 +104,7 @@ func (a *Adapter) environment() []string {
 
 func lookup(env []string, name string) string {
 	for _, kv := range env {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+		if k, v, ok := strings.Cut(kv, "="); ok && hostenv.SameName(k, name) {
 			return v
 		}
 	}
@@ -115,7 +116,7 @@ func lookup(env []string, name string) string {
 func (a *Adapter) hasTranscript(env []string, id string) bool {
 	home := a.ClaudeHome
 	if home == "" {
-		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(lookup(env, "HOME"), ".claude"))
+		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
 	}
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	return len(matches) > 0
@@ -127,7 +128,7 @@ func (a *Adapter) hasTranscript(env []string, id string) bool {
 func (a *Adapter) transcriptTitle(env []string, id string) string {
 	home := a.ClaudeHome
 	if home == "" {
-		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(lookup(env, "HOME"), ".claude"))
+		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
 	}
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	if len(matches) == 0 {
@@ -226,13 +227,10 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		return nil, errors.New("the Claude Code conversation ID is missing")
 	}
 	binary := cmp.Or(a.Binary, "claude")
-	if !strings.Contains(binary, "/") {
+	if !hostenv.IsPath(binary) {
 		// Found on the session environment's PATH, not the agent's own.
-		for _, dir := range filepath.SplitList(lookup(env, "PATH")) {
-			if st, err := os.Stat(filepath.Join(dir, binary)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-				binary = filepath.Join(dir, binary)
-				break
-			}
+		if found := hostenv.LookPath(env, binary); found != "" {
+			binary = found
 		}
 	}
 	argv := Argv(binary, s, nativeID, resume, fork)
@@ -258,7 +256,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = s.Cwd, env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.Own(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -278,7 +276,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		extra, started, rt.gone = a.Spawn(s.ID)
 		cmd.Env = append(cmd.Env, extra...)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := procgroup.Start(cmd); err != nil {
 		rt.out.Stop()
 		if rt.gone != nil {
 			rt.gone()
@@ -628,12 +626,12 @@ func (rt *runtime) Close() error {
 	rt.mu.Unlock()
 	_ = rt.stdin.Close()
 	if rt.cmd.Process != nil {
-		_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGTERM)
+		_ = procgroup.Stop(rt.cmd.Process.Pid)
 		go func() {
 			select {
 			case <-rt.done:
 			case <-time.After(5 * time.Second):
-				_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL)
+				_ = procgroup.Kill(rt.cmd.Process.Pid)
 			}
 		}()
 	}
