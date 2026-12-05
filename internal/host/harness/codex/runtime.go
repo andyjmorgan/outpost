@@ -104,10 +104,12 @@ func (p Policy) sandboxPolicy(cwd string) map[string]any {
 
 // mcpArgs configures the Outpost MCP servers of a session, added to the user's own (from
 // their config.toml): the public one, and the on-device one over stdio.
+// Outpost's own servers are trusted: without approve, Codex asks before every tool call.
 func mcpArgs(s session.Session) []string {
 	var args []string
 	if s.MCPURL != "" {
-		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`)
+		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`,
+			"-c", `mcp_servers.outpost.default_tools_approval_mode="approve"`)
 	}
 	if len(s.LocalMCP) > 0 {
 		quoted := make([]string, len(s.LocalMCP)-1)
@@ -115,7 +117,8 @@ func mcpArgs(s session.Session) []string {
 			quoted[i] = strconv.Quote(a)
 		}
 		args = append(args, "-c", "mcp_servers.outpost-local.command="+strconv.Quote(s.LocalMCP[0]),
-			"-c", "mcp_servers.outpost-local.args=["+strings.Join(quoted, ",")+"]")
+			"-c", "mcp_servers.outpost-local.args=["+strings.Join(quoted, ",")+"]",
+			"-c", `mcp_servers.outpost-local.default_tools_approval_mode="approve"`)
 	}
 	return args
 }
