@@ -27,10 +27,22 @@ public enum Markdown {
 }
 
 private struct BlockParser {
+    static let maxDepth = 16
     let lines: [String]
+    let depth: Int
     var i = 0
 
-    init(lines: [String]) { self.lines = lines }
+    init(lines: [String], depth: Int = 0) {
+        self.lines = lines
+        self.depth = depth
+    }
+
+    /// Quotes and lists nested past the cap stay plain text, so crafted content can't exhaust the stack.
+    func nested(_ lines: [String]) -> [MarkdownBlock] {
+        guard depth < Self.maxDepth else { return [.paragraph(lines.joined(separator: "\n"))] }
+        var inner = BlockParser(lines: lines, depth: depth + 1)
+        return inner.parse()
+    }
 
     mutating func parse() -> [MarkdownBlock] {
         var out: [MarkdownBlock] = []
@@ -73,8 +85,7 @@ private struct BlockParser {
                     if q.first == " " { q = q.dropFirst() }
                     quoted.append(String(q)); i += 1
                 }
-                var inner = BlockParser(lines: quoted)
-                out.append(.quote(inner.parse()))
+                out.append(.quote(nested(quoted)))
                 continue
             }
             if trimmed.contains("|"), i + 1 < lines.count, let alignments = Self.delimiterRow(lines[i + 1]) {
@@ -124,8 +135,7 @@ private struct BlockParser {
                 if first.hasPrefix("[ ] ") { task = false; content[0] = String(first.dropFirst(4)) }
                 else if first.lowercased().hasPrefix("[x] ") { task = true; content[0] = String(first.dropFirst(4)) }
             }
-            var inner = BlockParser(lines: content)
-            items.append(.init(task: task, blocks: inner.parse()))
+            items.append(.init(task: task, blocks: nested(content)))
         }
         return .list(ordered: ordered, start: start, items: items)
     }

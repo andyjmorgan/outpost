@@ -548,8 +548,10 @@ indirect enum OrderedJSON: Hashable {
 }
 
 private struct OrderedJSONParser {
+    static let maxDepth = 64
     let bytes: [UInt8]
     var i = 0
+    var depth = 0
     struct Bad: Error {}
 
     init(_ bytes: [UInt8]) { self.bytes = bytes }
@@ -559,6 +561,12 @@ private struct OrderedJSONParser {
     mutating func value() throws -> OrderedJSON {
         skip()
         guard i < bytes.count else { throw Bad() }
+        let opens = bytes[i] == UInt8(ascii: "{") || bytes[i] == UInt8(ascii: "[")
+        if opens {
+            guard depth < Self.maxDepth else { return try leaf() }
+            depth += 1
+        }
+        defer { if opens { depth -= 1 } }
         switch bytes[i] {
         case UInt8(ascii: "{"):
             i += 1
@@ -606,6 +614,28 @@ private struct OrderedJSONParser {
             while i < bytes.count, !",]} \n\r\t".utf8.contains(bytes[i]) { i += 1 }
             return .number(String(decoding: bytes[start..<i], as: UTF8.self))
         }
+    }
+
+    /// Nesting past the cap is shown as its raw text, so crafted input can't exhaust the stack.
+    mutating func leaf() throws -> OrderedJSON {
+        let start = i
+        var open = 0
+        var inString = false
+        while i < bytes.count {
+            let b = bytes[i]
+            i += 1
+            if inString {
+                if b == UInt8(ascii: "\\") { i += 1 } else if b == UInt8(ascii: "\"") { inString = false }
+            } else if b == UInt8(ascii: "\"") {
+                inString = true
+            } else if b == UInt8(ascii: "{") || b == UInt8(ascii: "[") {
+                open += 1
+            } else if b == UInt8(ascii: "}") || b == UInt8(ascii: "]") {
+                open -= 1
+                if open == 0 { return .string(String(decoding: bytes[start..<i], as: UTF8.self)) }
+            }
+        }
+        throw Bad()
     }
 }
 
