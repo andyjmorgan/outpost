@@ -14,7 +14,6 @@ final class AppModel {
     let preferences: AccountPreferences
     let usage: UsageStore
     let favorites = FavoriteAgents()
-    private(set) var dev = true
     /// Renames made here that the server doesn't have yet.
     private(set) var machineNames: [String: String]
     @ObservationIgnored private let namesStore = MachineNames()
@@ -98,7 +97,6 @@ final class AppModel {
         activity.resume()
         usage.start()
         Task { await preferences.refresh() }
-        Task { dev = (try? await RelayAPI.config(server: transport.server).dev) ?? dev }
     }
 
     func pause() {

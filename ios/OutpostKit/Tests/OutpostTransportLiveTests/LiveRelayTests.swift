@@ -104,7 +104,7 @@ struct LiveRelayTests {
         let (identity, host) = try await trusted()
         let socket = URLSessionFrameSocket(url: try HostChannel.connectURL(server: server, hostId: host.hostId, ticket: try await api.ticket()))
         var initiator = try NoiseInitiator(pattern: .kk, identity: identity, remoteStatic: host.dialableKey!,
-                                           prologue: Prologue.make(pattern: .kk, hostId: "not-" + host.hostId, clientId: identity.clientId))
+                                           prologue: try Prologue.make(pattern: .kk, hostId: "not-" + host.hostId, clientId: identity.clientId))
         await #expect(throws: ChannelClosed(.known(.handshakeFailed))) {
             try await HostChannel.open(socket: socket, hostId: host.hostId, clientId: identity.clientId, initiator: &initiator)
         }
@@ -158,7 +158,7 @@ struct LiveRelayTests {
         let manager = ConnectionManager.live(server: server, relay: api, identity: identity, pins: pins,
                                              identityToken: { identity.keyNonce })
         let conn = try await manager.connect(host.hostId)
-        #expect(await pins.pin(for: host.hostId)?.hostKey == host.hostKey)
+        #expect(try await pins.pin(for: host.hostId)?.hostKey == host.hostKey)
         await conn.close()
         let again = try await manager.connect(host.hostId)
         _ = try await again.call("host.info", nil, timeout: .seconds(5))

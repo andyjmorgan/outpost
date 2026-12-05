@@ -1,11 +1,25 @@
 import Foundation
 
 public struct ServerConfig: Codable, Equatable, Sendable {
-    public let dev: Bool
+    private let relayDev: Bool
     public let issuer: String?
     public let clientId: String?
     public let authorizationEndpoint: String?
     public let endSessionEndpoint: String?
+
+    /// The relay is untrusted: only a debug build skips sign-in on its say-so.
+    public var dev: Bool {
+        #if DEBUG
+        relayDev
+        #else
+        false
+        #endif
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case relayDev = "dev"
+        case issuer, clientId, authorizationEndpoint, endSessionEndpoint
+    }
 }
 
 public struct RelayHost: Codable, Equatable, Sendable {

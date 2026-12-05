@@ -118,7 +118,7 @@ struct ConnectionManagerTests {
         let conn = try await h.manager().connect("h1")
         #expect(h.patterns == [.ik])
         #expect((conn as! FakeConnection).calls == ["auth.token"])
-        let pin = try #require(await h.pins.pin(for: "h1"))
+        let pin = try #require(try await h.pins.pin(for: "h1"))
         #expect(pin.hostKey == Harness.key)
         #expect(pin.name == "studio")
     }
@@ -152,8 +152,8 @@ struct ConnectionManagerTests {
         try await h.pins.pin(PinnedHost(hostId: "h1", hostKey: String(repeating: "cd", count: 32), name: "", pairedAt: "x"))
         _ = try await h.manager().acceptNewKey("h1")
         #expect(h.patterns == [.ik])
-        #expect(await h.pins.pin(for: "h1")?.hostKey == Harness.key)
-        #expect(await h.pins.pin(for: "h1")?.pairedAt != "x")
+        #expect(try await h.pins.pin(for: "h1")?.hostKey == Harness.key)
+        #expect(try await h.pins.pin(for: "h1")?.pairedAt != "x")
     }
 
     @Test func aForgottenClientFallsBackToIKAndKeepsPairedAt() async throws {
@@ -165,7 +165,7 @@ struct ConnectionManagerTests {
         }
         _ = try await h.manager().connect("h1")
         #expect(h.patterns == [.kk, .ik])
-        #expect(await h.pins.pin(for: "h1")?.pairedAt == "first")
+        #expect(try await h.pins.pin(for: "h1")?.pairedAt == "first")
     }
 
     @Test func notListedIsNotYoursAndOfflineIsHostOffline() async throws {
@@ -185,14 +185,22 @@ struct ConnectionManagerTests {
             return conn
         }
         await #expect(throws: ChannelClosed(.known(.notTrusted))) { try await h.manager().connect("h1") }
-        #expect(await h.pins.pin(for: "h1") == nil)
+        #expect(try await h.pins.pin(for: "h1") == nil)
     }
 
-    @Test func pinsForMachinesNoLongerListedAreDropped() async throws {
+    @Test func pinsForMachinesNoLongerListedSurvive() async throws {
         let h = Harness()
         try await h.pins.pin(PinnedHost(hostId: "gone", hostKey: Harness.key, name: "", pairedAt: "x"))
         _ = try await h.manager().fetchHosts()
-        #expect(await h.pins.pin(for: "gone") == nil)
+        #expect(try await h.pins.pin(for: "gone")?.hostKey == Harness.key)
+    }
+
+    @Test func hostIdsOver128BytesAreDropped() async throws {
+        let h = Harness()
+        let long = RelayHost(hostId: String(repeating: "x", count: 129), name: nil, os: nil, arch: nil, agentVersion: nil,
+                             enrolledAt: "2026-12-01T00:00:00Z", online: true, connectedAt: nil, hostKey: Harness.key)
+        h.hosts = [Harness.host(), long]
+        #expect(try await h.manager().fetchHosts().map(\.hostId) == ["h1"])
     }
 
     @Test func aMachineThatStaysOfflineIsTriedFiveTimesThenGivenUp() async throws {

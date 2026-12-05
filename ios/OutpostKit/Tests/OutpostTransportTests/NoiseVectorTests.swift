@@ -27,10 +27,16 @@ struct IdentityTests {
 
 struct HandshakeTests {
     @Test(arguments: Vectors.all)
-    func prologue(_ v: Vectors.Pattern) {
-        let prologue = Prologue.make(pattern: v.pattern, hostId: Vectors.hostId, clientId: Vectors.clientId)
+    func prologue(_ v: Vectors.Pattern) throws {
+        let prologue = try Prologue.make(pattern: v.pattern, hostId: Vectors.hostId, clientId: Vectors.clientId)
         #expect(prologue == v.prologue)
         #expect(prologue.count == 91)
+    }
+
+    @Test func anOversizedHostIdThrowsInsteadOfTrapping() {
+        #expect(throws: TransportError.protocolError) {
+            try Prologue.make(pattern: .kk, hostId: String(repeating: "a", count: 65_536), clientId: Vectors.clientId)
+        }
     }
 
     @Test(arguments: Vectors.all)

@@ -5,6 +5,7 @@ import SwiftUI
 struct OutpostApp: App {
     @UIApplicationDelegateAdaptor(NotificationTapDelegate.self) private var notifications
     @State private var startup = Startup.load()
+    @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
     @AppStorage("outpost.appearance") private var appearance = "system"
@@ -25,6 +26,9 @@ struct OutpostApp: App {
             .background(KeyboardDismissal())
             .onAppear { applyAppearance() }
             .onChange(of: appearance) { applyAppearance() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, case .failed = startup { startup = Startup.load() }
+            }
         }
         .commands { OutpostCommands() }
     }
