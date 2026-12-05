@@ -70,10 +70,26 @@ final class Auth {
         return try await fresh().access
     }
 
+    /// A machine this device hasn't met accepts only an unexpired token carrying this device's key as its nonce.
     func idToken() async throws -> String {
         if state == .dev { return identity.keyNonce }
-        return try await fresh().id
+        let id = try await fresh().id
+        guard pairs(id) else { throw ChannelClosed(.known(.signInToPair)) }
+        return id
     }
+
+    private func pairs(_ id: String) -> Bool {
+        guard let claims = Self.claims(id), claims["nonce"] as? String == identity.keyNonce,
+              let exp = claims["exp"] as? TimeInterval else { return false }
+        return Date(timeIntervalSince1970: exp).timeIntervalSinceNow > 30
+    }
+
+    /// The provider of the last interactive sign-in, so signing in again can skip the choice.
+    var lastProvider: Provider? {
+        UserDefaults.standard.string(forKey: Self.providerKey).flatMap(Provider.init(rawValue:))
+    }
+
+    private static let providerKey = "outpost.signInProvider"
 
     /// Single flight: concurrent callers share one refresh, so a rotated refresh token is never spent twice.
     private func fresh() async throws -> Tokens {
@@ -93,8 +109,10 @@ final class Auth {
             if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
             do {
                 let response = try await token(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": clientId])
+                // Keycloak drops the nonce from a refreshed identity token, so the interactive one is kept.
+                let id = response.id_token.flatMap { pairs($0) ? $0 : nil } ?? old.id
                 let next = Tokens(access: response.access_token, refresh: response.refresh_token ?? refresh,
-                                  id: response.id_token ?? old.id, expiresAt: Date().addingTimeInterval(response.expires_in))
+                                  id: id, expiresAt: Date().addingTimeInterval(response.expires_in))
                 save(next)
                 return next
             } catch let refused as Refused {
@@ -156,6 +174,7 @@ final class Auth {
             }
             save(Tokens(access: response.access_token, refresh: response.refresh_token, id: id,
                         expiresAt: Date().addingTimeInterval(response.expires_in)))
+            UserDefaults.standard.set(provider.rawValue, forKey: Self.providerKey)
             self.state = .signedIn
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return

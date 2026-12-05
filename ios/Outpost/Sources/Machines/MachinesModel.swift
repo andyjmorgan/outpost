@@ -12,6 +12,7 @@ extension AppModel {
         if let hostname, !hostname.isEmpty { return hostname }
         if let name = activity.hosts.first(where: { $0.hostId == hostId })?.machine { return name }
         if let name = relay?.name, !name.isEmpty { return name }
+        if let name = activity.listedNames[hostId] { return name }
         return "Unnamed machine"
     }
 
