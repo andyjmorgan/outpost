@@ -51,10 +51,15 @@ git('init', '-q', '-b', 'main')
 git('add', '.')
 git('commit', '-q', '-m', 'first')
 // A stand-in for the registry the machine asks for the newest version of each agent: a newer
-// Codex is out, Claude Code is current.
-const registry = createHttp((req, res) => res.end(JSON.stringify({ version: req.url.includes('codex') ? '0.173.0' : '2.1.300' }))).listen(0, '127.0.0.1')
+// Codex and Gemini releases are out, Claude Code is current.
+const registry = createHttp((req, res) => {
+  const versions = { '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
+  const version = /^\/manifests\/(linux|darwin)_(amd64|arm64)(_musl)?\.json$/.test(req.url) ? '1.5.25' : versions[req.url]
+  if (!version) return res.writeHead(404).end()
+  res.end(JSON.stringify({ version }))
+}).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, OUTPOST_ANTIGRAVITY_MANIFESTS: `http://127.0.0.1:${registry.address().port}/manifests`, FAKE_AGY_VERSION_FILE: join(home, 'agy-version'), FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:/usr/bin:/bin` }
 // A private tmux fixture keeps terminal navigation independent of the runner's sessions.
 const tmuxBin = join(home, 'tmux-bin')
 mkdirSync(tmuxBin)
@@ -184,6 +189,7 @@ for (const engine of engines) {
     console.log(`  ${allowed ? 'SKIP' : 'FAIL'} ${engine.padEnd(9)} could not start: ${e.message.split('\n').find((l) => l.includes('error while loading')) ?? e.message.split('\n')[0]}`)
     continue
   }
+  if (existsSync(env.FAKE_AGY_VERSION_FILE)) unlinkSync(env.FAKE_AGY_VERSION_FILE)
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
@@ -1675,6 +1681,16 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Update Codex' }).click()
     await page.getByText('Codex is up to date').waitFor()
     ok('an agent on the machine is updated from its page', (await page.getByTestId('version-codex').innerText()) === '0.172.0')
+    const geminiVersion = page.getByTestId('version-antigravity')
+    const geminiUpdate = page.getByRole('button', { name: 'Update Gemini' })
+    await geminiUpdate.waitFor()
+    ok('Machines shows the installed Google CLI and its newer release', await geminiVersion.innerText() === '1.5.24' && await geminiUpdate.innerText() === 'Update to 1.5.25')
+    await geminiUpdate.click()
+    await page.getByText('Gemini updated to 1.5.25').waitFor()
+    await geminiUpdate.waitFor({ state: 'detached' })
+    await page.reload()
+    await geminiVersion.waitFor()
+    ok('the host reports the updated Gemini version after reload', await geminiVersion.innerText() === '1.5.25')
     await page.getByRole('button', { name: 'Files', exact: true }).click()
     await page.getByLabel('Folder path').fill(repo)
     await page.getByRole('treeitem', { name: 'NOTES.md', exact: true }).click()

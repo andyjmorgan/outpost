@@ -199,7 +199,7 @@ const (
 	MethodUsageRead = "usage.read"
 	// MethodToolsCheck: The installed coding CLIs, their versions and whether a newer one is published.
 	MethodToolsCheck = "tools.check"
-	// MethodToolsUpdate: Run a CLI's own updater (claude or codex). A running session keeps its version; the next one gets the new one.
+	// MethodToolsUpdate: Run a CLI's own updater (claude, codex or antigravity). A running session keeps its version; the next one gets the new one.
 	MethodToolsUpdate = "tools.update"
 	// MethodShapesList: The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
 	MethodShapesList = "shapes.list"

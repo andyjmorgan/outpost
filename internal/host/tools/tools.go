@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,8 +21,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// Where each CLI's latest version is published. Both ship through npm, whichever way they were
-// installed, so the registry is the one place that names the newest of each.
+// Claude and Codex publish their latest versions to npm.
 var packages = map[string]string{
 	"claude": "@anthropic-ai/claude-code",
 	"codex":  "@openai/codex",
@@ -29,22 +30,28 @@ var packages = map[string]string{
 // DefaultRegistry is the npm registry.
 const DefaultRegistry = "https://registry.npmjs.org"
 
+// The platform manifests used by Google's official Antigravity CLI installer.
+const antigravityManifests = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
+
 // Each CLI updates itself; this only knows which command to run.
 var updaters = map[string][]string{
-	"claude": {"claude", "update"},
-	"codex":  {"codex", "update"},
+	"claude":      {"claude", "update"},
+	"codex":       {"codex", "update"},
+	"antigravity": {"agy", "update"},
 }
 
 // Service runs updates, one at a time per tool.
 type Service struct {
 	// Env is the environment the CLIs run in (the user's login environment).
 	Env func() []string
-	// Refresh is told a tool's version after an update, so host.info reports it.
+	// Refresh receives the executable name and its new version for host.info.
 	Refresh func(tool, version string)
 	// Timeout bounds one update (default 5 minutes).
 	Timeout time.Duration
 	// Registry is where latest versions are read (default the npm registry).
 	Registry string
+	// AntigravityManifests overrides the Google platform manifest base.
+	AntigravityManifests string
 	// HTTP is the client for that (default a short-timeout one).
 	HTTP *http.Client
 
@@ -145,7 +152,7 @@ func (s *Service) Update(ctx context.Context, tool string) (*Result, error) {
 	delete(s.latest, tool) // what was newest is worth asking again
 	s.mu.Unlock()
 	if s.Refresh != nil && res.After != "" {
-		s.Refresh(tool, res.After)
+		s.Refresh(argv[0], res.After)
 	}
 	if err != nil && !res.Changed {
 		if run.Err() != nil {
@@ -173,20 +180,53 @@ func lastLine(out, fallback string) string {
 
 const latestFor = 30 * time.Minute
 
-// Check reports each installed CLI's version and whether the registry has a newer one.
+// Check probes the CLIs independently so one slow publisher cannot consume the others' time.
 func (s *Service) Check(ctx context.Context) []Status {
 	env := s.Env()
+	tools := []string{"claude", "codex", "antigravity"}
+	statuses := make([]Status, len(tools))
+	var probes sync.WaitGroup
+	for i, tool := range tools {
+		probes.Go(func() {
+			if current := hostenv.Version(env, updaters[tool][0]); current != "" {
+				latest := s.latestVersion(ctx, tool)
+				statuses[i] = Status{Tool: tool, Current: current, Latest: latest, Available: latest != "" && newer(latest, current)}
+			}
+		})
+	}
+	probes.Wait()
 	out := []Status{}
-	for _, tool := range []string{"claude", "codex"} {
-		current := hostenv.Version(env, updaters[tool][0])
-		if current == "" {
-			continue
+	for _, st := range statuses {
+		if st.Current != "" {
+			out = append(out, st)
 		}
-		st := Status{Tool: tool, Current: current, Latest: s.latestVersion(ctx, tool)}
-		st.Available = st.Latest != "" && newer(st.Latest, current)
-		out = append(out, st)
 	}
 	return out
+}
+
+func (s *Service) versionURL(tool string) string {
+	if tool == "antigravity" {
+		base := s.AntigravityManifests
+		if base == "" {
+			base = antigravityManifests
+		}
+		platform := runtime.GOOS + "_" + runtime.GOARCH
+		if runtime.GOOS == "linux" {
+			// The Google installer selects the musl distribution on Alpine.
+			for _, libc := range []string{"/lib/libc.musl-x86_64.so.1", "/lib/libc.musl-aarch64.so.1"} {
+				if _, err := os.Stat(libc); err == nil {
+					platform += "_musl"
+					break
+				}
+			}
+		}
+		return strings.TrimRight(base, "/") + "/" + platform + ".json"
+	}
+	base := s.Registry
+	if base == "" {
+		base = DefaultRegistry
+	}
+	return strings.TrimRight(base, "/") + "/" + packages[tool] + "/latest"
 }
 
 func (s *Service) latestVersion(ctx context.Context, tool string) string {
@@ -200,11 +240,7 @@ func (s *Service) latestVersion(ctx context.Context, tool string) string {
 	if client == nil {
 		client = &http.Client{Timeout: 8 * time.Second}
 	}
-	base := s.Registry
-	if base == "" {
-		base = DefaultRegistry
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/"+packages[tool]+"/latest", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.versionURL(tool), nil)
 	if err != nil {
 		return ""
 	}

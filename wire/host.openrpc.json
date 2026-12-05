@@ -938,7 +938,7 @@
     },
     {
       "name": "tools.update",
-      "summary": "Run a CLI's own updater (claude or codex). A running session keeps its version; the next one gets the new one.",
+      "summary": "Run a CLI's own updater (claude, codex or antigravity). A running session keeps its version; the next one gets the new one.",
       "x-direction": "plane",
       "x-scope": "admin",
       "paramStructure": "by-name",
@@ -3021,7 +3021,7 @@
       },
       "ToolsUpdateParams": {
         "type": "object",
-        "properties": { "tool": { "type": "string", "description": "claude | codex" } },
+        "properties": { "tool": { "type": "string", "description": "claude | codex | antigravity" } },
         "required": ["tool"]
       },
       "ToolsUpdateResult": {
