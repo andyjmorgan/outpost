@@ -31,9 +31,9 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 ## Keep favorite agents close
 
-Select the star beside an agent in **Agents**, or choose **Favorite** from its conversation menu. The three most recently starred agents appear above Activity. A fourth favorite stays in the Agents list and moves into the shortcuts when you remove another favorite.
+In **Agents** on the web, open the agent’s three-dot menu and choose **Favorite**. On iOS, press and hold the agent and choose **Favourite**. A filled star appears beside its name. You can also change the favorite from its conversation menu. The three most recently starred agents appear above Activity. A fourth favorite stays in the Agents list and moves into the shortcuts when you remove another favorite.
 
-Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. If the star is unavailable, update the client and host. The full **Agents** directory continues to list every agent.
+Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. Changing a favorite requires admin access and a host that supports favorites. The full **Agents** directory continues to list every agent.
 
 ## Pause the schedule
 
