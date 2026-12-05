@@ -212,8 +212,8 @@ private struct SessionContent: View {
                 if let pinned = model.pinnedRequest {
                     RequestCard(request: pinned, model: model, pinned: true,
                                 pendingCount: model.view.state.pendingRequests.count,
-                                maxBody: keyboardUp && !composerFocused
-                                    ? max(120, available - 210) : max(120, available * 0.6 - 120),
+                                maxBody: keyboardUp && composerFocused
+                                    ? max(120, available * 0.6 - 120) : max(120, available - 210),
                                 collapsed: pinnedCollapsed,
                                 onToggle: { withAnimation(OPMotion.pinnedIn) { pinnedCollapsed.toggle() } })
                         .padding(.horizontal, regular ? 32 : 16)
