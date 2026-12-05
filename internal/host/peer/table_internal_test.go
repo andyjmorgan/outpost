@@ -2,9 +2,11 @@ package peer
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -190,5 +192,38 @@ func TestAnOlderServerAndAWakeBeforeTheSnapshot(t *testing.T) {
 	}()
 	if can("sibling:box2") {
 		t.Fatal("a sibling lowered while this machine was offline still wakes")
+	}
+}
+
+// One relay socket holds a bounded number of channels: an open past it is refused with a
+// reason, and is held nowhere.
+func TestARelaySocketHoldsABoundedNumberOfChannels(t *testing.T) {
+	var mu sync.Mutex
+	refused := map[uint32]string{}
+	tb := &Table{HostID: "host-1", Store: &Store{}}
+	tb.Attach(func(b []byte) error {
+		if b[4] == sc.KindClose && string(b[5:]) == sc.ReasonTooManyChannels {
+			mu.Lock()
+			refused[binary.BigEndian.Uint32(b)] = string(b[5:])
+			mu.Unlock()
+		}
+		return nil
+	})
+	defer tb.Detach()
+
+	open := func(id uint32) {
+		b := binary.BigEndian.AppendUint32(nil, id)
+		tb.HandleFrame(append(append(b, sc.KindOpen), `{"v":1,"clientId":"`+strings.Repeat("a", 32)+`","pattern":"IK"}`...))
+	}
+	for id := uint32(1); id <= maxPeers+3; id++ {
+		open(id)
+	}
+	tb.mu.Lock()
+	held := len(tb.peers)
+	tb.mu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
+	if held != maxPeers || len(refused) != 3 || refused[maxPeers+1] == "" {
+		t.Fatalf("held %d channels and refused %d, want %d and 3", held, len(refused), maxPeers)
 	}
 }

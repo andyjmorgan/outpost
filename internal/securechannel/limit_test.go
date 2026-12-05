@@ -81,10 +81,15 @@ func TestLimitReceiveBoundsWhatAPeerCanHaveHeld(t *testing.T) {
 		t.Fatal("a third message in flight was taken past a limit of two")
 	}
 
-	// Raising is not what it is for: values above the defaults leave them.
+	// Nothing raises past the defaults, and zero lifts an earlier limit back to them.
 	_, def := limitPair(t)
 	def.LimitReceive(MaxMessage*2, MaxPartial*2)
 	if def.maxMessage != MaxMessage || def.maxPartial != MaxPartial {
 		t.Fatalf("limits were raised to %d, %d", def.maxMessage, def.maxPartial)
+	}
+	def.LimitReceive(1000, 1)
+	def.LimitReceive(0, 0)
+	if def.maxMessage != MaxMessage || def.maxPartial != MaxPartial {
+		t.Fatalf("limits after lifting: %d, %d", def.maxMessage, def.maxPartial)
 	}
 }

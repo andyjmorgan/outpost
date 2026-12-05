@@ -232,12 +232,22 @@ type Machines struct {
 // its handshake cannot hold back the others' answers.
 const perHost = 15 * time.Second
 
-// each runs fn on every host concurrently, in order of the hosts.
+// hostsAtOnce is how many machines one tool call works with at a time. Each is a connection and
+// what its machine sends on it, and anyone may enrol machines, so a call over an account with
+// many does not open them all at once.
+const hostsAtOnce = 8
+
+// each runs fn on every host, hostsAtOnce at a time, in order of the hosts.
 func each[T any](hosts []relayHost, fn func(relayHost) T) []T {
 	out := make([]T, len(hosts))
+	room := make(chan struct{}, hostsAtOnce)
 	var wg sync.WaitGroup
 	for i, h := range hosts {
-		wg.Go(func() { out[i] = fn(h) })
+		room <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-room }()
+			out[i] = fn(h)
+		})
 	}
 	wg.Wait()
 	return out

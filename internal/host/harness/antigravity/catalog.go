@@ -45,6 +45,8 @@ func (a *Adapter) command(ctx context.Context, args ...string) (*exec.Cmd, error
 	if a.Env != nil {
 		env = a.Env()
 	}
+	// On Windows, nothing named without a path is looked for in the session's folder first.
+	env = hostenv.Harness(env)
 	path := hostenv.LookPath(env, "agy")
 	if path == "" {
 		return nil, errors.New("Antigravity CLI (agy) is not installed on this machine")

@@ -100,3 +100,46 @@ func TestProtectRefusesTheStateDirectory(t *testing.T) {
 		t.Errorf("unprotected: %v", err)
 	}
 }
+
+// Several directories can be protected, most of which need not exist: one made after the fence
+// was built is refused all the same, and so is one that has since come to be reached by
+// another name, which only comparing the directories themselves can tell.
+func TestProtectCoversDirectoriesMadeLater(t *testing.T) {
+	home := t.TempDir()
+	profile := filepath.Join(home, ".local", "share", "outpost-desktop")
+	moved := filepath.Join(home, "data", "outpost-desktop") // data is a symlink, made later
+	f := New(home).Protect(filepath.Join(home, ".config", "outpost-host"), profile, filepath.Join(home, "never", "made"), "").Protect(moved)
+	refused := func(p string, allow bool) {
+		t.Helper()
+		_, err := f.Resolve(p, allow)
+		var we *wire.Error
+		if !errors.As(err, &we) || we.Code != codeForbidden {
+			t.Errorf("Resolve(%q, %v) = %v; want refused", p, allow, err)
+		}
+	}
+	refused(filepath.Join(profile, "storage", "keys"), false)
+	if err := os.MkdirAll(filepath.Join(profile, "storage"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refused(filepath.Join(profile, "storage", "keys"), true)
+	refused("~/.local/share/outpost-desktop", false)
+
+	real := filepath.Join(home, "disk2", "outpost-desktop")
+	if err := os.MkdirAll(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, "disk2"), filepath.Join(home, "data")); err != nil {
+		t.Fatal(err)
+	}
+	refused(filepath.Join(moved, "storage"), false)
+	refused(filepath.Join(real, "storage"), false)
+	refused(real, true)
+	if err := f.Encloses(filepath.Join(home, "disk2")); err == nil {
+		t.Error("Encloses(disk2) = nil; want refused")
+	}
+	for _, ok := range []string{"~/.local/share", "~/.local/share/outpost", "~/.local/share/outpost-desktop-notes", "~/disk2/other", "~/never"} {
+		if _, err := f.Resolve(ok, false); err != nil {
+			t.Errorf("Resolve(%q) = %v; want allowed", ok, err)
+		}
+	}
+}

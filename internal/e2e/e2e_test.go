@@ -519,3 +519,28 @@ func TestTheSessionContractThroughTheRelay(t *testing.T) {
 		t.Fatalf("the relay saw plaintext: %d records, %d canary hits", st.TransportFrames.Load(), st.CanaryHits.Load())
 	}
 }
+
+// A key the machine does not trust yet can have it hold no more than a token's worth: a large
+// message ends the channel. Once the owner has signed in on it, the same channel takes one.
+func TestAStrangerCannotMakeTheMachineHoldALargeMessage(t *testing.T) {
+	r := start(t)
+	big := strings.Repeat("x", 200<<10)
+
+	key, _ := sc.GenerateKeypair()
+	c, err := r.dial(key, "IK")
+	must(t, err)
+	if err := c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": big}, nil); reason(err) != sc.ReasonDecryptFailed {
+		t.Fatalf("a large message from a stranger: %v", err)
+	}
+	<-c.Done()
+	if r.store.Lookup(sc.ClientID(key.Public)) != nil {
+		t.Fatal("the stranger's key was trusted")
+	}
+
+	c, err = r.dial(key, "IK")
+	must(t, err)
+	defer c.Close()
+	must(t, c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
+	// Unknown parameters are ignored, so this is only a large message to a method that answers.
+	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, map[string]string{"pad": big}, nil))
+}

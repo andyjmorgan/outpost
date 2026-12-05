@@ -124,7 +124,7 @@ func (t *Table) machines(in []wire.TrustedMachine) ([]Machine, error) {
 			return nil, fmt.Errorf("invalid machine %q", m.DeviceID)
 		}
 		seen[m.DeviceID] = true
-		out = append(out, Machine{DeviceID: m.DeviceID, NoisePub: hex.EncodeToString(pub), Level: string(m.Level)})
+		out = append(out, Machine{DeviceID: m.DeviceID, NoisePub: hex.EncodeToString(pub), Level: machineLevel(string(m.Level))})
 	}
 	return out, nil
 }

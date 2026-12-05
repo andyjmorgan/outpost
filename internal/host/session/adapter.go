@@ -38,6 +38,12 @@ type Capabilities struct {
 	// EffortAtStart: the reasoning effort is fixed when the process starts, so a change to it
 	// means starting the process again (and resuming the conversation) before the next turn.
 	EffortAtStart bool
+	// ApprovalsAtStart: which of Outpost's own tools the harness calls without asking is fixed
+	// when the process starts, and differs between full access and every other mode. A session
+	// that has those tools and is moved across that line gets a new process before its next
+	// turn, as a changed effort does: once the process is idle, with nothing left working in
+	// the background.
+	ApprovalsAtStart bool
 	// Fork is where the harness can branch a conversation: ForkTurn (the end of any finished
 	// turn it has an id for), ForkLatest (only the whole conversation as it stands) or "".
 	Fork string

@@ -159,9 +159,14 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 	pub, err := s.askProof(ctx, h)
 	if err != nil {
 		if errors.Is(err, errProofUnsupported) {
+			// Believed only of a device that has never proved a key (Server.proven).
+			dev, derr := s.Devices.Get(ctx, h.id)
+			h.keyless.Store(derr == nil && dev != nil && dev.Owner == h.owner && dev.NoisePub == nil)
 			h.proof.Store(proofUnsupported)
 			s.note(h, ConnNote{Proof: ProofStateUnsupported})
 			s.logf("host %s cannot prove its key: its agent predates host.prove", h.id)
+			// Wakes it asked for before it said so.
+			s.deliverWakes(h)
 		} else {
 			h.proof.Store(proofFailed)
 			if ctx.Err() == nil {
@@ -215,6 +220,8 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 	// The machine is sent its directory before anything may route machine-to-machine traffic
 	// to or from it (siblingReady). A changed key has already been told to every process.
 	s.directoryChanged(h.owner)
+	// Wakes it asked for before its proof was in.
+	s.deliverWakes(h)
 }
 
 // admit registers a connection that waited for its proof and has now been claimed under gen,
@@ -349,11 +356,7 @@ func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device) wi
 		if name == "" {
 			name = d.ID
 		}
-		level := d.Level
-		if level == "" {
-			level = LevelView
-		}
-		out.Siblings = append(out.Siblings, wire.DirectorySibling{DeviceID: d.ID, Name: name, NoisePub: hex.EncodeToString(d.NoisePub), Level: wire.MachineLevel(level)})
+		out.Siblings = append(out.Siblings, wire.DirectorySibling{DeviceID: d.ID, Name: name, NoisePub: hex.EncodeToString(d.NoisePub), Level: wire.MachineLevel(currentLevel(d.Level))})
 	}
 	sort.Slice(out.Siblings, func(i, j int) bool { return out.Siblings[i].DeviceID < out.Siblings[j].DeviceID })
 	return out

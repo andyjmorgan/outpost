@@ -44,6 +44,11 @@ type Options struct {
 	// does not know (anyone may enrol one) sets it, so a machine cannot fill its memory with
 	// data nobody asked for.
 	CallsOnly bool
+	// MaxStream and MaxStreams bound the bytes kept of the machine's byte streams: of one
+	// stream, and of all the connection's together (zero: DefaultMaxStream and
+	// DefaultMaxStreams). Nothing is taken out of a stream once received, so a machine that
+	// sends more ends the channel.
+	MaxStream, MaxStreams int
 	// Tamper and PrologueHostID exist for tests.
 	Tamper         string
 	PrologueHostID string
@@ -71,6 +76,21 @@ func Ticket(ctx context.Context, server, token string) (string, error) {
 	return out.Ticket, json.NewDecoder(resp.Body).Decode(&out)
 }
 
+// What a Conn keeps of what a machine sends unasked. The machine is the other end of the
+// encryption, not a party this client need trust with its memory.
+const (
+	// DefaultMaxStream and DefaultMaxStreams are the bytes kept of one byte stream and of all
+	// of a connection's (Options.MaxStream, Options.MaxStreams).
+	DefaultMaxStream  = 16 << 20
+	DefaultMaxStreams = 64 << 20
+	// maxStreams is how many streams a machine may open on one connection.
+	maxStreams = 1024
+	// maxNotifications and maxNotificationBytes are the notifications that may wait to be read
+	// from Conn.Notifications, by count and by size. Past either, new ones are dropped.
+	maxNotifications     = 4096
+	maxNotificationBytes = 32 << 20
+)
+
 // Conn is one open channel.
 type Conn struct {
 	ws   *websocket.Conn
@@ -80,8 +100,15 @@ type Conn struct {
 	mu      sync.Mutex
 	pending map[string]chan *wire.Message
 	streams map[int64]*Stream
-	// Notifications carries every notification that is not part of a byte stream.
+	// streamBytes is the bytes held in streams, and maxStream and maxStreams their bounds.
+	streamBytes, maxStream, maxStreams int
+	// Notifications carries every notification that is not part of a byte stream. Those not
+	// yet read wait in notes, up to maxNotifications and maxNotificationBytes.
 	Notifications chan *wire.Message
+	nmu           sync.Mutex
+	notes         []*wire.Message
+	noteBytes     int
+	noted         chan struct{}
 	callsOnly     bool
 	err           error
 	done          chan struct{}
@@ -93,6 +120,8 @@ type Stream struct {
 	data []byte
 	eof  bool
 	sig  chan struct{}
+	// size is the bytes received, as the connection counts them (Conn.take).
+	size int
 }
 
 func (c *Conn) frame(ctx context.Context, kind byte, p []byte) error {
@@ -132,7 +161,14 @@ func Dial(ctx context.Context, o Options) (*Conn, error) {
 	}
 	ws.SetReadLimit(1 << 20)
 	c := &Conn{ws: ws, pending: map[string]chan *wire.Message{}, streams: map[int64]*Stream{}, done: make(chan struct{}),
-		Notifications: make(chan *wire.Message, 4096)}
+		Notifications: make(chan *wire.Message), noted: make(chan struct{}, 1),
+		maxStream: DefaultMaxStream, maxStreams: DefaultMaxStreams}
+	if o.MaxStream > 0 {
+		c.maxStream = o.MaxStream
+	}
+	if o.MaxStreams > 0 {
+		c.maxStreams = o.MaxStreams
+	}
 	fail := func(err error) (*Conn, error) {
 		ws.CloseNow()
 		return nil, err
@@ -172,6 +208,9 @@ func Dial(ctx context.Context, o Options) (*Conn, error) {
 	c.sess = sc.NewSession(true, cs1, cs2)
 	c.sess.LimitReceive(o.MaxMessage, o.MaxPartial)
 	c.callsOnly = o.CallsOnly
+	if !c.callsOnly {
+		go c.deliver()
+	}
 	go c.readLoop()
 	return c, nil
 }
@@ -234,7 +273,12 @@ func (c *Conn) dispatch(msg *wire.Message) {
 		ch := c.pending[msg.IDString()]
 		c.mu.Unlock()
 		if ch != nil {
-			ch <- msg
+			// The first answer is the answer. A machine that answers a call twice must not
+			// park this loop on a call that has its answer and may never be read again.
+			select {
+			case ch <- msg:
+			default:
+			}
 		}
 		return
 	}
@@ -251,7 +295,11 @@ func (c *Conn) dispatch(msg *wire.Message) {
 		if err != nil {
 			return
 		}
-		s := c.Stream(p.Channel)
+		s, err := c.take(p.Channel, len(data))
+		if err != nil {
+			c.fail(err)
+			return
+		}
 		s.mu.Lock()
 		s.data = append(s.data, data...)
 		s.mu.Unlock()
@@ -260,16 +308,92 @@ func (c *Conn) dispatch(msg *wire.Message) {
 	case wire.MethodStreamEof:
 		var p wire.StreamEOFParams
 		if json.Unmarshal(msg.Params, &p) == nil {
-			s := c.Stream(p.Channel)
+			s, err := c.take(p.Channel, 0)
+			if err != nil {
+				c.fail(err)
+				return
+			}
 			s.mu.Lock()
 			s.eof = true
 			s.mu.Unlock()
 			s.wake()
 		}
 	default:
+		c.note(msg)
+	}
+}
+
+// take makes room for n more bytes of the machine's stream id and returns the stream, or says
+// which bound the machine has passed: the channel ends on it.
+func (c *Conn) take(id int64, n int) (*Stream, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.streams[id]
+	if s == nil {
+		if len(c.streams) >= maxStreams {
+			return nil, fmt.Errorf("the machine opened more than %d streams", maxStreams)
+		}
+		s = &Stream{sig: make(chan struct{}, 1)}
+		c.streams[id] = s
+	}
+	// s.size is only written here, on the read loop.
+	switch {
+	case s.size+n > c.maxStream:
+		return nil, fmt.Errorf("stream %d: the machine sent more than the %d bytes kept of one stream", id, c.maxStream)
+	case c.streamBytes+n > c.maxStreams:
+		return nil, fmt.Errorf("stream %d: the machine sent more than the %d bytes kept of all its streams", id, c.maxStreams)
+	}
+	s.size += n
+	c.streamBytes += n
+	return s, nil
+}
+
+// note queues a notification for Notifications. A reader that does not keep up loses the ones
+// past the bounds: the channel is never stalled for it, and never holds more than they allow
+// (one notification of any size still fits an empty queue).
+func (c *Conn) note(msg *wire.Message) {
+	n := len(msg.Params)
+	c.nmu.Lock()
+	if len(c.notes) >= maxNotifications || (len(c.notes) > 0 && c.noteBytes+n > maxNotificationBytes) {
+		c.nmu.Unlock()
+		return
+	}
+	c.notes = append(c.notes, msg)
+	c.noteBytes += n
+	c.nmu.Unlock()
+	select {
+	case c.noted <- struct{}{}:
+	default:
+	}
+}
+
+// deliver hands queued notifications to whoever reads Notifications, in order, until the
+// channel ends.
+func (c *Conn) deliver() {
+	for {
+		c.nmu.Lock()
+		var msg *wire.Message
+		if len(c.notes) > 0 {
+			msg = c.notes[0]
+		}
+		c.nmu.Unlock()
+		if msg == nil {
+			select {
+			case <-c.noted:
+				continue
+			case <-c.done:
+				return
+			}
+		}
 		select {
 		case c.Notifications <- msg:
-		default: // a test that does not read them must not stall the channel
+			c.nmu.Lock()
+			c.notes[0] = nil
+			c.notes = c.notes[1:]
+			c.noteBytes -= len(msg.Params)
+			c.nmu.Unlock()
+		case <-c.done:
+			return
 		}
 	}
 }

@@ -135,8 +135,11 @@ func New(opts Options) *Agent {
 	a.stop = cancel
 	go a.Processes.RunIdleSweeper(ctx)
 	// No client reaches the agent's own state through a path: it holds the machine's key and
-	// the trust records.
-	f := fence.New(opts.Home).Protect(opts.StateDir, opts.OpenURLDir)
+	// the trust records. Nor the desktop app's browser profile on this machine, which holds
+	// the owner's own key and sign-in: a key that may only read files would read itself into
+	// an owner's.
+	f := fence.New(opts.Home).Protect(opts.StateDir, opts.OpenURLDir).
+		Protect(hostenv.DesktopDataDirs(opts.Home, os.Environ(), opts.Env())...)
 	a.Metrics = &metrics.Service{}
 	a.Metrics.Register(a.Router)
 	go a.Metrics.Keep(ctx)
@@ -261,6 +264,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.HomeMachine = opts.DeviceID
 	svc.MCPURL = opts.MCPURL
 	svc.Folder = session.FolderCheck(&f)
+	svc.Attachment = session.AttachmentCheck(&f)
 	if legacy := a.Sessions; legacy != nil {
 		svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
 	}

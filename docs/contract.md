@@ -336,7 +336,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `subscription.cancel { sub }` | Ends a subscription opened on this connection. |
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
-| `session.inspect { sessionId, ifRunning? }` | "Session details", below. |
+| `session.inspect { sessionId, ifRunning? }` | "Session details", below. Scope `view`; starting the agent's process to answer needs `steer`. |
 | `session.commands { sessionId }` | Returns `{ commands: [{ token, description, argumentHint }] }` for the session's harness, profile and working directory. Scope `steer`. |
 | `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
@@ -449,7 +449,11 @@ publishes the new session folder and records the first turn together.
   `terminal`, since its agent then runs commands without asking. Sending to, answering or stopping
   a session already in that mode needs only `steer`: its owner chose the mode.
 - `images` (on `session.start` and `turn.send`) are paths on the machine that the agent reads, so a
-  non-empty list needs the `files` scope.
+  non-empty list needs the `files` scope. Each must be an absolute path (`invalid` otherwise) and
+  not one the files methods refuse to everyone, such as the agent's state directory (`forbidden`,
+  `data.reason: 'protected'`); both are checked before anything is recorded. Claude Code and
+  Gemini sessions take only regular JPEG, PNG, WebP or GIF files, 32 MiB a message in all: a
+  device, a pipe or anything else fails the turn without being read.
 - `session.start` checks `cwd` before recording anything: it must be an absolute path to a directory
   that exists. A worktree start checks the repository folder it branches from. Outside home is
   allowed (as `files.*` with `allowOutsideHome: true`), but the agent's own state directory is
@@ -496,7 +500,10 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
 person to look at. It starts the agent's process if it is not running and sends the model nothing.
 With `ifRunning: true` it starts nothing: a session with no process is answered from the record
 alone, with `dormant: true`. Hosts that honour `ifRunning` list `session.inspect.ifRunning` in their
-capabilities. It never restarts a running one: an effort change that needs a new process waits for
+capabilities. A caller without the `steer` scope is always answered as if it had sent
+`ifRunning: true`: starting a session's CLI in its folder is steering it, and a `view` key
+(another of the owner's machines at View, say) could otherwise start one for every stored
+session. It never restarts a running one: an effort change that needs a new process waits for
 the next turn that starts with the process idle.
 
 ```ts
@@ -667,6 +674,19 @@ with Plan off. Clients can discover that restriction in `host.info.host.antigrav
 Codex full access uses a granular policy, not `never`, because `never` also rejects prompts the user
 should still see (T3). The Codex column differs from Fabric's presets, which left the sandbox at
 workspace-write for its "ask first" mode.
+
+Outpost's own MCP servers (`outpost-local`, and `outpost` for a named agent) follow the mode in a
+Codex session. In `full-access` every tool is approved in its configuration
+(`default_tools_approval_mode = "approve"`), so a named agent works unattended. In any other mode
+the default is `"prompt"` and only the tools that read, and `notify_operator`, are approved
+(`tools.<name>.approval_mode = "approve"`): a tool that acts, such as `session_start` or
+`session_answer`, goes to whoever approves for the session, as a command does. Otherwise a session
+started to ask first could start another in full access with one unasked call. These are launch
+arguments of the app-server, so a session with those tools that moves into or out of `full-access`
+gets a new process (and its thread resumed) at its next turn that starts with the process idle,
+as a changed effort does for Claude Code. Claude Code asks about these tools through its own
+permission prompt, by mode, with no restart. A mode a host does not know is refused by
+`session.start` and `session.configure`, and an adapter handed one asks first.
 
 ## 8. Restart survival
 
@@ -964,7 +984,8 @@ those cover. That is expected, and handled as a flywheel, not by trying to captu
 - **Shape telemetry is an account preference, off by default.** When on, the server receives a
   redacted outline of each new shape: where it appeared, the agent's version, and the key paths
   with value types. Never values. `{"command":"rm -rf x","cwd":"/home/a"}` is reported as
-  `{command: string, cwd: string}`.
+  `{command: string, cwd: string}`. A browser sends outlines only when the preference is on and
+  it was turned on in that browser: the server's saying so is not enough.
 - The server stores them in a table that
   is reviewed and turned into fixtures and adapter fixes.
 - The host records each outline once per agent version in `<state>/shapes.jsonl`, stamped with that

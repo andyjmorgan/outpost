@@ -22,7 +22,9 @@ type Authenticator interface {
 	ClientToken(ctx context.Context, token string) (owner string, err error)
 	// RelayToken validates a token for listing machines, opening a socket and reading the
 	// Outpost MCP setting or GitHub repository/branch lists: the web client's, or another
-	// client's when the server accepts them (the MCP service). No account changes.
+	// client's when the server accepts them (the MCP service). No account changes. A token
+	// ClientToken refuses and this accepts is another client's: it lists GitHub only while the
+	// account allows Outpost MCP, and its sockets never count as a person using an app.
 	RelayToken(ctx context.Context, token string) (owner string, err error)
 	// Public is what the web client needs to start a sign-in (served without authentication).
 	Public() PublicConfig

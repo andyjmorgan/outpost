@@ -114,9 +114,21 @@ func (l *link) hungUp(reason []byte) {
 // farGone is the far end closing: only this end's machine is told.
 func (l *link) farGone(reason []byte) { l.end(true, reason) }
 
+// dialled is how many of the machine's links it dialled itself; h.mu is held.
+func (h *hostConn) dialled() int {
+	n := 0
+	for ch := range h.links {
+		if ch&sc.DialBit != 0 {
+			n++
+		}
+	}
+	return n
+}
+
 // addLink gives the machine a link. With ch 0 the relay numbers the channel; otherwise ch is
-// the one the machine picked for a dial. It reports false when the machine's socket has gone
-// or the channel is taken.
+// the one the machine picked for a dial (dial holds those to hostDials). It reports false when
+// the machine's socket has gone, the channel is taken, or hostClients links have been dialled
+// to the machine already.
 func (h *hostConn) addLink(l *link, ch uint32) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -127,6 +139,9 @@ func (h *hostConn) addLink(l *link, ch uint32) bool {
 		h.links = map[uint32]*link{}
 	}
 	if ch == 0 {
+		if len(h.links)-h.dialled() >= hostClients {
+			return false
+		}
 		h.nextID++
 		ch = h.nextID
 	} else if h.links[ch] != nil {
@@ -193,18 +208,34 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 	}
 	src := &link{host: h, out: make(chan []byte, linkQueue), done: make(chan struct{})}
 	h.mu.Lock()
-	old := h.links[ch]
+	old, open := h.links[ch], h.dialled()
 	h.mu.Unlock()
 	if old != nil {
 		old.shut([]byte(sc.ReasonProtocolError))
 		refuse(sc.ReasonProtocolError)
 		return
 	}
+	// A machine has only so many dials open or under way (hostDials). One it closed while its
+	// target was still being looked for counts until the lookup ends, so dialling and closing
+	// in a loop starts no more lookups than dialling alone.
+	if open >= hostDials {
+		refuse(sc.ReasonTooManyChannels)
+		return
+	}
+	if h.dialing.Add(1) > hostDials {
+		h.dialing.Add(-1)
+		refuse(sc.ReasonTooManyChannels)
+		return
+	}
 	if !h.addLink(src, ch) {
+		h.dialing.Add(-1)
 		refuse(sc.ReasonHostGone)
 		return
 	}
-	go s.connectLink(src, p.Target)
+	go func() {
+		defer h.dialing.Add(-1)
+		s.connectLink(src, p.Target)
+	}()
 }
 
 // connectLink finds the target of a dialled link and joins the two ends.

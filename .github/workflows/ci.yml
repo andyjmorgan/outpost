@@ -332,9 +332,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # No build cache: the other jobs' is shared, and they run npm and browser code that could
+      # write to it. What is signed and published here is built from source alone.
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - name: Version
         id: version
         run: |

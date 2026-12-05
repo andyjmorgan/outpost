@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime"
 	"net"
 	"net/http"
@@ -133,6 +134,18 @@ func (s *Server) relayClient(w http.ResponseWriter, r *http.Request) (string, bo
 	return owner, s.activeAccount(w, r, owner)
 }
 
+// relayCaller authenticates as relayClient does, and also says whose token it was: app is true
+// for the account's own app (the web client's token: a browser, the desktop app, the iOS app)
+// and false for a token another client was issued, which the MCP service forwards. A token
+// only RelayToken accepts is the second kind.
+func (s *Server) relayCaller(w http.ResponseWriter, r *http.Request) (owner string, app, ok bool) {
+	if owner, err := s.Auth.ClientToken(r.Context(), bearer(r)); err == nil {
+		return owner, true, s.activeAccount(w, r, owner)
+	}
+	owner, ok = s.relayClient(w, r)
+	return owner, false, ok
+}
+
 // client authenticates a browser request by its bearer token.
 func (s *Server) client(w http.ResponseWriter, r *http.Request) (string, bool) {
 	owner, err := s.Auth.ClientToken(r.Context(), bearer(r))
@@ -171,10 +184,7 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 	// Everything here is read from the store, so every process gives the same answer whichever
 	// one holds the machine's socket.
 	for _, d := range devices {
-		rw := row{Device: d, Level: d.Level, Access: accessState(d, now)}
-		if rw.Level == "" {
-			rw.Level = LevelView
-		}
+		rw := row{Device: d, Level: currentLevel(d.Level), Access: accessState(d, now)}
 		if d.Live {
 			rw.Online, rw.ConnectedAt = true, d.LiveSince
 			if d.Proof == ProofStateOK && len(d.NoisePub) == 32 {
@@ -230,6 +240,8 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 	err = s.Devices.Enrol(r.Context(), Device{ID: body.DeviceID, Owner: owner, Name: clip(strings.TrimSpace(body.Name)),
 		OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion)})
 	switch {
+	case errors.Is(err, ErrTooManyDevices):
+		http.Error(w, fmt.Sprintf("this account already has %d machines: remove one under Machines in Outpost, then enrol this one again", maxDevices), http.StatusConflict)
 	case errors.Is(err, ErrOtherOwner):
 		// The same answer as a malformed request, so the reply does not single out an id that
 		// another account holds.
@@ -316,9 +328,14 @@ func (s *Server) renameDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
-	owner, ok := s.relayClient(w, r)
+	owner, app, ok := s.relayCaller(w, r)
 	if !ok {
 		return
+	}
+	// Only the account's own app says what kind of client it is (ticket.client).
+	clientType := ticketOutside
+	if app {
+		clientType = classifyClient(r, "")
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -327,7 +344,7 @@ func (s *Server) newTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	t := base64.RawURLEncoding.EncodeToString(raw)
 	hash := sha256.Sum256([]byte(t))
-	if err := s.Devices.NewTicket(r.Context(), hash[:], owner, classifyClient(r, ""), ticketTTL); err != nil {
+	if err := s.Devices.NewTicket(r.Context(), hash[:], owner, clientType, ticketTTL); err != nil {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}

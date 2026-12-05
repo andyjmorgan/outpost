@@ -361,36 +361,54 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	if _, err := auth.RelayToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
 		t.Fatal("a host token was accepted as a client with OtherClients")
 	}
-	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{}}).Handler())
-	for _, c := range []struct {
+	otherStore := &MemoryStore{}
+	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: otherStore, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{}}).Handler())
+	type otherCall struct {
 		method, path string
 		want         int
-	}{
-		{"GET", "/api/v1/hosts", 200},
-		{"POST", "/api/v1/ws-ticket", 200},
-		{"DELETE", "/api/v1/devices/m1", 401},
-		{"PATCH", "/api/v1/devices/m1", 401},
-		{"PUT", "/api/v1/preferences", 401},
-		{"GET", "/api/v1/preferences", 401},
-		{"GET", "/api/v1/mcp-access", 200},
-		// Discovery accepts another client's user token; connection changes remain web-only.
-		{"GET", "/api/v1/github/repos", 409},
-		{"GET", "/api/v1/github/branches?repo=acme/widget", 409},
-		{"GET", "/api/v1/github", 401},
-		{"POST", "/api/v1/github/authorize", 401},
-		{"DELETE", "/api/v1/github", 401},
-	} {
-		req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
-		req.Header.Set("Authorization", "Bearer "+dcr)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != c.want {
-			t.Errorf("another client's token on %s %s: %d, want %d", c.method, c.path, resp.StatusCode, c.want)
+	}
+	asOther := func(calls ...otherCall) {
+		t.Helper()
+		for _, c := range calls {
+			req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
+			req.Header.Set("Authorization", "Bearer "+dcr)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != c.want {
+				t.Errorf("another client's token on %s %s: %d, want %d", c.method, c.path, resp.StatusCode, c.want)
+			}
 		}
 	}
+	asOther(
+		otherCall{"GET", "/api/v1/hosts", 200},
+		otherCall{"POST", "/api/v1/ws-ticket", 200},
+		otherCall{"DELETE", "/api/v1/devices/m1", 401},
+		otherCall{"PATCH", "/api/v1/devices/m1", 401},
+		otherCall{"PUT", "/api/v1/preferences", 401},
+		otherCall{"GET", "/api/v1/preferences", 401},
+		otherCall{"GET", "/api/v1/mcp-access", 200},
+		// Discovery accepts another client's user token only while the account allows Outpost
+		// MCP; connection changes remain web-only.
+		otherCall{"GET", "/api/v1/github/repos", 403},
+		otherCall{"GET", "/api/v1/github/branches?repo=acme/widget", 403},
+		otherCall{"GET", "/api/v1/github", 401},
+		otherCall{"POST", "/api/v1/github/authorize", 401},
+		otherCall{"DELETE", "/api/v1/github", 401},
+	)
+	if err := otherStore.SetPreferences(ctx, "alice", json.RawMessage(`{"mcp":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	// Allowed, and answered that GitHub is not connected.
+	asOther(otherCall{"GET", "/api/v1/github/repos", 409}, otherCall{"GET", "/api/v1/github/branches?repo=acme/widget", 409})
+	// The web client's own token lists whatever the setting.
+	if err := otherStore.SetPreferences(ctx, "alice", json.RawMessage(`{"mcp":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	dcr = mint(key, issuer, "outpost", "outpost", "alice", soon)
+	asOther(otherCall{"GET", "/api/v1/github/repos", 409})
 	otherAPI.Close()
 	auth.OtherClients = false
 

@@ -145,8 +145,8 @@ func sendCommand(ctx context.Context, c interface {
 }
 
 // One machine reaches another through the relay at the level its owner set: view by default,
-// steer once granted (full-access sessions included), never a terminal below terminal, and a
-// lowered level closes the open channel.
+// steer once granted (full-access sessions, terminals and files included), and a lowered level
+// closes the open channel.
 func TestMachinesReachEachOtherAtTheirLevel(t *testing.T) {
 	p := startPair(t, true)
 	c := p.dial(p.a, p.b)
@@ -162,23 +162,18 @@ func TestMachinesReachEachOtherAtTheirLevel(t *testing.T) {
 	forbidden(t, "login links at view", c.Call(p.ctx, wire.MethodSessionSubscribe, map[string]any{"sessionId": "x"}, nil))
 
 	// Steer: the open channel closes, and a new one may start and drive sessions, full access
-	// included, and still no terminal.
+	// included, and reach the terminal and file methods.
 	p.setLevel("box-a", "steer", p.b)
 	if err := c.Call(p.ctx, wire.MethodHostInfo, nil, &info); err == nil {
 		t.Fatal("the channel opened at view stayed open after the level changed")
 	}
 	c = p.dial(p.a, p.b)
 	must(t, sendCommand(p.ctx, c, "s-1", "session.start", startArgs(p.b, "ses_s", session.ModeFullAccess)))
-	forbidden(t, "a terminal at steer", c.Call(p.ctx, wire.MethodTerminalOpen, map[string]any{}, nil))
-	forbidden(t, "a file write at steer", c.Call(p.ctx, wire.MethodFilesWrite, map[string]any{}, nil))
-	forbidden(t, "deleting a session at steer", sendCommand(p.ctx, c, "s-2", "session.delete", map[string]any{}))
-
-	// Terminal: a full-access start, and the terminal methods get past the level.
-	p.setLevel("box-a", "terminal", p.b)
-	c = p.dial(p.a, p.b)
-	must(t, sendCommand(p.ctx, c, "t-1", "session.start", startArgs(p.b, "ses_t", session.ModeFullAccess)))
 	var procs json.RawMessage
 	must(t, c.Call(p.ctx, wire.MethodProcessList, nil, &procs))
+	if err := c.Call(p.ctx, wire.MethodTerminalOpen, map[string]any{}, nil); code(err) == peer.CodeForbidden {
+		t.Fatalf("a terminal at steer: %v", err)
+	}
 
 	// Lowered mid-channel: closed, and the next channel is judged at view.
 	p.setLevel("box-a", "view", p.b)

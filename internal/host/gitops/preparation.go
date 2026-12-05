@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,11 +37,16 @@ func (r *preparationRun) phase(phase, commit string) error {
 	return r.report(r.current)
 }
 
-type limitedError struct{ buf *bytes.Buffer }
+// limitedError keeps the first max bytes (8192 when unset) of what git says on standard error
+// and drops the rest.
+type limitedError struct {
+	buf *bytes.Buffer
+	max int
+}
 
 func (w *limitedError) Write(p []byte) (int, error) {
 	n := len(p)
-	if space := 8192 - w.buf.Len(); space > 0 {
+	if space := cmp.Or(w.max, 8192) - w.buf.Len(); space > 0 {
 		w.buf.Write(p[:min(space, n)])
 	}
 	return n, nil

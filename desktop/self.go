@@ -8,10 +8,13 @@ import (
 
 // desktopSelf is what /desktop/self answers (web/src/desktop.ts, DesktopSelf).
 type desktopSelf struct {
-	Version string     `json:"version"`
-	OS      string     `json:"os"`
-	Arch    string     `json:"arch"`
-	Host    *localHost `json:"host,omitempty"`
+	Version string `json:"version"`
+	OS      string `json:"os"`
+	Arch    string `json:"arch"`
+	// ControlPlane is the Outpost server the app works with, as an origin (https://host). The
+	// page's own origin is the app's loopback address, which is no use in a command to copy.
+	ControlPlane string     `json:"controlPlane"`
+	Host         *localHost `json:"host,omitempty"`
 }
 
 // localHost is the host agent's enrolment on this computer.

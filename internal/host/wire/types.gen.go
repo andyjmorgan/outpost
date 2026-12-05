@@ -1795,8 +1795,9 @@ const (
 	AttentionQuestion  Attention = "question"
 )
 
-// What a machine's agents may do to the owner's other machines: view (list and read), steer
-// (start and drive sessions) or terminal (terminals and files too).
+// What a machine's agents may do to the owner's other machines: view (list and read) or
+// steer (start and drive sessions, terminals and files). terminal is the old name for
+// steer: a machine still takes it and reads it as steer, and nothing sends it.
 type MachineLevel string
 
 const (

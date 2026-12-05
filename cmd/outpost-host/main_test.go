@@ -84,3 +84,23 @@ func TestStatusSaysWhatAnUpdateWaitsFor(t *testing.T) {
 		t.Fatal("a note with nothing to wait for")
 	}
 }
+
+func TestTheControlPlaneCannotMoveAnEnrolledMachinesIssuer(t *testing.T) {
+	const plane, own, other = "https://relay.example", "https://id.example/realms/a", "https://evil.example/realms/a"
+	enrolled := enrolment{ControlPlane: plane, Issuer: own}
+	for _, tc := range []struct {
+		name                         string
+		was                          enrolment
+		explicit, named, plane, want string
+	}{
+		{"a new machine takes the control plane's", enrolment{}, "", other, plane, other},
+		{"a new machine with none named takes the default", enrolment{}, "", "", plane, config.DefaultIssuer},
+		{"an enrolled machine keeps its own", enrolled, "", other, plane, own},
+		{"the flag moves it", enrolled, other + "/", other, plane, other},
+		{"another control plane names its own", enrolled, "", other, "https://second.example", other},
+	} {
+		if got := tc.was.issuer(tc.explicit, tc.named, tc.plane); got != tc.want {
+			t.Errorf("%s: issuer = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

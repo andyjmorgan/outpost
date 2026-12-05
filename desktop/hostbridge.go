@@ -19,11 +19,17 @@ import (
 //
 // A browser cannot put a header on a socket, so this path cannot ask for X-Outpost-Desktop as
 // the app's others do. It relies on the Host and Origin checks, and asks for the Origin outright:
-// every browser sends one on a socket. Neither is what keeps a stranger out. The agent trusts a
-// key it knows or the owner's sign-in token, as it does through the relay.
+// every browser sends one on a socket. A socket does carry cookies, so it asks for the launch
+// key too: the agent's socket is the user's alone, and without the key this port would open it
+// to every other account on the computer. None of this is what keeps a stranger out. The agent
+// trusts a key it knows or the owner's sign-in token, as it does through the relay.
 func (s *server) hostBridge(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Origin") != s.origin {
 		http.Error(w, "wrong origin", http.StatusForbidden)
+		return
+	}
+	if !s.hasKey(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	self := s.self()

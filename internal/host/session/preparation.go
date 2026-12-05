@@ -111,8 +111,8 @@ func (s *Service) setupCommand(ctx context.Context, l *live, sess *Session, cmd 
 	if err != nil {
 		return 0, err
 	}
-	if len(d.Images) > 0 && !may.Paths {
-		return 0, errNoPaths
+	if err := s.attach(d.Images, may); err != nil {
+		return 0, err
 	}
 	if a.Branch != nil {
 		if strings.TrimSpace(*a.Branch) == "" {

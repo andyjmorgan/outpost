@@ -40,12 +40,26 @@ type Device struct {
 	AnnouncedKey string     `json:"-"`
 }
 
-// Machine levels (devices.level).
+// Machine levels (devices.level). There are two. LevelTerminal is from when there were three:
+// steer now carries what it did, so a stored or requested "terminal" is read as steer
+// (currentLevel) and is never stored again. Rows that hold it are left as they are.
 const (
 	LevelView     = "view"
 	LevelSteer    = "steer"
 	LevelTerminal = "terminal"
 )
+
+// currentLevel is a level as it is reported and stored now: view when none is set, and steer
+// for the retired terminal.
+func currentLevel(level string) string {
+	switch level {
+	case "":
+		return LevelView
+	case LevelTerminal:
+		return LevelSteer
+	}
+	return level
+}
 
 // KeyOutcome is what proving a key did to the device's record.
 type KeyOutcome int
@@ -62,14 +76,29 @@ const (
 // ErrOtherOwner: the device id is enrolled to a different account.
 var ErrOtherOwner = errors.New("this device is enrolled to another account")
 
+// maxDevices is how many machines one account may have enrolled, and maxWakes how many wakes
+// one machine may have waiting (an agent may have 32, on the machine's own count). Both are far
+// more than anyone uses: they bound what one account, or one host token, can make the store keep.
+const (
+	maxDevices = 64
+	maxWakes   = 1024
+)
+
+// ErrTooManyDevices: the account already has maxDevices machines.
+var ErrTooManyDevices = errors.New("this account has as many machines as it may")
+
+// errTooManyWakes: the machine already has maxWakes wakes waiting.
+var errTooManyWakes = errors.New("this machine has as many wakes waiting as it may")
+
 // DeviceStore keeps enrolments.
 type DeviceStore interface {
 	accountStore
 	wakeStore
 	pushStore
 	relayStore
-	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner). A new
-	// name for a machine already enrolled bumps the owner's directory revision.
+	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner; one
+	// more than maxDevices is ErrTooManyDevices). A new name for a machine already enrolled
+	// bumps the owner's directory revision.
 	Enrol(ctx context.Context, d Device) error
 	// Get returns the device, or nil when it is not enrolled.
 	Get(ctx context.Context, id string) (*Device, error)
@@ -140,6 +169,15 @@ func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
 			m.bump(d.Owner)
 		}
 	} else {
+		n := 0
+		for _, other := range m.devices {
+			if other.Owner == d.Owner {
+				n++
+			}
+		}
+		if n >= maxDevices {
+			return ErrTooManyDevices
+		}
 		d.EnrolledAt = time.Now().UTC()
 	}
 	if d.Level == "" {

@@ -28,6 +28,13 @@ import (
 const (
 	Timeout         = 60 * time.Second
 	DefaultMaxBytes = 1024 * 1024
+	// MaxDiffBytes is the most of a diff git.diff answers, whatever maxBytes asks for.
+	MaxDiffBytes = 8 << 20
+	// MaxOutput is the most any git command may print and have kept in memory: more is an
+	// error. A caller that shows only so much (git.diff) asks for less and gets what fits.
+	MaxOutput = 16 << 20
+	// maxErrors is how much of what git says on standard error is kept.
+	maxErrors = 64 << 10
 )
 
 var hardening = []string{
@@ -68,6 +75,42 @@ func (s *Service) gitWith(ctx context.Context, dir string, timeout time.Duration
 }
 
 func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration, config, extraEnv []string, args ...string) (int, string, string, error) {
+	return s.runGitUpTo(ctx, dir, timeout, 0, config, extraEnv, args...)
+}
+
+// errOverflow is what a head answers once it is full, which ends the copy from git's pipe.
+var errOverflow = errors.New("more output than is kept")
+
+// head keeps the first max bytes written to it. The write that brings more calls over, once,
+// and fails: nothing git prints is ever held beyond the cap, however much it has to say.
+type head struct {
+	buf  bytes.Buffer
+	max  int
+	over func()
+	full bool
+}
+
+func (h *head) Write(p []byte) (int, error) {
+	space := h.max - h.buf.Len()
+	if len(p) <= space {
+		return h.buf.Write(p)
+	}
+	h.buf.Write(p[:max(space, 0)])
+	if !h.full {
+		h.full = true
+		if h.over != nil {
+			h.over()
+		}
+	}
+	return max(space, 0), errOverflow
+}
+
+// runGitUpTo runs git and keeps at most keep bytes of what it prints. Git is stopped as soon as
+// it prints more, and the answer is those first keep bytes with exit code 0: a caller that
+// shows only so much asks for one byte more than it shows, and knows by that byte that there
+// was more. With keep 0 the cap is MaxOutput and going over it is an error. Either way the
+// output is never buffered whole first: a diff of any size costs the cap, not the diff.
+func (s *Service) runGitUpTo(ctx context.Context, dir string, timeout time.Duration, keep int, config, extraEnv []string, args ...string) (int, string, string, error) {
 	if s.job == nil {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -78,7 +121,10 @@ func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration,
 		full = append(full, "-c", kv)
 	}
 	full = append(full, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	// Stopping git over its output is not the caller's context ending, so it has its own.
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := exec.CommandContext(running, "git", full...)
 	if s.job != nil {
 		procgroup.Own(cmd)
 		procgroup.CancelWith(cmd, procgroup.Kill)
@@ -91,8 +137,12 @@ func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration,
 	}
 	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C")
 	cmd.Env = append(cmd.Env, extraEnv...)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	out := &head{max: MaxOutput, over: stop}
+	if keep > 0 {
+		out.max = min(keep, MaxOutput)
+	}
+	var errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = out, &limitedError{buf: &errb, max: maxErrors}
 	if s.job != nil {
 		cmd.Stderr = io.MultiWriter(&limitedError{buf: &errb}, s.job)
 	}
@@ -107,14 +157,20 @@ func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration,
 	if ctx.Err() == context.DeadlineExceeded {
 		return -1, "", "", wire.Errorf(wire.CodeAgentError, "git %s timed out after %s", args[0], timeout)
 	}
+	if out.full {
+		if keep > 0 {
+			return 0, out.buf.String(), errb.String(), nil
+		}
+		return -1, "", "", wire.Errorf(wire.CodeAgentError, "git %s printed more than %d MiB, which is more than is read", args[0], MaxOutput>>20)
+	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		return exit.ExitCode(), out.String(), errb.String(), nil
+		return exit.ExitCode(), out.buf.String(), errb.String(), nil
 	}
 	if err != nil {
 		return -1, "", "", wire.Errorf(wire.CodeAgentError, "git failed: %v", err)
 	}
-	return 0, out.String(), errb.String(), nil
+	return 0, out.buf.String(), errb.String(), nil
 }
 
 // read runs a git command that reads the work tree (status, diff) for a view call, which must
@@ -124,6 +180,11 @@ func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration,
 // The caller also passes --ignore-submodules=dirty, so git does not start a status inside a
 // submodule, whose own configuration names filters this list does not know.
 func (s *Service) read(ctx context.Context, root string, args ...string) (int, string, string, error) {
+	return s.readUpTo(ctx, root, 0, args...)
+}
+
+// readUpTo is read, keeping at most keep bytes of the output (runGitUpTo).
+func (s *Service) readUpTo(ctx context.Context, root string, keep int, args ...string) (int, string, string, error) {
 	_, out, _, err := s.git(ctx, root, Timeout, "config", "--name-only", "-z", "--get-regexp", `^filter\.`)
 	if err != nil {
 		return -1, "", "", err
@@ -145,7 +206,7 @@ func (s *Service) read(ctx context.Context, root string, args ...string) (int, s
 			config = append(config, "filter."+driver+"."+k)
 		}
 	}
-	return s.gitWith(ctx, root, Timeout, config, args...)
+	return s.runGitUpTo(ctx, root, Timeout, keep, append([]string{"credential.helper="}, config...), nil, args...)
 }
 
 // root returns the repository root containing path, or "" outside one.
@@ -294,7 +355,7 @@ func parseStatus(out string) (string, []wire.GitFile, string) {
 	return branch, files, text.String()
 }
 
-// Diff answers git.diff, cut at maxBytes, renames detected. Without base or head: the working
+// Diff answers git.diff, cut at maxBytes (MaxDiffBytes at most), renames detected. Without base or head: the working
 // tree against HEAD (the index in a repository without commits). Head alone: that commit against
 // its parent (the empty tree for a root commit). Base alone: the working tree against base. Both:
 // base against head. With stat, files carries per-file counts (--numstat).
@@ -307,6 +368,8 @@ func (s *Service) Diff(c *rpc.Call, p *wire.GitDiffParams) (wire.GitDiffResult, 
 	if limit < 1 {
 		return wire.GitDiffResult{}, wire.Errorf(wire.CodeBadParams, "maxBytes must be a positive integer")
 	}
+	// What is asked for bounds what is read, so it is bounded too: a larger diff is cut here.
+	limit = min(limit, MaxDiffBytes)
 	base, head := strings.TrimSpace(wire.Val(p.Base, "")), strings.TrimSpace(wire.Val(p.Head, ""))
 	if err := checkRev("base", base); err != nil {
 		return wire.GitDiffResult{}, err
@@ -347,7 +410,8 @@ func (s *Service) Diff(c *rpc.Call, p *wire.GitDiffParams) (wire.GitDiffResult, 
 		args = append(args, revs...)
 		return append(append(args, "--"), pathspec...)
 	}
-	rc, out, errOut, err := s.read(c.Ctx, root, diffArgs()...)
+	// One byte more than is shown: git is stopped there, and that byte says the diff was cut.
+	rc, out, errOut, err := s.readUpTo(c.Ctx, root, int(limit)+1, diffArgs()...)
 	if err != nil {
 		return wire.GitDiffResult{}, err
 	}
