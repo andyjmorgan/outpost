@@ -84,12 +84,6 @@ final class Auth {
         return Date(timeIntervalSince1970: exp).timeIntervalSinceNow > 30
     }
 
-    /// The provider of the last interactive sign-in, so signing in again can skip the choice.
-    var lastProvider: Provider? {
-        UserDefaults.standard.string(forKey: Self.providerKey).flatMap(Provider.init(rawValue:))
-    }
-
-    private static let providerKey = "outpost.signInProvider"
 
     /// Single flight: concurrent callers share one refresh, so a rotated refresh token is never spent twice.
     private func fresh() async throws -> Tokens {
@@ -136,7 +130,7 @@ final class Auth {
         static let offered: [Provider] = [.google, .github, .microsoft]
     }
 
-    func signIn(with provider: Provider) async {
+    func signIn(with provider: Provider? = nil) async {
         guard let config, let authorize = config.authorizationEndpoint, let clientId = config.clientId,
               var url = URLComponents(string: authorize) else { return }
         signingIn = true
@@ -155,8 +149,7 @@ final class Auth {
             .init(name: "code_challenge", value: challenge),
             .init(name: "code_challenge_method", value: "S256"),
             .init(name: "response_mode", value: "query"),
-            .init(name: "kc_idp_hint", value: provider.rawValue),
-        ]
+        ] + (provider.map { [.init(name: "kc_idp_hint", value: $0.rawValue)] } ?? [])
         guard let authorizeURL = url.url else { return }
         do {
             let callback = try await presenter.authenticate(authorizeURL, scheme: Self.scheme)
@@ -174,7 +167,6 @@ final class Auth {
             }
             save(Tokens(access: response.access_token, refresh: response.refresh_token, id: id,
                         expiresAt: Date().addingTimeInterval(response.expires_in)))
-            UserDefaults.standard.set(provider.rawValue, forKey: Self.providerKey)
             self.state = .signedIn
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
