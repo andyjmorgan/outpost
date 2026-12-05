@@ -6,9 +6,11 @@ order: 9
 description: Learn which endpoints decrypt your session, what Outpost Cloud can see and what to check when a machine’s identity changes.
 ---
 
-## From browser to machine
+<span id="from-browser-to-machine"></span>
 
-Each host opens its own outbound connection to Outpost Cloud. When you select a machine, your browser establishes an encrypted channel with that host through Outpost Cloud. Each endpoint encrypts the messages it sends and decrypts the ones it receives. This covers prompts, responses, diffs and terminal input and output.
+## From your device to the host
+
+Each host opens an outbound connection to Outpost Cloud. When you select a machine, your app or browser establishes an encrypted channel with that host. This covers prompts, replies, diffs and terminal input and output. Each endpoint holds the keys for its side of the connection.
 
 Session history lives in a SQLite database on the machine. The coding CLI still sends requests to its model provider under your existing account and settings.
 
@@ -34,6 +36,6 @@ Native iOS push notifications are separate from the encrypted session channel. I
 
 ## Delete your account
 
-In supported client and server versions, open **Preferences → Account → Delete account** and review the confirmation. Deletion removes your account, registered machines, settings, notification details and GitHub connection. It cannot be undone. Conversations and files remain on your own machines.
+To request deletion, email [andrew@andrewmorgan.ie](mailto:andrew@andrewmorgan.ie). If **Preferences → Account → Delete account** is available in your client, you can also use its confirmation dialog. Deletion removes your account, registered machines, settings, notification details and GitHub connection. It cannot be undone. Conversations and files remain on your own machines.
 
-If the option is missing or the server cannot complete deletion, contact [andrew@andrewmorgan.ie](mailto:andrew@andrewmorgan.ie). An error can require a retry; do not assume the account was deleted until the operation succeeds. See the [privacy policy](/privacy/) for data handling and deletion details.
+If the app reports an error, retry or contact us. Deletion is complete only when the operation succeeds. See the [privacy policy](/privacy/) for data handling and deletion details.

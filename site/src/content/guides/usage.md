@@ -16,7 +16,7 @@ Gemini uses the account signed in to Antigravity CLI. Its usage separates Gemini
 
 ## Use another subscription on the same machine
 
-The usual CLI sign-in appears as **Default sign-in**. To add a subscription, create a directory named for it under the host's configuration directory and sign in there. For a profile called **Work**, run the commands for the provider you use.
+The usual CLI sign-in appears as **Default sign-in**. To add a subscription, create a directory named for it under the host's configuration directory and sign in there. On macOS or Linux, use the commands below for a profile called **Work**. Run the commands for the provider you use.
 
 ```sh
 state_dir="${OUTPOST_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/outpost-host}"

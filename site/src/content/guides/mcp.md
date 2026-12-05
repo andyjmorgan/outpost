@@ -6,6 +6,8 @@ order: 5
 description: Connect another agent to the Agent Outpost Model Context Protocol server so it can start a coding session on your machine and bring back the results.
 ---
 
+MCP lets an agent inspect or assign work in Outpost. Agents running inside Outpost receive local tools automatically. To connect an agent from another service, use the hosted MCP endpoint below.
+
 ## Use the local tools inside Outpost
 
 Claude Code, Codex and Gemini sessions receive `outpost-local` on their home machine without another sign-in. Use these tools first when they are available. They can inspect and steer sessions on the same machine, including full-access sessions. The external MCP switches below do not limit this local access.
@@ -60,6 +62,8 @@ These account settings control the external MCP connection. Use **Device securit
 
 The Agent Outpost MCP server can read the session information it returns to the delegating agent. The connection between that server and your machine is end-to-end encrypted through Outpost Cloud. See [how the encrypted connection works](/docs/security/).
 
-## Read Gemini MCP status
+<span id="read-gemini-mcp-status"></span>
+
+## Check Gemini MCP status
 
 Gemini’s MCP list shows **Configured** for servers passed to Antigravity CLI. Its protocol does not report live connections or tool counts, so this label does not confirm that a server is reachable.

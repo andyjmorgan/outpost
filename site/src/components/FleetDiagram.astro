@@ -14,8 +14,8 @@ import codex from '../../../web/public/harness/openai-ink.svg?url';
 import '../styles/fleet.css';
 
 const clients = [
-  { icon: Smartphone, label: 'Native iOS', detail: 'Client protocol' },
-  { icon: Monitor, label: 'Web console', detail: 'Android / desktop' },
+  { icon: Smartphone, label: 'iPhone and iPad', detail: 'Native app' },
+  { icon: Monitor, label: 'Web and desktop', detail: 'Browser or app' },
   { icon: Workflow, label: 'MCP server', detail: 'For other agents' },
 ];
 const machines = [
@@ -26,7 +26,7 @@ const machines = [
 ---
 <fieldset class="fleet" aria-describedby="fleet-description">
   <legend class="sr-only">Choose a machine in the example fleet</legend>
-  <p id="fleet-description" class="sr-only">Native iOS clients, the web console and the MCP server connect to hosts through Outpost Cloud. Select a machine to inspect its example session.</p>
+  <p id="fleet-description" class="sr-only">The iOS app, desktop app, web console and MCP server connect to hosts through Outpost Cloud. Select a machine to inspect its example session.</p>
   {machines.map((host,i) => <input class="sr-only fleet-choice" type="radio" name="fleet-host" id={'host-'+host.id} checked={i === 1} aria-controls={'session-'+host.id} />)}
   <div class="fleet-heading"><strong><Network size={17} aria-hidden="true" />Example fleet</strong><span>Select a machine</span></div>
   <div class="fleet-map">

@@ -3,12 +3,12 @@ title: Monitor a machine while your agents work
 nav: Machine performance
 group: Manage machines
 order: 9.5
-description: Inspect processor use, memory, load and network traffic on an online host from the Agent Outpost web console.
+description: Check an online host’s processor, memory and network activity before starting more work.
 ---
 
 ## Read the live charts
 
-Open **Machines** and select the Mac or Linux host running your session. Its performance tiles show processor use, memory use, load average and network traffic. Select a tile to expand the charts and see the available readings from the last five minutes.
+Open **Machines** and select the host running your session. Its performance tiles show the readings available on that operating system, such as processor, memory and network activity. Select a tile to expand the charts and see the available readings from the last five minutes.
 
 A slow build is a good reason to look at several readings together. If the processor is busy and the machine has memory to spare, check which process is using the CPU. If memory is nearly full, inspect swap use before sending another job to that host.
 
