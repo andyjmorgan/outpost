@@ -137,8 +137,9 @@ computer when the app is closed, and a Mac can run the host with no app at all.
 
 ## Not built yet
 
-- **The host agent with the app:** see above. The Windows port of the agent is in PR #197,
-  which no Windows machine has run yet.
+- **The host agent with the app:** see above. The Windows host port has merged in PR #197
+  and passed its Windows CI job. The host still needs a separate installation; see the
+  [Windows quickstart](https://agentoutpost.app/docs/#add-a-windows-machine).
 - **Updates.** Updates are manual: install the newer package. The plan is to check the same
   Ed25519 release signatures the agent uses ([releases.md](releases.md#signed-releases)).
 - **Notifications** for attention signals while the window is hidden.

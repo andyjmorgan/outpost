@@ -29,6 +29,12 @@ Enter an assignment for the scheduled run, or leave it empty to use the standing
 
 Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask** agent can wait for approval and leave unattended work unfinished. Give each assignment a clear completion condition and check any unresolved requests in its conversation.
 
+## Keep favorite agents close
+
+Select the star beside an agent in **Agents**, or choose **Favorite** from its conversation menu. The three most recently starred agents appear above Activity. A fourth favorite stays in the Agents list and moves into the shortcuts when you remove another favorite.
+
+Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. If the star is unavailable, update the client and host. The full **Agents** directory continues to list every agent.
+
 ## Pause the schedule
 
 Set **Repeat** to **Off** and save. You can still send the agent a message or edit its standing prompt.

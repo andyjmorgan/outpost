@@ -10,7 +10,15 @@ description: Start a session in a desktop browser and continue it on Android whi
 
 Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in your Android or desktop browser. Sign in with the account you used to connect your machine. Under **Activity**, open an existing session or choose **New**.
 
-Under **Machines**, you can see every host connected to your account. Choose a host when you create a session. The browser is your client. Claude Code, Codex or Gemini runs on the connected Mac or Linux host, using its repositories, tools and signed-in account. If this is your first session, [connect a machine](/docs/).
+Under **Machines**, you can see every host connected to your account. Choose a host when you create a session. The browser is your client. Your coding CLI runs on the connected host, using its repositories, tools and signed-in account. If this is your first session, [connect a machine](/docs/).
+
+For a native window on macOS, Windows or Linux, [install the desktop app](/docs/desktop/). It uses the same web client and connected machines.
+
+## Organize the sidebar
+
+At desktop width, Activity lists every open session. On a phone, it shows the latest 10. Folded Agents, Terminals and Usage sections keep their saved state when the sidebar narrows to icons. Select the terminal icon to show machines, or the usage gauge to open account usage.
+
+You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up to three shortcuts above Activity.
 
 ## Move between desktop and Android
 

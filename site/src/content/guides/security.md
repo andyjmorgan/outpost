@@ -31,3 +31,9 @@ Agents inside Outpost use `outpost-local` without signing in to the external ser
 ## Notification messages
 
 Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay and Apple receive that text. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
+
+## Delete your account
+
+In supported client and server versions, open **Preferences → Account → Delete account** and review the confirmation. Deletion removes your account, registered machines, settings, notification details and GitHub connection. It cannot be undone. Conversations and files remain on your own machines.
+
+If the option is missing or the server cannot complete deletion, contact [andrew@andrewmorgan.ie](mailto:andrew@andrewmorgan.ie). An error can require a retry; do not assume the account was deleted until the operation succeeds. See the [privacy policy](/privacy/) for data handling and deletion details.

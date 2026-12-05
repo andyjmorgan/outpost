@@ -1,8 +1,8 @@
 ## Summary
 
-Outpost keeps only what it needs to sign you in and connect you to your own machines, and it cannot read your conversations.
+Outpost keeps the information needed to sign you in and connect you to your own machines. Its cloud relay cannot read encrypted session traffic.
 
-Outpost is a service for watching and steering coding agents, such as Claude Code, Codex and Gemini, that run on computers you own. It is made up of the Outpost web dashboard, the Outpost iOS and iPadOS app, the Outpost agent you install on your machines, and the Outpost server that connects them. This policy covers all of them. Outpost is run by Andrew Morgan, 190 Corbawn Wood, Shankill, Dublin D18 K026, Ireland, referred to here as "we".
+Outpost is a service for watching and steering coding agents, such as Claude Code, Codex and Gemini, that run on computers you own. It includes the web dashboard, desktop app, iOS and iPadOS app, host agents and the server that connects them. This policy covers all of them. Outpost is run by Andrew Morgan, 190 Corbawn Wood, Shankill, Dublin D18 K026, Ireland, referred to here as "we".
 
 In short:
 
@@ -29,13 +29,15 @@ We collect the following, and nothing else.
 
 Which agents you mark as favourites is stored on each agent's own machine and reaches your devices through the encrypted channel, so it is never sent to us.
 
-## What we do not collect
+## What stays on your machines
 
-We never see your conversations, code, files, terminal sessions, or the photos and files you attach to a message.
+Your host stores conversations, code, files, terminal sessions and attachments on your own machines.
 
-They are stored only on your own machines. When you use the app or the dashboard, each device opens a direct, end-to-end encrypted channel to your machine. Our server passes that channel along but does not hold the keys to open it, so it cannot read or change what is inside.
+When you use the app or dashboard, each device opens an end-to-end encrypted channel to your machine. The cloud relay forwards that traffic without the keys to read it.
 
-Notifications about your sessions carry only fixed wording, such as "A session has a question for you", and an ID for the session. They never include what the agent or you said. The only other notifications are occasional service messages we write ourselves.
+If you enable the hosted Outpost MCP service for an external agent, that service acts as an authorized client. It decrypts the session information it returns to that agent. Your MCP access settings control what it can read or do. See [MCP access and permissions](/docs/mcp/).
+
+Automatic session notifications use fixed wording, such as "A session has a question for you", and a session ID. An agent can also send an explicit status notification with a short message. Our server and Apple receive that message for delivery to your lock screen. Keep private information out of notification messages.
 
 We do not use advertising IDs, and we do not use your data to train AI models.
 
@@ -66,8 +68,7 @@ We do not sell your data. We share it only with the services Outpost needs to wo
 | Apple Push Notification service | Your push token and the notification wording | To deliver notifications to your iPhone or iPad |
 | GitHub | Requests made with your GitHub token | To list your repositories and branches, only if you connect GitHub |
 | Cloudflare | Your connection to our server passes through Cloudflare's network | To reach our server securely |
-| [Hosting provider] | Our server and database run on their computers | To run Outpost |
-| [Monitoring provider] | Totals and error details from our server, without your conversations | To keep the service working |
+| Datadog | Operational logs, error details and metrics through its EU service, without encrypted conversation content | To monitor availability and investigate failures |
 
 We may also share data if the law requires it, for example to answer a valid court order.
 
@@ -75,7 +76,7 @@ We may also share data if the law requires it, for example to answer a valid cou
 
 We keep your data while you have an account, and delete it when you delete the account.
 
-- Your data is stored on our server in [country or region].
+- Our servers, account database and database backups run on infrastructure operated by Andrew Morgan in Ireland. Service providers listed above process the information described in their rows; this does not mean all provider processing takes place in Ireland.
 - If you remove a machine or turn off notifications on a device, we delete its details.
 - If you disconnect GitHub, we delete your GitHub token and ask GitHub to revoke it.
 - Server logs are deleted after [number] days.

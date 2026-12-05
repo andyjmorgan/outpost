@@ -8,7 +8,9 @@ description: Follow a session in Safari or use notifications if you already have
 
 ## Open a session on iPhone
 
-Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari and sign in with the account you used to connect your machine. Under **Activity**, select the session you want to follow. The agent runs on its Mac or Linux host while you read a reply or answer a request.
+Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari and sign in with the account you used to connect your machine. Under **Activity**, select the session you want to follow. The agent runs on its connected host while you read a reply or answer a request.
+
+The native app can also connect to your enrolled machines. If a new machine asks you to sign in again, refresh your sign-in before retrying the connection.
 
 ## Use native app notifications
 

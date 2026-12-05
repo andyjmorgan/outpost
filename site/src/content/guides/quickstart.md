@@ -3,12 +3,14 @@ title: Connect your first machine
 nav: Quickstart
 group: Get started
 order: 1
-description: Connect a Mac or Linux machine to Agent Outpost and run Claude Code, Codex or Gemini from the web console.
+description: Connect a Mac, Linux or Windows machine to Agent Outpost and run your coding agents from the web console or desktop app.
 ---
 
 ## Prepare your machine
 
-Use a Mac or Linux machine that can stay online while the agent works. Install Claude Code, Codex or Antigravity CLI, then open it as your usual user. Sign in and send a short prompt to check that the CLI can reach its provider.
+Use a Mac, Linux or Windows machine that can stay online while the agent works. Install a supported coding CLI for that operating system, then open it as your usual user. Sign in and send a short prompt to check that the CLI can reach its provider.
+
+You can use the [web console](https://dash.agentoutpost.app/) or [download the desktop app](/#download-desktop) for macOS, Windows or Linux. The desktop app is a client. Install the Outpost host separately on each computer where agents will work, using the steps below.
 
 Outpost labels Antigravity CLI as **Gemini**. It needs version 1.5.1 or later with ACP v1 support. Gemini sessions require you to select **Full access** explicitly. This lets the agent run commands and change files without asking.
 
@@ -36,7 +38,23 @@ outpost-host status
 
 ## Add more machines
 
-Repeat the installation on each Mac or Linux host you want to use. Sign in with the same account each time. **Machines** lists all your hosts, and each keeps its own tools, repositories and session history.
+Repeat the installation on each host you want to use. Sign in with the same account each time. **Machines** lists all your hosts, and each keeps its own tools, repositories and session history.
+
+## Add a Windows machine
+
+1. Open the [latest host-agent release](https://github.com/andyjmorgan/outpost/releases/latest). Download `outpost-host-windows-amd64.exe` for Intel or AMD, or `outpost-host-windows-arm64.exe` for Windows on Arm.
+2. Keep the executable in a permanent folder under your user account and rename it `outpost-host.exe`.
+3. Open PowerShell in that folder and run the commands below. Follow the enrollment link and confirm the displayed code.
+
+```powershell
+.\outpost-host.exe enrol
+.\outpost-host.exe install
+.\outpost-host.exe status
+```
+
+The host runs as your user through a Task Scheduler logon task named `outpost-host`. Installation does not need administrator rights. State and logs live under `%LOCALAPPDATA%\outpost-host`. Keep that user signed in for the task to run.
+
+The [desktop downloads](/docs/desktop/) are separate from these host-agent executables.
 
 ## Start a session
 
@@ -45,7 +63,7 @@ Repeat the installation on each Mac or Linux host you want to use. Sign in with 
 3. If the folder is a Git repository, turn on **New worktree** to give the session its own branch and working directory.
 4. Create the session and send a first prompt, such as “Run the tests and tell me which ones fail.”
 
-You can close the console while the agent works. Pick up the session in the [Android or desktop web console](/docs/web-console/) or [open the session on iPhone](/docs/ios/).
+You can close the console while the agent works. Pick up the session in the [web console](/docs/web-console/), [desktop app](/docs/desktop/) or [on iPhone](/docs/ios/).
 
 For your next task, [start from a GitHub repository](/docs/github/) or [let another agent delegate work through MCP](/docs/mcp/).
 

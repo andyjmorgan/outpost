@@ -16,4 +16,4 @@ A slow build is a good reason to look at several readings together. If the proce
 
 The machine page also lists storage volumes and busy processes when the host reports them. The readings describe the whole machine, including work outside Agent Outpost. An offline host cannot stream new samples.
 
-Before starting another session, you can also check which coding CLI versions are installed on this host. See [how to update a harness from the web console](/docs/updates/#update-claude-code-or-codex).
+Before starting another session, you can also check which coding CLI versions are installed on this host. See [how to update a coding CLI](/docs/updates/#update-claude-code-codex-or-gemini).
