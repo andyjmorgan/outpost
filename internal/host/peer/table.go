@@ -546,6 +546,8 @@ func (p *Peer) trust(idToken string) (*Record, error) {
 	defer cancel()
 	id, err := t.Verifier.Verify(ctx, idToken)
 	if err != nil {
+		// The client is told only that much; the reason stays in this machine's log.
+		t.logf("client %s: checking its sign-in token: %v", p.clientID, err)
 		return nil, errors.New("the sign-in token is not valid")
 	}
 	if id.Subject != t.Owner {

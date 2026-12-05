@@ -20,3 +20,6 @@ func restartInto(bin string) error {
 
 // awaitPredecessor has nothing to wait for on Unix: a restart is the same process.
 func awaitPredecessor() {}
+
+// watchServiceHost has nothing to watch on Unix: the service manager signals the agent itself.
+func watchServiceHost(stop func()) {}
