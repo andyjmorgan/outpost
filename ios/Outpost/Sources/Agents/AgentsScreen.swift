@@ -20,7 +20,7 @@ struct AgentsScreen: View {
     private var items: [AgentListItem] {
         let hosts = hosts
         return app.activity.rows.filter { $0.session.agent != nil }
-            .map { AgentListItem(row: $0, host: hosts[$0.hostId]) }
+            .map { AgentListItem(row: $0, host: hosts[$0.hostId], favorite: app.favorites.contains($0)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -35,7 +35,7 @@ struct AgentsScreen: View {
 
     var body: some View {
         AgentsList(items: items, loaded: app.activity.loaded, canCreate: !homes.isEmpty, offline: offline, model: model,
-                   favorites: app.favorites,
+                   onFavorite: { app.setFavorite(!$0.favorite, hostId: $0.hostId, sessionId: $0.sessionId) },
                    onOpen: { navigation.open(hostId: $0.hostId, session: $0.sessionId, agent: true) },
                    onEdit: edit,
                    onCreate: {
@@ -44,8 +44,7 @@ struct AgentsScreen: View {
                        model.create(machines: homes, mode: prefs.defaultMode, defaultModels: defaults)
                    },
                    onMachines: { navigation.show(.machines) },
-                   onCreated: { navigation.open(hostId: $0, session: $1, agent: true) },
-                   onFailure: { app.toasts.show(OPToast(id: "agents-error", kind: .error, title: $0)) })
+                   onCreated: { navigation.open(hostId: $0, session: $1, agent: true) })
     }
 
     private func edit(_ item: AgentListItem) {
@@ -66,13 +65,12 @@ struct AgentsList: View {
     let canCreate: Bool
     let offline: Bool
     @Bindable var model: AgentsModel
-    var favorites: FavoriteAgents? = nil
+    var onFavorite: ((AgentListItem) -> Void)? = nil
     var onOpen: (AgentListItem) -> Void
     var onEdit: (AgentListItem) -> Void
     var onCreate: () -> Void
     var onMachines: () -> Void
     var onCreated: (String, String) -> Void
-    var onFailure: (String) -> Void = { _ in }
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.op) private var c
 
@@ -93,9 +91,9 @@ struct AgentsList: View {
                 } else {
                     ForEach(items) { item in
                         AgentRowView(item: item, opening: model.opening == item.id, locked: model.opening != nil,
-                                     favorite: favorites?.contains(item.id) == true,
+                                     favorite: item.favorite,
                                      onOpen: { onOpen(item) }, onEdit: { onEdit(item) }, onDelete: { model.confirming = item },
-                                     onFavorite: favorites.map { favorites in { favorite(item, in: favorites) } })
+                                     onFavorite: item.canFavorite ? onFavorite.map { action in { action(item) } } : nil)
                     }
                 }
             }
@@ -131,14 +129,6 @@ struct AgentsList: View {
             Button("Cancel", role: .cancel) {}
         } message: { failed in
             Text(failed.message)
-        }
-    }
-
-    private func favorite(_ item: AgentListItem, in favorites: FavoriteAgents) {
-        if favorites.toggle(item.id) {
-            UISelectionFeedbackGenerator().selectionChanged()
-        } else {
-            onFailure("Three favourites at most. Remove one first.")
         }
     }
 
@@ -211,7 +201,7 @@ struct AgentRowView: View {
             }
             .buttonStyle(OPRowButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([item.name, item.job, item.machine, Harness(item.harness).displayName, item.status]
+            .accessibilityLabel([item.name, item.job, item.machine, Harness(item.harness).displayName, item.status, favorite ? "Favourite" : ""]
                 .filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityHint("Opens chat")
             if opening { ProgressView().controlSize(.mini).padding(.trailing, 16) }

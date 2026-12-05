@@ -23,7 +23,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; manageAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
 }
 
 const RANK: Record<string, number> = { failed: 0, idle: 1 }
@@ -38,6 +38,17 @@ export function sidebarAgents(rows: ActivityRow[]): ActivityRow[] {
   return rows
     .filter(({ session }) => session.agent && !session.archivedAt)
     .sort((a, b) => Number(isBusyAgent(b.session)) - Number(isBusyAgent(a.session)) || a.title.localeCompare(b.title))
+}
+
+/** Promote only the three visible shortcuts. Starred overflow stays in the Agents list. */
+export function sidebarAgentGroups(rows: ActivityRow[]) {
+  const agents = sidebarAgents(rows)
+  const favorites = agents.filter((row) => row.session.agent?.favoritedAt).sort((a, b) => {
+    const byTime = Date.parse(b.session.agent!.favoritedAt!) - Date.parse(a.session.agent!.favoritedAt!)
+    return byTime || (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0)
+  }).slice(0, 3)
+  const promoted = new Set(favorites.map(keyOf))
+  return { favorites, others: agents.filter((row) => !promoted.has(keyOf(row))) }
 }
 
 /**
@@ -140,6 +151,7 @@ function start(): () => void {
       known = { ...known, [hostId]: {
         hostId, machine, gemini: supportsGemini(info.host),
         manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')),
+        favoriteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.setFavorite')),
         deleteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.delete')),
         manageSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.getSchedule')),
         terminal: info.scopes?.includes('terminal') ?? false,
@@ -223,7 +235,7 @@ function start(): () => void {
   }
 }
 
-const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal && h.manageAgents === b[i].manageAgents && h.deleteAgents === b[i].deleteAgents && h.manageSchedules === b[i].manageSchedules)
+const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal && h.manageAgents === b[i].manageAgents && h.favoriteAgents === b[i].favoriteAgents && h.deleteAgents === b[i].deleteAgents && h.manageSchedules === b[i].manageSchedules)
 
 function subscribe(fn: () => void) {
   listeners.add(fn)

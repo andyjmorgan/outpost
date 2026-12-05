@@ -1389,6 +1389,14 @@ export interface Session {
  */
 export interface SessionAgent {
     /**
+     * An explicit unstar takes precedence over a later import from an older client.
+     */
+    favoriteCleared?: boolean;
+    /**
+     * When the home machine starred this agent.
+     */
+    favoritedAt?: string;
+    /**
      * Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
      */
     iconColor?: string;
@@ -1834,6 +1842,14 @@ export interface Command {
      * The session acted on; absent only for session.start, which names its session in args.
      */
     sessionId?: string;
+}
+
+export interface AgentsSetFavoriteParams {
+    /**
+     * add, remove or import (an existing device-local star).
+     */
+    action:    string;
+    sessionId: string;
 }
 
 export interface SessionPage {
@@ -2479,6 +2495,7 @@ export interface HostMethods {
     "agents.saveDefinition": { params: AgentProfile; result: EmptyResult };
     "agents.readDefinition": { params: AgentIdParams; result: AgentProfile };
     "agents.delete": { params: AgentIdParams; result: EmptyResult };
+    "agents.setFavorite": { params: AgentsSetFavoriteParams; result: EmptyResult };
     "agents.setWake": { params: AgentsSetWakeParams; result: AgentsSetWakeResult };
     "agents.getSchedule": { params: SessionIdParams; result: AgentScheduleState };
     "agents.setSchedule": { params: AgentsSetScheduleParams; result: AgentScheduleState };

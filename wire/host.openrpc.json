@@ -878,6 +878,16 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "agents.setFavorite",
+      "summary": "Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentsSetFavoriteParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "agents.setWake",
       "summary": "Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.",
       "x-direction": "plane",
@@ -2462,6 +2472,14 @@
         },
         "required": ["input", "output", "cacheRead", "cacheWrite", "reasoning"]
       },
+      "AgentsSetFavoriteParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "action": { "type": "string", "description": "add, remove or import (an existing device-local star)." }
+        },
+        "required": ["sessionId", "action"]
+      },
       "SessionAgent": {
         "type": "object",
         "x-go-ordered": true,
@@ -2470,6 +2488,8 @@
           "job": { "type": "string" },
           "iconUrl": { "type": "string" },
           "iconColor": { "type": "string", "description": "Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color." },
+          "favoritedAt": { "type": "string", "format": "date-time", "description": "When the home machine starred this agent." },
+          "favoriteCleared": { "type": "boolean", "description": "An explicit unstar takes precedence over a later import from an older client." },
           "revision": { "type": "string" }
         },
         "required": ["job", "iconUrl", "revision"]

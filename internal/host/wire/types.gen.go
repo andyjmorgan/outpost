@@ -1057,7 +1057,11 @@ type SessionAgent struct {
 	IconURL string `json:"iconUrl"`
 	// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
 	IconColor *string `json:"iconColor,omitempty"`
-	Revision  string  `json:"revision"`
+	// When the home machine starred this agent.
+	FavoritedAt *string `json:"favoritedAt,omitempty"`
+	// An explicit unstar takes precedence over a later import from an older client.
+	FavoriteCleared *bool  `json:"favoriteCleared,omitempty"`
+	Revision        string `json:"revision"`
 }
 
 type SessionBackgroundTask struct {
@@ -1361,6 +1365,12 @@ type Command struct {
 	Op string `json:"op"`
 	// The session acted on; absent only for session.start, which names its session in args.
 	SessionID *string `json:"sessionId,omitempty"`
+}
+
+type AgentsSetFavoriteParams struct {
+	// add, remove or import (an existing device-local star).
+	Action    string `json:"action"`
+	SessionID string `json:"sessionId"`
 }
 
 type SessionPage struct {

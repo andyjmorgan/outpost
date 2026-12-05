@@ -31,6 +31,11 @@ export async function saveProfile(id: string, { machine, effort, ...fields }: Ag
   return saved
 }
 
+export async function setAgentFavorite(machine: string, sessionId: string, favorite: boolean) {
+  const conn = await connect(machine)
+  await conn.call('agents.setFavorite', { sessionId, action: favorite ? 'add' : 'remove' })
+}
+
 export async function readSchedule(machine: string, sessionId: string) {
   return (await connect(machine)).call('agents.getSchedule', { sessionId }) as Promise<ScheduleState>
 }

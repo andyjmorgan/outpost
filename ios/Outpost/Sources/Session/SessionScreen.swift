@@ -86,6 +86,11 @@ private struct SessionContent: View {
                     }
                 }
             }
+            if let agent, agent.canFavorite {
+                Button(agent.favorite ? "Remove favourite" : "Favourite", systemImage: agent.favorite ? "star.fill" : "star") {
+                    app.setFavorite(!agent.favorite, hostId: agent.hostId, sessionId: agent.sessionId)
+                }
+            }
             Button(quiet ? "Show every step" : "Fold the steps",
                    systemImage: quiet ? "list.bullet.indent" : "list.bullet") {
                 let next = !quiet

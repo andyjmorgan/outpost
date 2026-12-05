@@ -6,6 +6,20 @@ struct AuthGate: View {
     let app: AppModel
     @Environment(\.op) private var c
 
+    private struct FavoriteImport: Equatable {
+        let account: String?
+        let hosts: [String]
+    }
+
+    private var favoriteImport: FavoriteImport {
+        let account: String? = switch auth.state {
+        case .signedIn: auth.subject
+        case .dev: "dev"
+        default: nil
+        }
+        return FavoriteImport(account: account, hosts: app.activity.hosts.filter(\.favoriteAgents).map(\.hostId))
+    }
+
     var body: some View {
         Group {
             switch auth.state {
@@ -26,12 +40,11 @@ struct AuthGate: View {
             }
         }
         .task { await auth.start() }
+        .task(id: favoriteImport) {
+            let source = favoriteImport
+            await app.favorites.migrate(account: source.account, hosts: source.hosts, manager: app.transport.manager)
+        }
         .onChange(of: auth.state) { _, state in
-            switch state {
-            case .signedIn: app.favorites.use(account: auth.subject)
-            case .dev: app.favorites.use(account: "dev")
-            default: app.favorites.use(account: nil)
-            }
             if state == .signedIn {
                 app.resume()
                 Task { await PushNotifications.shared.start(relay: app.transport.relay) }

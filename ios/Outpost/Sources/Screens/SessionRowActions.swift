@@ -17,13 +17,13 @@ struct SessionRowCommands {
 
     var idle: Bool { row.session.status == "idle" }
 
-    private var favoriteId: String { FavoriteAgents.id(hostId: row.hostId, sessionId: row.session.id) }
-    var canFavorite: Bool { row.session.agent != nil }
-    var favorite: Bool { app.favorites.contains(favoriteId) }
+    var canFavorite: Bool {
+        row.session.agent != nil && !row.stale && app.activity.hosts.contains { $0.hostId == row.hostId && $0.favoriteAgents }
+    }
+    var favorite: Bool { app.favorites.contains(row) }
 
     func toggleFavorite() {
-        guard !app.favorites.toggle(favoriteId) else { return }
-        app.toasts.show(OPToast(id: "favorites-full", kind: .error, title: "Three favourites at most. Remove one first."))
+        app.setFavorite(!favorite, hostId: row.hostId, sessionId: row.session.id)
     }
 
     var canStop: Bool {

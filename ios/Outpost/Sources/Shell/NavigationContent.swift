@@ -45,7 +45,7 @@ struct NavigationContent: View {
     }
 
     private var favorites: [ActivityRow] {
-        app.favorites.ids.compactMap { id in agents.first { FavoriteAgents.id(hostId: $0.hostId, sessionId: $0.session.id) == id } }
+        app.favorites.shortcuts(in: agents)
     }
 
     var body: some View {
@@ -58,8 +58,14 @@ struct NavigationContent: View {
                     } else if !favorites.isEmpty {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(favorites) { row in
-                                FavoriteAgentTile(row: row) {
+                                FavoriteAgentTile(row: row, active: litSession == row.id) {
                                     navigation.open(hostId: row.hostId, session: row.session.id, agent: true)
+                                }
+                                .contextMenu {
+                                    let commands = SessionRowCommands(app: app, row: row)
+                                    if commands.canFavorite {
+                                        Button("Remove favourite", systemImage: "star.fill", action: commands.toggleFavorite)
+                                    }
                                 }
                             }
                         }
@@ -362,6 +368,7 @@ struct NavigationContent: View {
 
 private struct FavoriteAgentTile: View {
     let row: ActivityRow
+    let active: Bool
     let open: () -> Void
     @Environment(\.op) private var c
 
@@ -379,15 +386,18 @@ private struct FavoriteAgentTile: View {
                             Circle().fill(mark.tone == .danger ? c.danger : c.warning).frame(width: 8, height: 8).offset(x: 2, y: -2)
                         }
                     }
-                Text(row.title).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1)
+                Text(row.title).opFont(.caption).foregroundStyle(active ? c.foreground : c.mutedForeground).lineLimit(1)
             }
             .frame(width: 72)
+            .padding(.vertical, 4)
+            .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .accessibilityLabel(row.title)
-        .accessibilityValue(state.label)
+        .accessibilityValue("\(state.label), \(row.machine)")
+        .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityHint("Opens chat")
     }
 }

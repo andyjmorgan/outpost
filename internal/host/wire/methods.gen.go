@@ -187,6 +187,8 @@ const (
 	MethodAgentsReadDefinition = "agents.readDefinition"
 	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.
 	MethodAgentsDelete = "agents.delete"
+	// MethodAgentsSetFavorite: Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.
+	MethodAgentsSetFavorite = "agents.setFavorite"
 	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
 	MethodAgentsSetWake = "agents.setWake"
 	// MethodAgentsGetSchedule: A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.
@@ -311,6 +313,7 @@ var Methods = []MethodInfo{
 	{Name: MethodAgentsSaveDefinition, Direction: "plane", Notification: false},
 	{Name: MethodAgentsReadDefinition, Direction: "plane", Notification: false},
 	{Name: MethodAgentsDelete, Direction: "plane", Notification: false},
+	{Name: MethodAgentsSetFavorite, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSetWake, Direction: "plane", Notification: false},
 	{Name: MethodAgentsGetSchedule, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSetSchedule, Direction: "plane", Notification: false},

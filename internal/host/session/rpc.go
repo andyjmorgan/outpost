@@ -40,6 +40,12 @@ type subscription struct {
 func (s *Service) Register(r *rpc.Router) {
 	s.registerWake(r)
 	s.registerSchedules(r)
+	r.Handle(wire.MethodAgentsSetFavorite, rpc.Typed(func(c *rpc.Call, p *wire.AgentsSetFavoriteParams) (any, error) {
+		if err := s.setFavorite(c.Ctx, p.SessionID, p.Action); err != nil {
+			return nil, WireError(err)
+		}
+		return wire.EmptyResult{}, nil
+	}), false)
 	s.registerFolders(r)
 	subs := &subscriptions{subs: map[string]subscription{}}
 	if s.Prepare != nil {
