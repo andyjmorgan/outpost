@@ -23,6 +23,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/hubtest"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 type rig struct {
@@ -54,7 +55,7 @@ func sealedEnv(t *testing.T, home string) []string {
 
 func start(t *testing.T) *rig {
 	t.Helper()
-	home := t.TempDir()
+	home := testdir.New(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	hub := hubtest.New()
 	env := sealedEnv(t, home)
@@ -362,10 +363,11 @@ func TestFilesInline(t *testing.T) {
 	}
 	var ls wire.FilesListResult
 	must(t, r.host.Call(r.ctx, wire.MethodFilesList, wire.FilesListParams{Path: "~"}, &ls))
-	// The agent keeps its own state under ~/.config; everything else in the home is the test's.
+	// The agent keeps its own state under ~/.config, and on macOS its sockets under ~/Library;
+	// everything else in the home is the test's.
 	var mine []wire.FileEntry
 	for _, e := range ls.Entries {
-		if e.Name != ".config" {
+		if e.Name != ".config" && e.Name != "Library" {
 			mine = append(mine, e)
 		}
 	}
@@ -538,7 +540,7 @@ func TestFilesRefuseTheAgentsState(t *testing.T) {
 
 // An agent CLI installed after the agent started shows up in the next hello, without a restart.
 func TestHelloFindsLateInstalledCLI(t *testing.T) {
-	home := t.TempDir()
+	home := testdir.New(t)
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)

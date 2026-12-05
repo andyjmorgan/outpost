@@ -21,6 +21,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -34,7 +35,7 @@ func TestLiveAntigravitySessionAPI(t *testing.T) {
 	checkGeminiHost(t, true)
 }
 func checkGeminiHost(t *testing.T, live bool) {
-	home := t.TempDir()
+	home := testdir.New(t)
 	env := os.Environ()
 	if !live {
 		dir, err := filepath.Abs("../harness/antigravity/testdata/fakecli")
@@ -43,7 +44,7 @@ func checkGeminiHost(t *testing.T, live bool) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	a := agent.New(agent.Options{Home: home, StateDir: t.TempDir(), DetectTools: true, Env: func() []string { return env }})
+	a := agent.New(agent.Options{Home: home, StateDir: testdir.New(t), DetectTools: true, Env: func() []string { return env }})
 	defer a.Shutdown(2 * time.Second)
 	hello := a.Hello().Antigravity
 	if hello == nil || len(hello.PermissionModes) != 1 || hello.PermissionModes[0] != wire.SessionModeFullAccess {
@@ -205,7 +206,7 @@ func TestLiveAntigravitySteer(t *testing.T) {
 	httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	defer httpServer.Close()
 	defer cancel()
-	home, state := t.TempDir(), t.TempDir()
+	home, state := testdir.New(t), testdir.New(t)
 	a := agent.New(agent.Options{Home: home, StateDir: state, Env: os.Environ, MCPURL: httpServer.URL, WireLog: true})
 	defer a.Shutdown(2 * time.Second)
 	id := "ses_google_steer"

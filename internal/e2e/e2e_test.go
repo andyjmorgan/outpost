@@ -24,6 +24,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 	"github.com/andyjmorgan/outpost/internal/server"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 const canary = "PLAINTEXT-CANARY-outpost-e2e"
@@ -60,7 +61,7 @@ func start(t *testing.T, configure ...func(*agent.Agent, *conn.Client, *server.S
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	srv := &server.Server{Auth: server.DevAuth{}, Devices: &server.MemoryStore{}, AutoEnrol: true, Canary: []byte(canary), TestHooks: true}
 	hs := httptest.NewServer(srv.Handler())
-	home := t.TempDir()
+	home := testdir.New(t)
 	if err := os.Mkdir(filepath.Join(home, "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +387,7 @@ func TestWrongKeysAndTamperingAreRefused(t *testing.T) {
 func TestTheControlPlaneCannotCallTheHost(t *testing.T) {
 	hub := hubtest.New()
 	defer hub.Close()
-	home := t.TempDir()
+	home := testdir.New(t)
 	a := newAgent(t, home, "")
 	store := &peer.Store{}
 	static, _ := store.Identity()

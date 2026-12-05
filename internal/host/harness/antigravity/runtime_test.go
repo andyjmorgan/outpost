@@ -15,6 +15,7 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 func fixture(t *testing.T, extra ...string) *Adapter {
@@ -23,7 +24,7 @@ func fixture(t *testing.T, extra ...string) *Adapter {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := append([]string{"PATH=" + bin + ":/bin:/usr/bin", "HOME=" + t.TempDir()}, extra...)
+	env := append([]string{"PATH=" + bin + ":/bin:/usr/bin", "HOME=" + testdir.New(t)}, extra...)
 	return &Adapter{Env: func() []string { return env }}
 }
 func connect(t *testing.T, a *Adapter, s session.Session) session.Runtime {
@@ -54,7 +55,7 @@ func next(t *testing.T, rt session.Runtime) session.AdapterEvent {
 	}
 }
 func TestOverlappingSteerAndAnswer(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Cwd: t.TempDir(), Mode: session.ModeFullAccess})
+	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess})
 	if e := next(t, rt); e.NativeSessionID == nil {
 		t.Fatal("missing identity")
 	}
@@ -117,7 +118,7 @@ func TestOverlappingSteerAndAnswer(t *testing.T) {
 func TestResumeForkAndExit(t *testing.T) {
 	a := fixture(t)
 	sid := "original"
-	s := session.Session{Cwd: t.TempDir(), Mode: session.ModeFullAccess, NativeID: &sid}
+	s := session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess, NativeID: &sid}
 	rt := connect(t, a, s)
 	if id := next(t, rt).NativeSessionID; id == nil || *id != sid {
 		t.Fatal("resume lost identity")
@@ -199,7 +200,7 @@ func TestLongAssistantTextAndCommand(t *testing.T) {
 	}
 }
 func TestImageBlocks(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "photo")
+	path := filepath.Join(testdir.New(t), "photo")
 	if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func TestImageBlocks(t *testing.T) {
 }
 
 func TestStartupAndReplacementCommands(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Cwd: t.TempDir(), Mode: session.ModeFullAccess}).(*runtime)
+	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess}).(*runtime)
 	if !rt.HasSlashCommand("/compact") {
 		t.Fatal("lost command update before session identity")
 	}

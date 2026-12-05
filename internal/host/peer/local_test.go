@@ -15,6 +15,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/usersock"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 // localTable is a machine serving clients on a socket, with no relay socket at all.
@@ -23,7 +24,7 @@ func localTable(t *testing.T) (*peer.Table, string) {
 	static, _ := sc.GenerateKeypair()
 	tbl := &peer.Table{HostID: "box1", Static: static, Store: &peer.Store{Dir: t.TempDir()}, Router: rpc.NewRouter(),
 		Owner: "dev", Verifier: peer.DevVerifier{}, Info: func() wire.HostHelloParams { return wire.HostHelloParams{Hostname: "box"} }}
-	path := filepath.Join(t.TempDir(), "client.sock")
+	path := filepath.Join(testdir.New(t), "client.sock")
 	ln, err := usersock.Listen(path)
 	if err != nil {
 		t.Fatal(err)

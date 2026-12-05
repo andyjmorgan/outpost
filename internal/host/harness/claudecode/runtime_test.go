@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 type cliRig struct {
@@ -31,7 +32,7 @@ type cliRig struct {
 
 func newCLIRig(t *testing.T) *cliRig {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testdir.New(t)
 	fake, _ := filepath.Abs("testdata/fakecli")
 	store, err := session.Open(filepath.Join(dir, "sessions.db"))
 	if err != nil {
