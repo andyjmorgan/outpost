@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleName</key>
+    <string>Outpost</string>
+    <key>CFBundleDisplayName</key>
+    <string>Outpost</string>
+    <key>CFBundleExecutable</key>
+    <string>outpost-desktop</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.agentoutpost.desktop</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleIconFile</key>
+    <string>icons</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- The window loads the app's own loopback server (http://127.0.0.1:47615). -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Andrew Morgan</string>
+</dict>
+</plist>

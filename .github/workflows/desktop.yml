@@ -1,0 +1,139 @@
+# The desktop app (desktop/, docs/desktop.md): tests it, then packages it for macOS, Windows and
+# Linux. A push to main that passes publishes the packages as a GitHub Release named
+# desktop-v0.1.N, never marked latest: "latest" stays the agents' release, which the server
+# image is built from (docs/releases.md).
+name: desktop
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'web/**'
+      - 'wire/**'
+      - 'internal/host/config/**'
+      - 'internal/webapp/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/desktop.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'web/**'
+      - 'wire/**'
+      - 'internal/host/config/**'
+      - 'internal/webapp/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The same line as the agents' releases (ci.yml).
+  VERSION_BASE: "0.1"
+  WAILS_VERSION: v3.1.0
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: vet and test
+        working-directory: desktop
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test ./...
+
+  package:
+    name: Package (${{ matrix.name }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, target: darwin, os: macos-latest }
+          - { name: Windows, target: windows, os: ubuntu-24.04 }
+          - { name: Linux x86_64, target: linux, os: ubuntu-24.04 }
+          - { name: Linux arm64, target: linux, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version counts commits
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - if: matrix.target == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev libfuse2t64
+      # The wails3 CLI links GTK on Linux even when it only packages for Windows.
+      - if: matrix.target == 'windows'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+      - id: version
+        run: echo "version=v${VERSION_BASE}.$(git rev-list --count HEAD)" | tee -a "$GITHUB_OUTPUT"
+      - name: package
+        working-directory: desktop
+        run: scripts/package.sh ${{ matrix.target }} ${{ steps.version.outputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}-${{ runner.arch }}
+          path: desktop/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v${VERSION_BASE}.$(git rev-list --count HEAD)"
+          tag="desktop-$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag exists already"
+            exit 0
+          fi
+          (cd packages && sha256sum * > SHA256SUMS)
+          cat > notes.md <<EOF
+          Outpost desktop $version, unsigned.
+
+          - macOS: Outpost-$version-macos-universal.dmg. The app is not notarized: the first time, right-click it and choose Open.
+          - Windows: Outpost-$version-windows-amd64-setup.exe (or arm64). SmartScreen warns about an unknown publisher: choose More info, then Run anyway.
+          - Linux: the .deb, .rpm, or the x86_64 AppImage.
+          EOF
+          gh release create "$tag" packages/* --target "$GITHUB_SHA" --title "Outpost desktop $version" \
+            --notes-file notes.md --latest=false

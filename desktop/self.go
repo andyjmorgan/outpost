@@ -1,0 +1,48 @@
+package main
+
+import (
+	"runtime"
+
+	"github.com/andyjmorgan/outpost/internal/host/config"
+)
+
+// desktopSelf is what /desktop/self answers (web/src/desktop.ts, DesktopSelf).
+type desktopSelf struct {
+	Version string     `json:"version"`
+	OS      string     `json:"os"`
+	Arch    string     `json:"arch"`
+	Host    *localHost `json:"host,omitempty"`
+}
+
+// localHost is the host agent's enrolment on this computer.
+type localHost struct {
+	DeviceID string `json:"deviceId"`
+	Name     string `json:"name,omitempty"`
+	State    string `json:"state,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Running  bool   `json:"running"`
+}
+
+// readSelf reads the host agent's own state directory: device.json says which machine this
+// is, status.json what its daemon last said it was doing. The app trusts these files as much as
+// the agent does: they belong to the same user.
+func readSelf() desktopSelf {
+	out := desktopSelf{Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH}
+	dir, err := config.Dir()
+	if err != nil {
+		return out
+	}
+	dev, err := config.LoadDevice(dir)
+	if err != nil || dev.DeviceID == "" {
+		return out
+	}
+	out.Host = &localHost{DeviceID: dev.DeviceID, Name: dev.Name}
+	if st, err := config.LoadStatus(dir); err == nil {
+		out.Host.Running = st.PID > 0 && pidAlive(st.PID)
+		out.Host.Version = st.Version
+		if out.Host.Running {
+			out.Host.State = st.State
+		}
+	}
+	return out
+}
