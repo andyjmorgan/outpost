@@ -3,7 +3,7 @@ title: Use Outpost on iPhone or iPad
 nav: iPhone and iPad
 group: Get started
 order: 3
-description: Follow a session in Safari or use notifications if you already have the native iOS app.
+description: Follow your agents, answer questions and review changes from iPhone or iPad. The work stays on your hosts.
 ---
 
 ## Open a session on iPhone
@@ -13,6 +13,69 @@ Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari a
 ## Use the native app
 
 If you already have the Outpost iOS app, sign in with the same account to connect to your hosts. If a new machine asks you to sign in again, refresh your sign-in before retrying the connection.
+
+The app is your view into the work. Your [Outpost hosts](/docs/) run the coding tools and keep the session history. Switching apps or putting your phone away leaves the agents working there.
+
+The native app screenshots below use demo data.
+
+<div class="app-step">
+<div class="app-step-copy">
+
+### Find what needs you
+
+Open Activity to see your sessions across connected hosts. Question and approval indicators help you find an agent waiting for a decision. Select a session to read the conversation.
+
+</div>
+<figure class="app-screenshot app-screenshot-phone">
+
+![iPhone Activity showing active and idle sessions, including a question and an approval waiting for a response.](../../assets/ios/iphone-activity.png)
+
+<figcaption>Activity brings running work and pending requests into one view.</figcaption>
+</figure>
+</div>
+
+<div class="app-step">
+<div class="app-step-copy">
+
+### Answer with the context in view
+
+Read the agent’s explanation, then choose an option or write your own answer. You can also use “Chat about this” to discuss the question before deciding.
+
+</div>
+<figure class="app-screenshot app-screenshot-phone">
+
+![An iPhone conversation showing Claude’s rate-limiting question, three choices and a field for a custom answer.](../../assets/ios/iphone-question.png)
+
+<figcaption>The question sits beside the work it relates to.</figcaption>
+</figure>
+</div>
+
+<div class="app-step">
+<div class="app-step-copy">
+
+### Review before you allow
+
+When an action needs permission, inspect the command and its working directory before choosing Allow or Deny. Opening the request does not approve it.
+
+</div>
+<figure class="app-screenshot app-screenshot-phone">
+
+![An iPhone approval request showing a command, its working directory and separate Stop, Deny and Allow controls.](../../assets/ios/iphone-approval.png)
+
+<figcaption>You make the approval decision in the conversation.</figcaption>
+</figure>
+</div>
+
+## Review a change on iPad
+
+The wider view keeps your session list beside the conversation. Read a diff with the agent’s explanation, completed plan and test results, then send a follow-up from the same screen.
+
+<figure class="app-screenshot app-screenshot-tablet">
+
+![Outpost on iPad with the Activity sidebar, a code diff, a completed three-step plan and a table of test results.](../../assets/ios/ipad-session-diff.png)
+
+<figcaption>A change and its supporting results in one conversation. Demo data.</figcaption>
+</figure>
 
 ## Use native app notifications
 
