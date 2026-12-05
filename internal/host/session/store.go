@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -43,6 +44,15 @@ CREATE INDEX IF NOT EXISTS receipts_accepted ON receipts (accepted_at);
 
 // Open opens (and creates) the database at path.
 func Open(path string) (*Store, error) {
+	// The store holds prompts, replies and what commands printed. It is the person's alone,
+	// whatever the directory it sits in allows: made 0600 before SQLite opens it (which would
+	// make it 0644), and its journal files take the same mode.
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+		f.Close()
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Chmod(path+suffix, 0o600)
+	}
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, err

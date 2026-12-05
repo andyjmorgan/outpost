@@ -34,7 +34,16 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
         clearTimeout(timer)
         return reject(e)
       }
-      req.onsuccess = () => (clearTimeout(timer), resolve(req.result))
+      req.onsuccess = () => {
+        clearTimeout(timer)
+        // WebKit throws here, on reading back a value it stored but cannot rebuild (a
+        // non-extractable key): said at once, not left to the timeout.
+        try {
+          resolve(req.result)
+        } catch (e) {
+          reject(e)
+        }
+      }
       req.onerror = () => (clearTimeout(timer), reject(req.error))
       t.onabort = () => (clearTimeout(timer), reject(t.error))
     })
@@ -45,6 +54,36 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 
 const kvGet = <T>(key: string) => tx<T | undefined>('readonly', (s) => s.get(key))
 const kvSet = (key: string, value: unknown) => tx('readwrite', (s) => s.put(value, key))
+
+/**
+ * Reads a value and writes what change makes of it, in one transaction: two of these at once
+ * run one after the other (in this tab or another), so neither loses what the other wrote.
+ */
+async function kvUpdate<T>(key: string, change: (old: T | undefined) => T): Promise<void> {
+  const d = await db()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('browser storage did not answer')), TIMEOUT_MS)
+      const t = d.transaction(STORE, 'readwrite')
+      const s = t.objectStore(STORE)
+      const read = s.get(key)
+      read.onsuccess = () => {
+        try {
+          s.put(change(read.result as T | undefined), key)
+        } catch (e) {
+          clearTimeout(timer)
+          reject(e)
+          t.abort()
+        }
+      }
+      t.oncomplete = () => (clearTimeout(timer), resolve())
+      t.onerror = () => (clearTimeout(timer), reject(t.error))
+      t.onabort = () => (clearTimeout(timer), reject(t.error ?? new Error('browser storage refused the change')))
+    })
+  } finally {
+    d.close()
+  }
+}
 
 export interface Identity extends StaticKey {
   storage: 'webcrypto-non-extractable' | 'raw-fallback'
@@ -84,6 +123,47 @@ async function persist(st: Stored): Promise<boolean> {
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
+// How many times the stored key is asked for before giving up, and the wait between.
+const READS = 3
+const READ_WAIT_MS = 300
+
+/**
+ * The stored identity, or undefined when there is none. Storage that fails or does not answer is
+ * not "none": it is asked again, and then the error stands. Taking it for none would make a new
+ * key and write it over the one every machine knows this browser by.
+ */
+async function storedIdentity(): Promise<Stored | undefined> {
+  for (let i = 1; ; i++) {
+    try {
+      return await kvGet<Stored>('identity')
+    } catch (e) {
+      // A key that was stored but can never be rebuilt here (WebKit, a non-extractable one left
+      // by a page closed mid-setup) is no key: nothing is lost by making another.
+      if ((e as Error)?.name === 'DataCloneError') return undefined
+      if (i >= READS) throw new Error('this browser could not read its stored key: ' + ((e as Error)?.message || 'storage failed'))
+      await new Promise((r) => setTimeout(r, READ_WAIT_MS))
+    }
+  }
+}
+
+/**
+ * Asks the browser not to clear this site's storage when it is short of space: the key and the
+ * pinned machines are what every machine knows this browser by. Where it is honoured it is, and
+ * where it is not nothing is lost. Asked once the key exists and on each signed-in load until it
+ * is granted. Never throws.
+ */
+export function keepStorage() {
+  try {
+    const storage = navigator.storage
+    if (!storage?.persist) return
+    void (async () => {
+      if (!(await storage.persisted?.())) await storage.persist()
+    })().catch(() => {})
+  } catch {
+    // not offered here
+  }
+}
+
 let cached: Promise<Identity> | null = null
 
 /**
@@ -96,7 +176,8 @@ let cached: Promise<Identity> | null = null
  */
 export function loadIdentity(): Promise<Identity> {
   return (cached ??= (async () => {
-    const existing = await kvGet<Stored>('identity').catch(() => undefined)
+    // A key is made only when storage answered and has none.
+    const existing = await storedIdentity()
     if (existing) return wrap(existing)
     let st: Stored | null = null
     try {
@@ -109,6 +190,7 @@ export function loadIdentity(): Promise<Identity> {
       st = rawKey()
       if (!(await persist(st))) throw new Error('this browser will not store data for this site')
     }
+    keepStorage()
     return wrap(st)
   })().catch((e) => {
     cached = null
@@ -129,10 +211,9 @@ export async function pinnedHosts(): Promise<PinnedHost[]> {
 }
 
 export async function pinHost(host: PinnedHost): Promise<void> {
-  const rest = (await pinnedHosts()).filter((h) => h.hostId !== host.hostId)
-  await kvSet('hosts', [...rest, host])
+  await kvUpdate<PinnedHost[]>('hosts', (old) => [...(old ?? []).filter((h) => h.hostId !== host.hostId), host])
 }
 
 export async function unpinHost(hostId: string): Promise<void> {
-  await kvSet('hosts', (await pinnedHosts()).filter((h) => h.hostId !== hostId))
+  await kvUpdate<PinnedHost[]>('hosts', (old) => (old ?? []).filter((h) => h.hostId !== hostId))
 }

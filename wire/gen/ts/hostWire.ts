@@ -1245,10 +1245,8 @@ export type SessionMode = "ask" | "accept-edits" | "auto" | "full-access";
 export interface McpSetting {
     enabled: boolean;
     /**
-     * With steer: the MCP key also holds the terminal scope, so it may start sessions in
-     * full-access mode and move sessions into it. Left out (a browser from before it), the
-     * machine keeps what the key holds. A machine that predates it ignores it and grants view
-     * and steer only.
+     * Retired: steer decides. A browser sends it equal to steer for machines from when full
+     * access was a separate setting; a current machine does not read it.
      */
     fullAccess?: boolean;
     /**
@@ -1256,14 +1254,20 @@ export interface McpSetting {
      */
     revision?: number;
     /**
-     * The MCP key may steer; otherwise it only reads (view).
+     * The MCP key may steer, which includes starting sessions in full-access mode and moving
+     * sessions into it (the terminal scope); otherwise it only reads (view).
      */
     steer: boolean;
 }
 
 export interface GrantsListResult {
     grants: ClientKey[];
-    mcp:    McpState;
+    /**
+     * The owner's other machines this one may talk to, as a browser last set them
+     * (machines.set). Left out by a machine from before machines.set.
+     */
+    machines?: TrustedMachine[];
+    mcp:       McpState;
 }
 
 /**
@@ -1291,6 +1295,15 @@ export interface ClientGrant {
     lastUsed: string;
 }
 
+export interface TrustedMachine {
+    deviceId: string;
+    level:    MachineLevel;
+    /**
+     * Hex, the machine's Noise static public key, as the browser itself pinned it.
+     */
+    noisePub: string;
+}
+
 export interface McpState {
     /**
      * The MCP key's client id, while enabled.
@@ -1302,7 +1315,8 @@ export interface McpState {
     configured: boolean;
     enabled:    boolean;
     /**
-     * The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+     * Equal to steer, for browsers from when full access was a separate setting. Left out by a
+     * machine that predates it.
      */
     fullAccess?: boolean;
     /**
@@ -1310,6 +1324,10 @@ export interface McpState {
      */
     revision: number;
     steer:    boolean;
+}
+
+export interface TrustedMachines {
+    machines: TrustedMachine[];
 }
 
 export interface SessionIdParams {
@@ -2473,6 +2491,7 @@ export interface HostMethods {
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };
     "mcp.set": { params: McpSetting; result: McpState };
+    "machines.set": { params: TrustedMachines; result: TrustedMachines };
     "sessions.watch": { params: undefined; result: SessionsWatchResult };
     "sessions.folders": { params: SessionsFoldersParams | undefined; result: SessionsFoldersResult };
     "session.subscribe": { params: SessionSubscribeParams; result: SessionSubscribeResult };

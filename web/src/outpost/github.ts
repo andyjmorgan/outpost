@@ -2,6 +2,7 @@
 // token); this browser only asks it to list repositories and branches. A machine asks the server
 // for the token itself when it clones, so it never passes through here.
 import { api } from '../auth'
+import { linkTarget } from '../lib'
 
 export interface GitHubStatus {
   /** The server has an OAuth app set up. */
@@ -43,7 +44,10 @@ export const githubStatus = (verify = false) => api(verify ? '/api/v1/github?ver
 /** Starts a connection: goes to GitHub, which comes back to Preferences → Integrations. */
 export async function connectGitHub(): Promise<void> {
   const { url } = await api('/api/v1/github/authorize', { method: 'POST' }).then((r) => json<{ url: string }>(r))
-  window.location.assign(url)
+  // Only a web address, and not one dressed up with a name before its host.
+  const link = linkTarget(url)
+  if (!link || link.hasCredentials) throw new Error('GitHub sign-in could not start.')
+  window.location.assign(link.href)
 }
 
 /** Forgets the sign-in; false when GitHub could not revoke the grant, which is then the person's to remove. */

@@ -45,8 +45,15 @@ const (
 )
 
 const (
-	frameLimit   = 1 << 20
-	clientQueue  = 1024 // frames waiting for a slow client before its channel is closed
+	frameLimit  = 1 << 20
+	clientQueue = 1024 // frames waiting for a slow client before its channel is closed
+	// clientQueueBytes bounds the same queue by size: room for two of the largest messages a
+	// channel carries (securechannel.MaxMessage), not the gigabyte 1024 full frames come to. A
+	// client that reads nothing, or slowly on purpose, costs the relay this much at most.
+	clientQueueBytes = 64 << 20
+	// hostClients is how many channels one machine carries at once: far more than a person's
+	// tabs and MCP calls, and a bound on what one account can make the relay hold.
+	hostClients  = 256
 	writeTimeout = 15 * time.Second
 )
 
@@ -217,7 +224,9 @@ type clientConn struct {
 	traffic    *relayTraffic
 	wire       clientWire
 	out        chan []byte
-	done       chan struct{}
+	// queued is the bytes waiting in out.
+	queued atomic.Int64
+	done   chan struct{}
 	// drained is closed once the writer has stopped, after writing whatever was already queued.
 	drained chan struct{}
 	// told is closed once the reason frame has been written (or there was none to write).
@@ -620,12 +629,21 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 }
 
 func (c *clientConn) enqueue(b []byte) bool {
+	n := int64(len(b))
+	// One frame always fits an empty queue; past that the queue is full by size as well as by
+	// count.
+	if c.queued.Add(n) > clientQueueBytes && c.queued.Load() > n {
+		c.queued.Add(-n)
+		return false
+	}
 	select {
 	case c.out <- b:
 		return true
 	case <-c.done:
+		c.queued.Add(-n)
 		return true
 	default:
+		c.queued.Add(-n)
 		return false
 	}
 }
@@ -662,6 +680,7 @@ func (c *clientConn) writer() {
 	for {
 		select {
 		case b := <-c.out:
+			c.queued.Add(-int64(len(b)))
 			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 			err := c.write(ctx, b)
 			cancel()
@@ -679,6 +698,7 @@ func (c *clientConn) writer() {
 			for {
 				select {
 				case b := <-c.out:
+					c.queued.Add(-int64(len(b)))
 					if c.write(ctx, b) != nil {
 						return
 					}
@@ -797,11 +817,12 @@ func newClientConn(traffic *relayTraffic, clientType string) *clientConn {
 		drained: make(chan struct{}), told: make(chan struct{}), seen: map[string]int{}}
 }
 
-// attach gives c a channel on the machine; false when the machine's socket has gone.
+// attach gives c a channel on the machine; false when the machine's socket has gone, or it
+// already carries as many channels as one machine may.
 func (h *hostConn) attach(c *clientConn) (uint32, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.clients == nil {
+	if h.clients == nil || len(h.clients) >= hostClients {
 		return 0, false
 	}
 	h.nextID++

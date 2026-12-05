@@ -272,6 +272,10 @@ type Allowed struct {
 	// Paths lets the caller name files on the machine for the agent to read (a message's
 	// images are paths, and the adapters read them).
 	Paths bool
+	// Delegate names the service a delegated key acts through; empty for the owner's own
+	// browser. What such a caller answers is recorded as the service's, whatever its arguments
+	// claim.
+	Delegate string
 }
 
 // Everything is what the machine's owner may ask.
@@ -392,7 +396,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		rt := l.rt
 		after = append(after, s.effect(&w, sess.ID, "turn.interrupt", func() error { return rt.Interrupt() }))
 	case "request.answer":
-		after, err = s.planAnswer(ctx, l, sess, &w, cmd.Args)
+		after, err = s.planAnswer(ctx, l, sess, &w, cmd.Args, may)
 	case "subagent.send", "subagent.stop":
 		var a struct {
 			ItemID string   `json:"itemId"`
@@ -1208,14 +1212,12 @@ func (s *Service) childCommand(ctx context.Context, l *live, sess *Session, item
 	return nil
 }
 
-func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Write, args json.RawMessage) ([]func(), error) {
+func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Write, args json.RawMessage, may Allowed) ([]func(), error) {
 	var a struct {
 		RequestID string              `json:"requestId"`
 		Decision  string              `json:"decision"`
 		Answers   map[string][]string `json:"answers"`
 		Feedback  string              `json:"feedback"`
-		// Via is set by a service answering for the person, so the record says it was not them.
-		Via string `json:"via"`
 	}
 	_ = json.Unmarshal(args, &a)
 	req, err := s.store.Request(ctx, a.RequestID)
@@ -1244,8 +1246,10 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	now := time.Now().UTC()
 	req.Status = RequestResolved
 	req.Resolution = &Resolution{Decision: a.Decision, Answers: a.Answers, Feedback: a.Feedback, By: "user", At: now}
-	if via := clipTitle(a.Via); via != "" {
-		req.Resolution.By, req.Resolution.Via = "delegate", via
+	// Who answered comes from the key the answer arrived under, never from its arguments: a
+	// delegated key cannot pass its answer off as the person's.
+	if may.Delegate != "" {
+		req.Resolution.By, req.Resolution.Via = "delegate", may.Delegate
 	}
 	w.Changes = append(w.Changes, req)
 	item, err := s.store.Item(ctx, req.ItemID)

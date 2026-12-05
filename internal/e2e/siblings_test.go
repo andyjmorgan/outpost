@@ -80,10 +80,23 @@ func startPair(t *testing.T, siblingAccess bool) *pair {
 	t.Cleanup(hs.Close)
 	p := &pair{t: t, ctx: ctx, srv: srv, url: hs.URL}
 	p.a, p.b = startNode(t, ctx, hs.URL, "box-a"), startNode(t, ctx, hs.URL, "box-b")
-	waitFor(t, "both machines to see each other", func() bool {
-		return p.a.dir.Ready() && p.b.dir.Ready() && len(p.a.dir.Siblings()) == 1 && len(p.b.dir.Siblings()) == 1
+	waitFor(t, "both machines to be listed to each other", func() bool {
+		return p.a.dir.Ready() && p.b.dir.Ready() && len(p.a.dir.Named()) == 1 && len(p.b.dir.Named()) == 1
 	})
+	p.vouch()
 	return p
+}
+
+// vouch stands in for the owner's browser: it tells each machine the other's key, at terminal,
+// so the level set on the server (which may only lower it) is the one that applies.
+func (p *pair) vouch() {
+	for _, n := range []*node{p.a, p.b} {
+		var list []peer.Machine
+		for _, s := range n.dir.Named() {
+			list = append(list, peer.Machine{DeviceID: s.DeviceID, NoisePub: s.NoisePub, Level: "terminal"})
+		}
+		n.dir.SetTrusted(list)
+	}
 }
 
 // setLevel sets what id's agents may do to the owner's other machines, as the Machines page

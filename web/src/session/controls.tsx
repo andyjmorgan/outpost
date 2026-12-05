@@ -41,7 +41,7 @@ import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
-import { cn, webUrl } from '../lib'
+import { cn, linkTarget, useArmed, webUrl } from '../lib'
 import { LinkedText } from './links'
 import { LoopbackSignIn } from './LoopbackSignIn'
 import { PulseDots } from '../components/HarnessIcon'
@@ -62,7 +62,7 @@ export interface Ctx {
   image?: (path: string) => Promise<string>
   /** What forks the session from this reply, where that can be done. */
   fork?: (item: Item) => (() => void) | undefined
-  /** The request held above the composer; where it was asked, it is only marked. */
+  /** The request held above the composer; where it and those behind it were asked, they are only marked. */
   pinned?: string
   /** Each tool server's icon in this conversation, for its steps that did not carry it. */
   serverIcons?: Map<string, string>
@@ -559,7 +559,7 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
     }
     case 'request': {
       const id = str(a.item.body?.requestId)
-      return a.ctx.request(id) === b.ctx.request(id) && (a.ctx.pinned === id) === (b.ctx.pinned === id)
+      return a.ctx.request(id) === b.ctx.request(id) && !a.ctx.pinned === !b.ctx.pinned && (a.ctx.pinned === id) === (b.ctx.pinned === id)
     }
     case 'assistant_message':
       return !a.ctx.fork?.(a.item) === !b.ctx.fork?.(b.item)
@@ -720,7 +720,10 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'request': {
       const req = ctx.request(str(b.requestId))
       // The request itself arrives in its own event; until it has, there is nothing to draw.
-      if (req && req.status === 'pending' && ctx.pinned === req.id) return <WaitingMarker request={req} />
+      // While one is held above the composer, every request of the conversation's own is answered
+      // there, in its turn: here they are only marked, so nothing is approved from a card that
+      // scrolled under a finger. A sub-agent's request is never held there, and stays live.
+      if (req && req.status === 'pending' && ctx.pinned && (ctx.pinned === req.id || !item.parentItemId)) return <WaitingMarker request={req} />
       return req ? <RequestControl request={req} canSteer={ctx.canSteer} onAnswer={(a) => ctx.onAnswer(req.id, a)} /> : <div data-shape="request" data-status={item.status} />
     }
     case 'notice': {
@@ -802,24 +805,23 @@ function Divider({ shape, status, icon: Icon, children }: { shape: string; statu
 function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
   const [done, setDone] = useState(false)
   const url = str(b.url)
-  let host = ''
-  try {
-    host = new URL(url).host
-  } catch {
-    // shown without a host
-  }
+  // Where it really leads, said in full: the server's name for itself is its own to choose.
+  const link = linkTarget(url)
   const port = typeof b.redirectPort === 'number' ? b.redirectPort : null
   return (
     <div data-shape="link" data-status={done ? 'completed' : 'waiting'} className="rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 font-semibold">
         <KeyRound className="size-3.5 shrink-0 text-info" />
-        {b.server ? `Sign in to ${str(b.server)}` : `Sign in${host && ` at ${host}`}`}
+        {b.server ? `Sign in to ${str(b.server)}` : 'Sign in'}
       </div>
+      {link && <p data-link-host="" className="mt-1.5 break-all font-mono text-xs text-muted-foreground">{link.host}</p>}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <Button asChild size="sm" variant="primary">
-          <a href={/^https?:\/\//i.test(url) ? url : undefined} target="_blank" rel="noreferrer">Open</a>
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(url)}>
+        {link && !link.hasCredentials && (
+          <Button asChild size="sm" variant="primary">
+            <a href={link.href} target="_blank" rel="noreferrer">Open</a>
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(link?.href ?? url)}>
           Copy link
         </Button>
       </div>
@@ -926,6 +928,9 @@ export function RequestControl({
     })),
   )
   const [sent, setSent] = useState(false)
+  // Nothing is approved in the first moment a card is up: it may have just taken the place of
+  // the one a tap was meant for. Declining is never held back.
+  const armed = useArmed()
   // Form fields changed by hand: one cleared is sent empty, not left out.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const touch = (q: Question) => !touched.has(q.id) && setTouched(new Set(touched).add(q.id))
@@ -947,7 +952,7 @@ export function RequestControl({
   // A tool server's form (Codex MCP): its fields arrive as questions, filled in as a whole.
   const isForm = r.kind === 'elicitation' && !isURLRequest && r.questions.length > 0
   const asks = isQuestion || isForm
-  const webLink = isURLRequest ? webUrl(d.url) : null
+  const webLink = isURLRequest ? linkTarget(d.url) : null
   const Icon = requestIcon(r)
 
   if (r.status !== 'pending') {
@@ -991,7 +996,7 @@ export function RequestControl({
         <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || (isQuestion && r.resolution?.feedback) || d.command || d.paths?.[0] || r.title}</span>
-        {webLink && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
+        {webLink && !webLink.hasCredentials && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
         {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
       </div>
     )
@@ -1030,6 +1035,7 @@ export function RequestControl({
     : !isQuestion || qs.every((q) => valueOf(q).length > 0)
   const canAccept = complete && (!isURLRequest || (!!webLink && opened))
   const click = (decision: string, p = picked, t = typed) => {
+    if (!armed && decision !== 'decline' && decision !== 'cancel') return
     if (isURLRequest && decision === 'accept' && !canAccept) return
     setSent(true)
     const answers = Object.fromEntries(qs.flatMap((q) => {
@@ -1044,6 +1050,7 @@ export function RequestControl({
     }, () => setSent(false))
   }
   const choose = (q: Question, label: string) => {
+    if (!armed) return
     touch(q)
     const had = own(picked, q.id) ?? []
     if (q.multi) return setPicked({ ...picked, [q.id]: had.includes(label) ? had.filter((l) => l !== label) : [...had, label] })
@@ -1085,7 +1092,7 @@ export function RequestControl({
         {r.kind === 'file_change' && (
           <ul className="mt-3 space-y-1">
             {(d.paths ?? []).map((p: string) => (
-              <li key={p} className="truncate rounded-lg bg-code px-3 py-2 font-mono text-xs text-code-foreground">
+              <li key={p} className="break-all rounded-lg bg-code px-3 py-2 font-mono text-xs text-code-foreground">
                 {p}
               </li>
             ))}
@@ -1100,15 +1107,16 @@ export function RequestControl({
         {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
           <>
             {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
+            {webLink && <p data-link-host="" className="mt-2 break-all font-mono text-xs text-muted-foreground">{webLink.host}</p>}
             {isURLRequest && (
-              <div className="relative mt-2">
+              <div className={cn('relative', webLink ? 'mt-1' : 'mt-2')}>
                 <Input
                   type="url"
                   aria-label="Destination URL"
                   dir="ltr"
                   readOnly
-                  value={d.url}
-                  title={d.url}
+                  value={webLink?.href ?? d.url}
+                  title={webLink?.href ?? d.url}
                   className="h-9 truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
                 />
                 <div className="absolute inset-y-0 right-1 flex items-center">
@@ -1119,8 +1127,14 @@ export function RequestControl({
                     title="Copy URL"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(d.url)
+                        await navigator.clipboard.writeText(webLink?.href ?? d.url)
                         setURLCopied(true)
+                        // An address with a name or password in it is not opened from here, only
+                        // copied: copying it is how it gets opened.
+                        if (webLink?.hasCredentials) {
+                          setOpened(true)
+                          sessionStorage.setItem(openedKey, '1')
+                        }
                         setTimeout(() => setURLCopied(false), 1500)
                       } catch {
                         toast.error('Could not copy the link. Select the URL to copy it.')
@@ -1129,7 +1143,7 @@ export function RequestControl({
                   >
                     {urlCopied ? <Check aria-hidden="true" className="text-success" /> : <Copy aria-hidden="true" />}
                   </Button>
-                  {webLink && canSteer && !sent && r.answer === 'live' && (
+                  {webLink && !webLink.hasCredentials && canSteer && !sent && r.answer === 'live' && (
                     <Button asChild variant="ghost" size="iconSm">
                       <a
                         href={webLink.href}
@@ -1194,7 +1208,7 @@ export function RequestControl({
                     role={q.multi ? 'checkbox' : 'radio'}
                     aria-checked={on}
                     data-key={numbered === q && n < 9 ? String(n + 1) : undefined}
-                    disabled={!canSteer || sent}
+                    disabled={!canSteer || sent || !armed}
                     onClick={() => choose(q, o.label)}
                     className={cn(
                       'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] leading-5 transition-colors disabled:opacity-50',
@@ -1276,6 +1290,7 @@ export function RequestControl({
           {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
           {[...r.options].reverse().map((o) => {
             const positive = o.decision === 'accept'
+            const negative = o.decision === 'decline' || o.decision === 'cancel'
             if (positive && tabbed && !onReview) return null
             return (
               <Button
@@ -1285,7 +1300,7 @@ export function RequestControl({
                 className={cn('max-sm:flex-1', keys && (o === yes || o === no) && KEY_HINT)}
                 data-key={keys ? (o === yes ? 'Y' : o === no ? 'N' : undefined) : undefined}
                 title={o.warning}
-                disabled={!canSteer || sent || (positive && !canAccept)}
+                disabled={!canSteer || sent || (positive && !canAccept) || (!negative && !armed)}
                 onClick={() => click(o.decision)}
               >
                 {positive && isURLRequest ? 'I’m done, continue' : positive && tabbed ? 'Submit answers' : o.label}

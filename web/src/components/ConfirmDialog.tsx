@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter } from '../ui/components/dialog'
 import { Button } from '../ui/components/button'
 import { Callout } from './Callout'
+import { useArmed } from '../lib'
 
 /** A yes/no dialog for destructive actions. The confirm button is tinted danger by default. */
 export function ConfirmDialog({
@@ -27,6 +28,9 @@ export function ConfirmDialog({
   onConfirm: () => void
   children?: ReactNode
 }) {
+  // The confirm button takes no press for a moment after the dialog opens: a second tap on
+  // whatever opened it must not land on it.
+  const armed = useArmed(open)
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onCancel() }}>
       <DialogContent className="max-w-md">
@@ -42,7 +46,7 @@ export function ConfirmDialog({
         )}
         <DialogFooter>
           <Button variant="outline" autoFocus disabled={busy} onClick={onCancel}>{cancelLabel}</Button>
-          <Button variant="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</Button>
+          <Button variant="danger" disabled={busy || !armed} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

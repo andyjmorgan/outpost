@@ -86,7 +86,8 @@ func ClientID(pub []byte) string {
 }
 
 // Prologue binds the protocol version, pattern and both identities into the
-// handshake hash. Fields are length-prefixed so the encoding is canonical.
+// handshake hash. Fields are length-prefixed so the encoding is canonical, for
+// fields under 64 KiB: a host id and a 32-character client id are far below it.
 func Prologue(pattern, hostID, clientID string) []byte {
 	var b []byte
 	for _, f := range []string{"outpost/1", pattern, hostID, clientID} {
@@ -146,12 +147,29 @@ type Session struct {
 	enc, dec *noise.CipherState
 	nextID   uint32
 	partial  map[uint32][]byte
+	// What Open will hold of the peer's: MaxMessage and MaxPartial unless LimitReceive lowered
+	// them.
+	maxMessage, maxPartial int
+}
+
+// LimitReceive lowers what Open will reassemble from the peer: the size of one message and how
+// many may be in flight at once. An endpoint that expects only small answers, and serves many
+// peers from one process, uses it so that no one peer can have it hold MaxPartial messages of
+// MaxMessage each. Values of zero or above the defaults leave the default. Call it before the
+// first Open.
+func (s *Session) LimitReceive(maxMessage, maxPartial int) {
+	if maxMessage > 0 && maxMessage < MaxMessage {
+		s.maxMessage = maxMessage
+	}
+	if maxPartial > 0 && maxPartial < MaxPartial {
+		s.maxPartial = maxPartial
+	}
 }
 
 // NewSession takes the cipher states in the order flynn/noise returns them:
 // cs1 encrypts initiator to responder, cs2 responder to initiator.
 func NewSession(initiator bool, cs1, cs2 *noise.CipherState) *Session {
-	s := &Session{enc: cs2, dec: cs1, partial: map[uint32][]byte{}}
+	s := &Session{enc: cs2, dec: cs1, partial: map[uint32][]byte{}, maxMessage: MaxMessage, maxPartial: MaxPartial}
 	if initiator {
 		s.enc, s.dec = cs1, cs2
 	}
@@ -198,10 +216,10 @@ func (s *Session) Open(record []byte) (msg []byte, err error) {
 	}
 	id, last := binary.BigEndian.Uint32(pt), pt[4]&flagLast != 0
 	buf, started := s.partial[id]
-	if !started && len(s.partial) >= MaxPartial {
+	if !started && len(s.partial) >= s.maxPartial {
 		return nil, errors.New("too many messages in flight")
 	}
-	if len(buf)+len(pt)-recordHeader > MaxMessage {
+	if len(buf)+len(pt)-recordHeader > s.maxMessage {
 		return nil, errors.New("message too large")
 	}
 	buf = append(buf, pt[recordHeader:]...)

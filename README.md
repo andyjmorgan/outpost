@@ -62,17 +62,16 @@ Both Claude Code and Codex sessions support these URL requests. Codex sessions c
 
 To check your machines from claude.ai or another MCP client, add `https://mcp.agentoutpost.app/mcp` and sign in. Then ask, “Which sessions are waiting for me?”
 
-First turn it on: in a trusted Outpost browser, open **Preferences → Outpost MCP** and switch on **Allow MCP**. Switch on **Allow steering** too if clients may act, not only read. **Allow full access**, under **Danger zone**, lets clients start sessions in full access as well; it asks you to confirm. The setting covers all your machines, including ones you add later. There is no approval step after that: claude.ai, Claude Code, Codex and named agents all sign in as you and use your one MCP key.
+First turn it on: in a trusted Outpost browser, open **Preferences → Outpost MCP** and switch on **Allow MCP**. Switch on **Allow steering** too if clients may act, not only read; it asks you to confirm. The setting covers all your machines, including ones you add later. There is no approval step after that: claude.ai, Claude Code, Codex and named agents all sign in as you and use your one MCP key.
 
 ![A trusted browser turns MCP on for a machine, which fetches the account's key from the MCP service. The MCP client signs in and the service reads sessions over the encrypted channel.](docs/diagrams/mcp-access.png)
 
 | Setting | What the client can do |
 | --- | --- |
 | Allow MCP | List sessions and recent folders. Read messages, step summaries and pending requests. |
-| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions and mark them complete. Create named agents, schedule recurring assignments and set wakes with messages. |
-| Allow full access | Also start sessions in full access, which run commands and edit files without asking. Anyone holding the key gets the equivalent of a shell on your machines. |
+| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions in any permission mode and mark them complete. Create named agents, schedule recurring assignments and set wakes with messages. Anyone holding the key gets the equivalent of a shell on your machines. |
 
-Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with full access, a session it starts can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).
+Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with steering, a session it starts or answers can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).
 
 ## Run Outpost locally
 

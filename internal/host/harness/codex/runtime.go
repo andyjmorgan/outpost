@@ -84,12 +84,16 @@ func PolicyFor(mode string) Policy {
 		return Policy{Approval: "on-request", Sandbox: "workspace-write"}
 	case session.ModeAuto:
 		return Policy{Approval: "on-request", Reviewer: "auto_review", Sandbox: "workspace-write"}
+	case session.ModeFullAccess:
+		// Not "never": that would also refuse the prompts a person should still see (a tool
+		// server asking them to sign in). T3 Code's choice, kept.
+		return Policy{Approval: map[string]any{"granular": map[string]bool{
+			"mcp_elicitations": true, "request_permissions": false, "rules": false, "sandbox_approval": false, "skill_approval": false}},
+			Sandbox: "danger-full-access"}
 	}
-	// Full access. Not "never": that would also refuse the prompts a person should still see
-	// (a tool server asking them to sign in). T3 Code's choice, kept.
-	return Policy{Approval: map[string]any{"granular": map[string]bool{
-		"mcp_elicitations": true, "request_permissions": false, "rules": false, "sandbox_approval": false, "skill_approval": false}},
-		Sandbox: "danger-full-access"}
+	// A mode this build does not know asks first, as the Claude adapter does: never full access
+	// by falling through.
+	return Policy{Approval: "untrusted", Sandbox: "read-only"}
 }
 
 // sandboxPolicy is the same sandbox in the form turn/start takes.
@@ -598,7 +602,16 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 	}
 	rt.mu.Unlock()
 	if restore {
-		reply, err := rt.call("thread/resume", map[string]any{"threadId": child, "excludeTurns": true}, 60*time.Second)
+		// The child is resumed under the session's permission mode, as its parent was: left out,
+		// it would run under whatever the person's own Codex configuration defaults to.
+		rt.mu.Lock()
+		policy := PolicyFor(rt.conf.Mode)
+		rt.mu.Unlock()
+		resume := map[string]any{"threadId": child, "excludeTurns": true, "approvalPolicy": policy.Approval, "sandbox": policy.Sandbox}
+		if policy.Reviewer != "" {
+			resume["approvalsReviewer"] = policy.Reviewer
+		}
+		reply, err := rt.call("thread/resume", resume, 60*time.Second)
 		if err != nil {
 			rt.mu.Lock()
 			delete(rt.tr.agents, child)
@@ -615,7 +628,7 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 		}
 	}
 	rt.mu.Lock()
-	turn, status, idle, direct := ag.activeTurn, ag.status, ag.idle, ag.direct
+	turn, status, idle, direct, conf := ag.activeTurn, ag.status, ag.idle, ag.direct, rt.conf
 	rt.mu.Unlock()
 	params := map[string]any{"threadId": child}
 	method := "turn/start"
@@ -636,6 +649,11 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 			params["expectedTurnId"] = turn
 		} else if status == session.ItemRunning && !idle {
 			return errors.New("the child's active turn is not available yet")
+		} else {
+			// A new turn in the child carries the session's permission mode, as StartTurn's does.
+			policy := PolicyFor(conf.Mode)
+			params["approvalPolicy"], params["sandboxPolicy"] = policy.Approval, policy.sandboxPolicy(conf.Cwd)
+			params["approvalsReviewer"] = cmp.Or(policy.Reviewer, "user")
 		}
 	}
 	res, err := rt.call(method, params, 60*time.Second)

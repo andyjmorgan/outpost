@@ -135,11 +135,12 @@ func TestHostInfoNeedsView(t *testing.T) {
 	}
 }
 
-// A handler is told the channel's key as it is: a grant's scopes and that it is delegated, a
-// browser's scopes, and nothing for a key not trusted yet.
+// A handler is told the channel's key as it is: a grant's scopes and that it is delegated (one
+// that may steer may also put a session in full access), a browser's scopes, and nothing for a
+// key not trusted yet.
 func TestWhoNamesTheKey(t *testing.T) {
 	g, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}), nil)
-	if c := g.who(); !c.Delegated || !c.Has(ScopeSteer) || c.Has(ScopeTerminal) {
+	if c := g.who(); !c.Delegated || !c.Has(ScopeSteer) || !c.Has(ScopeTerminal) || c.Has(ScopeFiles) || c.Has(ScopeAdmin) {
 		t.Fatalf("grant: %+v", c)
 	}
 	b, _ := testPeer(t, &Record{ClientID: "browser", Scopes: AllScopes}, nil)
@@ -170,6 +171,7 @@ func TestAnOlderServerAndAWakeBeforeTheSnapshot(t *testing.T) {
 	if _, on := d.Switches(); !on {
 		t.Fatal("siblingAccess off from a server that relays")
 	}
+	d.SetTrusted([]Machine{{DeviceID: "box2", NoisePub: sib.NoisePub, Level: "steer"}})
 	can := CanWake(&Store{Dir: t.TempDir()}, d)
 	if !can("sibling:box2") {
 		t.Fatal("a steer sibling's wake with a fresh snapshot")

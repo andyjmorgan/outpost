@@ -656,12 +656,22 @@
     },
     {
       "name": "mcp.set",
-      "summary": "Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.",
+      "summary": "Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.",
       "x-direction": "plane",
       "x-scope": "admin",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/McpSetting" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/McpState" } },
+      "errors": [{ "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/InvalidParams" }, { "$ref": "#/components/errors/InternalError" }]
+    },
+    {
+      "name": "machines.set",
+      "summary": "Tell this machine which of the owner's other machines it may talk to: each one's key and what its agents may do here. It replaces the whole list. The control plane's directory says which machines are connected and may lower or remove one, but a machine missing from this list, or listed under another key, is refused whatever the directory says, and no level is raised past the one given here. Channels of machines whose entry changed close. Only an owner's browser with admin.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TrustedMachines" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TrustedMachines" } },
       "errors": [{ "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/InvalidParams" }, { "$ref": "#/components/errors/InternalError" }]
     },
     {
@@ -2298,8 +2308,8 @@
         "x-go-ordered": true,
         "properties": {
           "enabled": { "type": "boolean" },
-          "steer": { "type": "boolean", "description": "The MCP key may steer; otherwise it only reads (view)." },
-          "fullAccess": { "type": "boolean", "description": "With steer: the MCP key also holds the terminal scope, so it may start sessions in full-access mode and move sessions into it. Left out (a browser from before it), the machine keeps what the key holds. A machine that predates it ignores it and grants view and steer only." },
+          "steer": { "type": "boolean", "description": "The MCP key may steer, which includes starting sessions in full-access mode and moving sessions into it (the terminal scope); otherwise it only reads (view)." },
+          "fullAccess": { "type": "boolean", "description": "Retired: steer decides. A browser sends it equal to steer for machines from when full access was a separate setting; a current machine does not read it." },
           "revision": { "type": "integer", "description": "Assigned by the server on each change; a machine refuses one older than the last it took." }
         },
         "required": ["enabled", "steer"]
@@ -2310,7 +2320,7 @@
         "properties": {
           "enabled": { "type": "boolean" },
           "steer": { "type": "boolean" },
-          "fullAccess": { "type": "boolean", "description": "The MCP key holds the terminal scope. Left out by a machine that predates the setting." },
+          "fullAccess": { "type": "boolean", "description": "Equal to steer, for browsers from when full access was a separate setting. Left out by a machine that predates it." },
           "clientId": { "type": "string", "description": "The MCP key's client id, while enabled." },
           "revision": { "type": "integer", "description": "The last setting revision the machine took." },
           "configured": { "type": "boolean", "description": "False on a machine with no Outpost MCP service to fetch the key from." }
@@ -2321,9 +2331,27 @@
         "type": "object",
         "properties": {
           "grants": { "type": "array", "items": { "$ref": "#/components/schemas/ClientKey" } },
-          "mcp": { "$ref": "#/components/schemas/McpState" }
+          "mcp": { "$ref": "#/components/schemas/McpState" },
+          "machines": { "type": "array", "items": { "$ref": "#/components/schemas/TrustedMachine" }, "description": "The owner's other machines this one may talk to, as a browser last set them (machines.set). Left out by a machine from before machines.set." }
         },
         "required": ["grants", "mcp"]
+      },
+      "TrustedMachine": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "noisePub": { "type": "string", "description": "Hex, the machine's Noise static public key, as the browser itself pinned it." },
+          "level": { "$ref": "#/components/schemas/MachineLevel" }
+        },
+        "required": ["deviceId", "noisePub", "level"]
+      },
+      "TrustedMachines": {
+        "type": "object",
+        "properties": {
+          "machines": { "type": "array", "items": { "$ref": "#/components/schemas/TrustedMachine" } }
+        },
+        "required": ["machines"]
       },
       "SessionIdParams": {
         "type": "object",

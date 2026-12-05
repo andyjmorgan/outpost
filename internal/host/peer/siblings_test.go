@@ -93,6 +93,7 @@ func siblingTable(t *testing.T, box2 noise.DHKey, level string, siblingAccess bo
 		Siblings: []wire.DirectorySibling{{DeviceID: "box2", Name: "box2", NoisePub: hex.EncodeToString(box2.Public), Level: wire.MachineLevel(level)}}}); err != nil {
 		t.Fatal(err)
 	}
+	d.SetTrusted([]peer.Machine{{DeviceID: "box2", NoisePub: hex.EncodeToString(box2.Public), Level: "terminal"}})
 	tbl := &peer.Table{HostID: "box1", Static: static, Store: &peer.Store{Dir: t.TempDir()}, Router: rpc.NewRouter(), Directory: d}
 	out := make(chan []byte, 16)
 	tbl.Attach(func(b []byte) error { out <- b; return nil })
@@ -146,6 +147,18 @@ func TestAnUnknownKeyIsRefusedOnASiblingChannel(t *testing.T) {
 	open(t, tbl, 8, box2)
 	if k, _ := next(t, out); k != sc.KindHandshake {
 		t.Fatalf("the listed key: %d", k)
+	}
+}
+
+// The control plane names a machine of its own at terminal and opens a channel as it. No
+// browser vouched for that machine, so the channel is refused before any call is read.
+func TestAMachineOnlyTheDirectoryNamesIsRefused(t *testing.T) {
+	relays, _ := sc.GenerateKeypair()
+	tbl, out := siblingTable(t, relays, "terminal", true)
+	tbl.Directory.SetTrusted(nil)
+	open(t, tbl, 7, relays)
+	if k, p := next(t, out); k != sc.KindClose || string(p) != sc.ReasonUnknownSibling {
+		t.Fatalf("a machine no browser vouched for: %d %q", k, p)
 	}
 }
 

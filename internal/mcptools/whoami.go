@@ -14,9 +14,8 @@ type WhoAmI struct {
 	Username string `json:"username,omitempty"`
 	KeyID    string `json:"keyId" jsonschema:"the id machines list this service's key under"`
 	// MCP and Steer are the account's Outpost MCP setting (Preferences).
-	MCP        bool `json:"mcp" jsonschema:"the account allows Outpost MCP"`
-	Steer      bool `json:"steer" jsonschema:"the account allows steering; otherwise sessions can only be read"`
-	FullAccess bool `json:"fullAccess" jsonschema:"the account allows starting sessions in full-access mode"`
+	MCP   bool `json:"mcp" jsonschema:"the account allows Outpost MCP"`
+	Steer bool `json:"steer" jsonschema:"the account allows steering, full-access sessions included; otherwise sessions can only be read"`
 }
 
 func (s *Tools) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, WhoAmI, error) {
@@ -33,6 +32,6 @@ func (s *Tools) whoami(ctx context.Context, req *mcp.CallToolRequest, _ any) (*m
 		return nil, WhoAmI{}, err
 	}
 	out := s.b.Identity(u)
-	out.KeyID, out.MCP, out.Steer, out.FullAccess = key, a.Enabled, a.Steer, a.FullAccess
+	out.KeyID, out.MCP, out.Steer = key, a.Enabled, a.Steer
 	return nil, out, nil
 }

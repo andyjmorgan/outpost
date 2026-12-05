@@ -29,12 +29,20 @@ const maxPreferences = 16 << 10
 // What an account has before it changes anything. Full access is the default mode because that
 // is how this is used; it is shown and changeable for every session.
 //
-// mcp, mcpSteer and mcpFullAccess are the Outpost MCP setting: off until the person turns it on.
-// Machines do not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
-// mcpFullAccess needs the other two: the server refuses it without them, and clears it when
-// either is turned off.
+// mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
+// not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
 var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
-	"mcp": false, "mcpSteer": false, "mcpFullAccess": false}
+	"mcp": false, "mcpSteer": false}
+
+// shownPreferences is what a client is sent: the defaults under what the account saved.
+// mcpFullAccess is for an app from when full access was an MCP setting of its own. Steering is
+// as much as a shell, so it is reported as steering is, and never stored.
+func shownPreferences(saved map[string]any) map[string]any {
+	out := maps.Clone(defaultPreferences)
+	maps.Copy(out, saved)
+	out["mcpFullAccess"] = out["mcp"] == true && out["mcpSteer"] == true
+	return out
+}
 
 // validPreference says whether a known key has a value this server understands. Keys it does not know
 // are kept as they are, so an older server or client never erases a newer one's settings.
@@ -85,9 +93,7 @@ func (s *Server) preferences(ctx context.Context, owner string) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	out := maps.Clone(defaultPreferences)
-	maps.Copy(out, saved)
-	return out, nil
+	return shownPreferences(saved), nil
 }
 
 func (s *Server) getPreferences(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +147,7 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			return nil, refuse(http.StatusUnprocessableEntity, "mcpRevision is set by the server")
 		}
 		mcpChanged := false
-		for _, k := range []string{"mcp", "mcpSteer", "mcpFullAccess"} {
+		for _, k := range []string{"mcp", "mcpSteer"} {
 			if _, ok := patch[k]; ok {
 				mcpChanged = true
 			}
@@ -156,14 +162,9 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			}
 			saved[k] = v
 		}
-		// Full access rides on steering: asking for it without steering on is refused, and
-		// turning MCP or steering off turns it off too.
-		if saved["mcpFullAccess"] == true && (saved["mcp"] != true || saved["mcpSteer"] != true) {
-			if patch["mcpFullAccess"] == true {
-				return nil, refuse(http.StatusUnprocessableEntity, "mcpFullAccess needs mcp and mcpSteer on")
-			}
-			saved["mcpFullAccess"] = false
-		}
+		// An app from before the two levels still sends mcpFullAccess. It is taken without
+		// complaint and not kept: steering decides.
+		delete(saved, "mcpFullAccess")
 		if mcpChanged {
 			n, _ := saved["mcpRevision"].(json.Number)
 			prev, _ := n.Int64()
@@ -184,9 +185,7 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}
-	out := maps.Clone(defaultPreferences)
-	maps.Copy(out, saved)
-	writeJSON(w, out)
+	writeJSON(w, shownPreferences(saved))
 }
 
 // prefRefusal is a change to the preferences that is refused, with the answer to give.
@@ -236,10 +235,11 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	// The MCP keys default to false, so the saved values are the setting.
 	enabled := saved["mcp"] == true
 	steer := enabled && saved["mcpSteer"] == true
-	out := map[string]any{"enabled": enabled, "steer": steer, "fullAccess": steer && saved["mcpFullAccess"] == true}
+	// fullAccess is for an MCP service from before the two levels: it is steering now.
+	out := map[string]any{"enabled": enabled, "steer": steer, "fullAccess": steer}
 	// defaultMode is the person's saved Default permissions, for agent_create. Only a mode they
 	// saved is sent: unset, the tool starts agents in Ask. It grants nothing: full access still
-	// needs fullAccess here and the terminal scope on the machine.
+	// needs steering here and the terminal scope on the machine.
 	if mode, ok := saved["defaultMode"]; ok && validPreference("defaultMode", mode) {
 		out["defaultMode"] = mode
 	}

@@ -212,7 +212,6 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 		{"from alone", func(i *mcptools.SessionStartInput) { i.From = "main" }, "from needs branch"},
 		{"empty prompt", func(i *mcptools.SessionStartInput) { i.Prompt = "  " }, "first prompt"},
 		{"bad permissions", func(i *mcptools.SessionStartInput) { i.Permissions = "admin" }, "permissions is one of"},
-		{"full access", func(i *mcptools.SessionStartInput) { i.Permissions = "full-access" }, "cannot start full-access"},
 		{"unsupported host", func(i *mcptools.SessionStartInput) {
 			i.Folder, i.GitHub, i.From, i.Branch = "", "acme/widget", "main", "topic"
 		}, "update Outpost"},

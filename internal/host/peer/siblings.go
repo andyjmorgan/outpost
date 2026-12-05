@@ -49,7 +49,7 @@ var SiblingTerminal = set(
 // settings (admin), and the control plane's socket methods.
 var SiblingNever = set(
 	wire.MethodToolsUpdate, wire.MethodAgentsDelete, wire.MethodAgentsSaveDefinition, wire.MethodAgentsSetFavorite, wire.MethodSessionDebug,
-	wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodAuthToken,
+	wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet, wire.MethodAuthToken,
 )
 
 // Session command kinds (wire.MethodCommand's op) by level. Command kinds need steer at least.

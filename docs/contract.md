@@ -84,13 +84,15 @@ repeating an accepted save returns the existing session. The home machine and ha
 fixed for the life of the chat. The host refuses session archive, delete and rename commands
 for named agents. Interrupt continues to stop the current turn.
 
-On each create and edit the host fetches `GET /api/v1/agents/stable-prompt` from its
-Outpost server. The request carries no agent ID or private text. The device assembles the shared
+The shared prompt is compiled into the host agent, which ships in signed releases. The host
+never fetches it: a control plane that supplied it could write instructions into every named
+agent. (`GET /api/v1/agents/stable-prompt` still serves the same text to host agents from before
+that.) On each create and edit the device assembles the shared
 prompt, `## Standing prompt` and the user's verbatim instructions. Its SQLite transaction records
 that document and the session together. It publishes the document at
 `<host state directory>/agents/<id>/AGENT.md` by atomic rename and restores the file at
 startup after an interrupted save. The default state directory on Linux and macOS is
-`~/.config/outpost-host`. A failed fetch leaves the previous definition intact.
+`~/.config/outpost-host`. A failed save leaves the previous definition intact.
 The prompt-only `agents.saveDefinition { id, prompt }` remains available for standalone definitions.
 `agents.delete { id }` removes a named agent. The host removes `agents/<id>/` first, then its
 permanent chat, profile document and pending wakes commit away in one SQLite transaction; an
@@ -860,8 +862,7 @@ Preferences {
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
   mcp: boolean                                                   // default: false; the Outpost MCP setting, docs/mcp.md
   mcpSteer: boolean                                              // default: false
-  mcpFullAccess: boolean                                         // default: false; needs mcp and mcpSteer (422 without), cleared when either goes off
-  mcpRevision?: number                                           // set by the server on each change to mcp, mcpSteer or mcpFullAccess
+  mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
 }
 ```
 

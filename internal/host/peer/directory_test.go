@@ -24,6 +24,68 @@ func sibling(t *testing.T, id, level string) (wire.DirectorySibling, []byte) {
 	return wire.DirectorySibling{DeviceID: id, Name: id, NoisePub: hex.EncodeToString(k.Public), Level: wire.MachineLevel(level)}, k.Public
 }
 
+// vouch has a browser vouch for each sibling under the key the directory lists, at level.
+func vouch(d *peer.Directory, level string, sibs ...wire.DirectorySibling) {
+	var list []peer.Machine
+	for _, s := range sibs {
+		list = append(list, peer.Machine{DeviceID: s.DeviceID, NoisePub: s.NoisePub, Level: level})
+	}
+	d.SetTrusted(list)
+}
+
+// The control plane's directory arrives in the clear and by itself opens nothing: a machine it
+// names counts only once a trusted browser has vouched for that machine under the same key, and
+// then at the lower of the two levels. So a control plane that lists a key of its own at
+// terminal gets nowhere, and it can lower or remove a machine but never raise one.
+func TestTheDirectoryAloneOpensNothing(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	listed, _ := sibling(t, "box2", "terminal")
+	snapshot := func(s ...wire.DirectorySibling) {
+		t.Helper()
+		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, Relay: wire.Ptr(true), SiblingAccess: true, Siblings: s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot(listed)
+	if d.SiblingByID("box2") != nil || len(d.Siblings()) != 0 || !d.Listed("box2") || len(d.Named()) != 1 {
+		t.Fatalf("a machine only the directory names: %+v", d.Siblings())
+	}
+	// Vouched for under another key (the browser pinned the real machine; the directory lists
+	// an impostor's key under its id): still nothing.
+	other, _ := sibling(t, "box2", "terminal")
+	vouch(d, "terminal", other)
+	if d.SiblingByID("box2") != nil {
+		t.Fatal("a machine listed under a key the browser did not vouch for")
+	}
+	// Vouched for at view: the directory saying terminal does not raise it.
+	vouch(d, "view", listed)
+	if s := d.SiblingByID("box2"); s == nil || s.Level != "view" {
+		t.Fatalf("vouched at view, listed at terminal: %+v", s)
+	}
+	// The directory may lower it, and remove it.
+	vouch(d, "terminal", listed)
+	lowered := listed
+	lowered.Level = "view"
+	snapshot(lowered)
+	if s := d.SiblingByID("box2"); s == nil || s.Level != "view" {
+		t.Fatalf("vouched at terminal, listed at view: %+v", s)
+	}
+	snapshot()
+	if d.SiblingByID("box2") != nil {
+		t.Fatal("a machine the directory no longer lists")
+	}
+	// What changed is reported, for closing channels: a new level, a new key, a removal.
+	a, _ := sibling(t, "box3", "view")
+	b, _ := sibling(t, "box4", "view")
+	vouch(d, "view", a, b)
+	a2, _ := sibling(t, "box3", "view")
+	changed := d.SetTrusted([]peer.Machine{{DeviceID: "box3", NoisePub: a2.NoisePub, Level: "view"}})
+	slices.Sort(changed)
+	if !slices.Equal(changed, []string{"box3", "box4"}) {
+		t.Fatalf("changed: %v", changed)
+	}
+}
+
 func TestTheDirectoryIsKeptAndReloadedForThisAccountAndDeviceOnly(t *testing.T) {
 	dir := t.TempDir()
 	b, bPub := sibling(t, "box2", "steer")
@@ -41,8 +103,8 @@ func TestTheDirectoryIsKeptAndReloadedForThisAccountAndDeviceOnly(t *testing.T) 
 	if s := d.Sibling(bPub); s == nil || s.DeviceID != "box2" || s.Level != "steer" {
 		t.Fatalf("lookup: %+v", s)
 	}
-	if len(d.Siblings()) != 1 {
-		t.Fatalf("this machine listed itself: %+v", d.Siblings())
+	if len(d.Named()) != 1 {
+		t.Fatalf("this machine listed itself: %+v", d.Named())
 	}
 	if local, sib := d.Switches(); !local || sib {
 		t.Fatalf("switches: %t %t", local, sib)
@@ -55,7 +117,7 @@ func TestTheDirectoryIsKeptAndReloadedForThisAccountAndDeviceOnly(t *testing.T) 
 	// After a restart the cache is back, but not ready.
 	again := &peer.Directory{Dir: dir, Owner: "alice", DeviceID: "box1"}
 	if err := again.Load(); err != nil || again.Sibling(bPub) == nil || again.Ready() {
-		t.Fatalf("reloaded: %v %+v ready=%t", err, again.Siblings(), again.Ready())
+		t.Fatalf("reloaded: %v %+v ready=%t", err, again.Named(), again.Ready())
 	}
 	// Another account's or another device's process ignores it.
 	for _, other := range []*peer.Directory{{Dir: dir, Owner: "bob", DeviceID: "box1"}, {Dir: dir, Owner: "alice", DeviceID: "box9"}} {
@@ -113,7 +175,7 @@ func TestBadSiblingsAreDropped(t *testing.T) {
 	badLevel, _ := sibling(t, "box3", "admin")
 	short := wire.DirectorySibling{DeviceID: "box4", NoisePub: "abcd", Level: "view"}
 	d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Siblings: []wire.DirectorySibling{good, dup, badLevel, short}})
-	if s := d.Siblings(); len(s) != 1 || s[0].Level != "view" {
+	if s := d.Named(); len(s) != 1 || s[0].Level != "view" {
 		t.Fatalf("siblings: %+v", s)
 	}
 }
@@ -226,6 +288,7 @@ func TestWhoMayStillWake(t *testing.T) {
 	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Revision: 1, Siblings: []wire.DirectorySibling{steer, view, term}}); err != nil {
 		t.Fatal(err)
 	}
+	vouch(d, "terminal", steer, view, term)
 	can := peer.CanWake(store, d)
 	for stored, want := range map[string]bool{
 		"local:box1":   true,

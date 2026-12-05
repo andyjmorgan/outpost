@@ -50,7 +50,7 @@ func newAgent(t *testing.T, home, promptURL string) *agent.Agent {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home, "FAKE_CLAUDE_LOG=" + filepath.Join(home, "cli.log"), "PATH=" + fakes + ":/usr/bin:/bin", "CODEX_INSTALL_DIR=" + fakes, "SHELL=/bin/sh", "LANG=C.UTF-8", "TMUX_TMPDIR=" + home}
-	a := agent.New(agent.Options{DeviceID: "host-e2e", Version: "test", Home: home, StateDir: filepath.Join(home, ".config", "outpost-host"), StablePromptURL: promptURL,
+	a := agent.New(agent.Options{DeviceID: "host-e2e", Version: "test", Home: home, StateDir: filepath.Join(home, ".config", "outpost-host"),
 		Env: func() []string { return append([]string(nil), env...) }})
 	t.Cleanup(func() { a.Shutdown(2 * time.Second) })
 	return a

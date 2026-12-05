@@ -292,8 +292,10 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// The prompt endpoint belongs to the same deployment as the host socket,
-// including any reverse-proxy path prefix. A custom dev hub uses its origin.
+// stablePromptURL names the deployment a host socket belongs to, by the address of its shared
+// agent prompt (including any reverse-proxy path prefix; a custom dev hub uses its origin). The
+// host no longer fetches that prompt, which is compiled in: the address only tells the hosted
+// service from another deployment.
 func stablePromptURL(target string) (string, error) {
 	u, err := url.Parse(target)
 	if err != nil {
@@ -534,7 +536,7 @@ func cmdRun(args []string) error {
 	watchServiceHost(cancel)
 	// outpost-local listens before the agent starts, so sessions it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
-	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
+	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
 	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
@@ -552,6 +554,14 @@ func cmdRun(args []string) error {
 	// their level or key changes.
 	peers.Directory = directory
 	directory.Changed = peers.SiblingsChanged
+	// Keys trusted under another account do not carry over to this one.
+	if dropped, err := peers.Store.BindOwner(owner); err != nil {
+		return err
+	} else if dropped > 0 {
+		log.Printf("this machine is enrolled to a different account than before: forgot %d trusted keys", dropped)
+	}
+	// The owner's other machines count only as far as a trusted browser vouched for them.
+	directory.SetTrusted(peers.Store.Machines())
 	var wake func(context.Context, string) error
 	var watchLifecycle func(context.Context, func(wire.HostLifecycleParams))
 	if a.Sessions2 != nil {
@@ -1200,7 +1210,9 @@ func cmdUnenrol(_ []string) error {
 	if err != nil {
 		fmt.Printf("warning: removing the service: %v\n", err)
 	}
-	for _, name := range []string{"device.json", "credentials.json", "status.json"} {
+	// The trusted keys go with the enrolment: they were trusted for the account being left.
+	// The machine's own key (noise.json) stays, so browsers that pinned it still know it.
+	for _, name := range []string{"device.json", "credentials.json", "status.json", "peers.json"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Printf("warning: %v\n", err)
 		}

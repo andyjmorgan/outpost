@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
 import { Scissors, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
-import { cn } from '../lib'
+import { cn, linkTarget } from '../lib'
 import { LoopbackSignIn, signInCallbackPort } from './LoopbackSignIn'
 import type { HostConnection } from '../outpost/connection'
 import type { MCPSignIn, Session, SessionDetails } from '../outpost/sessions'
@@ -335,6 +335,8 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                       const pending = !!sign && live(sign) && s.status !== 'connected' && !(sign.phase === 'waiting' && !sign.url && s.status === 'failed')
                       const open = pending && !!sign.url
                       const callbackPort = open && sign.callback ? signInCallbackPort(sign.url) : null
+                      // Where the sign-in really leads: the server chose its own name.
+                      const link = open ? linkTarget(sign.url) : null
                       const st = pending ? { label: open ? 'Waiting for sign-in…' : 'Connecting…', tone: 'text-info' } : SERVER[s.status] ?? { label: s.status, tone: 'text-muted-foreground' }
                       const busyRow = sign?.phase === 'starting' || sign?.phase === 'reconnecting'
                       // Only Claude Code takes these from here.
@@ -369,11 +371,14 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                               <p className="text-muted-foreground">
                                 {sign.callback ? 'Finish signing in on the page. Signing in on another device? Paste the localhost address it ends on below.' : 'Finish signing in on the page, then reconnect it here.'}
                               </p>
+                              {link && <p data-link-host="" className="mt-2 break-all font-mono text-muted-foreground">{link.host}</p>}
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                <Button asChild size="sm" variant="primary">
-                                  <a href={sign.url} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`}>Open sign-in</a>
-                                </Button>
-                                <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(sign.url)}>
+                                {link && !link.hasCredentials && (
+                                  <Button asChild size="sm" variant="primary">
+                                    <a href={link.href} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`}>Open sign-in</a>
+                                  </Button>
+                                )}
+                                <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(link?.href ?? sign.url)}>
                                   Copy link
                                 </Button>
                                 {!sign.callback && onReconnect && (

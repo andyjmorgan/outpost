@@ -482,7 +482,7 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 		t.Fatalf("steer without mcp: %s", body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":false,"steer":true}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"steer":true}`+"\n" {
 		t.Fatalf("mcp and steer: %s", body)
 	}
 	_, before := h.do("GET", "/api/v1/preferences", "web:alice", "")
@@ -500,31 +500,27 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":"yes"}`); code != 422 {
 		t.Fatalf("a bad mcp setting: %d", code)
 	}
-	// Full access needs MCP and steering on; turning either off turns it off, and each change
-	// moves the revision on so machines take it.
-	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true,"mcpSteer":false}`); code != 422 {
-		t.Fatalf("full access without steering: %d", code)
-	}
+	// Steering is the whole grant. An app from when full access was a setting of its own still
+	// sends mcpFullAccess: it is taken, not kept, moves no revision, and is reported as
+	// steering is.
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":"yes"}`); code != 422 {
 		t.Fatalf("a bad full access setting: %d", code)
 	}
-	if code, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true}`); code != 200 || !strings.Contains(body, `"mcpFullAccess":true`) {
-		t.Fatalf("full access with steering: %d %s", code, body)
+	code, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":false}`)
+	var b3 struct{ McpRevision int64 }
+	json.Unmarshal([]byte(body), &b3)
+	if code != 200 || !strings.Contains(body, `"mcpFullAccess":true`) || b3.McpRevision != b2.McpRevision {
+		t.Fatalf("the old full access key: %d %s", code, body)
 	}
 	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"steer":true}`+"\n" {
-		t.Fatalf("mcp access with full access: %s", body)
+		t.Fatalf("mcp access with steering: %s", body)
 	}
 	_, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":false}`)
-	var b3 struct{ McpRevision int64 }
 	json.Unmarshal([]byte(body), &b3)
 	if !strings.Contains(body, `"mcpFullAccess":false`) || b3.McpRevision <= b2.McpRevision {
 		t.Fatalf("turning steering off left full access, or the revision: %s", body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":false,"steer":true}`+"\n" {
-		t.Fatalf("full access came back with steering: %s", body)
-	}
-	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true}`)
 	if _, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":false}`); !strings.Contains(body, `"mcpFullAccess":false`) {
 		t.Fatalf("turning MCP off left full access: %s", body)
 	}
@@ -579,17 +575,20 @@ func TestMCPAccessCarriesOnlyASavedDefaultMode(t *testing.T) {
 			t.Fatalf("%s: %s", mode, got)
 		}
 	}
-	// A full-access default grants nothing: fullAccess still follows the MCP setting alone.
-	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true,"mcpSteer":true}`)
-	if got := access(); got != `{"defaultMode":"full-access","enabled":true,"fullAccess":false,"steer":true}` {
+	// A full-access default grants nothing: fullAccess follows steering alone.
+	if got := access(); got != `{"defaultMode":"full-access","enabled":false,"fullAccess":false,"steer":false}` {
 		t.Fatalf("full-access default without the grant: %s", got)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true,"mcpSteer":true}`)
+	if got := access(); got != `{"defaultMode":"full-access","enabled":true,"fullAccess":true,"steer":true}` {
+		t.Fatalf("full-access default with steering: %s", got)
 	}
 	// A stored value the server does not know (an older or newer client wrote it) is left out.
 	for _, bad := range []string{`"everything"`, `true`, `{"a":1}`} {
 		if err := store.SetPreferences(context.Background(), "alice", json.RawMessage(`{"defaultMode":`+bad+`,"mcp":true,"mcpSteer":true}`)); err != nil {
 			t.Fatal(err)
 		}
-		if got := access(); got != `{"enabled":true,"fullAccess":false,"steer":true}` {
+		if got := access(); got != `{"enabled":true,"fullAccess":true,"steer":true}` {
 			t.Fatalf("invalid %s: %s", bad, got)
 		}
 	}

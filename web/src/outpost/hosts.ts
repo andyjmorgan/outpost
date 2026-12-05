@@ -11,7 +11,7 @@ import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
 import { localHostKey } from '../desktop'
 import { loadIdentity, pinHost, pinnedHosts, unpinHost } from './keystore'
-import { applyMcp, settingOf } from './mcp'
+import { applyMcp, confirmedMcp, decide, rank, settingOf } from './mcp'
 import { freshPreferences } from '../preferences'
 
 export interface RelayHost {
@@ -187,9 +187,9 @@ async function dial(hostId: string): Promise<HostConnection> {
     try {
       return await openChannel(hostId, localKey, identity, known, listed.name, () => Promise.resolve({ local: true }))
     } catch (e) {
-      // Only a socket that never opened falls back. A refusal from the agent is its answer,
-      // and the relay would only carry the same one.
-      if (!(e instanceof ChannelClosed) || e.reason !== 'host_offline') throw e
+      // Only a socket that never opened, or never answered, falls back. A refusal from the
+      // agent is its answer, and the relay would only carry the same one.
+      if (!(e instanceof ChannelClosed) || (e.reason !== 'host_offline' && e.reason !== 'timeout')) throw e
     }
   }
   if (!listed.online || !listed.hostKey) throw new ChannelClosed('host_offline')
@@ -215,7 +215,9 @@ async function openChannel(
 
   if (known) {
     try {
-      return await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ...(await path()) })
+      const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ...(await path()) })
+      settleMcp(hostId, conn, false)
+      return conn
     } catch (e) {
       // The machine no longer has this browser's key (it was forgotten there): introduce it again.
       if (!(e instanceof ChannelClosed) || e.reason !== 'unknown_client') throw e
@@ -230,10 +232,24 @@ async function openChannel(
     throw e instanceof RpcError ? new ChannelClosed('not_trusted') : e
   }
   await pinHost({ hostId, hostKey: hostKeyHex, name: name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
-  // This browser was just trusted here, so it carries the account's MCP setting over, with no
-  // prompt: the person already chose it in Preferences. Only once the setting has been read.
-  void freshPreferences().then((p) => p && applyMcp(hostId, conn, settingOf(p))).catch(() => {})
+  settleMcp(hostId, conn, true)
   return conn
+}
+
+/**
+ * After every connection, along either path, the machine is held to the account's MCP setting,
+ * with nothing waiting on it. A machine that holds more than the setting is narrowed to it: it
+ * was offline when MCP was turned down or off. A machine this browser was only just trusted on
+ * (a newly enrolled one, say) also takes a wider setting, when a person chose that level in this
+ * browser. What the server says the setting is never widens a machine by itself.
+ */
+function settleMcp(hostId: string, conn: HostConnection, trusted: boolean) {
+  void (async () => {
+    const p = await freshPreferences()
+    if (!p) return // only once the setting has been read
+    const want = settingOf(p)
+    await applyMcp(hostId, conn, want, (has) => (trusted ? decide(want, has, confirmedMcp()) === 'apply' : rank(want) < rank(has)))
+  })().catch(() => {})
 }
 
 /** The relay closed this path and the machine is still online: connect again, and say nothing. */
@@ -520,6 +536,8 @@ export function explain(reason: string): string {
       return 'The machine went offline.'
     case 'relay_moved':
       return 'The connection is moving to another server. It will be back in a moment.'
+    case 'timeout':
+      return 'The machine did not answer in time.'
     case 'backpressure':
       return 'This connection fell too far behind and was closed.'
     default:

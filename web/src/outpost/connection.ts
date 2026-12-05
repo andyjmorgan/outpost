@@ -22,6 +22,9 @@ const RECORD_HEADER = 5
 const MAX_MESSAGE = 32 << 20
 const MAX_PARTIAL = 16
 const STREAM_CHUNK = 64 * 1024
+// How long a socket may take to open and finish the handshake. One that never answers and never
+// closes (routine after a phone suspends the page) would otherwise be waited on for ever.
+export const OPEN_TIMEOUT_MS = 15000
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -145,25 +148,39 @@ export class HostConnection {
       b.set(payload, 1)
       ws.send(b)
     }
-    await new Promise<void>((resolve, reject) => {
-      ws.onopen = () => resolve()
-      ws.onerror = () => reject(new ChannelClosed('host_offline'))
-      // Some browsers close a refused socket without an error event; without this the dial
-      // would wait for ever.
+    // Past the deadline the socket is closed and whatever is being waited on is let go. Every
+    // wait below settles once, so a socket event that arrives late changes nothing.
+    let timedOut = false
+    let giveUp = () => {}
+    const deadline = setTimeout(() => {
+      timedOut = true
+      socketClosed = true
+      giveUp()
+      wake?.()
+      ws.close()
+    }, OPEN_TIMEOUT_MS)
+    try {
+      await new Promise<void>((resolve, reject) => {
+        giveUp = () => reject(new ChannelClosed('timeout'))
+        ws.onopen = () => resolve()
+        ws.onerror = () => reject(new ChannelClosed('host_offline'))
+        // Some browsers close a refused socket without an error event; without this the dial
+        // would wait for ever.
+        ws.onclose = () => {
+          socketClosed = true
+          reject(new ChannelClosed('host_offline'))
+        }
+      })
       ws.onclose = () => {
         socketClosed = true
-        reject(new ChannelClosed('host_offline'))
+        wake?.()
       }
-    })
-    ws.onclose = () => {
-      socketClosed = true
-      wake?.()
-    }
-    try {
       const hs = await initiate({ pattern: o.pattern, s: o.identity, rs: o.hostKey, prologue: prologue(o.pattern, o.hostId, clientId) })
+      if (timedOut) throw new ChannelClosed('timeout')
       frame(KIND_OPEN, enc.encode(JSON.stringify({ v: 1, clientId, pattern: o.pattern })))
       frame(KIND_HANDSHAKE, hs.message)
       const reply = await next()
+      if (timedOut) throw new ChannelClosed('timeout')
       if (!reply) throw new ChannelClosed('socket_closed')
       if (reply[0] === KIND_CLOSE) throw new ChannelClosed(dec.decode(reply.subarray(1)))
       if (reply[0] !== KIND_HANDSHAKE) throw new ChannelClosed('protocol_error')
@@ -174,6 +191,7 @@ export class HostConnection {
         // The far end is not the host this browser pinned.
         throw new ChannelClosed('host_key_mismatch')
       }
+      if (timedOut) throw new ChannelClosed('timeout')
       const c = new HostConnection(ws, keys.tx, keys.rx)
       c.handshakeMs = performance.now() - started
       void c.pump(next)
@@ -181,6 +199,8 @@ export class HostConnection {
     } catch (e) {
       ws.close()
       throw e
+    } finally {
+      clearTimeout(deadline)
     }
   }
 

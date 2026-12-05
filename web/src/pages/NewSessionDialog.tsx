@@ -395,9 +395,11 @@ export function NewSessionDialog({
   // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
   const requestedMode = MODES.find((m) => m.id === modeId);
   const google = harness.id === "antigravity";
+  // A mode this page does not know (a preference from elsewhere) is the one that asks.
   const mode = google ? (googleFullAccess ? harness.modes[0] : undefined)
     : harness.modes.find((m) => m.id === modeId)
     ?? harness.modes.find((m) => m.id === requestedMode?.mode)
+    ?? harness.modes.find((m) => m.id === "ask")
     ?? harness.modes[0];
   function chooseHarness(h: Harness) {
     if (pickedHarness === h.id) return;
@@ -406,7 +408,7 @@ export function NewSessionDialog({
     setPickedModel(undefined);
     setGoogleFullAccess(false);
     if (h.id !== "antigravity" && !h.modes.some(m => m.id === modeId))
-      setModeId(getPreferences().defaultMode);
+      setModeId(undefined); // back to the account's default, once it is read
   }
   const folder = path.trim();
   const modelsKey = JSON.stringify([hostId, harness.id, profile]);
@@ -518,6 +520,8 @@ export function NewSessionDialog({
   const canCreate =
     !!conn &&
     usable && !!mode &&
+    // Not in the built-in default mode while the account's own is still being read.
+    (preferencesReady || pickedMode !== undefined || google) &&
     (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : folder.startsWith("/")) &&
     !busy &&
     !uploading &&

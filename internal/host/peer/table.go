@@ -525,7 +525,7 @@ func (p *Peer) local(msg *wire.Message) bool {
 		return true
 	}
 	switch msg.Method {
-	case wire.MethodGrantsList, wire.MethodMcpSet:
+	case wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet:
 		p.grants(msg)
 		return true
 	case wire.MethodAuthToken:
@@ -615,7 +615,13 @@ func (p *Peer) who() rpc.Caller {
 	if rec == nil {
 		return rpc.Caller{}
 	}
-	return rpc.Caller{ClientID: rec.ClientID, Scopes: slices.Clone(rec.Scopes), Delegated: rec.Grant != nil}
+	scopes := slices.Clone(rec.Scopes)
+	// A delegated key that may steer may also put a session in full access (see MCPSetting). One
+	// granted steering before that was so holds no terminal scope on disk; it is read as if it did.
+	if rec.Grant != nil && rec.Has(ScopeSteer) && !rec.Has(ScopeTerminal) {
+		scopes = append(scopes, ScopeTerminal)
+	}
+	return rpc.Caller{ClientID: rec.ClientID, Scopes: scopes, Delegated: rec.Grant != nil, Name: rec.Name}
 }
 
 func (p *Peer) allow(method string) error {

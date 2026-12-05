@@ -7,7 +7,7 @@ import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { inputClassName } from '../ui/components/input'
 import { listModels, modelOf, type Model, type Models } from '../outpost/catalog'
-import { getPreferences } from '../preferences'
+import { getPreferences, startMode } from '../preferences'
 import { effortLabel } from '../session/SessionSettings'
 import { ScheduleFields } from './ScheduleFields'
 import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
@@ -41,7 +41,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   const [removedWakes, setRemovedWakes] = useState<string[]>([])
   const tabsId = useId()
   const [draft, setDraft] = useState<AgentProfile>(profile ?? {
-    name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: getPreferences().defaultMode, plan: false, model: '', iconUrl: '', prompt: '',
+    name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: startMode(), plan: false, model: '', iconUrl: '', prompt: '',
   })
   const change = (patch: Partial<AgentProfile>) => setDraft((current) => ({ ...current, ...patch }))
   const [catalog, setCatalog] = useState<{ key: string; models: Model[] }>()

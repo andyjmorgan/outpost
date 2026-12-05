@@ -2075,9 +2075,24 @@ for (const engine of engines) {
       ok('Outpost MCP starts off, with steering unavailable', (await allow.getAttribute('aria-checked')) === 'false' && (await steer.isDisabled()) && !mcpLine())
       await allow.click()
       ok('allowing MCP trusts the account key on the machine, read-only', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
+      // Steering lets MCP run commands (it includes starting sessions in full access), so
+      // turning it on asks first; cancelling leaves it off; turning it off does not ask.
+      const confirm = page.getByRole('dialog', { name: 'Allow steering?' })
       await steer.click()
+      await confirm.waitFor()
+      ok('allowing steering asks first, plainly', (await confirm.innerText()).includes('run commands on your machines'))
+      if (shots) {
+        await page.waitForTimeout(400) // the dialog's entry animation
+        await shot('11-mcp-steering-confirm-phone-dark')
+      }
+      await confirm.getByRole('button', { name: 'Cancel' }).click()
+      await confirm.waitFor({ state: 'hidden' })
+      ok('cancelling leaves steering off', (await steer.getAttribute('aria-checked')) === 'false' && / view \(/.test(mcpLine()), trusted())
+      await steer.click()
+      await confirm.getByRole('button', { name: 'Allow', exact: true }).click()
       ok('allowing steering widens it on the machine', await waitFor('steer', () => /view\+steer/.test(mcpLine())), trusted())
       ok('the MCP settings fit a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
+      ok('there is no separate full access switch', (await page.getByRole('switch', { name: 'Allow full access' }).count()) === 0 && (await page.getByTestId('danger-zone').count()) === 0)
       if (shots) {
         await section.scrollIntoViewIfNeeded()
         await shot('10-mcp-phone')
@@ -2086,67 +2101,41 @@ for (const engine of engines) {
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('no machine is flagged as not taking the setting', await page.getByTestId('mcp-unapplied').count() === 0)
       ok('the MCP setting survives a reload', (await allow.getAttribute('aria-checked')) === 'true' && (await steer.getAttribute('aria-checked')) === 'true')
-
-      // Full access is a third grant, in a danger zone of its own. Turning it on asks first;
-      // cancelling leaves it off; turning it off does not ask.
-      const danger = page.getByTestId('danger-zone')
-      const full = danger.getByRole('switch', { name: 'Allow full access' })
-      const confirm = page.getByRole('dialog', { name: 'Allow full access?' })
-      await full.scrollIntoViewIfNeeded()
-      ok('the danger zone renders below Outpost MCP, off', (await danger.getByRole('heading', { name: 'Danger zone' }).isVisible()) && (await full.getAttribute('aria-checked')) === 'false' && !(await full.isDisabled()))
-      await full.click()
-      await confirm.waitFor()
-      ok('allowing full access asks first, plainly', (await confirm.innerText()).includes('as much as a shell'))
-      if (shots) {
-        await page.waitForTimeout(400) // the dialog's entry animation
-        await shot('11-danger-zone-confirm-phone-dark')
-      }
-      await confirm.getByRole('button', { name: 'Cancel' }).click()
-      await confirm.waitFor({ state: 'hidden' })
-      ok('cancelling leaves full access off', (await full.getAttribute('aria-checked')) === 'false' && /view\+steer \(/.test(mcpLine()), trusted())
-      await full.click()
-      await confirm.getByRole('button', { name: 'Allow full access' }).click()
-      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
-      ok('allowing full access gives the MCP key the terminal scope', (await full.getAttribute('aria-checked')) === 'true' && await waitFor('terminal', () => /view\+steer\+terminal/.test(mcpLine())), trusted())
-      ok('the danger zone fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
-      if (shots) {
-        for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['desktop', { width: 1280, height: 800 }]]) {
-          await page.setViewportSize(viewport)
-          for (const theme of ['light', 'dark']) {
-            await page.evaluate((t) => localStorage.setItem('outpost-theme', t), theme)
-            await page.reload()
-            await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
-            await danger.scrollIntoViewIfNeeded()
-            await shot(`11-danger-zone-${size}-${theme}`)
-          }
-        }
-        await page.setViewportSize({ width: 390, height: 844 })
-      }
-      await full.click()
-      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
-      ok('turning full access off needs no confirmation and takes the scope away', !(await confirm.isVisible()) && (await full.getAttribute('aria-checked')) === 'false' && await waitFor('no terminal', () => /view\+steer \(/.test(mcpLine())), trusted())
-      // Turning steering off turns full access off too, and it cannot be turned on without it.
-      await full.click()
-      await confirm.getByRole('button', { name: 'Allow full access' }).click()
-      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       await steer.click()
-      await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
-      ok('turning steering off makes it read-only again', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
-      ok('turning steering off turns full access off, and disables it', (await full.getAttribute('aria-checked')) === 'false' && (await full.isDisabled()))
+      ok('turning steering off needs no confirmation and makes it read-only again', !(await confirm.isVisible()) && await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
       await allow.click()
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('turning MCP off forgets the key on the machine', await waitFor('off', () => !mcpLine()) && (await steer.isDisabled()), trusted())
 
-      // A browser newly trusted on a machine carries the account's setting there, unasked.
-      await page.evaluate(() => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mcp: true, mcpSteer: false }) }))
+      // What the server says the setting is gives a machine nothing by itself: a browser where
+      // nobody chose that level does not carry it over when it is newly trusted. It shows the
+      // machine as not having taken it, and applies it when the person says so there.
+      const put = (body) => page.evaluate((b) => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), body)
+      await put({ mcp: true, mcpSteer: true })
       const fresh = await browser.newContext({ viewport: { width: 390, height: 844 } })
       const other = await fresh.newPage()
       await other.goto(base + '/activity')
-      ok('a newly trusted browser applies the MCP setting to the machine', await waitFor('applied', () => / view \(/.test(mcpLine())), trusted())
+      await other.locator('[data-group], [data-sessions-empty]').first().waitFor()
+      await other.waitForTimeout(1500)
+      ok('a newly trusted browser does not widen a machine on the server’s word', !mcpLine(), trusted())
+      await other.goto(base + '/preferences')
+      const waiting = other.getByTestId('mcp-waiting')
+      await waiting.getByRole('button', { name: 'Apply' }).waitFor()
+      ok('opening Preferences there does not widen it either', (await waiting.innerText()).includes('Off') && !mcpLine(), trusted())
+      await waiting.getByRole('button', { name: 'Apply' }).click()
+      await other.getByRole('dialog', { name: 'Allow steering?' }).getByRole('button', { name: 'Allow', exact: true }).click()
+      ok('applying it there, confirmed, widens the machine', await waitFor('applied', () => /view\+steer/.test(mcpLine())), trusted())
+      ok('and nothing is left waiting', (await waiting.count()) === 0)
+      // Taking access away needs nobody's say: the next connection from any browser does it.
+      await put({ mcp: true, mcpSteer: false })
+      await other.goto(base + '/activity')
+      ok('a narrower setting is applied on the next connection', await waitFor('narrowed', () => / view \(/.test(mcpLine())), trusted())
+      await put({ mcp: false })
+      await other.reload()
+      ok('and off is too', await waitFor('off', () => !mcpLine()), trusted())
       await fresh.close()
       await page.reload()
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
-      await allow.click()
       await waitFor('off', () => !mcpLine())
       await page.setViewportSize({ width: 1280, height: 800 })
     }

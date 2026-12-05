@@ -54,9 +54,7 @@ type Options struct {
 	StateDir string
 	// WireLog saves session CLI messages in the machine's private state directory.
 	WireLog bool
-	// StablePromptURL is the control plane's shared prompt for named agents.
-	StablePromptURL string
-	MCPURL          string
+	MCPURL  string
 	// LocalMCP is the command line a session's harness adds to reach outpost-local, or nil
 	// while it is off. Set before sessions are recovered, so recovered agents get it too.
 	LocalMCP func() []string
@@ -207,6 +205,9 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		log.Printf("sessions are off: %v", err)
 		return
 	}
+	// MkdirAll sets the mode only when it makes the directory. One made earlier, or by hand,
+	// with wider permissions is narrowed: keys, trusted peers and session history live here.
+	_ = os.Chmod(dir, 0o700)
 	store, err := session.Open(filepath.Join(dir, "sessions.db"))
 	if err != nil {
 		log.Printf("sessions are off: %v", err)
@@ -263,7 +264,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	if legacy := a.Sessions; legacy != nil {
 		svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
 	}
-	registerDefinitions(a.Router, dir, opts.StablePromptURL, opts.Home, svc)
+	registerDefinitions(a.Router, dir, opts.Home, svc)
 	if a.git != nil {
 		svc.Repository = a.git.Repository
 		svc.Worktree = a.git.NewWorktree
@@ -345,7 +346,7 @@ func (a *Agent) Capabilities() []string {
 	if a.Sessions2 != nil {
 		methods = append(methods, session.ReloadCapability)
 	}
-	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet,
+	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,
 		metrics.Capability, session.InspectIfRunningCapability, session.SubagentControlCapability}, methods...)
 }

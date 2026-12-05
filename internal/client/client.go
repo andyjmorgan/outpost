@@ -36,6 +36,14 @@ type Options struct {
 	HostKey []byte // the host's Noise public key, as the server's host list announced it
 	Static  noise.DHKey
 	Pattern string // "IK" to pair, "KK" once paired
+	// MaxMessage and MaxPartial lower what the channel will hold of one machine's: the size of
+	// one message and how many may be in flight (zero keeps the channel's defaults).
+	MaxMessage, MaxPartial int
+	// CallsOnly is for a caller that only makes calls and reads their answers: byte streams and
+	// notifications from the machine are dropped, not kept. A service that dials machines it
+	// does not know (anyone may enrol one) sets it, so a machine cannot fill its memory with
+	// data nobody asked for.
+	CallsOnly bool
 	// Tamper and PrologueHostID exist for tests.
 	Tamper         string
 	PrologueHostID string
@@ -74,6 +82,7 @@ type Conn struct {
 	streams map[int64]*Stream
 	// Notifications carries every notification that is not part of a byte stream.
 	Notifications chan *wire.Message
+	callsOnly     bool
 	err           error
 	done          chan struct{}
 }
@@ -161,6 +170,8 @@ func Dial(ctx context.Context, o Options) (*Conn, error) {
 		return fail(fmt.Errorf("handshake: %v", err))
 	}
 	c.sess = sc.NewSession(true, cs1, cs2)
+	c.sess.LimitReceive(o.MaxMessage, o.MaxPartial)
+	c.callsOnly = o.CallsOnly
 	go c.readLoop()
 	return c, nil
 }
@@ -225,6 +236,9 @@ func (c *Conn) dispatch(msg *wire.Message) {
 		if ch != nil {
 			ch <- msg
 		}
+		return
+	}
+	if c.callsOnly {
 		return
 	}
 	switch msg.Method {

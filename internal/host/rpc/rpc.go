@@ -37,6 +37,8 @@ type Caller struct {
 	// Delegated says the key is a grant held by a service acting for the owner, not one of the
 	// owner's own browsers.
 	Delegated bool
+	// Name is what the machine lists the key as.
+	Name string
 	// Kind says what sort of caller this is: CallerKey (a browser's or a grant's key, as
 	// Delegated tells), CallerLocal (a named agent on this machine, through the on-device MCP
 	// server) or CallerSibling (another of the owner's machines).

@@ -110,9 +110,13 @@ type Process struct {
 
 	streams []string
 	rings   map[string]*ring.Ring
+	// path is the program that was started, as it was found.
+	path string
 	// wait waits for the child to exit (cmd.Wait, or the pseudo console's process on Windows).
-	wait  func() (*os.ProcessState, error)
-	ptmx  ptyMaster
+	wait func() (*os.ProcessState, error)
+	ptmx ptyMaster
+	// ptyMu keeps a resize from using the terminal while it is being closed at exit.
+	ptyMu sync.Mutex
 	stdin io.WriteCloser
 
 	inMu        sync.Mutex
@@ -176,9 +180,15 @@ func (m *Manager) start(o SpawnOptions) (*Process, error) {
 			return nil, wire.Errorf(wire.CodeBadParams, "spawn failed: %s: executable not found", o.Argv[0])
 		}
 	}
-	cmd := &exec.Cmd{Path: path, Args: o.Argv, Dir: o.Cwd, Env: o.Env}
+	// Env is the child's whole environment. exec.Cmd reads nil as "inherit this process's", which
+	// would hand the child everything the agent itself was started with; nothing given is nothing.
+	env := o.Env
+	if env == nil {
+		env = []string{}
+	}
+	cmd := &exec.Cmd{Path: path, Args: o.Argv, Dir: o.Cwd, Env: env}
 	p := &Process{
-		ID: o.ID, Kind: o.Kind, Argv: append([]string(nil), o.Argv...), Cwd: o.Cwd, PTY: o.PTY != nil,
+		ID: o.ID, Kind: o.Kind, Argv: append([]string(nil), o.Argv...), Cwd: o.Cwd, PTY: o.PTY != nil, path: path,
 		rings: map[string]*ring.Ring{}, exited: make(chan struct{}), StartedAt: time.Now().UTC(),
 	}
 	var pumps []func()
@@ -190,7 +200,7 @@ func (m *Manager) start(o SpawnOptions) (*Process, error) {
 		p.ptmx, p.stdin, p.wait, p.PID = ptmx, ptmx, wait, pid
 		p.streams = []string{TTY}
 		p.rings[TTY] = ring.New(m.RingBytes)
-		pumps = append(pumps, func() { pump(ptmx, p.rings[TTY], p.touch) })
+		pumps = append(pumps, func() { pump(ptyCloser{ptmx, &p.ptyMu}, p.rings[TTY], p.touch) })
 	} else {
 		// Its own session (Unix) or job (Windows), so a signal or a kill reaches all it starts.
 		procgroup.OwnSession(cmd)
@@ -249,6 +259,18 @@ func (m *Manager) start(o SpawnOptions) (*Process, error) {
 	return p, nil
 }
 
+// ptyCloser closes a terminal under the lock Resize holds.
+type ptyCloser struct {
+	ptyMaster
+	mu *sync.Mutex
+}
+
+func (c ptyCloser) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ptyMaster.Close()
+}
+
 func pump(r io.ReadCloser, rg *ring.Ring, touch func()) {
 	defer rg.Close()
 	defer r.Close()
@@ -280,7 +302,9 @@ func (m *Manager) reap(p *Process) {
 	st, err := p.wait()
 	if p.ptmx != nil {
 		// On Windows the pseudo console's output ends only once it is closed.
+		p.ptyMu.Lock()
 		p.ptmx.Hangup()
+		p.ptyMu.Unlock()
 	}
 	p.mu.Lock()
 	p.exitedAt = time.Now().UTC()
@@ -348,13 +372,25 @@ func (m *Manager) Shutdown(grace time.Duration) {
 			_ = p.Signal(syscall.SIGTERM)
 		}
 	}
+	// A process is its whole group: a leader that went on TERM may leave behind what it started,
+	// still running and ignoring TERM. So wait for the groups to empty, not only their leaders,
+	// and KILL what is left of each at the deadline.
 	deadline := time.After(grace)
-	for _, p := range live {
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		left := false
+		for _, p := range live {
+			left = left || p.Running() || groupLeft(p.PID)
+		}
+		if !left {
+			return
+		}
 		select {
-		case <-p.exited:
+		case <-tick.C:
 		case <-deadline:
-			for _, q := range live {
-				_ = q.Signal(syscall.SIGKILL)
+			for _, p := range live {
+				_ = signalGroup(p.PID, syscall.SIGKILL)
 			}
 			return
 		}
@@ -454,7 +490,10 @@ func (p *Process) Resize(cols, rows uint16) error {
 	if !p.Running() {
 		return wire.Errorf(wire.CodeConflict, "process %s has exited", p.ID)
 	}
-	if err := p.ptmx.Resize(cols, rows); err != nil {
+	p.ptyMu.Lock()
+	err := p.ptmx.Resize(cols, rows)
+	p.ptyMu.Unlock()
+	if err != nil {
 		return wire.Errorf(wire.CodeAgentError, "resize failed: %v", err)
 	}
 	return nil

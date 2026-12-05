@@ -2,7 +2,7 @@
 // every device. Loaded once, read synchronously after that, and changed one key at a time.
 
 import { useSyncExternalStore } from 'react'
-import { api } from './auth'
+import { accountSubject, api } from './auth'
 import type { Harness, Mode } from './outpost/sessions'
 import { applyPalette, type Palette } from './theme'
 
@@ -25,19 +25,29 @@ export interface Preferences {
   workPhrases?: boolean
   /** Outpost MCP: MCP clients the account signs in with may reach its machines. Off unless turned on. */
   mcp?: boolean
-  /** With mcp: they may also steer (start, message, answer, stop); otherwise they only read. */
-  mcpSteer?: boolean
   /**
-   * With mcpSteer: they may also start sessions in full access, which run commands without
-   * asking. The server refuses it without mcp and mcpSteer, and clears it when either goes off.
+   * With mcp: they may also steer (start, message, answer, stop), which includes starting
+   * sessions in full access; otherwise they only read.
    */
-  mcpFullAccess?: boolean
-  /** Set by the server on each change to mcp, mcpSteer or mcpFullAccess, to order them on the machines. */
+  mcpSteer?: boolean
+  /** Set by the server on each change to mcp or mcpSteer, to order them on the machines. */
   mcpRevision?: number
   [key: string]: unknown
 }
 
-let current: Preferences = { defaultMode: 'full-access' }
+// What a new session starts in for an account that has chosen nothing: the product's default.
+const DEFAULT_MODE: Mode = 'full-access'
+// What it starts in when the account's choice could not be read, now or ever in this browser:
+// the mode that asks. An account that chose Ask must not get Full access because a read failed.
+const SAFE_MODE: Mode = 'ask'
+const MODES: readonly Mode[] = ['full-access', 'auto', 'accept-edits', 'ask']
+const LAST_MODE = 'outpost-default-mode:'
+
+let current: Preferences = { defaultMode: DEFAULT_MODE }
+// Whether the server has answered with the account's preferences since this page loaded.
+let loaded = false
+// Whether defaultMode is standing in for one that could not be read.
+let assumed = false
 let loading: Promise<void> | null = null
 // Counts changes made in this tab. A read that started before a change is older than it, and is
 // dropped rather than let put back what the change replaced.
@@ -50,21 +60,60 @@ const set = (p: Preferences) => {
   listeners.forEach((l) => l())
 }
 
-/** Reads the account's preferences. Until it answers, the defaults stand. */
+/** The default mode last read for this account in this browser, when there is one. */
+function lastMode(): Mode | undefined {
+  try {
+    const sub = accountSubject()
+    const kept = sub ? localStorage.getItem(LAST_MODE + sub) : null
+    return MODES.find((m) => m === kept)
+  } catch {
+    return undefined
+  }
+}
+
+/** Takes what the server answered as the account's preferences, and remembers its default mode. */
+const take = (read: Partial<Preferences>, whole: boolean) => {
+  const next = { ...current, ...read }
+  // A mode that was only standing in gives way to the account's own, or to the product's.
+  if (assumed && whole && read.defaultMode === undefined) next.defaultMode = DEFAULT_MODE
+  if (whole || read.defaultMode !== undefined) assumed = false
+  loaded = true
+  set(next)
+  try {
+    const sub = accountSubject()
+    if (sub && !assumed) localStorage.setItem(LAST_MODE + sub, next.defaultMode)
+  } catch {
+    // No storage here: a failed read falls back to the mode that asks.
+  }
+}
+
+/**
+ * Reads the account's preferences. Until it answers, the defaults stand. When it cannot be
+ * read, the default mode is the one last read for this account here, or the one that asks.
+ */
 export function loadPreferences(): Promise<void> {
   const before = changes
   return (loading ??= api('/api/v1/preferences')
     .then(async (res) => {
       if (!res.ok) throw new Error(`the server answered ${res.status}`)
       const read = await res.json()
-      if (before === changes) set({ ...current, ...read })
+      if (before === changes) take(read, true)
     })
     .catch(() => {
       loading = null // try again next time something asks
+      if (loaded || assumed) return
+      assumed = true
+      set({ ...current, defaultMode: lastMode() ?? SAFE_MODE })
     }))
 }
 
 export const getPreferences = () => current
+
+/**
+ * The mode something new starts in, asked right now: the account's default once it has been
+ * read, and until then the one last read for it here, or the one that asks.
+ */
+export const startMode = (): Mode => (loaded || assumed ? current.defaultMode : (lastMode() ?? SAFE_MODE))
 
 /**
  * Reads the account's preferences again, now: for acting on a setting another browser may
@@ -78,7 +127,7 @@ export async function freshPreferences(): Promise<Preferences | null> {
     if (!res.ok) return null
     const read = await res.json()
     if (before !== changes) return null // a change in this tab overtook it
-    set({ ...current, ...read })
+    take(read, true)
     return current
   } catch {
     return null
@@ -93,7 +142,7 @@ export async function savePreferences(patch: Partial<Preferences>): Promise<void
   try {
     const res = await api('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
     if (!res.ok) throw new Error(`the server answered ${res.status}`)
-    set({ ...current, ...(await res.json()) })
+    take(await res.json(), false)
   } catch (e) {
     set(before)
     throw e

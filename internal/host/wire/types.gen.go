@@ -951,12 +951,11 @@ type ToolVersion struct {
 
 type MCPSetting struct {
 	Enabled bool `json:"enabled"`
-	// The MCP key may steer; otherwise it only reads (view).
+	// The MCP key may steer, which includes starting sessions in full-access mode and moving
+	// sessions into it (the terminal scope); otherwise it only reads (view).
 	Steer bool `json:"steer"`
-	// With steer: the MCP key also holds the terminal scope, so it may start sessions in
-	// full-access mode and move sessions into it. Left out (a browser from before it), the
-	// machine keeps what the key holds. A machine that predates it ignores it and grants view
-	// and steer only.
+	// Retired: steer decides. A browser sends it equal to steer for machines from when full
+	// access was a separate setting; a current machine does not read it.
 	FullAccess *bool `json:"fullAccess,omitempty"`
 	// Assigned by the server on each change; a machine refuses one older than the last it took.
 	Revision *int64 `json:"revision,omitempty"`
@@ -964,7 +963,10 @@ type MCPSetting struct {
 
 type GrantsListResult struct {
 	Grants []ClientKey `json:"grants"`
-	MCP    MCPState    `json:"mcp"`
+	// The owner's other machines this one may talk to, as a browser last set them
+	// (machines.set). Left out by a machine from before machines.set.
+	Machines []TrustedMachine `json:"machines,omitempty"`
+	MCP      MCPState         `json:"mcp"`
 }
 
 // A key the machine trusts.
@@ -989,7 +991,8 @@ type ClientGrant struct {
 type MCPState struct {
 	Enabled bool `json:"enabled"`
 	Steer   bool `json:"steer"`
-	// The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+	// Equal to steer, for browsers from when full access was a separate setting. Left out by a
+	// machine that predates it.
 	FullAccess *bool `json:"fullAccess,omitempty"`
 	// The MCP key's client id, while enabled.
 	ClientID *string `json:"clientId,omitempty"`
@@ -997,6 +1000,17 @@ type MCPState struct {
 	Revision int64 `json:"revision"`
 	// False on a machine with no Outpost MCP service to fetch the key from.
 	Configured bool `json:"configured"`
+}
+
+type TrustedMachine struct {
+	DeviceID string `json:"deviceId"`
+	// Hex, the machine's Noise static public key, as the browser itself pinned it.
+	NoisePub string       `json:"noisePub"`
+	Level    MachineLevel `json:"level"`
+}
+
+type TrustedMachines struct {
+	Machines []TrustedMachine `json:"machines"`
 }
 
 type SessionIDParams struct {

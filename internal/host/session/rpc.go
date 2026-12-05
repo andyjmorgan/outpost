@@ -198,6 +198,16 @@ func (s *Service) Register(r *rpc.Router) {
 		// The command scope is steer, which covers talking to sessions. Running commands unasked
 		// and reading files by path are what the terminal and files scopes are for.
 		may := Allowed{FullAccess: c.Caller.Has(ScopeTerminal), Paths: c.Caller.Has(ScopeFiles)}
+		switch {
+		case c.Caller.Delegated:
+			if may.Delegate = clipTitle(c.Caller.Name); may.Delegate == "" {
+				may.Delegate = "a delegated key"
+			}
+		case c.Caller.Kind == rpc.CallerLocal, c.Caller.Kind == rpc.CallerSibling:
+			// A named agent, on this machine or another of the owner's, through the on-device
+			// MCP server (mcptools.LocalName).
+			may.Delegate = "outpost-local"
+		}
 		// A command outlives the connection that sent it: a dropped client retries with the
 		// same id and gets this result.
 		cmd := Command{ID: p.ID, SessionID: wire.Val(p.SessionID, ""), Op: p.Op, Args: p.Args}

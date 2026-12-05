@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -65,8 +66,17 @@ func (s *Server) Handler() http.Handler {
 // acts for the one account, so any web page open on the same computer could otherwise write
 // to the loopback listener. A request without an Origin header is not from a browser's
 // cross-origin fetch (or is a same-origin GET), and passes.
+//
+// It also refuses a request made to any name but this computer's own. Comparing Origin with
+// Host is not enough alone: a page on a name its owner then points at 127.0.0.1 (DNS rebinding)
+// sends both as that name, and they match. The listener is loopback-only, so a request that
+// names anything else did not come from someone who typed its address.
 func sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !loopbackHost(r.Host) {
+			http.Error(w, "this server answers only on localhost", http.StatusForbidden)
+			return
+		}
 		if o := r.Header.Get("Origin"); o != "" {
 			u, err := url.Parse(o)
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !strings.EqualFold(u.Host, r.Host) {
@@ -76,6 +86,21 @@ func sameOrigin(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// loopbackHost reports whether a Host header names this computer: localhost or a loopback
+// address, with or without a port.
+func loopbackHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // jsonRequest refuses a body that is not declared as JSON. A browser sends another page's form

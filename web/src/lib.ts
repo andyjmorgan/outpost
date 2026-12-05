@@ -1,7 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { format, formatDistanceToNowStrict, isValid } from 'date-fns'
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -72,6 +72,42 @@ export function webUrl(s: unknown): URL | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Where a link really leads, to show before it is opened: the address as the browser parsed it,
+ * its host in ASCII with any port (a lookalike in another script reads as xn--…), and whether it
+ * carries a username or password. No sign-in link needs one, and it can dress an address up as
+ * another site's: https://accounts.google.com@evil.example/ leads to evil.example.
+ */
+export function linkTarget(s: unknown): { href: string; host: string; hasCredentials: boolean } | null {
+  const u = webUrl(s)
+  return u && { href: u.href, host: u.host, hasCredentials: u.username !== '' || u.password !== '' }
+}
+
+/** How long a button that approves something ignores a press after it appears. */
+export const ARM_MS = 450
+
+/**
+ * A gate that opens ms after it is made: armed() says whether it has, onArmed is told when it
+ * does, and cancel calls that off.
+ */
+export function armAfter(ms: number, onArmed?: () => void): { armed: () => boolean; cancel: () => void } {
+  const at = Date.now() + ms
+  const timer = setTimeout(() => onArmed?.(), ms)
+  return { armed: () => Date.now() >= at, cancel: () => clearTimeout(timer) }
+}
+
+/**
+ * False for a moment after the component appears, and again each time key changes. An approval
+ * that lands where the last one was (the next request, a dialog opening under a second tap)
+ * must not take a press meant for what was there before: it is read first.
+ */
+export function useArmed(key: unknown = null, ms = ARM_MS): boolean {
+  const [armedFor, setArmedFor] = useState<{ key: unknown } | null>(null)
+  useEffect(() => armAfter(ms, () => setArmedFor({ key })).cancel, [key, ms])
+  // Armed for this key only: a change of key is unarmed from its first render, not its effect.
+  return armedFor !== null && Object.is(armedFor.key, key)
 }
 
 /** Whether a media query matches, kept current. */

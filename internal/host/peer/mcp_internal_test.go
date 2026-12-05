@@ -92,10 +92,10 @@ func TestTheLaterMCPChangeWins(t *testing.T) {
 	}
 }
 
-// Full access adds the terminal scope to the MCP key, only with steer, and turning it off takes
-// it away. The state always says whether the key holds it, so a browser can tell a machine that
-// has not taken it from one whose Outpost predates it (which leaves the field out).
-func TestMCPFullAccessGrantsTerminal(t *testing.T) {
+// Steering is the whole of acting: it carries the terminal scope, which is what putting a session
+// in full access is checked against, and reading alone never does. The state says fullAccess as
+// steer, for browsers from when the two were separate.
+func TestMCPSteeringGrantsTerminal(t *testing.T) {
 	key, _ := sc.GenerateKeypair()
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"publicKey": hex.EncodeToString(key.Public)})
@@ -110,40 +110,44 @@ func TestMCPFullAccessGrantsTerminal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	set(1, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
+	set(1, MCPSetting{Enabled: true, Steer: true})
 	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer, ScopeTerminal}) {
-		t.Fatalf("full access: %v", got)
+		t.Fatalf("steering: %v", got)
 	}
-	if w := tb.mcpState().wire(); w.FullAccess == nil || !*w.FullAccess {
-		t.Fatalf("state with full access: %+v", w)
+	if w := tb.mcpState().wire(); !w.Steer || w.FullAccess == nil || !*w.FullAccess {
+		t.Fatalf("state with steering: %+v", w)
 	}
-	// Without steer, full access grants nothing more: the key could not start a session anyway.
-	set(2, MCPSetting{Enabled: true, FullAccess: true})
+	set(2, MCPSetting{Enabled: true})
 	if got := scopes(); !slices.Equal(got, []string{ScopeView}) {
-		t.Fatalf("full access without steer: %v", got)
+		t.Fatalf("read-only: %v", got)
 	}
-	// A browser from before full access leaves the field out: what the key holds is kept, never
-	// granted, and turning steering off still drops it.
-	set(3, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
-	set(4, MCPSetting{Enabled: true, Steer: true, KeepFullAccess: true})
-	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer, ScopeTerminal}) {
-		t.Fatalf("an older browser took full access away: %v", got)
-	}
-	set(5, MCPSetting{Enabled: true, KeepFullAccess: true})
-	if got := scopes(); !slices.Equal(got, []string{ScopeView}) {
-		t.Fatalf("an older browser turning steering off kept full access: %v", got)
-	}
-	set(6, MCPSetting{Enabled: true, Steer: true, KeepFullAccess: true})
-	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer}) {
-		t.Fatalf("an older browser granted full access: %v", got)
-	}
-	set(7, MCPSetting{Enabled: true, Steer: true, FullAccess: true})
-	set(8, MCPSetting{Enabled: true, Steer: true})
-	if got := scopes(); !slices.Equal(got, []string{ScopeView, ScopeSteer}) {
-		t.Fatalf("full access turned off: %v", got)
-	}
-	if w := tb.mcpState().wire(); w.FullAccess == nil || *w.FullAccess {
+	if w := tb.mcpState().wire(); w.Steer || w.FullAccess == nil || *w.FullAccess {
 		t.Fatalf("the state must say full access is off, not leave it out: %+v", w)
+	}
+	// Never admin or files, whatever is asked.
+	set(3, MCPSetting{Enabled: true, Steer: true})
+	if got := scopes(); slices.Contains(got, ScopeAdmin) || slices.Contains(got, ScopeFiles) {
+		t.Fatalf("the MCP key was given %v", got)
+	}
+}
+
+// A key granted steering when full access was a separate setting holds no terminal scope on
+// disk. It is read as holding it, so the machine needs no browser to apply the setting again;
+// a read-only key, and a browser's key, are read as they are.
+func TestASteeringGrantIsReadWithTerminal(t *testing.T) {
+	p, _ := testPeer(t, grantRecord([]string{ScopeView, ScopeSteer}), nil)
+	if who := p.who(); !who.Delegated || !who.Has(ScopeTerminal) || !who.Has(ScopeSteer) {
+		t.Fatalf("a steering grant: %+v", who)
+	}
+	p, _ = testPeer(t, grantRecord([]string{ScopeView}), nil)
+	if who := p.who(); who.Has(ScopeTerminal) || who.Has(ScopeSteer) {
+		t.Fatalf("a read-only grant: %+v", who)
+	}
+	browser := grantRecord([]string{ScopeView, ScopeSteer})
+	browser.Grant = nil
+	p, _ = testPeer(t, browser, nil)
+	if who := p.who(); who.Delegated || who.Has(ScopeTerminal) {
+		t.Fatalf("a browser key without terminal: %+v", who)
 	}
 }
 
