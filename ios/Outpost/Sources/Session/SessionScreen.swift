@@ -752,6 +752,13 @@ private struct SessionContent: View {
                 userScrolling = phase.isScrolling
                 if phase == .interacting { collapsePinned() }
             }
+            // The bottom anchor can leave a conversation that fits off its top, floating mid-screen.
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom <= g.containerSize.height
+                    && abs(g.contentOffset.y + g.contentInsets.top) > 0.5
+            } action: { _, adrift in
+                if adrift { proxy.scrollTo("top", anchor: .top) }
+            }
             // Content can grow under the reader (a diagram drawing, an image loading), and the keyboard or an inset
             // can shift the offset: only the reader's own upward scroll unpins.
             .onScrollGeometryChange(for: ScrollSpot.self) { g in
