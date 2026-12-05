@@ -118,6 +118,10 @@ final class AppModel {
         network.cancel()
         MachineModel.forgetAll()
         AccountPreferences.forgetCache()
+        SessionScreenModel.forgetDrafts()
+        DiagramRenderer.shared.forgetCached()
+        LocalAccountData.forget()
+        URLCache.shared.removeAllCachedResponses()
         await transport.manager.end()
     }
 

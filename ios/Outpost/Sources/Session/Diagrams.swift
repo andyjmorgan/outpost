@@ -37,6 +37,8 @@ final class DiagramRenderer: NSObject, WKNavigationDelegate {
 
     private final class Box { let result: DiagramResult; init(_ r: DiagramResult) { result = r } }
 
+    func forgetCached() { memory.removeAllObjects() }
+
     static func key(_ kind: DiagramKind, _ source: String, theme: String) -> String {
         let digest = SHA256.hash(data: Data("\(kind.rawValue)\n\(theme)\n\(source)".utf8))
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()

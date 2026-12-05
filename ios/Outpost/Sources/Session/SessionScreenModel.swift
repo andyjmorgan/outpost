@@ -66,6 +66,8 @@ final class SessionScreenModel {
         didSet { UserDefaults.standard.set(drafts, forKey: "outpost.drafts") }
     }
 
+    static func forgetDrafts() { drafts = [:] }
+
     private var key: String { "\(hostId)\n\(sessionId)" }
 
     init(hostId: String, sessionId: String, manager: ConnectionManager) {
