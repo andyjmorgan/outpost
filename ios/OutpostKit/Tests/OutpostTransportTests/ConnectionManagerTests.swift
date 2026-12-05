@@ -222,6 +222,42 @@ struct ConnectionManagerTests {
         #expect(seen.last?.duration == .seconds(8))
     }
 
+    @Test func aMovedPathReconnectsAtOnceAndSaysNothing() async throws {
+        let h = Harness()
+        let m = h.manager()
+        var back = m.back.makeAsyncIterator()
+        let first = try await m.connect("h1") as! FakeConnection
+        _ = await back.next()
+        h.lock.withLock {
+            h.openResult = { request in
+                if h.opens.count <= 3 { throw ChannelClosed(.error("503")) }
+                return FakeConnection(hostId: request.hostId)
+            }
+        }
+        first.end(.known(.relayMoved))
+        #expect(await back.next() == "h1")
+        let waits = h.lock.withLock { h.waits }
+        #expect(waits.filter(ConnectionManager.quietWaits.contains) == ConnectionManager.quietWaits)
+        #expect(!waits.contains(ConnectionManager.firstToastGrace))
+
+        h.hosts = [Harness.host(online: false)]
+        let second = try await m.connect("h1") as! FakeConnection
+        second.end(.known(.hostGone))
+        let seen = await toasts(m) { $0.action != nil }
+        #expect(!seen.contains { $0.title == "Reconnected to studio" })
+    }
+
+    @Test func aMoveThatDoesNotComeBackBecomesAnOrdinaryDrop() async throws {
+        let h = Harness()
+        let m = h.manager()
+        let conn = try await m.connect("h1") as! FakeConnection
+        h.hosts = [Harness.host(online: false)]
+        conn.end(.known(.relayMoved))
+        let seen = await toasts(m) { $0.action != nil }
+        #expect(seen.contains { $0.trailing == "Try 5 of 5" })
+        #expect(seen.last?.title == "Could not reconnect to studio")
+    }
+
     @Test func aLocalCloseDoesNotRecover() async throws {
         let h = Harness()
         let m = h.manager()

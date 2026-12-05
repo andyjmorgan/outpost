@@ -186,6 +186,24 @@ struct ActivityStoreTests {
         #expect(store.rows.first?.stale == true)
     }
 
+    @Test func aMovedPathKeepsTheRowsUntilTheMachineIsBack() async throws {
+        let a = FakeMachine(hostId: "a", sessions: [session("1", status: "idle", updated: "x")])
+        let backend = FakeBackend([a])
+        let store = ActivityStore(backend: backend)
+        await store.load()
+        await until { store.rows.count == 1 }
+        let moved = FakeMachine(hostId: "a", sessions: [session("1", status: "idle", updated: "x"), session("2", status: "idle", updated: "x")])
+        a.end(.known(.relayMoved))
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(store.rows.count == 1)
+        }
+        backend.machines["a"] = moved
+        for _ in 0..<20 where store.rows.count != 2 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(store.rows.count == 2)
+        #expect(store.rows.allSatisfy { !$0.stale })
+    }
+
     @Test func aFinalCloseForgetsTheMachinesRows() async {
         let a = FakeMachine(hostId: "a", sessions: [session("2", status: "idle", updated: "x", preparing: true)])
         let store = ActivityStore(backend: FakeBackend([a]))

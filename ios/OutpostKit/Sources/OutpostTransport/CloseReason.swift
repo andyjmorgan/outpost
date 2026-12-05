@@ -20,6 +20,7 @@ public enum CloseReason: Equatable, Hashable, Sendable, CustomStringConvertible 
         case handshakeFailed = "handshake_failed"
         case decryptFailed = "decrypt_failed"
         case hostGone = "host_gone"
+        case relayMoved = "relay_moved"
         case backpressure
         case protocolError = "protocol_error"
         case timeout
@@ -73,6 +74,7 @@ public enum CloseReason: Equatable, Hashable, Sendable, CustomStringConvertible 
         case .hostKeyMismatch, .handshakeFailed: "The secure connection could not be set up. Nothing was sent."
         case .decryptFailed: "The encrypted connection was corrupted in transit and has been closed."
         case .hostGone: "The machine went offline."
+        case .relayMoved: "The connection is moving to another server. It will be back in a moment."
         case .backpressure: "This connection fell too far behind and was closed."
         default: Self.unexpected
         }

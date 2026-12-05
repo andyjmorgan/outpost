@@ -67,6 +67,7 @@ public final class TerminalClient {
 
     @ObservationIgnored private let connect: @Sendable (String) async throws -> TerminalLink
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private var moving = false
     @ObservationIgnored private var link: TerminalLink?
     @ObservationIgnored private var channel: Int?
     @ObservationIgnored private var received = 0
@@ -180,6 +181,7 @@ public final class TerminalClient {
             guard mine == generation, !state.ended, let channel else { return }
             tries = 0
             listen(link, channel: channel, exits: exits, generation: mine)
+            moving = false
             state = .live
             sentSize = nil
             sendSize()
@@ -262,9 +264,20 @@ public final class TerminalClient {
             }
         })
         tasks.append(Task { [weak self] in
-            _ = await link.waitForClose()
+            let reason = await link.waitForClose()
             guard let self, mine == self.generation, !self.state.ended, self.state != .takenOver else { return }
-            self.lost(.reconnecting)
+            guard reason == .known(.relayMoved) else {
+                self.lost(.reconnecting)
+                return await self.attach()
+            }
+            self.stopListening()
+            self.moving = true
+            let sleep = self.sleep
+            Task { [weak self] in
+                try? await sleep(.seconds(1))
+                guard let self, self.moving, self.state == .live else { return }
+                self.state = .reconnecting
+            }
             await self.attach()
         })
     }

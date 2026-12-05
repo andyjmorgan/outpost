@@ -55,6 +55,8 @@ public actor ConnectionManager {
     static let relayPoll: Duration = .seconds(5)
     static let probeTimeout: Duration = .seconds(4)
     static let firstToastGrace: Duration = .milliseconds(600)
+    /// A moved path is back within one round trip; a try can still land on the restarting server, which answers 503.
+    static let quietWaits: [Duration] = [.milliseconds(300), .milliseconds(900)]
 
     private let relay: RelayClient
     private let identity: Identity
@@ -102,6 +104,8 @@ public actor ConnectionManager {
         var attempt = 0
         var running = false
         var afterRelay: Bool
+        var quiet = false
+        var quietTries = 0
         var timer: Task<Void, Never>?
     }
 
@@ -170,7 +174,7 @@ public actor ConnectionManager {
     private func closed(_ hostId: String, _ conn: HostConnection, _ reason: CloseReason) {
         guard live[hostId] === conn else { return }
         live[hostId] = nil
-        if reason != .known(.localClose) { recover(hostId) }
+        if reason != .known(.localClose) { recover(hostId, now: reason == .known(.relayMoved), quiet: reason == .known(.relayMoved)) }
     }
 
     private func dial(_ hostId: String) async throws -> HostConnection {
@@ -254,10 +258,11 @@ public actor ConnectionManager {
 
     // MARK: Recovery
 
-    public func recover(_ hostId: String, now: Bool = false) {
+    /// quiet: the relay closed only this path and the machine is still online, so it is reopened at once and nothing is shown.
+    public func recover(_ hostId: String, now: Bool = false, quiet: Bool = false) {
         guard !ended else { return }
         if let existing = recoveries[hostId], !now || existing.running { return }
-        var state = recoveries[hostId] ?? Recovery(afterRelay: relayDown)
+        var state = recoveries[hostId] ?? Recovery(afterRelay: relayDown, quiet: quiet)
         if let watcher = gaveUp.removeValue(forKey: hostId) { watcher.cancel() }
         state.timer?.cancel()
         state.timer = nil
@@ -274,7 +279,7 @@ public actor ConnectionManager {
         do {
             _ = try await connect(hostId)
             guard let state = recoveries.removeValue(forKey: hostId) else { return }
-            if !state.afterRelay, !(attempt == 1 && pendingFirstToast.contains(hostId)) {
+            if !state.quiet, !state.afterRelay, !(attempt == 1 && pendingFirstToast.contains(hostId)) {
                 toastContinuation.yield(.show(Toast(id: Self.toastId(hostId), kind: .success,
                                                     title: "Reconnected to \(name(hostId))", duration: .seconds(2))))
             }
@@ -286,6 +291,25 @@ public actor ConnectionManager {
             recoveries[hostId] = state
             if relayDown { return }
             let reason = (error as? ChannelClosed)?.reason ?? .error(String(describing: error))
+            if state.quiet, !reason.isFinal {
+                if state.quietTries < Self.quietWaits.count {
+                    let wait = Self.quietWaits[state.quietTries]
+                    state.quietTries += 1
+                    state.attempt -= 1
+                    state.timer = Task {
+                        try? await self.sleep(wait)
+                        guard !Task.isCancelled else { return }
+                        self.recover(hostId, now: true)
+                    }
+                    recoveries[hostId] = state
+                    return
+                }
+                state.quiet = false
+                state.attempt = 0
+                recoveries[hostId] = state
+                recover(hostId, now: true)
+                return
+            }
             if reason.isFinal {
                 recoveries[hostId] = nil
                 toastContinuation.yield(.show(Toast(id: Self.toastId(hostId), kind: .error,
@@ -311,7 +335,7 @@ public actor ConnectionManager {
 
     /// Called from inside the dial, once the relay has named the machine.
     private func showReconnectingIfRecovering(_ hostId: String) {
-        guard let state = recoveries[hostId], state.running else { return }
+        guard let state = recoveries[hostId], state.running, !state.quiet else { return }
         if state.attempt == 1 {
             if state.afterRelay { return }
             // iOS suspends sockets on every backgrounding; a reconnect that finishes quickly shows no toast at all.
