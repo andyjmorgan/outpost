@@ -68,11 +68,16 @@ struct LoginScreen: View {
                 HStack(spacing: 16) {
                     ForEach(Auth.Provider.offered) { provider in
                         Button { Task { await auth.signIn(with: provider) } } label: {
-                            provider.glyph.foregroundStyle(c.foreground)
+                            // The providers' rules set the button: Apple's logo must be black on white or
+                            // white on black, Google's "G" must be on white inside a button edge, and
+                            // GitHub's mark may only be black or white. So the buttons are white with
+                            // Google's grey edge in every theme.
+                            provider.glyph
                                 .frame(width: 48, height: 48)
+                                .background(Color.white)
                                 .clipShape(RoundedRectangle(cornerRadius: OPRadius.md))
                                 .contentShape(Rectangle())
-                                .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.border, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(Color(hex: 0x747775), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Sign in with \(provider.name)")
@@ -106,6 +111,8 @@ extension Auth.Provider {
         }
     }
 
+    /// The provider's own artwork, unaltered, from its brand kit (the web's LoginPage lists the kits),
+    /// at the size that kit gives it in a 48 pt button.
     var glyph: some View {
         let asset = switch self {
         case .google: "ProviderGoogle"
@@ -113,9 +120,13 @@ extension Auth.Provider {
         case .microsoft: "ProviderMicrosoft"
         case .apple: "ProviderApple"
         }
-        // Apple's rules for its button: its own artwork, black on white in every theme, filling the
-        // button because the padding around the logo is part of the file. The others are bare marks.
-        let side: CGFloat = self == .apple ? 48 : 24
-        return Image(asset).resizable().scaledToFit().frame(width: side, height: side)
+        let side: CGFloat = switch self {
+        // The centre of Google's 44 pt icon-only button image, cut inside its edge and scaled with the button.
+        case .google: 36
+        case .github, .microsoft: 24
+        // Apple's file is the whole button face: the padding around the logo is part of the artwork.
+        case .apple: 48
+        }
+        return Image(asset).resizable().interpolation(.high).scaledToFit().frame(width: side, height: side)
     }
 }
