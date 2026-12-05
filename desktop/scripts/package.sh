@@ -6,8 +6,8 @@
 # target:  darwin   a universal Outpost.app, zipped, and a .dmg     (on macOS)
 #          linux    .deb and .rpm for this machine's architecture,   (on Linux, with GTK 4 and
 #                   and an AppImage on amd64                          WebKitGTK 6.0 dev packages)
-#          windows  outpost-desktop.exe and a per-user installer,    (anywhere, with makensis)
-#                   for amd64 and arm64
+#          windows  outpost-desktop.exe and a per-user installer,    (anywhere, with makensis;
+#                   for amd64 and arm64                               on Windows, from Git Bash)
 # version: v0.1.N; the release's version.
 #
 # The web client is built from ../web and embedded, unless SKIP_WEB=1 and frontend/dist is
@@ -38,6 +38,8 @@ fi
 test -f frontend/dist/index.html || { echo "no web client in frontend/dist" >&2; exit 1; }
 
 sub() { sed "s/@VERSION@/$plain/g" "$1"; }
+# A path as makensis wants it: on Windows itself (Git Bash) it does not take forward slashes.
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 
 case "$target" in
 darwin)
@@ -91,8 +93,8 @@ windows)
     rm -f "rsrc_windows_$arch.syso"
     cp "bin/outpost-desktop-$arch.exe" "$out/outpost-desktop-$version-windows-$arch.exe"
     (cd build/windows && makensis -V2 -DVERSION="$plain" -DARCH="$arch" \
-      -DBINARY="$root/bin/outpost-desktop-$arch.exe" \
-      -DOUTFILE="$out/Outpost-$version-windows-$arch-setup.exe" installer.nsi)
+      -DBINARY="$(native "$root/bin/outpost-desktop-$arch.exe")" \
+      -DOUTFILE="$(native "$out/Outpost-$version-windows-$arch-setup.exe")" installer.nsi)
   done
   ;;
 *)

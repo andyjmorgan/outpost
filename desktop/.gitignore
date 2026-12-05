@@ -3,3 +3,5 @@
 /frontend/dist/*
 !/frontend/dist/.gitkeep
 *.syso
+/desktop
+/desktop.exe
