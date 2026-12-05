@@ -159,12 +159,14 @@ struct NavigationContent: View {
                     let active = navigation.selection == destination && litSession == nil && !terminalShown
                     Button { go(destination) } label: {
                         destination.icon.view(size: OPSize.icon)
+                            .overlay(alignment: .topTrailing) { if destination == .machines, machineDown { downDot } }
                             .foregroundStyle(active ? c.foreground : c.mutedForeground)
                             .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(destination.title)
+                    .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
@@ -206,6 +208,15 @@ struct NavigationContent: View {
         .padding(.horizontal, rail ? 8 : 16)
         .padding(.vertical, 8)
         .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+    }
+
+    private var machineDown: Bool {
+        guard let m = app.activity.machines else { return false }
+        return m.total > m.online || m.unreachable > 0
+    }
+
+    private var downDot: some View {
+        Circle().fill(c.danger).frame(width: 6, height: 6).offset(x: 4, y: -3)
     }
 
     private func go(_ destination: Destination) {
@@ -310,6 +321,7 @@ struct NavigationContent: View {
                 destination.icon.view(size: OPSize.icon)
                     .overlay(alignment: .topTrailing) {
                         if rail, badge > 0 { Circle().fill(c.warning).frame(width: 6, height: 6).offset(x: 4, y: -3) }
+                        if destination == .machines, machineDown { downDot }
                     }
                 if !rail {
                     Text(destination.title).opFont(.bodyMedium)
@@ -332,6 +344,7 @@ struct NavigationContent: View {
         .hoverEffect(.highlight)
         .help(rail ? destination.title : "")
         .accessibilityLabel(destination.title)
+        .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
         .overlay(alignment: .trailing) {
             if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
                 Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }

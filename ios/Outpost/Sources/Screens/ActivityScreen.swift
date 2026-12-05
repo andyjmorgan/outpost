@@ -69,11 +69,6 @@ struct ActivityScreen: View {
                     }
                 }
             }
-            if let m = app.activity.machines, m.unreachable > 0 {
-                OPCallout(tone: .warning) {
-                    Text(m.unreachable == 1 ? "1 machine isn't reachable right now." : "\(m.unreachable) machines aren't reachable right now.")
-                }
-            }
             if !app.activity.loaded {
                 Text("Loading…").opFont(.footnote).foregroundStyle(c.mutedForeground)
             } else if app.activity.machines?.total == 0 {
