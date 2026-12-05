@@ -35,9 +35,11 @@ Set **Repeat** to **Off** and save. You can still send the agent a message or ed
 
 ## Keep favorite agents close
 
-Select the star beside an agent in **Agents**, or choose **Favorite** from its conversation menu. The three most recently starred agents appear above Activity. Additional favorites remain in the Agents list. Removing a shortcut makes room for the next most recently starred favorite.
+Choose **Favorite** from an agent’s conversation menu. On the web, you can also open its three-dot menu in **Agents**. On iOS, press and hold the agent and choose **Favourite**. A filled star appears beside its name.
 
-Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. If the star is unavailable, update the client and host. The full **Agents** directory continues to list every agent.
+The three most recently starred agents appear above Activity. Additional favorites remain in the Agents list. Removing a shortcut makes room for the next most recently starred favorite.
+
+Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. Changing a favorite requires admin access and a host that supports favorites. The full **Agents** directory continues to list every agent.
 
 ## Manage an agent through MCP
 

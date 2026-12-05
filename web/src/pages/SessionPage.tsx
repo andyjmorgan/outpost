@@ -564,7 +564,7 @@ function SessionPage() {
                 )}
                 {session?.agent && host.status === 'ready' && host.info.scopes.includes('admin') && machine?.capabilities?.includes('agents.setFavorite') && (
                   <DropdownMenuItem onSelect={() => void setAgentFavorite(hostId, sessionId, !session.agent?.favoritedAt).catch((e) => toast.error(refusal(e)))}>
-                    <Star fill={session.agent.favoritedAt ? 'currentColor' : 'none'} /> {session.agent.favoritedAt ? 'Remove favorite' : 'Favorite'}
+                    <Star fill={session.agent.favoritedAt ? 'currentColor' : 'none'} /> {session.agent.favoritedAt ? 'Unfavorite' : 'Favorite'}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
