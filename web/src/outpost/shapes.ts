@@ -1,11 +1,11 @@
 // The shape flywheel (docs/contract.md, section 13). A machine records the outline of any
 // message its adapters have no mapping for: field names and value types, never a value. When
-// the account has turned sharing on, this passes those outlines to the server, once per machine
+// the account has turned sharing on, in this browser, this passes those outlines to the server, once per machine
 // per page load, so new shapes can be given controls. Each line carries the agent version that
 // recorded it and when; the server counts a line once however often it is passed on.
 
 import { api } from '../auth'
-import { getPreferences, loadPreferences } from '../preferences'
+import { loadPreferences, sharesShapes } from '../preferences'
 import type { HostConnection } from './connection'
 
 const sent = new Set<string>()
@@ -13,7 +13,7 @@ const sent = new Set<string>()
 export async function reportShapes(hostId: string, conn: HostConnection): Promise<void> {
   if (sent.has(hostId)) return
   await loadPreferences()
-  if (!getPreferences().shapeTelemetry) return
+  if (!sharesShapes()) return
   sent.add(hostId)
   try {
     const { shapes } = await conn.call('shapes.list')

@@ -14,7 +14,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
 import { cn, relativeTime, absoluteTime } from '../lib'
-import { thisMachine } from '../desktop'
+import { controlPlane, isDesktop, thisMachine } from '../desktop'
 
 const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px 72px'
 
@@ -243,7 +243,13 @@ function RenameRow({ row, tone, onSave, onCancel }: { row: Row; tone: 'accent' |
 }
 
 function AddMachineDialog({ onClose }: { onClose: () => void }) {
-  const command = `curl -fsSL ${location.origin}/install.sh | sh`
+  // In the desktop app this page's address is the app's own; the command names the server.
+  // null: an app that does not say which, so there is no command to give.
+  const [origin, setOrigin] = useState<string | null | undefined>(isDesktop ? undefined : location.origin)
+  useEffect(() => {
+    if (isDesktop) void controlPlane().then((o) => setOrigin(o ?? null))
+  }, [])
+  const command = origin ? `curl -fsSL ${origin}/install.sh | sh` : ''
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -259,26 +265,30 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
       <DialogContent onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Add a machine</DialogTitle>
-          <DialogDescription>Run this in a terminal on the computer you want to reach.</DialogDescription>
+          <DialogDescription>{origin === null ? 'Open Outpost in a browser to add a machine.' : 'Run this in a terminal on the computer you want to reach.'}</DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <div className="flex items-center gap-2 rounded-lg bg-code py-1.5 pl-3 pr-1.5">
-            <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-code-foreground">{command}</code>
-            <Button variant="ghost" size="iconSm" onClick={copy} aria-label="Copy the command" title="Copy">
-              {copied ? <Check className="text-success" /> : <Copy />}
-            </Button>
-          </div>
-          <ol className="space-y-2 text-sm leading-6 text-muted-foreground">
-            <li>
-              <span className="font-semibold text-foreground">1.</span> It installs the Outpost agent for your user. No administrator rights are needed.
-            </li>
-            <li>
-              <span className="font-semibold text-foreground">2.</span> It shows a link. Open it and sign in, to confirm the machine is yours.
-            </li>
-            <li>
-              <span className="font-semibold text-foreground">3.</span> The machine appears in this list, ready to use.
-            </li>
-          </ol>
+          {command && (
+            <div className="flex items-center gap-2 rounded-lg bg-code py-1.5 pl-3 pr-1.5">
+              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-code-foreground">{command}</code>
+              <Button variant="ghost" size="iconSm" onClick={copy} aria-label="Copy the command" title="Copy">
+                {copied ? <Check className="text-success" /> : <Copy />}
+              </Button>
+            </div>
+          )}
+          {origin !== null && (
+            <ol className="space-y-2 text-sm leading-6 text-muted-foreground">
+              <li>
+                <span className="font-semibold text-foreground">1.</span> It installs the Outpost agent for your user. No administrator rights are needed.
+              </li>
+              <li>
+                <span className="font-semibold text-foreground">2.</span> It shows a link. Open it and sign in, to confirm the machine is yours.
+              </li>
+              <li>
+                <span className="font-semibold text-foreground">3.</span> The machine appears in this list, ready to use.
+              </li>
+            </ol>
+          )}
           <p className="text-xs leading-5 text-faint-foreground">
             Works on macOS and Linux. Sessions stay encrypted between your browser and the machine; this server passes them along and cannot read them.
           </p>

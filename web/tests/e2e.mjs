@@ -733,7 +733,7 @@ for (const engine of engines) {
     const fixedActions = await allow.evaluate(button => {
       const card = button.closest('[data-shape="request"]')
       const command = card.querySelector('pre')
-      const body = command.parentElement
+      const body = command.closest('.overflow-y-auto')
       const extra = command.appendChild(document.createTextNode('\nline'.repeat(150)))
       const before = button.getBoundingClientRect()
       body.scrollTop = body.scrollHeight
@@ -827,6 +827,9 @@ for (const engine of engines) {
     ok('y in the message box is just a letter', (await page.locator('form textarea').last().inputValue()) === 'y' && (await pinnedCard.count()) === 1)
     await page.locator('form textarea').last().fill('')
     await page.locator('form textarea').last().evaluate((e) => e.blur())
+    // A request that has only just appeared ignores an approving press for a moment (a card
+    // can land under a finger, or a key): the test waits it out, as a person does by reading.
+    await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).and(page.locator(':enabled')).waitFor()
     await page.keyboard.press('y')
     await page.locator('[data-pinned-request]').waitFor({ state: 'detached' })
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -1663,13 +1666,15 @@ for (const engine of engines) {
     // The machine proved its key on connecting, so its level (View) is in effect.
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
     ok('Preferences shows the level the machine proved its key for', await levels.getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)
+    // Machines are vouched for to each other from here; with one machine there is nobody to vouch for.
+    ok('nothing waits to be applied with a single machine', await page.getByTestId('machines-waiting').count() === 0)
     // Raising a level is in a danger zone, and asks first with what it lets the machine do.
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().click()
     await page.getByRole('menu').getByText('Danger zone').waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-menu.png`), animations: 'disabled' })
     await page.getByRole('menuitem', { name: /^Steer/ }).click()
     const ask = page.getByRole('dialog')
-    await ask.getByText(/including unsupervised full-access ones/).waitFor()
+    await ask.getByText(/full-access ones included, open terminals/).waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-confirm.png`), animations: 'disabled' })
     await ask.getByRole('button', { name: 'Set to Steer' }).click()
     await levels.getByRole('button', { name: /^Access for .*: Steer$/ }).first().waitFor()
