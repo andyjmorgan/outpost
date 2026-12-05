@@ -39,6 +39,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/update"
+	"github.com/andyjmorgan/outpost/internal/host/usersock"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
@@ -590,6 +591,16 @@ func cmdRun(args []string) error {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
 	local.serve(ctx, a, peers, owner, client)
+	// A client on this computer (the desktop app) reaches the agent over a socket of the user's
+	// own, not through the relay. status.json says where it is and which key the agent answers
+	// with, so the app need not take the relay's word for the key.
+	if ln, err := usersock.Listen(usersock.Path(dir, "client")); err != nil {
+		log.Printf("clients on this computer cannot connect directly: %v", err)
+	} else {
+		status.ClientSocket, status.HostKey = usersock.Path(dir, "client"), hex.EncodeToString(static.Public)
+		go peers.ServeLocal(ctx, ln)
+		log.Printf("clients on this computer connect at %s", status.ClientSocket)
+	}
 	a.SetGitHubToken(client.GitHubToken)
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })

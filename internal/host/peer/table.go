@@ -65,6 +65,9 @@ type Table struct {
 	// dials are the channels this machine opened to its siblings, under ids with sc.DialBit.
 	dials    map[uint32]*dialed
 	nextDial uint32
+	// locals are the channels of clients on this computer (ServeLocal). They are not the relay
+	// socket's, so they outlive it.
+	locals map[*Peer]struct{}
 }
 
 // Identity is what a verified identity token says.
@@ -119,6 +122,31 @@ type Peer struct {
 	sess    *sc.Session
 	wmu     sync.Mutex
 	ep      *rpc.Endpoint
+	// out sends a frame on a local channel's own connection. Nil for a channel on the relay
+	// socket, which is written to under its id.
+	out func(kind byte, payload []byte) error
+}
+
+// write sends one frame to the channel's client.
+func (p *Peer) write(kind byte, payload []byte) error {
+	if p.out != nil {
+		return p.out(kind, payload)
+	}
+	return p.t.write(p.id, kind, payload)
+}
+
+// everyone is every client channel open now: the relay socket's and this computer's.
+func (t *Table) everyone() []*Peer {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	peers := make([]*Peer, 0, len(t.peers)+len(t.locals))
+	for _, p := range t.peers {
+		peers = append(peers, p)
+	}
+	for p := range t.locals {
+		peers = append(peers, p)
+	}
+	return peers
 }
 
 func (t *Table) logf(format string, args ...any) {
@@ -135,7 +163,18 @@ func (t *Table) Attach(send func([]byte) error) {
 	t.send = send
 	t.peers = map[uint32]*Peer{}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
-	go t.sweep(t.ctx)
+	go t.sweep(t.ctx, t.relayPeers)
+}
+
+// relayPeers is the channels on the relay socket.
+func (t *Table) relayPeers() []*Peer {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	peers := make([]*Peer, 0, len(t.peers))
+	for _, p := range t.peers {
+		peers = append(peers, p)
+	}
+	return peers
 }
 
 // Detach ends every channel: the socket they ran on is gone. Processes are untouched.
@@ -150,7 +189,7 @@ func (t *Table) Detach() {
 
 // sweep keeps connected browsers' idle timers fresh, drops keys that are no longer active, and
 // closes the channels of keys revoked or dropped, including from another process (the CLI).
-func (t *Table) sweep(ctx context.Context) {
+func (t *Table) sweep(ctx context.Context, which func() []*Peer) {
 	tick := time.NewTicker(revokeSweep)
 	defer tick.Stop()
 	for {
@@ -159,12 +198,7 @@ func (t *Table) sweep(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		t.mu.Lock()
-		peers := make([]*Peer, 0, len(t.peers))
-		for _, p := range t.peers {
-			peers = append(peers, p)
-		}
-		t.mu.Unlock()
+		peers := which()
 		// A browser that stays connected is in use: its idle timer must not run out under it.
 		for _, p := range peers {
 			if rec := p.rec.Load(); rec != nil && rec.Grant == nil && time.Since(rec.LastUsed) > time.Hour {
@@ -195,9 +229,7 @@ func (t *Table) Revoke(clientID string) error {
 
 // closeClient ends every open channel of one key.
 func (t *Table) closeClient(clientID, reason string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, p := range t.peers {
+	for _, p := range t.everyone() {
 		if p.clientID == clientID {
 			p.close(reason)
 		}
@@ -206,12 +238,7 @@ func (t *Table) closeClient(clientID, reason string) {
 
 // Notify sends a notification to every trusted browser holding scope (a login link, say).
 func (t *Table) Notify(scope, method string, params any) error {
-	t.mu.Lock()
-	peers := make([]*Peer, 0, len(t.peers))
-	for _, p := range t.peers {
-		peers = append(peers, p)
-	}
-	t.mu.Unlock()
+	peers := t.everyone()
 	sent := false
 	for _, p := range peers {
 		// Only the owner's own browsers: a notification can carry a login link, which a service
@@ -315,10 +342,12 @@ func (p *Peer) serve(open []byte) {
 		p.ep.Mux.Close()
 	}
 	if reason != "gone" {
-		_ = p.t.write(p.id, sc.KindClose, []byte(reason))
+		_ = p.write(sc.KindClose, []byte(reason))
 	}
 	p.t.mu.Lock()
-	if p.t.peers[p.id] == p {
+	if p.out != nil {
+		delete(p.t.locals, p)
+	} else if p.t.peers[p.id] == p {
 		delete(p.t.peers, p.id)
 	}
 	p.t.mu.Unlock()
@@ -337,7 +366,8 @@ func (p *Peer) run(open []byte) string {
 		return sc.ReasonProtocolError
 	}
 	if o.Sibling != "" {
-		if o.Pattern != "IK" || o.ClientID != "" {
+		// Only the relay says a channel is another machine's. A client on this computer cannot.
+		if p.out != nil || o.Pattern != "IK" || o.ClientID != "" {
 			return sc.ReasonProtocolError
 		}
 		return p.runSibling(o.Sibling)
@@ -407,7 +437,7 @@ func (p *Peer) run(open []byte) string {
 	if err != nil || cs1 == nil {
 		return sc.ReasonHandshakeFailed
 	}
-	if t.write(p.id, sc.KindHandshake, msg2) != nil {
+	if p.write(sc.KindHandshake, msg2) != nil {
 		return "gone"
 	}
 	p.sess = sc.NewSession(false, cs1, cs2)
@@ -480,7 +510,7 @@ func (p *Peer) writeMessage(msg *wire.Message) error {
 		return err
 	}
 	for _, r := range recs {
-		if err := p.t.write(p.id, sc.KindTransport, r); err != nil {
+		if err := p.write(sc.KindTransport, r); err != nil {
 			p.close("gone")
 			return err
 		}

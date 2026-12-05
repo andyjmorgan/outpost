@@ -41,7 +41,8 @@ type shell interface {
 //     cross-origin request and every socket, so a page elsewhere cannot use the pass-through.
 //     It would have no sign-in to use anyway: that lives in the window's storage.
 //   - The app's own paths (/desktop/…) also need the X-Outpost-Desktop header, which a page
-//     elsewhere cannot set without a preflight this server never answers.
+//     elsewhere cannot set without a preflight this server never answers. Two cannot ask for
+//     it: /desktop/callback, which the system browser is sent to, and /desktop/host, a socket.
 type server struct {
 	origin   string // http://127.0.0.1:<port>
 	upstream *url.URL
@@ -93,6 +94,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch p := r.URL.Path; {
 	case p == "/desktop/callback":
 		s.callback(w, r)
+	case p == "/desktop/host":
+		s.hostBridge(w, r)
 	case strings.HasPrefix(p, "/desktop/"):
 		if r.Header.Get("X-Outpost-Desktop") != "1" {
 			http.Error(w, "forbidden", http.StatusForbidden)

@@ -21,6 +21,11 @@ type localHost struct {
 	State    string `json:"state,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Running  bool   `json:"running"`
+	// HostKey is the running agent's public key, in hex, when it takes clients on this computer
+	// directly (/desktop/host). The window pins it as it pins the key the relay lists.
+	HostKey string `json:"hostKey,omitempty"`
+	// socket is where the running agent takes those clients.
+	socket string
 }
 
 // readSelf reads the host agent's own state directory: device.json says which machine this
@@ -42,6 +47,9 @@ func readSelf() desktopSelf {
 		out.Host.Version = st.Version
 		if out.Host.Running {
 			out.Host.State = st.State
+			if st.ClientSocket != "" && st.HostKey != "" {
+				out.Host.HostKey, out.Host.socket = st.HostKey, st.ClientSocket
+			}
 		}
 	}
 	return out
