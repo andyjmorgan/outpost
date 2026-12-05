@@ -65,6 +65,8 @@ The host runs as your user through a Task Scheduler logon task named `outpost-ho
 
 Open the [web console](https://dash.agentoutpost.app/) or [install the desktop app](/docs/desktop/) and sign in with the account you used above. Under **Machines**, check that your host is online.
 
+Connecting to a new host may ask you to sign in again, even if Outpost already shows you as signed in. This is a security check for the end-to-end encrypted connection: the host needs fresh proof that this app or browser’s encryption key belongs to your account. Follow the sign-in prompt using the same account, then return to the machine. See [why a new host may need another sign-in](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
+
 The desktop app is available for macOS, Windows and Linux. It connects to your hosts; installing it does not install a host. You can also use the web console from a phone. See [iPhone and iPad access](/docs/ios/) for Safari and the native iOS app.
 
 ## Start a session
@@ -82,8 +84,12 @@ For your next task, [start from a GitHub repository](/docs/github/) or [let anot
 
 Install the host on each computer you want to use and sign in with the same account. **Machines** lists them together. Each host keeps its own tools, repositories and session history.
 
+Each app or browser must establish trust with the new host. Be ready to sign in again on the device you use to control it. Pairing an iPhone does not also pair your desktop browser.
+
 ## If your machine is missing
 
 Check that the host is online, that the installer finished signing in and that the console uses the same account. If the machine appears but an agent is unavailable, check that the host’s user can run that coding CLI and has signed in to it.
+
+If the host is listed but asks you to sign in again, finish that sign-in before retrying. On iPhone or iPad, use **Sign in again** on the machine page. This establishes trust with your device; it does not require reinstalling the host.
 
 To work across providers and machines, [plan a task with a dedicated agent team](/docs/teamwork/).

@@ -20,6 +20,12 @@ At desktop width, Activity lists every open session. On a phone, it shows the la
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up to three shortcuts above Activity.
 
+## When a machine cannot reconnect
+
+A red count on **Machines** means some hosts could not reconnect after repeated attempts. It remains visible when the sidebar is collapsed. Open Machines to see which hosts are unreachable. The reconnecting message clears after the failed attempts; the badge clears when a host reconnects or is removed.
+
+An offline host stays quiet until it appears online again. Check its network connection and whether the computer is awake. If a new host asks for **Sign in again**, that is a [device-pairing security check](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again); finish the sign-in before retrying.
+
 <span id="move-between-desktop-and-android"></span>
 
 ## Continue on another device

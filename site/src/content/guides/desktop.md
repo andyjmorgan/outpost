@@ -42,6 +42,16 @@ The app uses the same account and connected machines as the web console. If this
 
 Choose a machine under **Activity → New** to start a session. See [using the console](/docs/web-console/) for the sidebar, commands and session controls.
 
+The first connection to a host may send you through sign-in again. The host checks fresh proof linking your account to the app’s encryption key before trusting it. This is part of establishing the end-to-end encrypted connection, even on the same computer. Use the same account and return to the app. See [why a new host may ask for another sign-in](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
+
+## Connect to the host on this computer
+
+When both the desktop app and local host support it, session traffic goes directly between them on your computer. Other hosts still connect through Outpost Cloud. The local connection uses the same device authentication and end-to-end encryption as a relayed connection.
+
+If the local connection cannot open, the app can use the relay instead. An older host may need an [update](/docs/updates/) to support the direct path. Installing the desktop app still does not install a host.
+
+This is not a fully offline mode. The app still needs the server’s machine list, and first pairing needs the identity provider. A local session connection can remain open while the relay reconnects.
+
 ## Close or quit the app
 
 Closing the window keeps Outpost in the system tray, or the menu bar on macOS. Choose **Quit Outpost** there to exit. Opening the app again brings its existing window forward.
