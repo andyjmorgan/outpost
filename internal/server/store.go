@@ -41,22 +41,28 @@ type Device struct {
 }
 
 // Machine levels (devices.level). There are two. LevelTerminal is from when there were three:
-// steer now carries what it did, so a stored or requested "terminal" is read as steer
-// (currentLevel) and is never stored again. Rows that hold it are left as they are.
+// steer now carries what it did, so people are shown a "terminal" as steer (currentLevel). It
+// is still stored when an older app asks for it and still sent to machines as it is stored,
+// because an agent from before the change gives a machine at steer less than one at terminal.
 const (
 	LevelView     = "view"
 	LevelSteer    = "steer"
 	LevelTerminal = "terminal"
 )
 
-// currentLevel is a level as it is reported and stored now: view when none is set, and steer
-// for the retired terminal.
+// currentLevel is a level as people are shown it: view when none is set, and steer for the
+// retired terminal.
 func currentLevel(level string) string {
-	switch level {
-	case "":
-		return LevelView
-	case LevelTerminal:
+	if level = sentLevel(level); level == LevelTerminal {
 		return LevelSteer
+	}
+	return level
+}
+
+// sentLevel is a level as machines are told it: the one stored, and view when none is set.
+func sentLevel(level string) string {
+	if level == "" {
+		return LevelView
 	}
 	return level
 }

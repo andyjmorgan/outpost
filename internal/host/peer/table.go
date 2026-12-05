@@ -62,6 +62,8 @@ type Table struct {
 	mcpSeq     atomic.Uint64
 	mcpMu      sync.Mutex
 	mcpApplied uint64
+	// machines.set: one list is stored and applied at a time.
+	machinesMu sync.Mutex
 
 	mu     sync.Mutex
 	send   func([]byte) error

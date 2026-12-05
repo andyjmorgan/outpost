@@ -356,7 +356,7 @@ func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device) wi
 		if name == "" {
 			name = d.ID
 		}
-		out.Siblings = append(out.Siblings, wire.DirectorySibling{DeviceID: d.ID, Name: name, NoisePub: hex.EncodeToString(d.NoisePub), Level: wire.MachineLevel(currentLevel(d.Level))})
+		out.Siblings = append(out.Siblings, wire.DirectorySibling{DeviceID: d.ID, Name: name, NoisePub: hex.EncodeToString(d.NoisePub), Level: wire.MachineLevel(sentLevel(d.Level))})
 	}
 	sort.Slice(out.Siblings, func(i, j int) bool { return out.Siblings[i].DeviceID < out.Siblings[j].DeviceID })
 	return out

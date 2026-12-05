@@ -348,7 +348,8 @@ func TestTheRetiredTerminalLevelIsSteer(t *testing.T) {
 	}
 	told(wire.MachineLevelView, wire.MachineLevelView)
 
-	// A row from when there were three levels: stored as it was, reported as steer.
+	// A row from when there were three levels: stored as it was, shown as steer, and sent to
+	// machines as it was, because an older agent gives steer less.
 	if found, err := r.store.SetLevel(context.Background(), "alice", "box1", LevelTerminal); err != nil || !found {
 		t.Fatalf("storing the retired level: %t %v", found, err)
 	}
@@ -359,23 +360,20 @@ func TestTheRetiredTerminalLevelIsSteer(t *testing.T) {
 	if l := r.list("alice")["box1"]; l.Level != LevelSteer {
 		t.Fatalf("a machine stored at terminal lists as %q", l.Level)
 	}
-	told(wire.MachineLevelSteer, wire.MachineLevelView)
+	told(wire.MachineLevelTerminal, wire.MachineLevelView)
 
-	// Asked for by an older app: taken, saved as steer.
+	// Asked for by an older app: taken, and shown as steer.
 	if code, _ := r.h.do("PUT", "/api/v1/devices/box1/level", "web:alice", `{"level":"view"}`); code != 204 {
 		t.Fatalf("back to view: %d", code)
 	}
-	told(wire.MachineLevelView, wire.MachineLevelSteer)
+	told(wire.MachineLevelView, wire.MachineLevelTerminal)
 	if code, _ := r.h.do("PUT", "/api/v1/devices/box1/level", "web:alice", `{"level":"terminal"}`); code != 204 {
 		t.Fatalf("an older app asking for terminal: %d", code)
-	}
-	if d := r.device("box1"); d.Level != LevelSteer {
-		t.Fatalf("terminal was saved as %q", d.Level)
 	}
 	if l := r.list("alice")["box1"]; l.Level != LevelSteer {
 		t.Fatalf("after asking for terminal the machine lists as %q", l.Level)
 	}
-	told(wire.MachineLevelSteer, wire.MachineLevelView)
+	told(wire.MachineLevelTerminal, wire.MachineLevelView)
 }
 
 // Setting a level clears a key change the listing showed.

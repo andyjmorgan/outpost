@@ -290,7 +290,9 @@ machine's level, set under Preferences → Device security, is what its agents m
 | Steer (danger zone) | Also start, send to, answer and stop sessions, including unsupervised full-access ones, use the agent tools, open terminals, run processes and read and write files and git. |
 
 There are two levels, as for the MCP key: a machine that may steer can start a full-access
-session, which is as much as a terminal. A level saved as Terminal before reads as Steer.
+session, which is as much as a terminal. A level saved as Terminal before is shown as Steer. The
+relay still sends it to machines under its old name, because an agent from before the change
+gives a machine at Steer no terminals or files; a current agent reads both names as Steer.
 
 The relay only carries the list. A machine acts on what the list says about another only after
 a browser you are signed in on has confirmed that machine to it over the encrypted channel

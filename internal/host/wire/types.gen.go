@@ -1797,7 +1797,8 @@ const (
 
 // What a machine's agents may do to the owner's other machines: view (list and read) or
 // steer (start and drive sessions, terminals and files). terminal is the old name for
-// steer: a machine still takes it and reads it as steer, and nothing sends it.
+// steer: a machine reads it as steer, and the relay still sends it for a level saved under
+// that name, which an older agent needs for terminals and files.
 type MachineLevel string
 
 const (
