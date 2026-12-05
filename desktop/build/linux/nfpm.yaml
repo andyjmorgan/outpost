@@ -26,8 +26,14 @@ scripts:
 depends:
   - libgtk-4-1
   - libwebkitgtk-6.0-4
+# Tells the app when the computer was last used in an X11 session outside GNOME (idle_linux.go).
+# Without it the app runs, and shows no notifications there.
+recommends:
+  - libxss1
 overrides:
   rpm:
     depends:
       - gtk4
       - webkitgtk6.0
+    recommends:
+      - libXScrnSaver
