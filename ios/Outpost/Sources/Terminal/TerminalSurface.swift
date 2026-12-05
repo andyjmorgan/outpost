@@ -6,7 +6,7 @@ import UIKit
 struct TerminalSurface: UIViewRepresentable {
     let session: TerminalSession
     var focused = true
-    @Environment(\.op) private var c
+    @Environment(\.colorScheme) private var scheme
 
     func makeUIView(context: Context) -> Holder {
         let holder = Holder()
@@ -16,7 +16,7 @@ struct TerminalSurface: UIViewRepresentable {
 
     func updateUIView(_ holder: Holder, context: Context) {
         holder.adopt(session)
-        session.applyAccent(c.accent)
+        session.applyScheme(light: scheme == .light)
         if focused, holder.focusedId != session.id {
             holder.focusedId = session.id
             DispatchQueue.main.async { _ = session.view.becomeFirstResponder() }

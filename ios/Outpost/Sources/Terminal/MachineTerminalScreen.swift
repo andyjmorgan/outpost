@@ -89,7 +89,7 @@ struct MachineTerminalScreen: View {
         .padding(.trailing, 4)
         .frame(height: 36)
         .background(TerminalPalette.chrome)
-        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.1)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(TerminalPalette.hairline).frame(height: 1) }
     }
 
     private func tabChip(_ tab: Tab) -> some View {

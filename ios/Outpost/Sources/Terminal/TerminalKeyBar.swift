@@ -61,7 +61,7 @@ private struct KeyCap: View {
             .foregroundStyle(TerminalPalette.chromeText)
             .frame(minWidth: 40, minHeight: 32)
             .padding(.horizontal, label.count > 1 ? 4 : 0)
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.14), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(TerminalPalette.hairline, lineWidth: 1))
             .frame(height: 44)
             .contentShape(Rectangle())
             .gesture(
@@ -107,7 +107,7 @@ private struct ModifierCap: View {
                 .frame(minWidth: 40, minHeight: 32)
                 .padding(.horizontal, 4)
                 .background(state == .locked ? accent.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(state == .off ? .white.opacity(0.14) : accent, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(state == .off ? TerminalPalette.hairline : accent, lineWidth: 1))
                 .frame(height: 44)
                 .contentShape(Rectangle())
         }
