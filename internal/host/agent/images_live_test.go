@@ -1,3 +1,7 @@
+//go:build unix
+
+// They drive stand-in CLIs that are shell scripts (testdata), so they need a Unix system.
+
 package agent_test
 
 // Opt-in, real CLI tests through the real host-agent WebSocket and stream channels.

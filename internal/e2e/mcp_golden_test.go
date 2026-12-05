@@ -61,6 +61,7 @@ func (g *golden) tool(cs *mcp.ClientSession, label, name string, args any) *mcp.
 // TestMCPGolden drives every tool of the Outpost MCP service against a real host and compares the
 // tool list and what each tool answered with testdata/mcp.golden.
 func TestMCPGolden(t *testing.T) {
+	needsUnixCLIs(t)
 	goldenBin(t)
 	r := start(t)
 	g := newGolden(t, r)

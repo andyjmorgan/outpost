@@ -58,12 +58,13 @@ func hexSum(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-// publish puts a release signed with key in the bucket.
-func (b *fakeR2) publish(key ed25519.PrivateKey, version string) {
+// publish puts a release signed with key in the bucket: the agents every release carries, and
+// any more named.
+func (b *fakeR2) publish(key ed25519.PrivateKey, version string, more ...string) {
 	var sums strings.Builder
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for _, name := range agentAssets {
+	for _, name := range append(append([]string{}, agentAssets...), more...) {
 		body := agentBody(version, name)
 		b.files["/"+version+"/"+name] = body
 		sums.WriteString(hexSum(body) + "  " + name + "\n")
@@ -196,6 +197,67 @@ func TestAgentReleaseIsFetchedAndVerified(t *testing.T) {
 	// The last good target still wins over the image while this process has it.
 	if v := p.latest(nil); v != "v0.1.2" {
 		t.Fatalf("no target: offered %s", v)
+	}
+}
+
+// The Windows agents are served from the releases that have them. A release from before the
+// Windows port is still served, without them.
+func TestAgentReleaseWithAndWithoutTheWindowsAgents(t *testing.T) {
+	key := testSigningKey(t)
+	bucket := newFakeR2(t)
+	store := &MemoryStore{}
+	p := newPod(t, bucket, store, key, bakedDir(t, "v0.1.1"))
+	ctx := context.Background()
+	assets := func() map[string]AgentAsset {
+		t.Helper()
+		code, body := p.get("/api/v1/agent/latest", nil)
+		var rel AgentRelease
+		if code != http.StatusOK || json.Unmarshal(body, &rel) != nil {
+			t.Fatalf("latest: %d %s", code, body)
+		}
+		out := map[string]AgentAsset{}
+		for _, a := range rel.Assets {
+			out[a.Name] = a
+		}
+		return out
+	}
+
+	bucket.publish(key, "v0.1.2")
+	store.SetAgentTarget(ctx, "v0.1.2")
+	if got := assets(); len(got) != 4 {
+		t.Fatalf("a release without the Windows agents: %+v", got)
+	}
+	if code, _ := p.get("/download/outpost-host-windows-amd64.exe", nil); code != http.StatusNotFound {
+		t.Fatalf("a Windows agent the release does not have: status %d", code)
+	}
+
+	bucket.publish(key, "v0.1.3", optionalAgentAssets...)
+	store.SetAgentTarget(ctx, "v0.1.3")
+	got := assets()
+	if len(got) != 6 {
+		t.Fatalf("a release with the Windows agents: %+v", got)
+	}
+	for name, arch := range map[string]string{"outpost-host-windows-amd64.exe": "amd64", "outpost-host-windows-arm64.exe": "arm64"} {
+		want := agentBody("v0.1.3", name)
+		if a := got[name]; a.OS != "windows" || a.Arch != arch || a.SHA256 != hexSum(want) || a.Size != int64(len(want)) {
+			t.Errorf("asset %+v", a)
+		}
+		if code, body := p.get("/download/"+name, nil); code != http.StatusOK || string(body) != string(want) {
+			t.Errorf("%s: %d %q", name, code, body)
+		}
+	}
+	// The name is exact: .exe on Windows and only there.
+	for _, name := range []string{"outpost-host-windows-amd64", "outpost-host-linux-amd64.exe"} {
+		if code, _ := p.get("/download/"+name, nil); code != http.StatusNotFound {
+			t.Errorf("%s: status %d", name, code)
+		}
+	}
+
+	// A Windows agent the signed SHA256SUMS lists is checked like the others.
+	bucket.publish(key, "v0.1.4", optionalAgentAssets...)
+	bucket.set("/v0.1.4/outpost-host-windows-arm64.exe", []byte("tampered"))
+	if _, err := p.a.release(ctx, "v0.1.4"); !errors.Is(err, update.ErrChecksum) {
+		t.Fatalf("a changed Windows agent: %v", err)
 	}
 }
 

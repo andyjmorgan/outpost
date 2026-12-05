@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -604,7 +605,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 		}
 		a.Cwd = s.GitHubFolder(github)
 	}
-	if !strings.HasPrefix(a.Cwd, "/") {
+	if !filepath.IsAbs(a.Cwd) {
 		return 0, errf("invalid", "a session needs an absolute folder")
 	}
 	// Checked here, not left to the agent: a session in a folder that is not there would be

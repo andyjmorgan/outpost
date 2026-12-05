@@ -15,12 +15,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/catalog"
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
 	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
+	"github.com/andyjmorgan/outpost/internal/host/hostenv"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -60,7 +61,7 @@ func (a *Adapter) environment() []string {
 
 func lookup(env []string, name string) string {
 	for _, kv := range env {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+		if k, v, ok := strings.Cut(kv, "="); ok && hostenv.SameName(k, name) {
 			return v
 		}
 	}
@@ -127,18 +128,15 @@ func mcpArgs(s session.Session) []string {
 func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	env := a.environment()
 	binary := cmp.Or(a.Binary, "codex")
-	if !strings.Contains(binary, "/") {
-		for _, d := range filepath.SplitList(lookup(env, "PATH")) {
-			if st, err := os.Stat(filepath.Join(d, binary)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-				binary = filepath.Join(d, binary)
-				break
-			}
+	if !hostenv.IsPath(binary) {
+		if found := hostenv.LookPath(env, binary); found != "" {
+			binary = found
 		}
 	}
 	args := append([]string{"app-server"}, mcpArgs(s)...)
 	cmd := exec.Command(binary, args...)
 	cmd.Dir, cmd.Env = dir, env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.Own(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -159,7 +157,7 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 		extra, started, rt.gone = a.Spawn(s.ID)
 		cmd.Env = append(cmd.Env, extra...)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := procgroup.Start(cmd); err != nil {
 		rt.out.Stop()
 		if rt.gone != nil {
 			rt.gone()
@@ -670,12 +668,12 @@ func (rt *runtime) Close() error {
 	case <-time.After(2 * time.Second):
 	}
 	if rt.cmd.Process != nil {
-		_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGTERM)
+		_ = procgroup.Stop(rt.cmd.Process.Pid)
 		select {
 		case <-rt.done:
 			return nil
 		case <-time.After(3 * time.Second):
-			_ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL)
+			_ = procgroup.Kill(rt.cmd.Process.Pid)
 		}
 	}
 	// Bounded even now: something outside the process group holding its output open must not
@@ -692,7 +690,7 @@ func (rt *runtime) Close() error {
 func imageDir(env []string) string {
 	home := lookup(env, "CODEX_HOME")
 	if home == "" {
-		if h := lookup(env, "HOME"); h != "" {
+		if h := hostenv.HomeOf(env); h != "" {
 			home = filepath.Join(h, ".codex")
 		} else if h, err := os.UserHomeDir(); err == nil {
 			home = filepath.Join(h, ".codex")

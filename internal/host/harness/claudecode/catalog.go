@@ -15,10 +15,11 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/catalog"
+	"github.com/andyjmorgan/outpost/internal/host/hostenv"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -80,7 +81,7 @@ func (a initAccount) identity(env []string) (key, tier string) {
 	if a.Email == "" || a.Organization == "" {
 		return "", ""
 	}
-	dir := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), lookup(env, "HOME"))
+	dir := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), hostenv.HomeOf(env))
 	if dir == "" {
 		return "", ""
 	}
@@ -422,12 +423,9 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 	}
 	env := a.environment()
 	binary := cmp.Or(a.Binary, "claude")
-	if !strings.Contains(binary, "/") {
-		for _, dir := range filepath.SplitList(lookup(env, "PATH")) {
-			if st, err := os.Stat(filepath.Join(dir, binary)); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-				binary = filepath.Join(dir, binary)
-				break
-			}
+	if !hostenv.IsPath(binary) {
+		if found := hostenv.LookPath(env, binary); found != "" {
+			binary = found
 		}
 	}
 	dir := c.Dir
@@ -440,7 +438,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 	cmd := exec.Command(binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--permission-prompt-tool", "stdio", "--permission-mode", "default", "--session-id", newUUID())
 	cmd.Dir, cmd.Env = dir, env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.Own(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -451,7 +449,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 	}
 	var stderr tailBuffer
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
+	if err := procgroup.Start(cmd); err != nil {
 		return nil, fmt.Errorf("could not start Claude Code: %w", err)
 	}
 	lines := make(chan []byte, 16)
@@ -470,7 +468,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 	}()
 	defer func() {
 		_ = stdin.Close()
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		_ = procgroup.Stop(cmd.Process.Pid)
 		go func() {
 			gone := make(chan struct{})
 			go func() {
@@ -482,7 +480,7 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 			select {
 			case <-gone:
 			case <-time.After(5 * time.Second):
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				_ = procgroup.Kill(cmd.Process.Pid)
 			}
 		}()
 	}()

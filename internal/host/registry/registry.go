@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
@@ -307,13 +307,7 @@ func (r *Registry) Update(id string, params map[string]json.RawMessage) (wire.Cl
 
 // -- the host's own sessions --------------------------------------------------
 
-func alive(pid int64) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(int(pid), 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
+func alive(pid int64) bool { return procgroup.Alive(int(pid)) }
 
 // LiveEntry is a CLI running on the host right now.
 type LiveEntry struct {

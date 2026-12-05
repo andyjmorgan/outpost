@@ -897,6 +897,19 @@ type SessionStartInput struct {
 
 var startModes = []string{"ask", "accept-edits", "auto", "full-access"}
 
+// fullPath reports whether p is a full path on some machine: from the root on Unix, or from a
+// drive (C:\work, C:/work) or a share (\\server\share) on Windows. The machine's system is not
+// known here, and the machine checks the folder itself.
+func fullPath(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	if len(p) < 3 || p[1] != ':' || (p[2] != '\\' && p[2] != '/') {
+		return false
+	}
+	return (p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')
+}
+
 func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in SessionStartInput) (*mcp.CallToolResult, SessionRead, error) {
 	u, err := s.b.Caller(req)
 	if err != nil {
@@ -915,8 +928,8 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 		return nil, SessionRead{}, errors.New("github must be a repository as owner/name, from github_repos_list")
 	case in.GitHub != "" && (in.From == "" || in.Branch == ""):
 		return nil, SessionRead{}, errors.New("github needs from (an existing source branch) and branch (a new branch name)")
-	case in.GitHub == "" && !strings.HasPrefix(in.Folder, "/"):
-		return nil, SessionRead{}, errors.New("folder is a full path, starting with /; folders_list shows the ones in use")
+	case in.GitHub == "" && !fullPath(in.Folder):
+		return nil, SessionRead{}, errors.New(`folder is a full path, such as /home/me/work or C:\Users\me\work; folders_list shows the ones in use`)
 	case in.From != "" && in.Branch == "":
 		return nil, SessionRead{}, errors.New("from needs branch: the new branch to create")
 	case strings.TrimSpace(in.Prompt) == "":

@@ -1,3 +1,7 @@
+//go:build unix
+
+// They resolve Unix absolute paths such as /etc/passwd.
+
 package fence
 
 import (

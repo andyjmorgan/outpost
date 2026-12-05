@@ -52,8 +52,15 @@ type Source interface {
 	Latest(ctx context.Context, goos, goarch string) (*Release, error)
 }
 
-// AssetName is the binary's name for a platform, the same in a release and on a server.
-func AssetName(goos, goarch string) string { return "outpost-host-" + goos + "-" + goarch }
+// AssetName is the binary's name for a platform, the same in a release and on a server. A
+// Windows binary ends in .exe, as Windows needs to run it.
+func AssetName(goos, goarch string) string {
+	name := "outpost-host-" + goos + "-" + goarch
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
+}
 
 // ErrNoRelease means the source has nothing for this platform (or nothing at all yet).
 var ErrNoRelease = errors.New("no release for this platform")

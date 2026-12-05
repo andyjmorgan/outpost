@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -13,10 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/hostenv"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -139,9 +140,11 @@ func (s *Service) Update(ctx context.Context, tool string) (*Result, error) {
 	defer cancel()
 	cmd := exec.CommandContext(run, path, argv[1:]...)
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	out, err := cmd.CombinedOutput()
+	procgroup.CancelWith(cmd, procgroup.Stop)
+	var combined bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &combined, &combined
+	err := procgroup.Run(cmd)
+	out := combined.Bytes()
 	if len(out) > 8192 {
 		out = out[len(out)-8192:]
 	}

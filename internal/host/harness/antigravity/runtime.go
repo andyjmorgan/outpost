@@ -13,10 +13,10 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -81,7 +81,7 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 		return nil, err
 	}
 	cmd.Dir = s.Cwd
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.Own(cmd)
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -98,7 +98,7 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 		extra, started, gone = a.Spawn(s.ID)
 		cmd.Env = append(cmd.Env, extra...)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := procgroup.Start(cmd); err != nil {
 		input.Close()
 		output.Close()
 		gone()
@@ -306,7 +306,7 @@ func (rt *runtime) read(output io.Reader, gone func()) {
 	close(rt.done)
 }
 func (rt *runtime) kill() {
-	rt.killOnce.Do(func() { _ = syscall.Kill(-rt.cmd.Process.Pid, syscall.SIGKILL); _ = rt.input.Close() })
+	rt.killOnce.Do(func() { _ = procgroup.Kill(rt.cmd.Process.Pid); _ = rt.input.Close() })
 }
 func (rt *runtime) Close() error                        { rt.kill(); return nil }
 func (rt *runtime) Done() <-chan struct{}               { return rt.done }

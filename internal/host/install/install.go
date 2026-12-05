@@ -1,5 +1,15 @@
 // Package install runs the agent as a per-user service: a systemd user unit on Linux, a launchd
-// agent on macOS. Neither needs root; the agent always runs as the user who enrolled.
+// agent on macOS, a Task Scheduler task on Windows. None needs root or an administrator; the
+// agent always runs as the user who enrolled.
+//
+// On Windows the task is registered for the installing user alone, starts at their logon, and
+// runs with their own token and least privilege, which a standard user may set up. The
+// alternatives were worse: a Windows service needs an administrator to install and runs in
+// session 0, away from the user's profile, credentials and desktop; a Run key under HKCU needs no
+// rights either, but starts the agent once at logon and nothing more, with no way to end it or
+// run it again from outside and nothing to start it again if it fails. A task can be ended and
+// run on demand (`schtasks /End`, `/Run`), which updates use to restart it, and Task Scheduler
+// retries one that fails to start (RestartOnFailure). See TaskXMLText for how it runs.
 package install
 
 import (
@@ -8,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -32,7 +43,8 @@ type Spec struct {
 	Home string
 }
 
-// Paths returns the unit file and the log file (macOS) for this OS.
+// Paths returns the unit file (on Windows, the task's definition) and the log file (macOS and
+// Windows) for this OS.
 func Paths(home string) (unit, logFile string, err error) {
 	switch runtime.GOOS {
 	case "linux":
@@ -44,8 +56,11 @@ func Paths(home string) (unit, logFile string, err error) {
 	case "darwin":
 		return filepath.Join(home, "Library", "LaunchAgents", LaunchdLabel+".plist"),
 			filepath.Join(home, "Library", "Logs", "outpost-host.log"), nil
+	case "windows":
+		unit, logFile := windowsPaths(home)
+		return unit, logFile, nil
 	}
-	return "", "", fmt.Errorf("install is supported on linux and darwin, not %s", runtime.GOOS)
+	return "", "", fmt.Errorf("install is supported on linux, darwin and windows, not %s", runtime.GOOS)
 }
 
 type envPair struct{ Name, Value string }
@@ -221,6 +236,12 @@ func Install(s Spec, start bool, run Runner) ([]string, error) {
 			return notes, fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
 		}
 		notes = append(notes, "loaded "+LaunchdLabel+"; logs in "+logFile)
+	case "windows":
+		u, err := user.Current()
+		if err != nil {
+			return nil, err
+		}
+		return installWindows(s, u.Username, unit, logFile, start, run)
 	}
 	return notes, nil
 }
@@ -239,6 +260,8 @@ func Uninstall(home string, run Runner) ([]string, error) {
 		_, _ = run("systemctl", "--user", "disable", "--now", SystemdUnit)
 	case "darwin":
 		_, _ = run("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), LaunchdLabel))
+	case "windows":
+		uninstallWindows(run)
 	}
 	if err := os.Remove(unit); err != nil {
 		return nil, err
@@ -276,6 +299,8 @@ func Restart(home string, run Runner) (bool, error) {
 		if out, err := run("launchctl", "kickstart", "-k", target); err != nil {
 			return false, fmt.Errorf("launchctl kickstart: %v: %s", err, out)
 		}
+	case "windows":
+		return restartWindows(run)
 	}
 	return true, nil
 }
@@ -304,6 +329,8 @@ func ServiceState(home string, run Runner) string {
 			}
 		}
 		return "launchd agent " + LaunchdLabel + ": loaded"
+	case "windows":
+		return stateWindows(run)
 	}
 	return "unknown"
 }
@@ -332,6 +359,10 @@ func LogsCommand(home string, follow bool, lines int) (string, []string, error) 
 			args = append(args, "-F")
 		}
 		return "tail", append(args, logFile), nil
+	case "windows":
+		_, logFile, _ := Paths(home)
+		name, args := logsWindows(logFile, follow, lines)
+		return name, args, nil
 	}
-	return "", nil, fmt.Errorf("logs are supported on linux and darwin, not %s", runtime.GOOS)
+	return "", nil, fmt.Errorf("logs are supported on linux, darwin and windows, not %s", runtime.GOOS)
 }

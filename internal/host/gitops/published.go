@@ -47,11 +47,20 @@ func (s *Service) mainUpstream(ctx context.Context, repo string) (upstream, erro
 func (s *Service) remoteAddress(repo, address string, allowOutside bool) (string, string, error) {
 	if strings.HasPrefix(address, "file://") {
 		u, err := url.Parse(address)
-		if err != nil || (u.Host != "" && u.Host != "localhost") || !filepath.IsAbs(u.Path) {
+		if err != nil || (u.Host != "" && u.Host != "localhost") {
 			return "", "", errors.New("invalid local remote path")
 		}
-		address = u.Path
-	} else if colon := strings.IndexByte(address, ':'); colon >= 0 && !strings.Contains(address[:colon], "/") {
+		// On Windows the path of file:///C:/work is /C:/work: the drive follows the slash.
+		local := filepath.FromSlash(u.Path)
+		if trimmed := strings.TrimPrefix(u.Path, "/"); filepath.VolumeName(trimmed) != "" {
+			local = filepath.FromSlash(trimmed)
+		}
+		if !filepath.IsAbs(local) {
+			return "", "", errors.New("invalid local remote path")
+		}
+		address = local
+	} else if colon := strings.IndexByte(address, ':'); filepath.VolumeName(address) == "" && colon >= 0 && !strings.Contains(address[:colon], "/") {
+		// A path with a drive (C:\work, on Windows) is a local one, as it is to Git.
 		// Includes Git's user@host:path SSH syntax. Git enforces the transport allowlist.
 		return address, "https:http:ssh", nil
 	}

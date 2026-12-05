@@ -4,7 +4,9 @@
 //
 // The agent sets BROWSER, and puts an xdg-open first on PATH, for its children: both are small
 // scripts in <Dir>/bin that run `outpost-host open-url`, which sends the URL over a unix socket
-// (<Dir>/open-url.sock, in a 0700 directory) to the running agent.
+// (<Dir>/open-url.sock, in a 0700 directory) to the running agent. On Windows there is no
+// xdg-open to stand in for, and BROWSER names a .cmd script; only programs that honour BROWSER
+// are caught there (most open links through the shell instead).
 //
 // Only a process the agent spawned may open a link. Each spawn gets its own random token
 // (EnvToken), and the agent accepts a URL only when the kernel-reported caller (SO_PEERCRED, or
@@ -117,7 +119,7 @@ func (s *Service) SocketPath() string { return filepath.Join(s.Dir, "open-url.so
 func (s *Service) BinDir() string { return filepath.Join(s.Dir, "bin") }
 
 // BrowserPath is what BROWSER names.
-func (s *Service) BrowserPath() string { return filepath.Join(s.BinDir(), "outpost-browser") }
+func (s *Service) BrowserPath() string { return filepath.Join(s.BinDir(), browserScript) }
 
 func (s *Service) now() time.Time {
 	if s.Now != nil {
@@ -131,12 +133,10 @@ func (s *Service) Start() error {
 	if err := os.MkdirAll(s.BinDir(), 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(s.Dir, 0o700); err != nil {
+	if err := restrict(s.Dir, 0o700); err != nil {
 		return err
 	}
-	for name, source := range map[string]string{"outpost-browser": SourceBrowser, "xdg-open": SourceXdgOpen} {
-		script := fmt.Sprintf("#!/bin/sh\n# Written by outpost-host: sends the URL to the room instead of opening a browser.\nexec %s open-url --source %s \"$@\"\n",
-			shellQuote(s.Binary), source)
+	for name, script := range scripts(s.Binary) {
 		path := filepath.Join(s.BinDir(), name)
 		tmp := path + ".tmp"
 		if err := os.WriteFile(tmp, []byte(script), 0o700); err != nil {
@@ -152,7 +152,7 @@ func (s *Service) Start() error {
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(sock, 0o600); err != nil {
+	if err := restrict(sock, 0o600); err != nil {
 		ln.Close()
 		return err
 	}
@@ -168,8 +168,6 @@ func (s *Service) Close() {
 		_ = os.Remove(s.SocketPath())
 	}
 }
-
-func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
 
 // WrapEnv adds BROWSER, the xdg-open shim and the socket to every child's environment.
 func (s *Service) WrapEnv(base func() []string) func() []string {
