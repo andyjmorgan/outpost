@@ -1,16 +1,22 @@
 import SwiftUI
 import UIKit
 
-/// The terminal's own colours: dark in both appearances, as on the web.
+/// The terminal's own colours: dark in both appearances, as on the web, in the chosen palette.
+/// Read when a terminal opens, so one already open keeps its colours until it is opened again.
 enum TerminalPalette {
-    static let background = UIColor(hex: 0x0B0F13)
-    static let foreground = UIColor(hex: 0xD7DDD8)
-    static let selection = UIColor(hex: 0x39453F)
-    static let chrome = Color(hex: 0x111821)
-    static let chromeText = Color(hex: 0xF1F5F9)
-    static let chromeMuted = Color(hex: 0x90A1B9)
-    static let hairline = Color(hex: 0x28322E)
-    static let note = Color(hex: 0x62748E)
+    private static var boring: Bool {
+        UserDefaults.standard.string(forKey: "outpost.palette") == OutpostPalette.boring.rawValue
+    }
+
+    static var background: UIColor { UIColor(hex: boring ? 0x000000 : 0x0B0F13) }
+    static var foreground: UIColor { UIColor(hex: boring ? 0xE5E5E5 : 0xD7DDD8) }
+    static var selection: UIColor { UIColor(hex: boring ? 0x3A3A3A : 0x39453F) }
+    static var chrome: Color { Color(hex: boring ? 0x0E0E0E : 0x111821) }
+    static var chromeText: Color { Color(hex: boring ? 0xFFFFFF : 0xF1F5F9) }
+    static var chromeMuted: Color { Color(hex: boring ? 0x8A8A8A : 0x90A1B9) }
+    static var hairline: Color { Color(hex: boring ? 0x262626 : 0x28322E) }
+    static var note: Color { Color(hex: boring ? 0x6B6B6B : 0x62748E) }
+    static var chip: Color { Color(hex: boring ? 0x262626 : 0x28322E) }
 
     /// xterm.js's default ANSI colours.
     static let ansi: [UInt32] = [

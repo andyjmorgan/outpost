@@ -123,7 +123,7 @@ struct MachineTerminalScreen: View {
             }
         }
         .padding(.trailing, tab.shell == nil ? 0 : 2)
-        .background(selected ? Color.white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background(selected ? TerminalPalette.chip : .clear, in: RoundedRectangle(cornerRadius: 4))
         .frame(height: 26)
         .hoverEffect(.highlight)
     }
