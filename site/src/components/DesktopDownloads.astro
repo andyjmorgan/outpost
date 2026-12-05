@@ -7,6 +7,7 @@ import BadgeCheck from '@lucide/astro/icons/badge-check';
 import Info from '@lucide/astro/icons/info';
 import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
+import ArrowRight from '@lucide/astro/icons/arrow-right';
 import { platforms, version, releaseUrl, releasesUrl, checksumsUrl } from '../data/desktop-release.json';
 
 const presentation = {
@@ -29,8 +30,8 @@ const packageNames: Record<string, string> = {
 <section id="download-desktop" class="desktop-downloads wrap" aria-labelledby="download-title">
   <div class="download-heading">
     <div>
-      <h2 id="download-title">Outpost on your desktop</h2>
-      <p>Your machines, sessions and agents in one native window.</p>
+      <h2 id="download-title">Download the desktop app</h2>
+      <p>View and steer sessions on your connected machines from a native window.</p>
     </div>
     <a class="desktop-version" href={releaseUrl} aria-label={`Release notes for Outpost ${version}`}>
       {version}<ArrowUpRight size={14} aria-hidden="true" />
@@ -69,8 +70,15 @@ const packageNames: Record<string, string> = {
       </article>;
     })}
   </div>
+  <div class="desktop-host-setup">
+    <div>
+      <h3>Outpost host agent</h3>
+      <p>The host runs your coding agents. Install it on each machine where they will work.</p>
+    </div>
+    <a class="button secondary" href="/docs/">Set up a host<ArrowRight size={17} aria-hidden="true" /></a>
+  </div>
   <div class="download-footer">
-    <p>New to Outpost? <a href="/docs/">Set up a host</a>, then connect with the app.<br /><a href="/docs/desktop/">Installation guide</a></p>
+    <a href="/docs/desktop/">Desktop installation guide</a>
     <nav class="download-links" aria-label="Desktop release information">
       <a href={releaseUrl}>Release notes</a>
       <a href={checksumsUrl}>Checksums</a>
