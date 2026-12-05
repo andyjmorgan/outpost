@@ -329,6 +329,7 @@ struct ActivityRowView: View {
         if commands.canStop { return [SwipeAction(id: "stop", title: "Stop", icon: .symbol("stop.circle"), tint: { $0.danger }, perform: commands.stop)] }
         guard commands.canArchive else { return [] }
         if archived { return [SwipeAction(id: "delete", title: "Delete", icon: .trash2, tint: { $0.danger }, perform: { confirmingDelete = true })] }
+        guard commands.idle else { return [] }
         return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.accent }, perform: commands.archive)]
     }
 }
@@ -347,7 +348,10 @@ private struct SwipeActions: ViewModifier {
     @Binding var swiping: Bool
     @State private var offset: CGFloat = 0
     @State private var settled: CGFloat = 0
+    @State private var stage = Stage.closed
     @Environment(\.op) private var c
+
+    private enum Stage { case closed, open, run }
 
     private let slot: CGFloat = 64
     private var reveal: CGFloat { slot * CGFloat(actions.count) }
@@ -367,12 +371,16 @@ private struct SwipeActions: ViewModifier {
                     HStack(spacing: 0) {
                         ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                             let last = index == actions.count - 1
+                            let running = last && stage == .run
                             Button { run(action) } label: {
                                 action.icon.view(size: 20)
                                 .foregroundStyle(action.tint(c))
+                                .opacity(stage == .closed && settled == 0 ? 0.4 : 1)
+                                .scaleEffect(running ? 1.15 : 1)
                                 .frame(width: last ? max(slot, -offset - slot * CGFloat(actions.count - 1)) : slot)
                                 .frame(maxHeight: .infinity)
-                                .background(c.elevated)
+                                .background(running ? action.tint(c).opacity(0.18) : c.elevated)
+                                .animation(.snappy(duration: 0.15), value: stage)
                             }
                             .buttonStyle(.plain)
                         }
@@ -387,13 +395,20 @@ private struct SwipeActions: ViewModifier {
                             guard abs(value.translation.width) > abs(value.translation.height) else { return }
                             swiping = true
                             offset = min(0, settled + value.translation.width)
+                            let next: Stage = offset < -commit ? .run : offset < -reveal / 2 ? .open : .closed
+                            if next != stage {
+                                if next == .run { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+                                else if next == .open, stage == .closed { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                stage = next
+                            }
                         }
                         .onEnded { value in
                             Task { try? await Task.sleep(for: .milliseconds(300)); swiping = false }
+                            let reached = stage
+                            stage = .closed
                             guard abs(value.translation.width) > abs(value.translation.height) else { return snap(to: settled) }
-                            if settled + value.translation.width < -commit, let outer = actions.last { return run(outer) }
-                            let end = settled + value.predictedEndTranslation.width
-                            snap(to: end < -reveal / 2 ? -reveal : 0)
+                            if reached == .run, let outer = actions.last { return run(outer) }
+                            snap(to: reached == .open ? -reveal : 0)
                         }
                 )
         }

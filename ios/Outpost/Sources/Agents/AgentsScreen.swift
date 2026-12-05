@@ -183,7 +183,7 @@ struct AgentRowView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: onOpen) {
+            Button { if !swiping { onOpen() } } label: {
                 HStack(spacing: 12) {
                     OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL, item.iconColor), size: .row,
                                   working: item.live, count: item.background)
