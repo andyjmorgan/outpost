@@ -214,6 +214,24 @@ struct OPListCard<Content: View>: View {
     }
 }
 
+/// Rows with hairlines between them and no card around them.
+struct OPPlainList<Content: View>: View {
+    var inset: CGFloat = 0
+    @ViewBuilder var content: Content
+    @Environment(\.op) private var c
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: content) { rows in
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, inset) }
+                    row
+                }
+            }
+        }
+    }
+}
+
 /// A whole-row button: fills elevated at 45% while pressed or hovered.
 struct OPRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

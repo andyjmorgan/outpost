@@ -40,7 +40,7 @@ private struct SessionContent: View {
     @State private var pinnedToBottom = true
     @State private var sent = 0
     @State private var userScrolling = false
-    @State private var available: CGFloat = 800
+    @State private var pinnedCollapsed = false
     @State private var showsJump = false
     @State private var renaming = false
     @State private var newTitle = ""
@@ -194,7 +194,6 @@ private struct SessionContent: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }
         .animation(.easeInOut(duration: 0.2), value: model.session?.preparation == nil)
         .onChange(of: model.detailsAsked) { _, asked in
             if asked { present(.details); model.detailsAsked = false }
@@ -209,11 +208,10 @@ private struct SessionContent: View {
             if model.session?.preparation == nil {
             VStack(spacing: 0) {
                 if let pinned = model.pinnedRequest {
-                    ScrollView { RequestCard(request: pinned, model: model, pinned: true,
-                                             pendingCount: model.view.state.pendingRequests.count) }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: max(140, available * 0.42))
-                        .fixedSize(horizontal: false, vertical: true)
+                    RequestCard(request: pinned, model: model, pinned: true,
+                                pendingCount: model.view.state.pendingRequests.count,
+                                collapsed: pinnedCollapsed, fill: true,
+                                onToggle: { withAnimation(OPMotion.pinnedIn) { pinnedCollapsed.toggle() } })
                         .padding(.horizontal, regular ? 32 : 16)
                         .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .offset(y: 6)))
@@ -222,9 +220,11 @@ private struct SessionContent: View {
                             choosingPhotos: $choosingPhotos) { pinnedToBottom = true; sent += 1 }
             }
             .animation(OPMotion.pinnedIn, value: model.pinnedRequest?.id)
+            .onChange(of: model.pinnedRequest?.id) { _, _ in pinnedCollapsed = false }
             .background(c.background)
             }
         }
+        .onChange(of: composerFocused) { _, focused in if focused { collapsePinned() } }
         .onAppear {
             if panes == nil { panes = SessionPanes(sessionId: model.sessionId) { [model] in try await model.channel() } }
         }
@@ -644,6 +644,11 @@ private struct SessionContent: View {
         }
     }
 
+    private func collapsePinned() {
+        guard model.pinnedRequest != nil, !pinnedCollapsed else { return }
+        withAnimation(OPMotion.pinnedIn) { pinnedCollapsed = true }
+    }
+
     private var conversation: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -726,7 +731,7 @@ private struct SessionContent: View {
                 }
                 .padding(.horizontal, regular ? 32 : 16)
                 .padding(.top, 16)
-                .padding(.bottom, 24)
+                .padding(.bottom, model.pinnedRequest == nil ? 24 : 8)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // While pinned, size changes (new items, the pinned card coming or going) keep the end in view;
@@ -736,9 +741,12 @@ private struct SessionContent: View {
             .onChange(of: sent) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toLatest) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
-            .onTapGesture { composerFocused = false }
+            .onTapGesture { composerFocused = false; collapsePinned() }
             .onChange(of: model.view.state.items.count) { _, _ in if pinnedToBottom { Self.toEnd(proxy) } }
-            .onScrollPhaseChange { _, phase in userScrolling = phase.isScrolling }
+            .onScrollPhaseChange { _, phase in
+                userScrolling = phase.isScrolling
+                if phase == .interacting { collapsePinned() }
+            }
             // Content can grow under the reader (a diagram drawing, an image loading), and the keyboard or an inset
             // can shift the offset: only the reader's own upward scroll unpins.
             .onScrollGeometryChange(for: ScrollSpot.self) { g in

@@ -44,10 +44,28 @@ struct NavigationContent: View {
             }
     }
 
+    private var favorites: [ActivityRow] {
+        app.favorites.ids.compactMap { id in agents.first { FavoriteAgents.id(hostId: $0.hostId, sessionId: $0.session.id) == id } }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
+                    if rail, !favorites.isEmpty {
+                        VStack(spacing: 1) { ForEach(favorites) { sessionRow($0) } }
+                        Rectangle().fill(c.border).frame(width: 24, height: 1).padding(.vertical, 4)
+                    } else if !favorites.isEmpty {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(favorites) { row in
+                                FavoriteAgentTile(row: row) {
+                                    navigation.open(hostId: row.hostId, session: row.session.id, agent: true)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                    }
                     destinationRow(.activity, badge: app.badge(agents: false))
                     VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
                 }
@@ -59,7 +77,7 @@ struct NavigationContent: View {
 
             VStack(alignment: rail ? .center : .leading, spacing: 4) {
                 destinationRow(.agents, badge: app.badge(agents: true))
-                if rail || !agentsCollapsed { agentList }
+                if !agentsCollapsed { agentList }
             }
             .padding(.vertical, 8)
             .padding(.horizontal, rail ? 8 : 16)
@@ -72,7 +90,16 @@ struct NavigationContent: View {
 
             if let accounts = app.usage.accounts, !accounts.isEmpty {
                 Group {
-                    if rail {
+                    if rail, usageCollapsed {
+                        Button { navigation.usageOpen = true } label: {
+                            OPIcon.gauge.view(size: OPSize.icon).foregroundStyle(c.mutedForeground)
+                                .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .accessibilityLabel("Usage")
+                    } else if rail {
                         UsageRailItem(accounts: accounts) { navigation.usageOpen = true }
                             .padding(.horizontal, 4)
                     } else {
@@ -100,14 +127,16 @@ struct NavigationContent: View {
     }
 
     @ViewBuilder private var agentList: some View {
-        if agents.count > Self.pinnedAgents {
+        let favored = Set(favorites.map(\.id))
+        let rows = agents.filter { !favored.contains($0.id) }
+        if rows.count > Self.pinnedAgents {
             ScrollView {
-                VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+                VStack(spacing: 1) { ForEach(rows) { sessionRow($0) } }
             }
             .frame(height: CGFloat(Self.pinnedAgents) * ((rail ? OPSize.hitTarget : 30) + 1))
             .scrollIndicators(.automatic)
         } else {
-            VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+            VStack(spacing: 1) { ForEach(rows) { sessionRow($0) } }
         }
     }
 
@@ -331,6 +360,38 @@ struct NavigationContent: View {
     }
 }
 
+private struct FavoriteAgentTile: View {
+    let row: ActivityRow
+    let open: () -> Void
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let state = SessionDisplayState(row.session, stale: row.stale)
+        let mark = NavigationContent.statusMark(row.session, tone: state.tone)
+        Button(action: open) {
+            VStack(spacing: 4) {
+                OPSessionIcon(harness: Harness(row.session.harness.rawValue),
+                              agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
+                              size: .lg, tinted: false, dim: row.session.status == "idle", working: state.live,
+                              count: row.session.backgroundTasks.count)
+                    .overlay(alignment: .topTrailing) {
+                        if let mark {
+                            Circle().fill(mark.tone == .danger ? c.danger : c.warning).frame(width: 8, height: 8).offset(x: 2, y: -2)
+                        }
+                    }
+                Text(row.title).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1)
+            }
+            .frame(width: 72)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(row.title)
+        .accessibilityValue(state.label)
+        .accessibilityHint("Opens chat")
+    }
+}
+
 private struct SidebarSessionRow: View {
     let app: AppModel
     let row: ActivityRow
@@ -443,8 +504,18 @@ private struct SidebarTerminals: View {
                             .accessibilityValue(collapsed ? "Hidden" : "Shown")
                             .accessibilityAddTraits(.isHeader)
                         }
-                        if rail || !collapsed {
+                        if !collapsed {
                             ForEach(rows) { row in self.row(hostId: row.hostId, machine: row.machine) }
+                        } else if rail {
+                            Button { withAnimation(OPMotion.menuIn) { collapsed = false } } label: {
+                                OPIcon.squareTerminal.view(size: OPSize.icon).foregroundStyle(c.mutedForeground)
+                                    .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .hoverEffect(.highlight)
+                            .help("Terminals")
+                            .accessibilityLabel("Show terminals")
                         }
                     }
                     .padding(.vertical, 8)

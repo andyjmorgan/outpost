@@ -35,6 +35,7 @@ struct AgentsScreen: View {
 
     var body: some View {
         AgentsList(items: items, loaded: app.activity.loaded, canCreate: !homes.isEmpty, offline: offline, model: model,
+                   favorites: app.favorites,
                    onOpen: { navigation.open(hostId: $0.hostId, session: $0.sessionId, agent: true) },
                    onEdit: edit,
                    onCreate: {
@@ -65,6 +66,7 @@ struct AgentsList: View {
     let canCreate: Bool
     let offline: Bool
     @Bindable var model: AgentsModel
+    var favorites: FavoriteAgents? = nil
     var onOpen: (AgentListItem) -> Void
     var onEdit: (AgentListItem) -> Void
     var onCreate: () -> Void
@@ -85,16 +87,19 @@ struct AgentsList: View {
                         .accessibilityLabel("Create agent")
                 }
             }
-            OPListCard {
+            OPPlainList(inset: 72) {
                 if items.isEmpty {
                     empty
                 } else {
                     ForEach(items) { item in
                         AgentRowView(item: item, opening: model.opening == item.id, locked: model.opening != nil,
-                                     onOpen: { onOpen(item) }, onEdit: { onEdit(item) }, onDelete: { model.confirming = item })
+                                     favorite: favorites?.contains(item.id) == true,
+                                     onOpen: { onOpen(item) }, onEdit: { onEdit(item) }, onDelete: { model.confirming = item },
+                                     onFavorite: favorites.map { favorites in { favorite(item, in: favorites) } })
                     }
                 }
             }
+            .padding(.horizontal, -16)
             if offline {
                 Text("Agents appear when their home machine is connected.").opFont(.caption).foregroundStyle(c.mutedForeground)
             }
@@ -129,6 +134,14 @@ struct AgentsList: View {
         }
     }
 
+    private func favorite(_ item: AgentListItem, in favorites: FavoriteAgents) {
+        if favorites.toggle(item.id) {
+            UISelectionFeedbackGenerator().selectionChanged()
+        } else {
+            onFailure("Three favourites at most. Remove one first.")
+        }
+    }
+
     private func remove(_ item: AgentListItem) {
         Task {
             let done = await model.delete(item)
@@ -160,20 +173,25 @@ struct AgentRowView: View {
     @State private var swiping = false
     var opening = false
     var locked = false
+    var favorite = false
     var onOpen: () -> Void = {}
     var onEdit: () -> Void = {}
     var onDelete: () -> Void = {}
+    var onFavorite: (() -> Void)? = nil
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.op) private var c
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: onOpen) {
+            Button { if !swiping { onOpen() } } label: {
                 HStack(spacing: 12) {
                     OPSessionIcon(harness: Harness(item.harness), agent: (item.name, item.iconURL, item.iconColor), size: .row,
                                   working: item.live, count: item.background)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(item.name).opFont(.bodyStrong).foregroundStyle(c.foreground)
+                        HStack(spacing: 4) {
+                            Text(item.name).opFont(.bodyStrong).foregroundStyle(c.foreground)
+                            if favorite { OPIcon.symbol("star.fill").view(size: 9).foregroundStyle(c.mutedForeground) }
+                        }
                         Text(item.job).opFont(.caption).foregroundStyle(c.mutedForeground)
                         if !regular { Text(item.machine).opFont(.caption).foregroundStyle(c.faintForeground) }
                     }
@@ -200,6 +218,9 @@ struct AgentRowView: View {
         }
         .swipeActions(swipes, swiping: $swiping)
         .contextMenu {
+            if let onFavorite {
+                Button(favorite ? "Remove favourite" : "Favourite", systemImage: favorite ? "star.fill" : "star", action: onFavorite)
+            }
             if item.canEdit {
                 Button("Edit", systemImage: "pencil", action: onEdit).disabled(locked)
             }
@@ -208,6 +229,7 @@ struct AgentRowView: View {
             }
         }
         .accessibilityActions {
+            if let onFavorite { Button(favorite ? "Remove favourite" : "Favourite", action: onFavorite) }
             if item.canEdit { Button("Edit", action: onEdit) }
             if item.deletable { Button("Delete", action: onDelete) }
         }
@@ -217,6 +239,10 @@ struct AgentRowView: View {
 extension AgentRowView {
     fileprivate var swipes: [SwipeAction] {
         var actions: [SwipeAction] = []
+        if let onFavorite {
+            actions.append(SwipeAction(id: "favorite", title: favorite ? "Unfavourite" : "Favourite",
+                                       icon: .symbol(favorite ? "star.fill" : "star"), tint: { $0.foreground }, perform: onFavorite))
+        }
         if item.canEdit, !locked { actions.append(SwipeAction(id: "edit", title: "Edit", icon: .symbol("pencil"), tint: { $0.accent }, perform: onEdit)) }
         return actions
     }

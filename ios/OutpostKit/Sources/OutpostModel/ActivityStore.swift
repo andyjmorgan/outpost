@@ -122,7 +122,10 @@ public final class ActivityStore {
         publish()
     }
 
-    private func watch(_ host: RelayHost, _ watch: Watch) async {
+    /// How long a machine whose path moved keeps its rows as they were, waiting for it to be back.
+    static let moveGrace: Duration = .seconds(5)
+
+    private func watch(_ host: RelayHost, _ watch: Watch, movedUntil: ContinuousClock.Instant? = nil) async {
         let hostId = host.hostId
         do {
             let conn = try await backend.connect(hostId)
@@ -155,17 +158,31 @@ public final class ActivityStore {
             watch.closeTask = Task { [weak self] in
                 let reason = await conn.waitForClose()
                 guard let self, self.watches[hostId] === watch else { return }
+                if reason == .known(.relayMoved) { return self.moved(host, watch) }
                 self.stopWatching(hostId)
                 self.disconnected(hostId, forget: reason.isFinal || reason == .known(.revoked))
             }
             await feed.start()
         } catch {
             guard watches[hostId] === watch else { return }
+            let reason = (error as? ChannelClosed)?.reason
+            if let movedUntil, ContinuousClock.now < movedUntil, !(reason?.isFinal ?? false) {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard watches[hostId] === watch else { return }
+                return await self.watch(host, watch, movedUntil: movedUntil)
+            }
             failed.insert(hostId)
             stopWatching(hostId)
-            let reason = (error as? ChannelClosed)?.reason
             disconnected(hostId, forget: reason.map { $0.isFinal || $0 == .known(.revoked) } ?? false)
         }
+    }
+
+    /// The relay moved this machine's path: its rows stay as they are until the new snapshot replaces them.
+    private func moved(_ host: RelayHost, _ old: Watch) {
+        old.feed?.stop()
+        let next = Watch()
+        watches[host.hostId] = next
+        Task { await self.watch(host, next, movedUntil: .now + Self.moveGrace) }
     }
 
     private func stopWatching(_ hostId: String) {

@@ -20,11 +20,11 @@ struct CanvasGallery: View {
         ScrollView {
             if let model {
                 VStack(alignment: .leading, spacing: 12) {
-                    GalleryLabel("run · live, scripted, spicy")
-                    ScriptedRun(model: model, open: $open)
+                    GalleryLabel("request · pinned, long")
+                    CollapsingPinned(request: Self.longQuestion, model: model, collapsed: false)
+                    GalleryLabel("request · pinned, collapsed, tap to open")
+                    CollapsingPinned(request: Self.longQuestion, model: model)
                     if let plain {
-                        GalleryLabel("run · live, scripted, not spicy")
-                        ScriptedRun(model: plain, open: $open)
                         GalleryLabel("run · folded, not spicy")
                         RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: plain, open: $open)
                     }
@@ -99,6 +99,12 @@ struct CanvasGallery: View {
                                       pasted: state.pasted, phase: state.phase)
                     }
                     SessionPanesGallery()
+                    GalleryLabel("run · live, scripted, spicy")
+                    ScriptedRun(model: model, open: $open)
+                    if let plain {
+                        GalleryLabel("run · live, scripted, not spicy")
+                        ScriptedRun(model: plain, open: $open)
+                    }
                     GalleryLabel("end of gallery").id("end")
                 }
                 .padding(16)
@@ -116,6 +122,7 @@ struct CanvasGallery: View {
         } action: { _, distance in
             showsJump = distance > 240
         }
+        .scrollDismissesKeyboard(.interactively)
         .overlay(alignment: .bottomTrailing) {
             if showsJump {
                 Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: {
@@ -231,6 +238,15 @@ struct CanvasGallery: View {
         ("failed", preparation("failed", from: "main", error: "branch claude/session-67d3d7 already exists"), true),
         ("worktree taken", preparation("failed", from: "main", error: "there is already a worktree at /home/me/outpost/.claude/worktrees/session-67d3d7; choose another branch name"), true),
     ]
+
+    static let longQuestion = request("rl", "question", "Claude has a question", options: [("accept", "Answer"), ("decline", "Skip")], questions: [
+        ["id": "q0", "header": "Monitor",
+         "text": "Both pods are ready, all three machines connected and no mesh opens failed. But the host offline monitor now compares registered machines with one pod's connected count, so expect a false alert within about 20 minutes. Fix it by summing connected machines across pods? Please answer either way: my hourly check runs on the hour.",
+         "options": [["label": "Sum across pods (Recommended)", "description": "Registered minus the sum of connected, at least 1 for 15 minutes."],
+                     ["label": "Leave it", "description": "Keep the monitor as it is and expect one false email."],
+                     ["label": "Mute it until morning", "description": "Silence it until 09:00; I check hosts hourly."]],
+         "multi": false, "freeText": true],
+    ])
 
     static let pending: [SessionRequest] = [
         request("r1", "command", "Run a command", detail: ["command": "rm -rf build && make release", "cwd": "~/src/outpost"]),
@@ -693,6 +709,17 @@ private struct ScriptedSetup: View {
 }
 
 /// Replays a run step by step, so the tool stack's moves and the work phrase can be watched; Grep's second call pushes web search out. It loops.
+private struct CollapsingPinned: View {
+    let request: SessionRequest
+    let model: SessionScreenModel
+    @State var collapsed = true
+
+    var body: some View {
+        RequestCard(request: request, model: model, pinned: true, preview: true, maxBody: 220, collapsed: collapsed,
+                    onToggle: { withAnimation(OPMotion.pinnedIn) { collapsed.toggle() } })
+    }
+}
+
 private struct ScriptedRun: View {
     let model: SessionScreenModel
     @Binding var open: Set<String>

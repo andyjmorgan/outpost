@@ -89,7 +89,7 @@ struct MachineTerminalScreen: View {
         .padding(.trailing, 4)
         .frame(height: 36)
         .background(TerminalPalette.chrome)
-        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.1)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(TerminalPalette.hairline).frame(height: 1) }
     }
 
     private func tabChip(_ tab: Tab) -> some View {
@@ -123,7 +123,7 @@ struct MachineTerminalScreen: View {
             }
         }
         .padding(.trailing, tab.shell == nil ? 0 : 2)
-        .background(selected ? Color.white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background(selected ? TerminalPalette.chip : .clear, in: RoundedRectangle(cornerRadius: 4))
         .frame(height: 26)
         .hoverEffect(.highlight)
     }

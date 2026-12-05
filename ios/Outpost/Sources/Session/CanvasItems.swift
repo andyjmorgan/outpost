@@ -792,7 +792,7 @@ struct RequestItemView: View {
     var body: some View {
         if let id = item.text("requestId"), let request = model.view.state.requests[id] {
             if request.status == "pending" && model.pinnedRequest?.id == request.id {
-                WaitingMarker(request: request)
+                EmptyView()
             } else if request.status == "pending" {
                 RequestCard(request: request, model: model, pinned: false)
             } else {
@@ -929,11 +929,17 @@ struct RequestCard: View {
     let pinned: Bool
     var pendingCount = 1
     var preview = false
+    var maxBody: CGFloat? = nil
+    var collapsed = false
+    var fill = false
+    var onToggle: (() -> Void)? = nil
     @State private var browsing: BrowsedLink?
     @State private var copied = false
     @State private var showsChanges = false
     @State private var showsSchema = false
     @FocusState private var chatFocused: Bool
+    @FocusState private var typing: String?
+    @State private var bodyHeight: CGFloat?
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -978,17 +984,81 @@ struct RequestCard: View {
     var body: some View {
         let sent = model.answering.contains(request.id) || resolved
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestIcon.of(request.kind).view(size: 14).foregroundStyle(resolved ? c.faintForeground : c.warning)
-                Text(request.title).opFont(.bodyStrong).foregroundStyle(c.foreground)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if pinned && pendingCount > 1 {
-                    Text("1 of \(pendingCount)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(c.warning.opacity(0.15), in: Capsule())
-                }
+            if let onToggle {
+                Button(action: onToggle) { heading.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(collapsed ? "Shows the question" : "Hides the question")
+            } else {
+                heading
             }
+            if collapsed {
+                EmptyView()
+            } else if fill {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        content(sent: sent).frame(maxWidth: .infinity, alignment: .leading)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 + 8 }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                    .contentMargins(.vertical, 4, for: .scrollContent)
+                    .frame(maxHeight: bodyHeight ?? .infinity)
+                    .onChange(of: bodyHeight) { _, _ in reveal(typing, proxy) }
+                    .onChange(of: typing) { _, field in reveal(field, proxy) }
+                }
+            } else if let maxBody {
+                ScrollViewReader { proxy in
+                    ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading) }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
+                        .contentMargins(.vertical, 4, for: .scrollContent)
+                        .frame(maxHeight: maxBody)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onChange(of: maxBody) { _, _ in reveal(typing, proxy) }
+                        .onChange(of: typing) { _, field in reveal(field, proxy) }
+                }
+            } else {
+                content(sent: sent)
+            }
+            if !collapsed { footer(sent: sent) }
+        }
+        .padding(collapsed ? 10 : 12)
+        .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
+        .opBorder(c.border, radius: OPRadius.md)
+        .accessibilityElement(children: .contain)
+        .sheet(item: $browsing) { link in
+            RequestSafariView(url: link.url).ignoresSafeArea()
+        }
+    }
+
+    private func reveal(_ field: String?, _ proxy: ScrollViewProxy) {
+        guard let field else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("typed-\(field)", anchor: .bottom) }
+        }
+    }
+
+    private var heading: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            RequestIcon.of(request.kind).view(size: 14).foregroundStyle(resolved ? c.faintForeground : c.warning)
+            Text(request.title).opFont(.bodyStrong).foregroundStyle(c.foreground)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if pinned && pendingCount > 1 {
+                Text("1 of \(pendingCount)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(c.warning.opacity(0.15), in: Capsule())
+            }
+            if onToggle != nil {
+                OPIcon.chevronDown.view(size: 12).foregroundStyle(c.mutedForeground)
+                    .rotationEffect(.degrees(collapsed ? 180 : 0))
+            }
+        }
+    }
+
+    @ViewBuilder private func content(sent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let command = request.detail["command"]?.stringValue {
                 CodeBlock(text: command).padding(.top, 12)
             }
@@ -1033,19 +1103,15 @@ struct RequestCard: View {
             if let blocked = request.detail["blockedPath"]?.stringValue {
                 Text("Needs access to \(blocked)").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 8)
             }
-            buttons(sent: sent).padding(.top, 12)
-            if resolved, let note = request.resolution?.feedback, !note.isEmpty {
-                Text(note).opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
-            } else if !resolved, canChat, canAct {
-                chatAbout(sent: sent).padding(.top, 10)
-            }
         }
-        .padding(12)
-        .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
-        .opBorder(c.border, radius: OPRadius.md)
-        .accessibilityElement(children: .contain)
-        .sheet(item: $browsing) { link in
-            RequestSafariView(url: link.url).ignoresSafeArea()
+    }
+
+    @ViewBuilder private func footer(sent: Bool) -> some View {
+        buttons(sent: sent).padding(.top, 12)
+        if resolved, let note = request.resolution?.feedback, !note.isEmpty {
+            Text(note).opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
+        } else if !resolved, canChat, canAct {
+            chatAbout(sent: sent).padding(.top, 10)
         }
     }
 
@@ -1507,6 +1573,8 @@ struct RequestCard: View {
                     }
                 }), prompt: Text(placeholder(q)).foregroundStyle(c.faintForeground))
                 .opField()
+                .focused($typing, equals: q.id)
+                .id("typed-\(q.id)")
                 .keyboardType(q.input == nil ? .default : .numbersAndPunctuation)
                 .submitLabel(request.questions.count == 1 || isForm ? .send : .next)
                 .onSubmit {

@@ -156,6 +156,10 @@ final class SessionScreenModel {
             Task { [weak self] in
                 let reason = await conn.waitForClose()
                 guard let self, self.attached === conn, reason != .known(.localClose) else { return }
+                if reason == .known(.relayMoved) {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard self.attached === conn else { return }
+                }
                 self.connection = .failed(reason)
             }
         } catch let closed as ChannelClosed {

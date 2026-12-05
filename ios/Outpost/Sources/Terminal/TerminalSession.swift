@@ -5,8 +5,8 @@ import SwiftUI
 import UIKit
 
 extension TerminalPalette {
-    static var swiftTermColors: [SwiftTerm.Color] {
-        ansi.map { rgb in
+    static func swiftTermColors(light: Bool) -> [SwiftTerm.Color] {
+        (light ? lightAnsi : ansi).map { rgb in
             func channel(_ shift: UInt32) -> UInt16 { UInt16((rgb >> shift) & 0xFF) * 257 }
             return SwiftTerm.Color(red: channel(16), green: channel(8), blue: channel(0))
         }
@@ -23,7 +23,8 @@ final class TerminalSession: Identifiable {
     private(set) var alt = StickyModifier()
     @ObservationIgnored private var bridge: Bridge?
     @ObservationIgnored private var lastBell = Date.distantPast
-    @ObservationIgnored private var colorsApplied = false
+    @ObservationIgnored private var appliedLight: Bool?
+    @ObservationIgnored private var wantsLight = false
     @ObservationIgnored private(set) lazy var view: OutpostTerminalView = makeView()
 
     init(client: TerminalClient) {
@@ -45,13 +46,7 @@ final class TerminalSession: Identifiable {
         let regular = UIFont(name: "IBMPlexMono", size: TerminalPalette.fontSize) ?? .monospacedSystemFont(ofSize: TerminalPalette.fontSize, weight: .regular)
         let medium = UIFont(name: "IBMPlexMono-Medm", size: TerminalPalette.fontSize) ?? regular
         view.setFonts(normal: regular, bold: medium, italic: regular, boldItalic: medium)
-        view.installColors(TerminalPalette.swiftTermColors)
-        view.nativeBackgroundColor = TerminalPalette.background
-        view.nativeForegroundColor = TerminalPalette.foreground
-        view.selectedTextBackgroundColor = TerminalPalette.selection
-        view.caretTextColor = .black
-        view.backgroundColor = TerminalPalette.background
-        view.keyboardAppearance = .dark
+        paint(view, light: false)
         view.optionAsMetaKey = true
         view.accessibilityLabel = "Terminal input"
         view.changeScrollback(5000)
@@ -61,20 +56,30 @@ final class TerminalSession: Identifiable {
         return view
     }
 
-    /// The caret takes the app's accent, which differs between appearances.
-    func applyAccent(_ accent: SwiftUI.Color) {
-        view.caretColor = UIColor(accent)
+    /// SwiftTerm makes its terminal after the view, and colours set before then don't reach it.
+    func applyScheme(light: Bool) {
+        wantsLight = light
         applyColors()
     }
 
-    /// SwiftTerm makes its terminal after the view, and colours set before then don't reach it.
     private func applyColors() {
-        guard !colorsApplied, view.terminalInputStateSnapshot() != nil else { return }
-        colorsApplied = true
-        view.installColors(TerminalPalette.swiftTermColors)
-        view.nativeBackgroundColor = TerminalPalette.background
-        view.nativeForegroundColor = TerminalPalette.foreground
-        view.selectedTextBackgroundColor = TerminalPalette.selection
+        guard appliedLight != wantsLight, view.terminalInputStateSnapshot() != nil else { return }
+        appliedLight = wantsLight
+        paint(view, light: wantsLight)
+    }
+
+    private func paint(_ view: OutpostTerminalView, light: Bool) {
+        let traits = UITraitCollection(userInterfaceStyle: light ? .light : .dark)
+        func resolved(_ color: UIColor) -> UIColor { color.resolvedColor(with: traits) }
+        view.installColors(TerminalPalette.swiftTermColors(light: light))
+        view.nativeBackgroundColor = resolved(TerminalPalette.background)
+        view.nativeForegroundColor = resolved(TerminalPalette.foreground)
+        view.selectedTextBackgroundColor = resolved(TerminalPalette.selection)
+        view.caretColor = resolved(TerminalPalette.caret)
+        view.caretTextColor = light ? .white : .black
+        view.isOpaque = false
+        view.layer.backgroundColor = resolved(TerminalPalette.background).cgColor
+        view.keyboardAppearance = light ? .light : .dark
     }
 
     /// The view has its final size: open now, or follow the grid.

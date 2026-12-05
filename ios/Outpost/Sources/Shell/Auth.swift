@@ -46,6 +46,7 @@ final class Auth {
 
     var name: String? { tokens.flatMap { Self.claims($0.id) }.flatMap { $0["name"] as? String ?? $0["preferred_username"] as? String } }
     var email: String? { tokens.flatMap { Self.claims($0.id) }?["email"] as? String }
+    var subject: String? { tokens.flatMap { Self.claims($0.id) }?["sub"] as? String }
 
     func start() async {
         state = .checking
