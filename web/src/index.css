@@ -30,6 +30,16 @@
    never compete with it. The light theme is warm off-white, the dark theme graphite. */
 /* The accent is the family's Sage, in the values mesh uses. */
 :root {
+  /* The terminal: its own colours, as on iOS (TerminalPalette.swift). */
+  --term: #f6f7f4;
+  --term-foreground: #1e2622;
+  --term-selection: #cfdcd3;
+  --term-caret: #4e7358;
+  --term-chrome: #eef1ec;
+  --term-chrome-foreground: #1e2622;
+  --term-chrome-muted: #5b6b63;
+  --term-hairline: #dce2dd;
+  --term-note: #7d8a83;
   --background: #f5f7f4;
   --foreground: #172033;
   --card: #ffffff;
@@ -53,6 +63,15 @@
   color-scheme: light;
 }
 .dark {
+  --term: #0b0f13;
+  --term-foreground: #d7ddd8;
+  --term-selection: #39453f;
+  --term-caret: #8fb59a;
+  --term-chrome: #111821;
+  --term-chrome-foreground: #f1f5f9;
+  --term-chrome-muted: #90a1b9;
+  --term-hairline: #28322e;
+  --term-note: #62748e;
   --background: #0b0f13;
   --foreground: #f2f5f1;
   --card: #111821;
@@ -80,6 +99,15 @@
    Outpost's sage for actions). Chosen in Preferences; set as data-palette on <html>.
    Light and dark still follow the .dark class. */
 [data-palette='boring'] {
+  --term: #ffffff;
+  --term-foreground: #111111;
+  --term-selection: #d9d9d9;
+  --term-caret: #111111;
+  --term-chrome: #f5f5f5;
+  --term-chrome-foreground: #111111;
+  --term-chrome-muted: #666666;
+  --term-hairline: #e5e5e5;
+  --term-note: #999999;
   --background: #fcfcfc;
   --foreground: #18181b;
   --card: #ffffff;
@@ -102,6 +130,15 @@
   --plum: #c026d3;
 }
 [data-palette='boring'].dark {
+  --term: #000000;
+  --term-foreground: #e5e5e5;
+  --term-selection: #3a3a3a;
+  --term-caret: #ffffff;
+  --term-chrome: #0e0e0e;
+  --term-chrome-foreground: #ffffff;
+  --term-chrome-muted: #8a8a8a;
+  --term-hairline: #262626;
+  --term-note: #6b6b6b;
   --background: #000000;
   --foreground: #f5f5f5;
   --card: #111111;
@@ -158,6 +195,13 @@
   --color-info: var(--info);
   --color-info-strong: color-mix(in srgb, var(--info) 80%, var(--foreground));
   --color-plum: var(--plum);
+  --color-term: var(--term);
+  --color-term-foreground: var(--term-foreground);
+  --color-term-chrome: var(--term-chrome);
+  --color-term-chrome-foreground: var(--term-chrome-foreground);
+  --color-term-chrome-muted: var(--term-chrome-muted);
+  --color-term-hairline: var(--term-hairline);
+  --color-term-note: var(--term-note);
   --animate-overlay-in: overlay-in 160ms ease-out both;
   --animate-dialog-in: dialog-in 180ms ease-out both;
   --animate-menu-in: menu-in 140ms ease-out both;

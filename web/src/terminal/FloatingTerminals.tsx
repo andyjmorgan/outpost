@@ -32,18 +32,18 @@ function Window({ win, index, here, sessions }: { win: MachineTerminals; index: 
     window.addEventListener('resize', clamp)
     return () => window.removeEventListener('resize', clamp)
   }, [])
-  const button = 'grid size-7 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-100'
+  const button = 'grid size-7 cursor-pointer place-items-center rounded-md text-term-chrome-muted hover:bg-term-hairline hover:text-term-chrome-foreground'
   return (
     <>
       <div
         ref={panel}
         data-testid="floating-terminal"
         data-mode={win.mode}
-        className={cn('flex-col overflow-hidden bg-[#0b0f13]', shown ? 'flex' : 'hidden', max ? 'absolute inset-0 z-10' : 'fixed z-40 rounded-lg border border-white/10 shadow-2xl shadow-black/50')}
+        className={cn('flex-col overflow-hidden bg-term', shown ? 'flex' : 'hidden', max ? 'absolute inset-0 z-10' : 'fixed z-40 rounded-lg border border-term-hairline shadow-2xl shadow-black/30 dark:shadow-black/50')}
         style={max ? undefined : { left: pos.x, top: pos.y, width: WIDTH, height: HEIGHT, maxWidth: 'calc(100vw - 1.5rem)', maxHeight: 'calc(100vh - 1.5rem)', minWidth: 360, minHeight: 200, resize: 'both' }}
       >
         <header
-          className={cn('flex h-9 shrink-0 select-none items-center gap-1 border-b border-white/10 bg-[#111821] pl-2.5 pr-1 text-slate-100', !max && 'cursor-move')}
+          className={cn('flex h-9 shrink-0 select-none items-center gap-1 border-b border-term-hairline bg-term-chrome pl-2.5 pr-1 text-term-chrome-foreground', !max && 'cursor-move')}
           onPointerDown={(e) => {
             if (max || (e.target as HTMLElement).closest('button')) return
             drag.current = { x: pos.x, y: pos.y, px: e.clientX, py: e.clientY }
@@ -62,20 +62,20 @@ function Window({ win, index, here, sessions }: { win: MachineTerminals; index: 
           <span className="mr-1 shrink-0 truncate text-xs font-semibold">{win.machine}</span>
           <div role="tablist" aria-label={`Shells on ${win.machine}`} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
             {tabs.map(({ key, title, shell }) => (
-              <span key={key} className={cn('flex shrink-0 items-center rounded-md text-[11.5px]', shell?.id === win.active ? 'bg-white/10 text-slate-100' : 'text-slate-400 hover:text-slate-200')}>
+              <span key={key} className={cn('flex shrink-0 items-center rounded-md text-[11.5px]', shell?.id === win.active ? 'bg-term-hairline text-term-chrome-foreground' : 'text-term-chrome-muted hover:text-term-chrome-foreground')}>
                 <button type="button" role="tab" aria-selected={shell?.id === win.active}
                   onClick={() => shell ? patchWindow(win.hostId, { active: shell.id }) : openShell(win.hostId, win.machine, tmuxShell(title))}
                   className="cursor-pointer px-2 py-1 font-mono">
                   {title}
                 </button>
                 {shell && (
-                  <button type="button" aria-label={`Close ${title}`} onClick={() => closeShell(win.hostId, shell.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded hover:bg-white/15">
+                  <button type="button" aria-label={`Close ${title}`} onClick={() => closeShell(win.hostId, shell.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded hover:bg-term-hairline">
                     <X className="size-2.5" />
                   </button>
                 )}
               </span>
             ))}
-            <button type="button" aria-label="New shell" title="New shell" onClick={() => void openShell(win.hostId, win.machine, { title: 'shell' })} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-100">
+            <button type="button" aria-label="New shell" title="New shell" onClick={() => void openShell(win.hostId, win.machine, { title: 'shell' })} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-term-chrome-muted hover:bg-term-hairline hover:text-term-chrome-foreground">
               <Plus className="size-3" />
             </button>
           </div>
