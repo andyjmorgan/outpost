@@ -16,7 +16,9 @@ func TestStorageKeepsWhatAUserWouldRecognise(t *testing.T) {
 		{disk.PartitionStat{Mountpoint: "/private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2", Fstype: "apfs", Opts: []string{"ro", "nobrowse", "local"}}, false},
 		{disk.PartitionStat{Mountpoint: "/Volumes/Outpost", Fstype: "apfs", Opts: []string{"ro", "nosuid", "local"}}, false},
 		{disk.PartitionStat{Mountpoint: "/Volumes/Backup", Fstype: "apfs", Opts: []string{"journaled", "local"}}, true},
+		{disk.PartitionStat{Mountpoint: "/Volumes/share", Fstype: "nfs", Opts: []string{"ro", "nodev"}}, true},
 		{disk.PartitionStat{Mountpoint: "/home", Fstype: "ext4", Opts: []string{"rw", "relatime"}}, true},
+		{disk.PartitionStat{Mountpoint: "/data", Fstype: "ext4", Opts: []string{"ro", "relatime"}}, true},
 		{disk.PartitionStat{Mountpoint: "/snap/core/1", Fstype: "squashfs", Opts: []string{"ro"}}, false},
 		{disk.PartitionStat{Mountpoint: "/run", Fstype: "tmpfs", Opts: []string{"rw"}}, false},
 	} {

@@ -37,18 +37,25 @@ var skipFS = map[string]bool{
 
 // storage says whether a mount is storage a user would recognise. macOS marks what Finder
 // hides as nobrowse: the system's own volumes (including /System/Volumes/Data, which shares /'s
-// container and so repeats its numbers) and cryptex mounts such as simulator runtimes. A
-// read-only mount other than / is an image (a mounted .dmg, a snap) and always looks full.
+// container and so repeats its numbers) and cryptex mounts such as simulator runtimes. A local
+// read-only mount other than / is a mounted .dmg there, and always looks full. Linux's options
+// never say local, so a read-only volume there, or a read-only network share anywhere, stays.
 func storage(p disk.PartitionStat) bool {
 	if skipFS[p.Fstype] || strings.HasPrefix(p.Mountpoint, "/snap/") {
 		return false
 	}
+	ro, local := false, false
 	for _, o := range p.Opts {
-		if o == "nobrowse" || o == "ro" && p.Mountpoint != "/" {
+		switch o {
+		case "nobrowse":
 			return false
+		case "ro":
+			ro = true
+		case "local":
+			local = true
 		}
 	}
-	return true
+	return !ro || !local || p.Mountpoint == "/"
 }
 
 type procTimes struct {
