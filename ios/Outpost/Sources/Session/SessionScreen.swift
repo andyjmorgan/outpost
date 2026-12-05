@@ -478,7 +478,7 @@ private struct SessionContent: View {
     private func workspace(_ session: Session) -> [(String, String)] {
         let branch = session.git?.branch ?? panes?.git?.branch
         let repo = session.git?.repo
-        return [("Machine", model.hostname ?? row?.machine), ("Path", session.cwd), ("Branch", branch),
+        return [("Machine", app.machineName(model.hostId, hostname: model.hostname)), ("Path", session.cwd), ("Branch", branch),
                 ("Repository", repo == session.cwd || !(session.repositories ?? []).isEmpty ? nil : repo)]
             .compactMap { label, value in value.flatMap { $0.isEmpty ? nil : (label, $0) } }
     }
