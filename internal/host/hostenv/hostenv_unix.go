@@ -30,6 +30,9 @@ func executable(_ []string, candidate string) string {
 	return ""
 }
 
+// installed finds nothing on Unix: a tool is on PATH or it is not there.
+func installed(_ []string, _ string) string { return "" }
+
 func loginShellEnv() []string {
 	shell := os.Getenv("SHELL")
 	if shell == "" {

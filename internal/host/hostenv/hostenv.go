@@ -150,7 +150,8 @@ func Version(env []string, name string, args ...string) string {
 }
 
 // LookPath finds name on env's PATH ("" when missing). On Windows a name without an extension
-// is tried with each of PATHEXT's (.exe, .cmd and the rest), as the shell would.
+// is tried with each of PATHEXT's (.exe, .cmd and the rest), as the shell would, and a tool that
+// only a Store app carries (codex, in the Codex desktop app) is found there when PATH has none.
 func LookPath(env []string, name string) string {
 	for _, dir := range filepath.SplitList(Get(env, "PATH")) {
 		if dir == "" {
@@ -160,5 +161,5 @@ func LookPath(env []string, name string) string {
 			return found
 		}
 	}
-	return ""
+	return installed(env, name)
 }
