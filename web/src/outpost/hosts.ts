@@ -5,6 +5,7 @@
 // machine trusts this browser when it is shown your identity token for this browser's key.
 
 import type { HostHelloParams, HostInfoResult } from '@wire/hostWire'
+import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
@@ -92,7 +93,7 @@ export async function removeMachine(hostId: string): Promise<void> {
   open.delete(hostId)
   clearTimeout(recovering.get(hostId)?.timer)
   recovering.delete(hostId)
-  gaveUp.delete(hostId)
+  clearGaveUp(hostId)
   unwatch(hostId)
   names.delete(hostId)
   toast.dismiss('connection-' + hostId)
@@ -133,9 +134,17 @@ async function readRelayHosts(): Promise<RelayHost[]> {
   // A removed machine enrolled again comes back with the same id: reach it again. Only a
   // listing asked for after the removal can say so.
   for (const h of hosts) if ((removed.get(h.hostId) ?? Infinity) < asked) removed.delete(h.hostId)
-  relayReconnected()
+  const visible = hosts.filter((h) => !removed.has(h.hostId))
+  // A machine removed on another device is no longer listed: drop its badge and stop watching.
+  for (const hostId of [...gaveUp]) {
+    if (!visible.some((h) => h.hostId === hostId)) {
+      unwatch(hostId)
+      clearGaveUp(hostId)
+    }
+  }
+  relayReconnected(visible)
   // One asked for before the removal still lists it: leave it out.
-  return hosts.filter((h) => !removed.has(h.hostId))
+  return visible
 }
 
 /** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
@@ -241,6 +250,38 @@ const recovering = new Map<string, { attempt: number; running: boolean; afterRel
 // restarting (it answers 503), so two quick ones follow before this becomes an ordinary drop.
 const QUIET_WAITS = [300, 900]
 const gaveUp = new Set<string>()
+const gaveUpListeners = new Set<() => void>()
+let unreachable: readonly { hostId: string; name: string }[] = []
+
+function emitGaveUp() {
+  unreachable = [...gaveUp].map((hostId) => ({ hostId, name: names.get(hostId) || 'your machine' }))
+  gaveUpListeners.forEach((fn) => fn())
+}
+
+function markGaveUp(hostId: string) {
+  if (gaveUp.has(hostId)) return
+  gaveUp.add(hostId)
+  emitGaveUp()
+}
+
+function clearGaveUp(hostId: string): boolean {
+  if (!gaveUp.delete(hostId)) return false
+  emitGaveUp()
+  return true
+}
+
+/** Machines whose reconnect attempts have all failed and are still waiting to come back. */
+export const unreachableHosts = () => unreachable
+
+export function useUnreachableHosts(): readonly { hostId: string; name: string }[] {
+  return useSyncExternalStore(
+    (fn) => {
+      gaveUpListeners.add(fn)
+      return () => { gaveUpListeners.delete(fn) }
+    },
+    unreachableHosts,
+  )
+}
 // Five tries, with a longer wait before each: 2 s, 5 s, 10 s and 20 s. A machine that restarts
 // its agent is back within the first two; one that is really off is not worth hammering.
 const WAITS = [2000, 5000, 10000, 20000]
@@ -269,12 +310,17 @@ function relayDisconnected() {
   toast.loading('Reconnecting to Outpost…', { id: relayToast, classNames: connectionToastClasses, duration: Infinity })
 }
 
-function relayReconnected() {
+function relayReconnected(hosts?: RelayHost[]) {
   if (!relayPoll) return
   clearInterval(relayPoll)
   relayPoll = undefined
   toast.success('Reconnected to Outpost', { id: relayToast, classNames: connectionToastClasses, duration: 2000 })
-  for (const hostId of [...recovering.keys(), ...gaveUp]) recover(hostId, true)
+  for (const hostId of [...recovering.keys()]) void recover(hostId, true)
+  for (const hostId of [...gaveUp]) {
+    if (recovering.has(hostId)) continue
+    if (!hosts || hosts.some((h) => h.hostId === hostId && h.online)) void recover(hostId, true)
+    else watchOnline(hostId)
+  }
 }
 
 /** Calls fn each time a connection to the machine is made again. Returns how to stop. */
@@ -316,7 +362,6 @@ export async function recover(hostId: string, now = false, quiet = false) {
     state = { attempt: 0, running: false, afterRelay: !!relayPoll, quiet, quietTries: 0 }
     recovering.set(hostId, state)
   }
-  gaveUp.delete(hostId)
   unwatch(hostId)
   clearTimeout(state.timer)
   if (relayPoll) return
@@ -353,20 +398,15 @@ export async function recover(hostId: string, now = false, quiet = false) {
     }
     if (FINAL.has(reason)) {
       recovering.delete(hostId)
+      clearGaveUp(hostId)
       toast.error(explain(reason), { id, classNames: undefined, description: undefined, duration: 8000, action: undefined })
       return
     }
     if (state.attempt >= ATTEMPTS) {
       recovering.delete(hostId)
-      gaveUp.add(hostId)
+      markGaveUp(hostId)
       watchOnline(hostId)
-      toast.error(`Could not reconnect to ${names.get(hostId) || 'your machine'}`, {
-        id,
-        classNames: connectionToastClasses,
-        description: reason === 'host_offline' ? 'Offline' : undefined,
-        duration: Infinity,
-        action: { label: 'Retry', onClick: () => { void recover(hostId) } },
-      })
+      toast.dismiss(id)
       return
     }
     state.timer = setTimeout(() => void recover(hostId, true), WAITS[Math.max(0, state.attempt - 1)])
@@ -381,8 +421,15 @@ if (typeof document !== 'undefined') {
   const wake = () => {
     if (document.visibilityState !== 'visible') return
     if (relayPoll) void listRelayHosts().catch(() => {})
-    for (const hostId of recovering.keys()) recover(hostId, true)
-    for (const hostId of [...gaveUp]) recover(hostId)
+    for (const hostId of recovering.keys()) void recover(hostId, true)
+    if (gaveUp.size > 0 && !relayPoll) {
+      void listRelayHosts().then((hosts) => {
+        for (const hostId of [...gaveUp]) {
+          if (recovering.has(hostId)) continue
+          if (hosts.some((h) => h.hostId === hostId && h.online)) void recover(hostId)
+        }
+      }, () => {})
+    }
     for (const [hostId, pending] of open) {
       void pending.then(
         (c) => {
@@ -422,8 +469,8 @@ function dialOnce(hostId: string): Promise<HostConnection> {
   open.set(hostId, attempt)
   attempt.then(
     (c) => {
-      // A page got through after the toast had given up: it is no longer true.
-      if (gaveUp.delete(hostId)) toast.dismiss('connection-' + hostId)
+      // A page got through after recovery gave up: clear the offline badge.
+      if (clearGaveUp(hostId)) toast.dismiss('connection-' + hostId)
       unwatch(hostId)
       waiters.get(hostId)?.forEach((fn) => fn())
       c.onClose((reason) => {

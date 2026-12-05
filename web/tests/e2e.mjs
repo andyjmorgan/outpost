@@ -2411,14 +2411,18 @@ for (const engine of engines) {
     await page.goto(base + '/activity')
     await page.locator('[data-group]').first().waitFor()
     if (engine === 'chromium') {
-      // A machine that stays away: five tries, then it stops and offers to try again.
+      // A machine that stays away: five tries, then the toast clears and Machines shows a red badge.
       agent.kill()
-      await page.getByText(/^Could not reconnect to /).waitFor({ timeout: 70000 })
-      ok('it gives up after five tries and offers to try again', await page.getByRole('button', { name: 'Retry' }).isVisible())
-      // The machine comes back: the page notices by itself, or Retry gets there first.
+      const badge = page.getByTestId('machines-offline-badge')
+      await badge.waitFor({ timeout: 70000 })
+      await page.getByText(/^Reconnecting to /).waitFor({ state: 'detached', timeout: 5000 })
+      ok(
+        'it gives up after five tries and marks Machines with a badge instead of a permanent toast',
+        (await badge.textContent()) === '1' && !(await page.getByText(/^Could not reconnect to /).isVisible()),
+      )
+      // The machine comes back: the page notices by itself and clears the badge.
       agent = startAgent()
-      await page.getByRole('button', { name: 'Retry' }).click({ timeout: 4000 }).catch(() => {})
-      await page.getByText(/^Could not reconnect to /).waitFor({ state: 'detached', timeout: 60000 })
+      await badge.waitFor({ state: 'detached', timeout: 60000 })
       await page.locator('[data-group]').first().waitFor()
       ok('and it is connected again once the machine is back', true)
     }

@@ -12,6 +12,7 @@ import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
+import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
 import { SidebarUsage } from './SidebarUsage'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
@@ -201,6 +202,36 @@ function useKeyboardViewport() {
   }, [])
 }
 
+/** Machines footer link, with a red badge on the icon once reconnect retries have given up. */
+function MachinesLink({ collapsed, fill, onOpen }: { collapsed: boolean; fill: boolean; onOpen: () => void }) {
+  const unreachable = useUnreachableHosts()
+  const count = unreachable.length
+  const title = count > 0 ? `${unreachable.map((h) => h.name).join(', ')} offline` : collapsed ? 'Machines' : undefined
+  const label = count > 0 ? `Machines (${count} offline)` : 'Machines'
+  return (
+    <NavLink
+      to="/machines" end={fill}
+      onClick={onOpen}
+      title={title} aria-label={label}
+      className={cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0')}
+    >
+      <span className="relative shrink-0">
+        <Server className="size-4" />
+        {count > 0 && (
+          <span
+            data-testid="machines-offline-badge"
+            aria-hidden
+            className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-danger px-[3px] font-mono text-[9px] font-semibold leading-none text-on-accent ring-2 ring-sidebar"
+          >
+            {count}
+          </span>
+        )}
+      </span>
+      <span className={cn('truncate', collapsed && 'md:hidden')}>Machines</span>
+    </NavLink>
+  )
+}
+
 export function AppLayout({ children, onNewSession }: { children: ReactNode; onNewSession: () => void }) {
   const { pathname } = useLocation()
   const fill = /\/sessions\/[^/]+$|^\/terminals\/|^\/agents\/[^/]+\/[^/]+$/.test(pathname)
@@ -251,15 +282,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <Terminals collapsed={rail} tmux={tmux} />
         <SidebarUsage collapsed={rail} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
-          <NavLink
-            to="/machines" end={fill}
-            onClick={() => setOpen(false)}
-            title={collapsed ? 'Machines' : undefined} aria-label="Machines"
-            className={cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0')}
-          >
-            <Server className="size-4 shrink-0" />
-            <span className={cn('truncate', collapsed && 'md:hidden')}>Machines</span>
-          </NavLink>
+          <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
             <NavLink
               to="/preferences"
