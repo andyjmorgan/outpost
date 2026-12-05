@@ -953,8 +953,7 @@ struct RequestCard: View {
     private var link: String? { request.kind == "elicitation" ? request.detail["url"]?.stringValue : nil }
 
     private var webLink: URL? {
-        guard let link, let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              url.host() != nil else { return nil }
+        guard let link, let url = URL(string: link), WebLink.opens(url) else { return nil }
         return url
     }
 
@@ -1176,8 +1175,11 @@ struct RequestCard: View {
 
     private func destination(_ link: String, sent: Bool) -> some View {
         HStack(spacing: 0) {
-            Text(verbatim: link).opFont(.mono).foregroundStyle(c.foreground)
-                .lineLimit(1).truncationMode(.middle)
+            let origin = WebLink.origin(link)
+            (Text(verbatim: origin ?? link).foregroundStyle(c.foreground)
+                + Text(verbatim: origin == nil ? "" : "  " + link).foregroundStyle(c.faintForeground))
+                .opFont(.mono)
+                .lineLimit(1).truncationMode(.tail)
                 .padding(.leading, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Destination, \(webLink?.host() ?? link)")

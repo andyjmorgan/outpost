@@ -1,3 +1,4 @@
+import OutpostModel
 import OutpostTransport
 import SwiftUI
 
@@ -23,6 +24,7 @@ struct OutpostApp: App {
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }
             }
+            .environment(\.openURL, OpenURLAction { WebLink.allows($0) ? .systemAction : .discarded })
             .background(KeyboardDismissal())
             .onAppear { applyAppearance() }
             .onChange(of: appearance) { applyAppearance() }
