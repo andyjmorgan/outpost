@@ -1111,7 +1111,9 @@ func (t *Translator) item(parent, turnID string, raw json.RawMessage, completed 
 // imagePath is where a generated image is on the machine: where Codex saved it, or else where
 // its data is written now, under ImageDir. It is empty when there is no image to show.
 func (t *Translator) imagePath(id string, saved *string, result json.RawMessage) string {
-	if saved != nil && filepath.IsAbs(*saved) {
+	// A path from the root counts on every system. On Windows filepath.IsAbs also wants a drive,
+	// which Codex's own paths there have; a recording made on Unix must read the same anywhere.
+	if saved != nil && (filepath.IsAbs(*saved) || strings.HasPrefix(*saved, "/")) {
 		return *saved
 	}
 	var data string

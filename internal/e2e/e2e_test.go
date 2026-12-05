@@ -194,6 +194,7 @@ func TestNamedAgentDefinitionOnTheHomeMachine(t *testing.T) {
 }
 
 func TestSignInThenDriveAClaudeSession(t *testing.T) {
+	needsUnixCLIs(t)
 	r := start(t)
 	key := r.signIn()
 
@@ -411,6 +412,7 @@ func TestTheControlPlaneCannotCallTheHost(t *testing.T) {
 // The session contract, from a client's side, through the relay: start a session, watch it
 // stream, approve a command, and pick it up again from a second device.
 func TestTheSessionContractThroughTheRelay(t *testing.T) {
+	needsUnixCLIs(t)
 	fakeBin = "../host/harness/claudecode/testdata/fakecli"
 	defer func() { fakeBin = "../host/agent/testdata/fakebin" }()
 	r := start(t)

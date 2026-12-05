@@ -278,6 +278,7 @@ func goldenBin(t *testing.T) {
 // usage, tools, grants) through the relay against a real host and compares what the host sent
 // with testdata/wire.golden.
 func TestWireGolden(t *testing.T) {
+	needsUnixCLIs(t)
 	goldenBin(t)
 	r := start(t)
 	g := newGolden(t, r)
