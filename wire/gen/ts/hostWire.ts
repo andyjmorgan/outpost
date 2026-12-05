@@ -2241,7 +2241,7 @@ export interface ToolStatus {
 
 export interface ToolsUpdateParams {
     /**
-     * claude | codex
+     * claude | codex | antigravity
      */
     tool: string;
 }

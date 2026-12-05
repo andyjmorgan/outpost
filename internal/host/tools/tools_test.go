@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -60,32 +61,35 @@ func TestCheckSaysWhenANewerVersionIsOut(t *testing.T) {
 	dir := t.TempDir()
 	fakeCLI(t, dir, "claude", `echo "2.1.332 (Claude Code)"`)
 	fakeCLI(t, dir, "codex", `echo "codex-cli 0.172.0"`)
-	asked := 0
+	fakeCLI(t, dir, "agy", `echo "1.5.24"`)
+	var asked atomic.Int32
 	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked++
-		switch r.URL.Path {
-		case "/@anthropic-ai/claude-code/latest":
+		asked.Add(1)
+		switch {
+		case r.URL.Path == "/@anthropic-ai/claude-code/latest":
 			w.Write([]byte(`{"version":"2.1.340"}`))
-		case "/@openai/codex/latest":
+		case r.URL.Path == "/@openai/codex/latest":
 			w.Write([]byte(`{"version":"0.172.0"}`))
+		case strings.HasPrefix(r.URL.Path, "/manifests/") && strings.HasSuffix(r.URL.Path, ".json"):
+			w.Write([]byte(`{"version":"1.5.25","url":"https://example.invalid/unused"}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer registry.Close()
-	s := &Service{Env: func() []string { return []string{"PATH=" + dir + ":/usr/bin:/bin"} }, Registry: registry.URL}
+	s := &Service{Env: func() []string { return []string{"PATH=" + dir + ":/usr/bin:/bin"} }, Registry: registry.URL, AntigravityManifests: registry.URL + "/manifests"}
 	got := s.Check(context.Background())
-	if len(got) != 2 || got[0] != (Status{Tool: "claude", Current: "2.1.332", Latest: "2.1.340", Available: true}) || got[1] != (Status{Tool: "codex", Current: "0.172.0", Latest: "0.172.0"}) {
+	if len(got) != 3 || got[0] != (Status{Tool: "claude", Current: "2.1.332", Latest: "2.1.340", Available: true}) || got[1] != (Status{Tool: "codex", Current: "0.172.0", Latest: "0.172.0"}) || got[2] != (Status{Tool: "antigravity", Current: "1.5.24", Latest: "1.5.25", Available: true}) {
 		t.Fatalf("check: %+v", got)
 	}
 	// Asked again soon after, the registry is not.
 	s.Check(context.Background())
-	if asked != 2 {
-		t.Fatalf("the registry was asked %d times", asked)
+	if asked.Load() != 3 {
+		t.Fatalf("the registry was asked %d times", asked.Load())
 	}
 	// With the registry out of reach nothing is claimed either way.
-	off := &Service{Env: s.Env, Registry: "http://127.0.0.1:1"}
-	if got := off.Check(context.Background()); len(got) != 2 || got[0].Latest != "" || got[0].Available {
+	off := &Service{Env: s.Env, Registry: "http://127.0.0.1:1", AntigravityManifests: "http://127.0.0.1:1"}
+	if got := off.Check(context.Background()); len(got) != 3 || got[0].Latest != "" || got[0].Available || got[2].Latest != "" || got[2].Available {
 		t.Fatalf("offline: %+v", got)
 	}
 	for _, c := range []struct {
@@ -95,5 +99,26 @@ func TestCheckSaysWhenANewerVersionIsOut(t *testing.T) {
 		if newer(c.a, c.b) != c.want {
 			t.Errorf("newer(%s, %s) != %v", c.a, c.b, c.want)
 		}
+	}
+}
+
+func TestAntigravityUpdatesAgyAndRefreshesHostInfo(t *testing.T) {
+	dir := t.TempDir()
+	fakeCLI(t, dir, "agy", `case "$1" in
+	  --version) if test -f "$HOME/upgraded"; then echo 1.5.25; else echo 1.5.24; fi ;;
+	  update) : > "$HOME/upgraded" ;;
+	  *) exit 2 ;;
+	esac`)
+	var executable, version string
+	s := Service{
+		Env:     func() []string { return []string{"PATH=" + dir, "HOME=" + dir} },
+		Refresh: func(name, v string) { executable, version = name, v },
+	}
+	res, err := s.Update(context.Background(), "antigravity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Changed || res.Before != "1.5.24" || res.After != "1.5.25" || res.Tool != "antigravity" || executable != "agy" || version != res.After {
+		t.Fatalf("update %+v, refreshed %q at %q", res, executable, version)
 	}
 }

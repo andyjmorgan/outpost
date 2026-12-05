@@ -131,7 +131,7 @@ export function MachinePage() {
           ))}
         </ListRows>
       </ListCard>
-      {conn && info && <Software conn={conn} info={info} canSteer={canSteer} />}
+      {conn && info && <Software key={hostId} conn={conn} info={info} />}
       <MachineDetails metrics={metrics} />
       {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h ? title : 'this machine'}`} onClose={() => setBrowsing(false)} />}
     </>

@@ -7,7 +7,7 @@ import { chatPath, refusal } from '../outpost/sessions'
 import { cancelWake, deleteAgent, readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
-import { ListCard, ListEmpty } from '../components/ListCard'
+import { ListCard, ListEmpty, ListRows } from '../components/ListCard'
 import { PageAddButton, PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import { useActivity, type ActivityRow, type Activity } from '../session/activity'
@@ -56,10 +56,11 @@ export function AgentsPage() {
   return (
     <>
       <PageHeader title="Agents" actions={<PageAddButton label="Add an agent" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())} />} />
-      <ListCard className="@container/agents bg-transparent">
-        {!agents.length && <ListEmpty icon={Bot} title={!loaded ? 'Loading agents…' : choices.length ? 'No agents yet' : 'No available home machine'}
-          hint={!loaded ? undefined : choices.length ? 'Add an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />}
-        <div className="divide-y divide-border">
+      {!agents.length && <ListCard>
+        <ListEmpty icon={Bot} title={!loaded ? 'Loading agents…' : choices.length ? 'No agents yet' : 'No available home machine'}
+          hint={!loaded ? undefined : choices.length ? 'Add an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />
+      </ListCard>}
+      {!!agents.length && <ListRows className="@container/agents -mx-2 divide-border/60 md:-mx-3">
           {agents.map((row) => {
             const { hostId, machine, title, session } = row
             const host = hosts.find((h) => h.hostId === hostId)
@@ -89,8 +90,7 @@ export function AgentsPage() {
               </div>
             )
           })}
-        </div>
-      </ListCard>
+      </ListRows>}
       {machines && (machines.total > machines.online || machines.unreachable > 0) && <p className="text-xs text-muted-foreground">Agents appear when their home machine is connected.</p>}
       {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule}
         machines={[{ id: editor.row.hostId, name: editor.row.machine }]} onClose={() => setEditor(undefined)}
