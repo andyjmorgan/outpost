@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="160 -20 596 740">
+ <!-- The Outpost mark alone, for the tray: one colour on transparent, the crossing cut out. -->
+ <defs>
+  <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="-100" width="1000" height="1000">
+   <rect x="0" y="-100" width="1000" height="1000" fill="#fff"/>
+   <path d="M223 318 H340 C445 318 471 650 576 650 H693" fill="none" stroke="#000" stroke-width="150" stroke-linecap="round"/>
+  </mask>
+ </defs>
+ <path d="M305 0 H622 V46 C622 77 597 102 566 102 H361 C330 102 305 77 305 46 Z" fill="#000"/>
+ <g fill="none" stroke="#000" stroke-width="70" stroke-linecap="round" stroke-linejoin="round">
+  <g mask="url(#cut)">
+   <path d="M223 650 H340 C445 650 471 318 576 318 H693"/>
+   <path d="M223 484 H340 M576 484 H693"/>
+  </g>
+  <path d="M223 318 H340 C445 318 471 650 576 650 H693"/>
+ </g>
+</svg>
