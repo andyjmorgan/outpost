@@ -31,6 +31,9 @@ type Hub struct {
 	URL string
 	// AutoAck acknowledges every byte the agent sends as it arrives (default true).
 	AutoAck atomic.Bool
+	// Refuse is how many of the next connections are answered 503, as a relay process that is
+	// restarting answers.
+	Refuse atomic.Int64
 	// Trace, when set, sees every message in both directions ("<-" from the agent, "->" to it).
 	Trace func(dir string, msg *wire.Message)
 
@@ -84,6 +87,11 @@ func (h *Hub) accept(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if h.Refuse.Add(-1) >= 0 {
+		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
+		return
+	}
+	h.Refuse.Store(0)
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -326,6 +334,16 @@ func (h *Host) Notification(ctx context.Context, method string) (*wire.Message, 
 		}
 	}
 }
+
+// SendBinary writes one binary frame, as the relay does for a client's channel.
+func (h *Host) SendBinary(frame []byte) error {
+	ctx, cancel := context.WithTimeout(h.ctx, 30*time.Second)
+	defer cancel()
+	return h.ws.Write(ctx, websocket.MessageBinary, frame)
+}
+
+// Notify sends the agent a notification.
+func (h *Host) Notify(method string, params any) error { return h.notify(method, params) }
 
 // Drop closes the socket without a close handshake (a network failure, as the agent sees it).
 func (h *Host) Drop() { h.ws.CloseNow() }
