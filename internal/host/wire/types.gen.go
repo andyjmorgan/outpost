@@ -9,10 +9,16 @@ type GithubListResult map[string]interface{}
 type EmptyResult map[string]interface{}
 
 type HostPingParams struct {
-	At string `json:"at"`
-	// A trusted client on the machine itself (the desktop app) has a channel open that does not
-	// pass through the relay. It counts as an open app until the second ping after this one.
-	LocalClient *bool `json:"localClient,omitempty"`
+	// Whether a person is using an app on this machine's sessions right now: one of the owner's
+	// own clients has a channel open, through the relay or on the machine itself, and has not
+	// said it is away (client.presence). A relay given this believes it over its own count of
+	// sockets, until the second ping after this one. Absent from agents before it.
+	AppInUse *bool  `json:"appInUse,omitempty"`
+	At       string `json:"at"`
+}
+
+type ClientPresenceParams struct {
+	Active bool `json:"active"`
 }
 
 type HostNotifyOperatorParams struct {

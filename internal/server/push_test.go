@@ -309,9 +309,10 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	}
 }
 
-// An app on the machine itself talks to its agent without the relay, so the relay cannot see it.
-// The machine says so on its pings, and an alert is held back while it does.
-func TestAnAppOnTheMachineItselfHoldsBackAnAlert(t *testing.T) {
+// The machine says on its pings whether a person is using an app: it sees a client on the
+// machine itself, which the relay cannot, and knows which clients are away. An alert is held
+// back while it says so, and only then.
+func TestAMachinesWordOnAppsInUseDecidesAnAlert(t *testing.T) {
 	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, LocalMCP: true}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
@@ -321,7 +322,7 @@ func TestAnAppOnTheMachineItselfHoldsBackAnAlert(t *testing.T) {
 	c := conn.New(conn.Config{
 		URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/hosts/connect", DeviceID: "dev-machine",
 		Hello: func() wire.HostHelloParams { return wire.HostHelloParams{} }, PingEvery: 20 * time.Millisecond,
-		LocalClient: local.Load,
+		AppInUse: local.Load,
 	})
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
@@ -334,20 +335,18 @@ func TestAnAppOnTheMachineItselfHoldsBackAnAlert(t *testing.T) {
 		return h != nil
 	})
 	alert := pushAlert{attention: wire.AttentionApproval}
-	if !s.needsPush(h, alert) {
-		t.Fatal("with no app open the alert was held back")
-	}
+	waitFor(t, "the alert to go out", func() bool { return s.needsPush(h, alert) })
 	local.Store(true)
 	waitFor(t, "the alert to be held back", func() bool { return !s.needsPush(h, alert) })
 	// An operator's own alert always goes out.
 	if !s.needsPush(h, pushAlert{}) {
 		t.Fatal("an explicit alert was held back")
 	}
-	// The app closes: the next ping says nothing, and alerts go out again.
+	// The person walks away: the next ping says so, and alerts go out again.
 	local.Store(false)
 	waitFor(t, "the alert to go out again", func() bool { return s.needsPush(h, alert) })
 	// A machine that stops pinging stops being believed.
-	h.localUntil.Store(time.Now().Add(-time.Second).UnixNano())
+	h.inUse.Store(time.Now().Add(-time.Second).UnixNano())
 	if !s.needsPush(h, alert) {
 		t.Fatal("an old word still held the alert back")
 	}

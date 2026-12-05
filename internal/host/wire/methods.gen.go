@@ -13,6 +13,8 @@ const (
 	MethodHostPing = "host.ping"
 	// MethodHostAuth: A refreshed access token for a long-lived socket. An invalid token closes the socket with 4401.
 	MethodHostAuth = "host.auth"
+	// MethodClientPresence: An app says whether a person is using it: active while its window is showing and has had input in the last two minutes, away otherwise. Sent when that changes, and once on a new channel if away. A client that never sends it counts as in use while its channel is open. Phone alerts are held back only while some app is in use.
+	MethodClientPresence = "client.presence"
 	// MethodStreamData: Bytes on a channel, starting at `offset` (absolute, per channel and direction).
 	MethodStreamData = "stream.data"
 	// MethodStreamEof: The sender's direction of the channel is finished at `offset`.
@@ -226,6 +228,7 @@ var Methods = []MethodInfo{
 	{Name: MethodHostHello, Direction: "agent", Notification: true},
 	{Name: MethodHostPing, Direction: "both", Notification: false},
 	{Name: MethodHostAuth, Direction: "agent", Notification: false},
+	{Name: MethodClientPresence, Direction: "plane", Notification: true},
 	{Name: MethodStreamData, Direction: "both", Notification: true},
 	{Name: MethodStreamEof, Direction: "both", Notification: true},
 	{Name: MethodStreamError, Direction: "both", Notification: true},

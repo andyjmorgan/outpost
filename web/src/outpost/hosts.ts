@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
 import { localHostKey } from '../desktop'
+import { presence } from './presence'
 import { loadIdentity, pinHost, pinnedHosts, unpinHost } from './keystore'
 import { applyMcp, settingOf } from './mcp'
 import { freshPreferences } from '../preferences'
@@ -400,6 +401,17 @@ if (typeof document !== 'undefined') {
   }
   document.addEventListener('visibilitychange', wake)
   window.addEventListener('online', wake)
+
+  // Each machine is told when the person stops or starts using this app, so phone alerts are
+  // held back only while someone is here to see them.
+  presence().onChange((active) => {
+    for (const pending of open.values()) {
+      void pending.then(
+        (c) => c.closedReason === null && c.notify('client.presence', { active }),
+        () => {},
+      )
+    }
+  })
 }
 
 /**
@@ -426,6 +438,9 @@ function dialOnce(hostId: string): Promise<HostConnection> {
       if (gaveUp.delete(hostId)) toast.dismiss('connection-' + hostId)
       unwatch(hostId)
       waiters.get(hostId)?.forEach((fn) => fn())
+      // A new channel counts as in use until told otherwise: say so if nobody is here (a
+      // background tab reconnecting, the desktop app in the tray).
+      if (typeof document !== 'undefined' && !presence().active()) c.notify('client.presence', { active: false })
       c.onClose((reason) => {
         if (open.get(hostId) === attempt) open.delete(hostId)
         // Closed from the other end or by the network, not by this page.

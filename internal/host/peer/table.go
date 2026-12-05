@@ -68,6 +68,8 @@ type Table struct {
 	// locals are the channels of clients on this computer (ServeLocal). They are not the relay
 	// socket's, so they outlive it.
 	locals map[*Peer]struct{}
+	// OnPresence, when set, is called when AppInUse may have changed. It must not block.
+	OnPresence func()
 	// sweeping keeps the two sweeps from running at once.
 	sweeping sync.Mutex
 }
@@ -123,7 +125,9 @@ type Peer struct {
 	sibling string
 	sess    *sc.Session
 	wmu     sync.Mutex
-	ep      *rpc.Endpoint
+	// away is set while the client says its person is not using it (client.presence).
+	away atomic.Bool
+	ep   *rpc.Endpoint
 	// out sends a frame on a local channel's own connection. Nil for a channel on the relay
 	// socket, which is written to under its id.
 	out func(kind byte, payload []byte) error
@@ -352,6 +356,29 @@ func (p *Peer) serve(open []byte) {
 		delete(p.t.peers, p.id)
 	}
 	p.t.mu.Unlock()
+	if p.rec.Load() != nil {
+		p.t.presenceChanged()
+	}
+}
+
+// AppInUse reports whether a person is using an app on this machine's sessions right now: one
+// of the owner's own clients has a channel open, through the relay or on this computer, and has
+// not said its person is away (client.presence). A client that says nothing counts while its
+// channel is open: the iOS app loses its channels when it leaves the screen, and a client from
+// before the message cannot say. A service holding a grant and another machine are not apps.
+func (t *Table) AppInUse() bool {
+	for _, p := range t.everyone() {
+		if rec := p.rec.Load(); rec != nil && rec.Grant == nil && p.sibling == "" && !p.away.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Table) presenceChanged() {
+	if t.OnPresence != nil {
+		t.OnPresence()
+	}
 }
 
 func (p *Peer) run(open []byte) string {
@@ -442,6 +469,9 @@ func (p *Peer) run(open []byte) string {
 		return "gone"
 	}
 	p.sess = sc.NewSession(false, cs1, cs2)
+	if known != nil {
+		t.presenceChanged()
+	}
 	p.ep = rpc.NewEndpoint(p.ctx, t.Router, p.writeMessage)
 	p.ep.Logf = t.logf
 	p.ep.Local = p.local
@@ -528,6 +558,12 @@ func (p *Peer) local(msg *wire.Message) bool {
 	case wire.MethodGrantsList, wire.MethodMcpSet:
 		p.grants(msg)
 		return true
+	case wire.MethodClientPresence:
+		var params wire.ClientPresenceParams
+		if json.Unmarshal(msg.Params, &params) == nil && p.away.Swap(!params.Active) == params.Active {
+			p.t.presenceChanged()
+		}
+		return true
 	case wire.MethodAuthToken:
 		if p.rec.Load() != nil {
 			p.ep.Answer(msg, wire.AuthTokenResult{ClientID: p.clientID, Scopes: p.rec.Load().Scopes}, nil)
@@ -543,6 +579,7 @@ func (p *Peer) local(msg *wire.Message) bool {
 			return true
 		}
 		p.rec.Store(rec)
+		p.t.presenceChanged()
 		p.t.logf("trusted client %s (%s)", p.clientID, rec.Name)
 		p.ep.Answer(msg, wire.AuthTokenResult{ClientID: rec.ClientID, Scopes: rec.Scopes}, nil)
 		return true

@@ -520,29 +520,51 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
 
 public struct HostPingParams: Codable, Hashable, Sendable {
     public var at: String
-    /// A trusted client on the machine itself (the desktop app) has a channel open that does not pass through the relay. It counts as an open app until the second ping after this one.
-    public var localClient: Bool?
+    /// Whether a person is using an app on this machine's sessions right now: one of the owner's own clients has a channel open, through the relay or on the machine itself, and has not said it is away (client.presence). A relay given this believes it over its own count of sockets, until the second ping after this one. Absent from agents before it.
+    public var appInUse: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
-        case localClient
+        case appInUse
     }
 
-    public init(at: String, localClient: Bool? = nil) {
+    public init(at: String, appInUse: Bool? = nil) {
         self.at = at
-        self.localClient = localClient
+        self.appInUse = appInUse
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.at = try c.decode(String.self, forKey: .at)
-        self.localClient = try c.decodeIfPresent(Bool.self, forKey: .localClient)
+        self.appInUse = try c.decodeIfPresent(Bool.self, forKey: .appInUse)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(at, forKey: .at)
-        try c.encodeIfPresent(localClient, forKey: .localClient)
+        try c.encodeIfPresent(appInUse, forKey: .appInUse)
+    }
+}
+
+public struct ClientPresenceParams: Codable, Hashable, Sendable {
+    public var active: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case active
+    }
+
+    public init(active: Bool) {
+        self.active = active
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.active = try c.decode(Bool.self, forKey: .active)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(active, forKey: .active)
     }
 }
 

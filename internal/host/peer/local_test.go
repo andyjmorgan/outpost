@@ -198,3 +198,61 @@ func TestTheLocalSocketTrustsNoOne(t *testing.T) {
 		t.Fatalf("a local client naming itself a sibling: %q", why)
 	}
 }
+
+// notify sends one notification.
+func (l *localClient) notify(method string, params any) {
+	l.t.Helper()
+	raw, _ := json.Marshal(params)
+	data, _ := json.Marshal(wire.Message{JSONRPC: wire.Version, Method: method, Params: raw})
+	recs, err := l.sess.Seal(data)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	for _, r := range recs {
+		l.send(sc.KindTransport, r)
+	}
+}
+
+// An app is in use while one of the owner's clients has a channel open and has not said its
+// person is away. The machine is told each time that may have changed, so it can tell the relay.
+func TestAnAppIsInUseUntilItSaysItIsAway(t *testing.T) {
+	tbl, path := localTable(t)
+	changes := make(chan struct{}, 16)
+	tbl.OnPresence = func() { changes <- struct{}{} }
+	wait := func(what string, want bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); tbl.AppInUse() != want; {
+			select {
+			case <-changes:
+			case <-time.After(time.Until(deadline)):
+				t.Fatalf("%s: in use is %v", what, !want)
+			}
+		}
+	}
+	key, _ := sc.GenerateKeypair()
+	c, why := dialLocal(t, tbl, path, key, "IK", nil)
+	if c == nil {
+		t.Fatalf("IK was refused: %s", why)
+	}
+	if tbl.AppInUse() {
+		t.Fatal("a key the machine does not trust counts as an app in use")
+	}
+	if a := c.call(wire.MethodAuthToken, wire.AuthTokenParams{IDToken: wire.Ptr(peer.KeyNonce(key.Public))}); a.Error != nil {
+		t.Fatalf("auth.token: %+v", a.Error)
+	}
+	wait("once trusted", true)
+	c.notify(wire.MethodClientPresence, wire.ClientPresenceParams{Active: false})
+	wait("after saying away", false)
+	// A second window that is being used counts, whatever the first says.
+	other, why := dialLocal(t, tbl, path, key, "KK", nil)
+	if other == nil {
+		t.Fatalf("KK was refused: %s", why)
+	}
+	wait("with a second window open", true)
+	other.c.Close()
+	wait("after the second window closed", false)
+	c.notify(wire.MethodClientPresence, wire.ClientPresenceParams{Active: true})
+	wait("after coming back", true)
+	c.c.Close()
+	wait("after the app closed", false)
+}

@@ -149,9 +149,10 @@ type hostConn struct {
 	traffic     *relayTraffic
 	push        chan pushAlert
 	pushEnabled bool
-	// localUntil is until when (Unix nanoseconds) the machine's word stands that an app on the
-	// machine itself is open, on a channel this relay does not carry.
-	localUntil   atomic.Int64
+	// inUse is the machine's own word on whether a person is using an app on its sessions
+	// (host.ping's appInUse): until when it stands (Unix nanoseconds), -1 for "nobody is", and
+	// 0 for a machine that does not say, whose client sockets are counted here instead.
+	inUse        atomic.Int64
 	lastPushSeq  int64
 	wakesEnabled bool // only read and written in the socket control loop
 	id, owner    string
@@ -595,14 +596,18 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			pong := wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)}
-			// The machine says on every ping whether an app on it is open. Its word lasts two
-			// pings, so one lost ping does not send an alert, and a machine that stops saying
-			// so (the app closed, or the machine went away) stops counting.
+			// The machine says on every ping whether a person is using an app on its sessions.
+			// It knows what this relay cannot: clients on the machine itself, and which clients
+			// have said their person is away. "In use" lasts two pings, so one lost ping sends
+			// no alert, and a machine that goes quiet stops counting.
 			var ping wire.HostPingParams
-			if json.Unmarshal(msg.Params, &ping) == nil && wire.Val(ping.LocalClient, false) {
-				h.localUntil.Store(time.Now().Add(localClientFor).UnixNano())
-			} else {
-				h.localUntil.Store(0)
+			switch _ = json.Unmarshal(msg.Params, &ping); {
+			case ping.AppInUse == nil:
+				h.inUse.Store(0)
+			case *ping.AppInUse:
+				h.inUse.Store(time.Now().Add(inUseFor).UnixNano())
+			default:
+				h.inUse.Store(-1)
 			}
 			h.pushEnabled = s.pushEnabled(h)
 			if h.pushEnabled {

@@ -44,6 +44,14 @@
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostAuthResult" } }
     },
     {
+      "name": "client.presence",
+      "summary": "An app says whether a person is using it: active while its window is showing and has had input in the last two minutes, away otherwise. Sent when that changes, and once on a new channel if away. A client that never sends it counts as in use while its channel is open. Phone alerts are held back only while some app is in use.",
+      "x-direction": "plane",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ClientPresenceParams" } }]
+    },
+    {
       "name": "stream.data",
       "summary": "Bytes on a channel, starting at `offset` (absolute, per channel and direction).",
       "x-direction": "both",
@@ -1034,9 +1042,15 @@
         "type": "object",
         "properties": {
           "at": { "type": "string", "format": "date-time" },
-          "localClient": { "type": "boolean", "description": "A trusted client on the machine itself (the desktop app) has a channel open that does not pass through the relay. It counts as an open app until the second ping after this one." }
+          "appInUse": { "type": "boolean", "description": "Whether a person is using an app on this machine's sessions right now: one of the owner's own clients has a channel open, through the relay or on the machine itself, and has not said it is away (client.presence). A relay given this believes it over its own count of sockets, until the second ping after this one. Absent from agents before it." }
         },
         "required": ["at"],
+        "additionalProperties": false
+      },
+      "ClientPresenceParams": {
+        "type": "object",
+        "properties": { "active": { "type": "boolean" } },
+        "required": ["active"],
         "additionalProperties": false
       },
       "HostNotifyOperatorParams": {

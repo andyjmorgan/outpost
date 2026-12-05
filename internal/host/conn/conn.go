@@ -86,10 +86,11 @@ type Config struct {
 	Wake func(context.Context, string) error
 	// WatchLifecycle emits live, content-free attention signals while the relay has a subscriber.
 	WatchLifecycle func(context.Context, func(wire.HostLifecycleParams))
-	// LocalClient reports whether a trusted client on this computer has a channel open that the
-	// relay cannot see. Each ping says so, so the relay holds back phone alerts as it does for
-	// an app open through it.
-	LocalClient func() bool
+	// AppInUse reports whether a person is using an app on this machine's sessions right now.
+	// The machine knows better than the relay: it sees clients on this computer, which the relay
+	// cannot, and each client tells it when its person has gone away. Each ping says so, and
+	// PresenceChanged sends one at once. The relay holds back phone alerts while it is true.
+	AppInUse func() bool
 	// Announce, when set, sends further notifications right after host.hello.
 	Announce func(notify func(method string, params any) error)
 	// Prove answers the control plane's host.prove: it shows the machine holds its key. Nil:
@@ -136,6 +137,8 @@ type Client struct {
 	cfg      Config
 	connects atomic.Int64
 	current  atomic.Pointer[session]
+	// nudge asks for a ping now, not at the next tick.
+	nudge chan struct{}
 
 	// hmu guards the move to a second socket (host.relocate): moving is set while one is
 	// under way, and standby is the second socket once it is open and before it takes over.
@@ -175,7 +178,17 @@ func New(cfg Config) *Client {
 	if cfg.Fatal == nil {
 		cfg.Fatal = func(error) bool { return false }
 	}
-	return &Client{cfg: cfg}
+	return &Client{cfg: cfg, nudge: make(chan struct{}, 1)}
+}
+
+// PresenceChanged tells the relay now whether an app is in use (Config.AppInUse), without
+// waiting for the next ping: a person who has just walked away should get the next alert on
+// their phone. If a ping is already in flight, the next one carries the news.
+func (c *Client) PresenceChanged() {
+	select {
+	case c.nudge <- struct{}{}:
+	default:
+	}
 }
 
 // ChangeWake stores or removes one opaque timer on this device's control socket.
@@ -805,8 +818,8 @@ func (s *session) pingLoop() {
 			ctx, cancel := context.WithTimeout(s.ctx, s.c.cfg.PingEvery)
 			defer cancel()
 			p := wire.HostPingParams{At: now()}
-			if s.c.cfg.LocalClient != nil && s.c.cfg.LocalClient() {
-				p.LocalClient = wire.Ptr(true)
+			if s.c.cfg.AppInUse != nil {
+				p.AppInUse = wire.Ptr(s.c.cfg.AppInUse())
 			}
 			resp, err := s.call(ctx, wire.MethodHostPing, p)
 			if s.c.cfg.WatchLifecycle == nil || err != nil {
@@ -840,6 +853,9 @@ func (s *session) pingLoop() {
 		select {
 		case <-s.ctx.Done():
 			return
+		case <-s.c.nudge:
+			ping()
+			continue
 		case <-t.C:
 		}
 		if time.Since(time.Unix(0, s.lastRecv.Load())) > s.c.cfg.DeadAfter {

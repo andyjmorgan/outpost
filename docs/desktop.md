@@ -60,9 +60,15 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
   - **No header on a socket.** A browser can't add `X-Outpost-Desktop` to a WebSocket, so
     `/desktop/host` relies on the Host check and requires this origin's Origin.
   - **Phone alerts.** The relay holds back phone alerts while an app is open (`needsPush` in
-    `internal/server/push.go`), and it cannot see a local channel. So the agent says on each
-    ping to the relay whether a trusted local client is connected (`localClient` in
-    `host.ping`). The relay believes it for two pings. A relay from before this ignores it.
+    `internal/server/push.go`). An open socket is not that: the app sits in the tray for
+    days, and the relay cannot see a local channel at all. So the window says when its person
+    is here (`client.presence`, from `web/src/outpost/presence.ts`): in use while the window
+    shows and has had input in the last two minutes, away otherwise. The agent tells the relay
+    on each ping, and at once on a change, whether any of the owner's clients is in use
+    (`appInUse` in `host.ping`); the relay believes that over its own count of sockets, for two
+    pings. The same goes for a browser tab. A client that never says (the iOS app, which loses
+    its channels when it leaves the screen) counts while its channel is open, and a relay or
+    agent from before this behaves as it did.
   - **Checking it.** With the app and the agent running:
     `OUTPOST_DESKTOP_LIVE=1 go test -run TestLiveHostBridge -v .` in `desktop/`.
 

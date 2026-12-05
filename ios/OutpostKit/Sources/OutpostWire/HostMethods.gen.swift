@@ -191,6 +191,8 @@ public enum HostNotifications {
 }
 
 public enum ClientNotifications {
+    /// An app says whether a person is using it: active while its window is showing and has had input in the last two minutes, away otherwise. Sent when that changes, and once on a new channel if away. A client that never sends it counts as in use while its channel is open. Phone alerts are held back only while some app is in use.
+    public static let clientPresence = HostNotification<ClientPresenceParams>("client.presence")
     /// Bytes on a channel, starting at `offset` (absolute, per channel and direction).
     public static let streamData = HostNotification<StreamDataParams>("stream.data")
     /// The sender's direction of the channel is finished at `offset`.

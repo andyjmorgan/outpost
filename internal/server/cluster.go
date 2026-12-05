@@ -149,15 +149,17 @@ func (s *Server) appOwners() []string {
 	return out
 }
 
-// localClientFor is how long a machine's word that an app on it is open stands: two of its
-// pings, which come every 15 seconds.
-const localClientFor = 35 * time.Second
+// inUseFor is how long a machine's word that an app is in use stands: two of its pings, which
+// come every 15 seconds.
+const inUseFor = 35 * time.Second
 
-// hasApp reports whether an app is open on this machine's sessions: a browser or the iOS app
-// through the relay, or one on the machine itself that the machine vouches for.
+// hasApp reports whether a person is using an app on this machine's sessions. A machine that
+// says is believed: it sees the clients on the machine itself, and knows which have said their
+// person is away. For one that does not say (an agent from before it did), a browser or the
+// iOS app with a channel open through this relay counts.
 func (h *hostConn) hasApp() bool {
-	if time.Now().UnixNano() < h.localUntil.Load() {
-		return true
+	if until := h.inUse.Load(); until != 0 {
+		return time.Now().UnixNano() < until
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

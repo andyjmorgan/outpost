@@ -560,7 +560,7 @@ func cmdRun(args []string) error {
 		a.Sessions2.CanWake = peer.CanWake(store, directory)
 	}
 	client := conn.New(conn.Config{Wake: wake, WatchLifecycle: watchLifecycle, Directory: directory,
-		LocalClient: func() bool { return peers.LocalClients() > 0 },
+		AppInUse: peers.AppInUse,
 		// The control plane asks on every connection: proving the key lets it list this
 		// machine to the account's others under a key it knows is this machine's.
 		Prove: func(p wire.HostProveParams) (*wire.HostProveResult, error) {
@@ -591,6 +591,7 @@ func cmdRun(args []string) error {
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
+	peers.OnPresence = client.PresenceChanged
 	local.serve(ctx, a, peers, owner, client)
 	// A client on this computer (the desktop app) reaches the agent over a socket of the user's
 	// own, not through the relay. status.json says where it is and which key the agent answers
