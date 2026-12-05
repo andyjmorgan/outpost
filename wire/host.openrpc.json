@@ -1032,7 +1032,10 @@
       },
       "HostPingParams": {
         "type": "object",
-        "properties": { "at": { "type": "string", "format": "date-time" } },
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "localClient": { "type": "boolean", "description": "A trusted client on the machine itself (the desktop app) has a channel open that does not pass through the relay. It counts as an open app until the second ping after this one." }
+        },
         "required": ["at"],
         "additionalProperties": false
       },

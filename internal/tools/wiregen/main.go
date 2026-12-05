@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -85,12 +86,13 @@ func run(root string) error {
 		return err
 	}
 	srcs := func(file string, bundle []byte) ([]string, error) {
-		schema := filepath.Join(work, file)
+		// Named relative to work, where quicktype runs: one argument per type adds up, and
+		// Windows allows a command line only so long.
 		var out []string
 		for _, name := range names {
-			out = append(out, "--src", schema+"#/definitions/"+name)
+			out = append(out, "--src", file+"#/definitions/"+name)
 		}
-		return out, os.WriteFile(schema, bundle, 0o644)
+		return out, os.WriteFile(filepath.Join(work, file), bundle, 0o644)
 	}
 
 	goSrcs, err := srcs("schema-go.json", goBundle)
@@ -171,6 +173,28 @@ func writeGo(path string, src []byte) error {
 // pick its version.
 func npxQuicktype(dir string, args []string) error {
 	cmd := exec.Command("npx", append([]string{"--yes", quicktype}, args...)...)
+	if runtime.GOOS == "windows" {
+		// npx runs its package through cmd.exe there, which takes a quarter of the command
+		// line a process may have: too little for one argument per type. Install the same
+		// pinned quicktype once, and run its script with node.
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return err
+		}
+		home := filepath.Join(cache, "outpost-wiregen", strings.ReplaceAll(quicktype, "@", "-"))
+		script := filepath.Join(home, "node_modules", "quicktype", "dist", "index.js")
+		if _, err := os.Stat(script); err != nil {
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				return err
+			}
+			install := exec.Command("npm", "install", "--prefix", home, "--no-audit", "--no-fund", quicktype)
+			if out, err := install.CombinedOutput(); err != nil {
+				os.Stderr.Write(out)
+				return fmt.Errorf("npm install %s: %w", quicktype, err)
+			}
+		}
+		cmd = exec.Command("node", append([]string{script}, args...)...)
+	}
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stdout = os.Stderr

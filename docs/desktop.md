@@ -59,6 +59,10 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
     both, so no event arrives twice.
   - **No header on a socket.** A browser can't add `X-Outpost-Desktop` to a WebSocket, so
     `/desktop/host` relies on the Host check and requires this origin's Origin.
+  - **Phone alerts.** The relay holds back phone alerts while an app is open (`needsPush` in
+    `internal/server/push.go`), and it cannot see a local channel. So the agent says on each
+    ping to the relay whether a trusted local client is connected (`localClient` in
+    `host.ping`). The relay believes it for two pings. A relay from before this ignores it.
   - **Checking it.** With the app and the agent running:
     `OUTPOST_DESKTOP_LIVE=1 go test -run TestLiveHostBridge -v .` in `desktop/`.
 
@@ -127,8 +131,8 @@ identity provider with "Invalid parameter: redirect_uri".
 The host agent stays its own process, the standalone `outpost-host`, so your phone can reach the
 computer when the app is closed, and a Mac can run the host with no app at all.
 
-Built: talking to it locally (above). Still to build: first-run setup, push presence, and the
-two reuse items. Also open: the first pairing still needs the relay's list of machines and the
+Built: talking to it locally, and phone alerts held back while it does (above). Still to
+build: first-run setup and the two reuse items. Also open: the first pairing still needs the relay's list of machines and the
 identity provider, so the local path does not yet work with no internet at all.
 
 - **First-run setup.** After first sign-in, if `device.json` shows no host enrolled to this
@@ -139,10 +143,6 @@ identity provider, so the local path does not yet work with no internet at all.
   The app runs the agent's own commands and doesn't reimplement them. There's no token exchange:
   the approval is the user's consent to make the computer reachable. A host enrolled to another
   account is left alone, and the app says so.
-- **Push presence.** The relay holds back phone alerts while a client is watching (`needsPush`
-  in `internal/server/push.go`). The host adds a "local client connected" flag to its relay
-  heartbeat, so a desktop that talks only locally still counts. The flag expires with the
-  heartbeat.
 - **Reuse.** The desktop's `alive_*.go` gives way to `procgroup` from the Windows port.
   Desktop releases sign `SHA256SUMS` with `releasesign`, the agent's signing tool and keys.
 

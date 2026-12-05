@@ -520,23 +520,29 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
 
 public struct HostPingParams: Codable, Hashable, Sendable {
     public var at: String
+    /// A trusted client on the machine itself (the desktop app) has a channel open that does not pass through the relay. It counts as an open app until the second ping after this one.
+    public var localClient: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
+        case localClient
     }
 
-    public init(at: String) {
+    public init(at: String, localClient: Bool? = nil) {
         self.at = at
+        self.localClient = localClient
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.at = try c.decode(String.self, forKey: .at)
+        self.localClient = try c.decodeIfPresent(Bool.self, forKey: .localClient)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(at, forKey: .at)
+        try c.encodeIfPresent(localClient, forKey: .localClient)
     }
 }
 

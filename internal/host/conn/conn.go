@@ -86,6 +86,10 @@ type Config struct {
 	Wake func(context.Context, string) error
 	// WatchLifecycle emits live, content-free attention signals while the relay has a subscriber.
 	WatchLifecycle func(context.Context, func(wire.HostLifecycleParams))
+	// LocalClient reports whether a trusted client on this computer has a channel open that the
+	// relay cannot see. Each ping says so, so the relay holds back phone alerts as it does for
+	// an app open through it.
+	LocalClient func() bool
 	// Announce, when set, sends further notifications right after host.hello.
 	Announce func(notify func(method string, params any) error)
 	// Prove answers the control plane's host.prove: it shows the machine holds its key. Nil:
@@ -800,7 +804,11 @@ func (s *session) pingLoop() {
 			defer inFlight.Store(false)
 			ctx, cancel := context.WithTimeout(s.ctx, s.c.cfg.PingEvery)
 			defer cancel()
-			resp, err := s.call(ctx, wire.MethodHostPing, wire.HostPingParams{At: now()})
+			p := wire.HostPingParams{At: now()}
+			if s.c.cfg.LocalClient != nil && s.c.cfg.LocalClient() {
+				p.LocalClient = wire.Ptr(true)
+			}
+			resp, err := s.call(ctx, wire.MethodHostPing, p)
 			if s.c.cfg.WatchLifecycle == nil || err != nil {
 				return
 			}

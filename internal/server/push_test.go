@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -305,6 +306,50 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("missing failure push")
+	}
+}
+
+// An app on the machine itself talks to its agent without the relay, so the relay cannot see it.
+// The machine says so on its pings, and an alert is held back while it does.
+func TestAnAppOnTheMachineItselfHoldsBackAnAlert(t *testing.T) {
+	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, LocalMCP: true}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var local atomic.Bool
+	c := conn.New(conn.Config{
+		URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/hosts/connect", DeviceID: "dev-machine",
+		Hello: func() wire.HostHelloParams { return wire.HostHelloParams{} }, PingEvery: 20 * time.Millisecond,
+		LocalClient: local.Load,
+	})
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	var h *hostConn
+	waitFor(t, "the machine to connect", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		h = s.hosts["dev-machine"]
+		return h != nil
+	})
+	alert := pushAlert{attention: wire.AttentionApproval}
+	if !s.needsPush(h, alert) {
+		t.Fatal("with no app open the alert was held back")
+	}
+	local.Store(true)
+	waitFor(t, "the alert to be held back", func() bool { return !s.needsPush(h, alert) })
+	// An operator's own alert always goes out.
+	if !s.needsPush(h, pushAlert{}) {
+		t.Fatal("an explicit alert was held back")
+	}
+	// The app closes: the next ping says nothing, and alerts go out again.
+	local.Store(false)
+	waitFor(t, "the alert to go out again", func() bool { return s.needsPush(h, alert) })
+	// A machine that stops pinging stops being believed.
+	h.localUntil.Store(time.Now().Add(-time.Second).UnixNano())
+	if !s.needsPush(h, alert) {
+		t.Fatal("an old word still held the alert back")
 	}
 }
 

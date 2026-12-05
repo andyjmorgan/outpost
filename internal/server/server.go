@@ -146,9 +146,12 @@ type ticket struct {
 const ticketTTL = 30 * time.Second
 
 type hostConn struct {
-	traffic      *relayTraffic
-	push         chan pushAlert
-	pushEnabled  bool
+	traffic     *relayTraffic
+	push        chan pushAlert
+	pushEnabled bool
+	// localUntil is until when (Unix nanoseconds) the machine's word stands that an app on the
+	// machine itself is open, on a channel this relay does not carry.
+	localUntil   atomic.Int64
 	lastPushSeq  int64
 	wakesEnabled bool // only read and written in the socket control loop
 	id, owner    string
@@ -592,6 +595,15 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	case wire.MethodHostPing:
 		if msg.IsRequest() {
 			pong := wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)}
+			// The machine says on every ping whether an app on it is open. Its word lasts two
+			// pings, so one lost ping does not send an alert, and a machine that stops saying
+			// so (the app closed, or the machine went away) stops counting.
+			var ping wire.HostPingParams
+			if json.Unmarshal(msg.Params, &ping) == nil && wire.Val(ping.LocalClient, false) {
+				h.localUntil.Store(time.Now().Add(localClientFor).UnixNano())
+			} else {
+				h.localUntil.Store(0)
+			}
 			h.pushEnabled = s.pushEnabled(h)
 			if h.pushEnabled {
 				pong.PushEnabled = &h.pushEnabled

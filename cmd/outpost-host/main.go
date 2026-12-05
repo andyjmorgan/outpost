@@ -560,6 +560,7 @@ func cmdRun(args []string) error {
 		a.Sessions2.CanWake = peer.CanWake(store, directory)
 	}
 	client := conn.New(conn.Config{Wake: wake, WatchLifecycle: watchLifecycle, Directory: directory,
+		LocalClient: func() bool { return peers.LocalClients() > 0 },
 		// The control plane asks on every connection: proving the key lets it list this
 		// machine to the account's others under a key it knows is this machine's.
 		Prove: func(p wire.HostProveParams) (*wire.HostProveResult, error) {

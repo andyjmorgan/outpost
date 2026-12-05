@@ -149,7 +149,16 @@ func (s *Server) appOwners() []string {
 	return out
 }
 
+// localClientFor is how long a machine's word that an app on it is open stands: two of its
+// pings, which come every 15 seconds.
+const localClientFor = 35 * time.Second
+
+// hasApp reports whether an app is open on this machine's sessions: a browser or the iOS app
+// through the relay, or one on the machine itself that the machine vouches for.
 func (h *hostConn) hasApp() bool {
+	if time.Now().UnixNano() < h.localUntil.Load() {
+		return true
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, c := range h.clients {

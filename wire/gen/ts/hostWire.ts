@@ -2,6 +2,11 @@
 
 export interface HostPingParams {
     at: string;
+    /**
+     * A trusted client on the machine itself (the desktop app) has a channel open that does not
+     * pass through the relay. It counts as an open app until the second ping after this one.
+     */
+    localClient?: boolean;
 }
 
 export interface HostNotifyOperatorParams {

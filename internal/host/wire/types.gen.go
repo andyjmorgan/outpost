@@ -10,6 +10,9 @@ type EmptyResult map[string]interface{}
 
 type HostPingParams struct {
 	At string `json:"at"`
+	// A trusted client on the machine itself (the desktop app) has a channel open that does not
+	// pass through the relay. It counts as an open app until the second ping after this one.
+	LocalClient *bool `json:"localClient,omitempty"`
 }
 
 type HostNotifyOperatorParams struct {
