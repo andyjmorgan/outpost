@@ -8,6 +8,7 @@ import type { HostHelloParams, HostInfoResult } from '@wire/hostWire'
 import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
+import { localHostKey } from '../desktop'
 import { loadIdentity, pinHost, pinnedHosts, unpinHost } from './keystore'
 import { applyMcp, settingOf } from './mcp'
 import { freshPreferences } from '../preferences'
@@ -169,29 +170,57 @@ async function dial(hostId: string): Promise<HostConnection> {
       duration: Infinity, action: undefined,
     })
   }
+  // One path to a machine at a time, so nothing arrives twice. In the desktop app, the agent on
+  // this computer is reached through the app itself; the relay is for when that cannot be (the
+  // agent is not running, or is one from before it listened there), and for every other machine.
+  const localKey = await localHostKey(hostId)
+  if (localKey) {
+    try {
+      return await openChannel(hostId, localKey, identity, known, listed.name, () => Promise.resolve({ local: true }))
+    } catch (e) {
+      // Only a socket that never opened falls back. A refusal from the agent is its answer,
+      // and the relay would only carry the same one.
+      if (!(e instanceof ChannelClosed) || e.reason !== 'host_offline') throw e
+    }
+  }
   if (!listed.online || !listed.hostKey) throw new ChannelClosed('host_offline')
+  return openChannel(hostId, listed.hostKey, identity, known, listed.name, async () => ({ ticket: await ticket() }))
+}
+
+/**
+ * Opens this browser's channel to a machine along one path: as a key the machine knows, or,
+ * failing that, by introducing the key with the owner's identity token.
+ */
+async function openChannel(
+  hostId: string,
+  hostKeyHex: string,
+  identity: Awaited<ReturnType<typeof loadIdentity>>,
+  known: Awaited<ReturnType<typeof pinnedHosts>>[number] | undefined,
+  name: string | undefined,
+  path: () => Promise<{ ticket: string } | { local: true }>,
+): Promise<HostConnection> {
   // The key was pinned on first contact. A different one now is either a reinstalled agent or
   // something pretending to be this machine; either way a person decides, not this code.
-  if (known && known.hostKey !== listed.hostKey) throw new ChannelClosed('host_key_changed')
-  const hostKey = unhex(listed.hostKey)
+  if (known && known.hostKey !== hostKeyHex) throw new ChannelClosed('host_key_changed')
+  const hostKey = unhex(hostKeyHex)
 
   if (known) {
     try {
-      return await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ticket: await ticket() })
+      return await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ...(await path()) })
     } catch (e) {
       // The machine no longer has this browser's key (it was forgotten there): introduce it again.
       if (!(e instanceof ChannelClosed) || e.reason !== 'unknown_client') throw e
     }
   }
   const token = await identityToken()
-  const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'IK', ticket: await ticket() })
+  const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'IK', ...(await path()) })
   try {
     await conn.call('auth.token', { idToken: token })
   } catch (e) {
     conn.close()
     throw e instanceof RpcError ? new ChannelClosed('not_trusted') : e
   }
-  await pinHost({ hostId, hostKey: listed.hostKey, name: listed.name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
+  await pinHost({ hostId, hostKey: hostKeyHex, name: name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
   // This browser was just trusted here, so it carries the account's MCP setting over, with no
   // prompt: the person already chose it in Preferences. Only once the setting has been read.
   void freshPreferences().then((p) => p && applyMcp(hostId, conn, settingOf(p))).catch(() => {})

@@ -79,8 +79,13 @@ export interface OpenOptions {
   hostKey: Uint8Array
   identity: StaticKey
   pattern: 'IK' | 'KK'
-  /** Single-use ticket from POST /api/v1/ws-ticket. */
-  ticket: string
+  /** Single-use ticket from POST /api/v1/ws-ticket, for a channel through the relay. */
+  ticket?: string
+  /**
+   * In the desktop app: reach the host agent on this computer through the app (/desktop/host),
+   * not the relay. The channel is the same one, handshake and all; only the path differs.
+   */
+  local?: boolean
   /** Base ws(s) URL of the server; defaults to this page's origin. */
   server?: string
 }
@@ -111,7 +116,11 @@ export class HostConnection {
     const started = performance.now()
     const clientId = await clientIdOf(o.identity.pub)
     const base = o.server ?? location.origin.replace(/^http/, 'ws')
-    const ws = new WebSocket(`${base}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket)}`)
+    const ws = new WebSocket(
+      o.local
+        ? `${base}/desktop/host`
+        : `${base}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket ?? '')}`,
+    )
     ws.binaryType = 'arraybuffer'
 
     // Frames are queued so none is lost between the handshake and the transport loop.

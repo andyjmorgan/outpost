@@ -42,6 +42,26 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
   the menu bar). **Quit Outpost** in the tray menu quits. Only one copy runs at a time; opening
   it again brings the window forward.
 
+- **Talking to the host on this computer.** The app reaches its own host agent directly, not
+  through the relay. The agent listens on a socket only the user can open
+  (`internal/host/usersock`; `status.json` names it as `clientSocket`). The window opens
+  `ws://127.0.0.1:47615/desktop/host`, and the app pipes each message to that socket and back
+  (`desktop/hostbridge.go`), so it only ever sees ciphertext. The channel is the one a browser
+  opens through the relay: the same Noise handshake (IK the first time, then KK) and JSON-RPC,
+  served by the same handler in the agent (`peer.ServeLocal`). The agent's public key comes
+  from `status.json` (`hostKey`), not from the relay.
+  - **Opening the socket proves nothing.** Agent sessions run as the same user and can open it
+    too. A key is trusted because the agent knows it, or because it presents the owner's
+    sign-in token, exactly as through the relay.
+  - **One path per machine.** `web/src/outpost/hosts.ts` uses the local path for this machine
+    and the relay for the others. It falls back to the relay only when the local socket never
+    opens (the agent isn't running, or is one from before it listened there), and never holds
+    both, so no event arrives twice.
+  - **No header on a socket.** A browser can't add `X-Outpost-Desktop` to a WebSocket, so
+    `/desktop/host` relies on the Host check and requires this origin's Origin.
+  - **Checking it.** With the app and the agent running:
+    `OUTPOST_DESKTOP_LIVE=1 go test -run TestLiveHostBridge -v .` in `desktop/`.
+
 Your phone and other browsers reach the computer's sessions through its host agent, as they do
 for any machine, whether or not the desktop app is open.
 
@@ -102,10 +122,15 @@ The `outpost` client in the realm must allow the redirect URI
 `http://127.0.0.1:47615/desktop/callback`. Until it does, sign-in from the app stops at the
 identity provider with "Invalid parameter: redirect_uri".
 
-## Next: the host on this computer (agreed design, not built)
+## Next: the host on this computer (agreed design, partly built)
 
 The host agent stays its own process, the standalone `outpost-host`, so your phone can reach the
 computer when the app is closed, and a Mac can run the host with no app at all.
+
+Built: talking to it locally (above). Still to build: first-run setup and the two reuse items.
+Also open: the web client asks the relay for the list of machines before every connection,
+and the first pairing needs the identity provider, so the local path does not yet work with
+no internet at all. The agent's side does, once it knows a key.
 
 - **First-run setup.** After first sign-in, if `device.json` shows no host enrolled to this
   account, the app offers "Use this computer with Outpost". **Set up** copies the bundled
@@ -115,23 +140,12 @@ computer when the app is closed, and a Mac can run the host with no app at all.
   The app runs the agent's own commands and doesn't reimplement them. There's no token exchange:
   the approval is the user's consent to make the computer reachable. A host enrolled to another
   account is left alone, and the app says so.
-- **Talking to it locally.** The app reaches its own host over a socket only the user can open,
-  not through the relay. The web client runs the same Noise handshake (IK first, then KK) and
-  JSON-RPC as through the relay. The window opens `ws://127.0.0.1:47615/desktop/host`, and the
-  app's Go server pipes those bytes to the socket, so it only ever sees ciphertext. The host's
-  public key comes from disk, not from the relay. Noise is kept for authentication: agent
-  sessions also run as the user, and they must not get owner rights by opening the socket.
-- **In the host.** The socket reuses the user-only socket setup in `localmcp` and feeds the same
-  channel handler as the relay. The event hub already sends every subscriber its own copy, so a
-  local subscriber needs nothing new. The host writes its public key where the app can read it.
-- **In the web client.** `connection.ts` picks one path per machine: the local socket for this
-  machine, the relay for the others. It never uses both at once, so events never arrive twice.
-  Browsers can't add headers to a WebSocket, so `/desktop/host` relies on the Host and Origin
-  checks, with Noise as the real gate.
-- **Push presence.** The relay holds back phone alerts while a client is watching (`needsPush`
-  in `internal/server/push.go`). The host adds a "local client connected" flag to its relay
-  heartbeat, so a desktop that talks only locally still counts. The flag expires with the
-  heartbeat.
+- **Push presence (not the desktop's to build).** The relay holds back phone alerts while a
+  client is connected through it (`needsPush` in `internal/server/push.go`). It cannot see a
+  local channel, so a desktop that talks only locally does not hold alerts back. Do not add a
+  "local client connected" flag as first designed: an app hidden in the tray is connected but
+  nobody is watching it, and the same is true today of a background tab. Deciding when a
+  person is really using an app is a backend question, still open.
 - **Reuse.** The desktop's `alive_*.go` gives way to `procgroup` from the Windows port.
   Desktop releases sign `SHA256SUMS` with `releasesign`, the agent's signing tool and keys.
 

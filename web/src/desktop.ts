@@ -41,6 +41,23 @@ export interface DesktopSelf {
     state?: string
     version?: string
     running: boolean
+    /** The running agent's public key (hex), when the app can reach it directly. */
+    hostKey?: string
+  }
+}
+
+/**
+ * The key of the host agent on this computer, when it is `hostId` and the app can reach it
+ * without the relay (/desktop/host). Asked afresh each time: the agent starts and stops.
+ */
+export async function localHostKey(hostId: string): Promise<string | undefined> {
+  if (!isDesktop) return undefined
+  try {
+    const res = await fetch('/desktop/self', { headers: HEADER, cache: 'no-store' })
+    const host = res.ok ? ((await res.json()) as DesktopSelf).host : undefined
+    return host && host.deviceId === hostId && host.running ? host.hostKey : undefined
+  } catch {
+    return undefined
   }
 }
 
