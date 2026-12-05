@@ -115,9 +115,11 @@ A new agent ships without rebuilding or restarting the server. The servers keep 
 offer in the database, and every server process reads it on each request, so a change reaches
 all of them at once.
 
-1. Merge the change. CI publishes the release `v0.1.N` to GitHub Releases and uploads its four
+1. Merge the change. CI publishes the release `v0.1.N` to GitHub Releases and uploads its six
    agents, `SHA256SUMS` and `SHA256SUMS.sig` to R2 under `v0.1.N/` (the "Upload the agents to R2"
-   step of the release job).
+   step of the release job). A server fetching a release from R2 takes the two Windows agents
+   when its `SHA256SUMS` lists them, so a release from before Windows can still be a target or
+   a pin.
 2. Try it on one machine first. In a server pod:
 
        kubectl exec deploy/outpost -- /outpost agent-release pin easternkingdoms v0.1.N

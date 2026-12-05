@@ -24,6 +24,11 @@ import (
 // agentAssets are the binaries every release must carry: the install script offers each.
 var agentAssets = []string{"outpost-host-darwin-amd64", "outpost-host-darwin-arm64", "outpost-host-linux-amd64", "outpost-host-linux-arm64"}
 
+// optionalAgentAssets are carried by the releases that have them: the Windows agents, which
+// releases older than the Windows port do not. A release is served without them when its signed
+// SHA256SUMS does not list them, so a machine can still be pinned to one of those releases.
+var optionalAgentAssets = []string{"outpost-host-windows-amd64.exe", "outpost-host-windows-arm64.exe"}
+
 const (
 	// agentFetchWait is how long a request waits for a release being fetched before it is
 	// answered with the release served until now. The fetch carries on without it.
@@ -154,7 +159,7 @@ func (a *AgentReleases) Handler() http.Handler {
 	mux.HandleFunc("GET /download/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		// The agents, and the release's signed checksums the updating agents check them against.
-		if !downloadName.MatchString(name) && name != "SHA256SUMS" && name != update.SigName {
+		if _, _, agent := agentBinary(name); !agent && name != "SHA256SUMS" && name != update.SigName {
 			http.NotFound(w, r)
 			return
 		}
@@ -366,7 +371,7 @@ func (a *AgentReleases) fetch(ctx context.Context, version string) (*servedRelea
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range agentAssets {
+	for _, name := range releaseAssets(digests) {
 		f, err := os.OpenFile(filepath.Join(tmp, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
 		if err != nil {
 			return nil, err
@@ -397,7 +402,20 @@ func (a *AgentReleases) fetch(ctx context.Context, version string) (*servedRelea
 	return a.load(version, dir)
 }
 
-// verifySums checks the signature and returns the four agents' digests from SHA256SUMS.
+// releaseAssets are the agents a release carries, from its verified digests: every one of
+// agentAssets, then whichever optionalAgentAssets it lists.
+func releaseAssets(digests map[string]string) []string {
+	names := append([]string{}, agentAssets...)
+	for _, name := range optionalAgentAssets {
+		if digests[name] != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// verifySums checks the signature and returns the agents' digests from SHA256SUMS: the four
+// every release carries, and the optional ones it lists.
 func (a *AgentReleases) verifySums(version string, sums, sig []byte) (map[string]string, error) {
 	if _, err := update.VerifySums(version, sums, sig, a.keys()); err != nil {
 		return nil, err
@@ -412,6 +430,11 @@ func (a *AgentReleases) verifySums(version string, sums, sig []byte) (map[string
 			return nil, fmt.Errorf("the signed SHA256SUMS of %s does not list %s", version, name)
 		}
 		out[name] = parsed[name]
+	}
+	for _, name := range optionalAgentAssets {
+		if parsed[name] != "" {
+			out[name] = parsed[name]
+		}
 	}
 	return out, nil
 }
@@ -431,7 +454,7 @@ func (a *AgentReleases) load(version, dir string) (*servedRelease, error) {
 		return nil, err
 	}
 	rel := AgentRelease{Version: version, Assets: []AgentAsset{}}
-	for _, name := range agentAssets {
+	for _, name := range releaseAssets(digests) {
 		f, err := os.Open(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
@@ -445,8 +468,8 @@ func (a *AgentReleases) load(version, dir string) (*servedRelease, error) {
 		if got := hex.EncodeToString(h.Sum(nil)); got != digests[name] {
 			return nil, fmt.Errorf("%w: %s of %s", update.ErrChecksum, name, version)
 		}
-		m := downloadName.FindStringSubmatch(name)
-		rel.Assets = append(rel.Assets, AgentAsset{Name: name, OS: m[1], Arch: m[2], Size: n, SHA256: digests[name]})
+		goos, goarch, _ := agentBinary(name)
+		rel.Assets = append(rel.Assets, AgentAsset{Name: name, OS: goos, Arch: goarch, Size: n, SHA256: digests[name]})
 	}
 	return &servedRelease{rel: rel, dir: dir}, nil
 }

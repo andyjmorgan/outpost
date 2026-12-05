@@ -364,7 +364,7 @@ jobs:
         run: gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --latest
       # The servers fetch agents from Cloudflare R2 when a target version is set, so a new agent
       # ships without a new server image (docs/releases.md#shipping-an-agent). The bucket gets
-      # <version>/ with the four agents, SHA256SUMS and SHA256SUMS.sig. The servers check the
+      # <version>/ with the six agents, SHA256SUMS and SHA256SUMS.sig. The servers check the
       # signature and every checksum themselves, so the bucket is not trusted. Until the R2
       # settings below exist this is skipped with a notice, and the release is still published.
       #   vars.R2_ACCOUNT_ID, vars.R2_BUCKET            the account and the bucket (outpost-releases)
@@ -392,13 +392,13 @@ jobs:
           fi
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
           # The signature goes last: a release is only complete once it is there.
-          for f in outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64 SHA256SUMS SHA256SUMS.sig; do
+          for f in outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64 outpost-host-windows-amd64.exe outpost-host-windows-arm64.exe SHA256SUMS SHA256SUMS.sig; do
             aws s3 cp "dist/$f" "s3://$R2_BUCKET/$VERSION/$f" --endpoint-url "$endpoint" --only-show-errors --content-type application/octet-stream
           done
           echo "uploaded $VERSION to $R2_BUCKET"
           if [ -n "$PUBLIC_URL" ]; then
             check=$(mktemp -d)
-            for f in outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64 SHA256SUMS SHA256SUMS.sig; do
+            for f in outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64 outpost-host-windows-amd64.exe outpost-host-windows-arm64.exe SHA256SUMS SHA256SUMS.sig; do
               curl -fsSL --retry 5 --retry-all-errors -o "$check/$f" "${PUBLIC_URL%/}/$VERSION/$f"
             done
             "$RUNNER_TEMP/releasesign" verify -version "$VERSION" -sums "$check/SHA256SUMS" -sig "$check/SHA256SUMS.sig"
