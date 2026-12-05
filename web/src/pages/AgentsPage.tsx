@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bot, LoaderCircle, Pencil, Star } from 'lucide-react'
+import { Bot, EllipsisVertical, LoaderCircle, Pencil, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
 import { chatPath, refusal } from '../outpost/sessions'
@@ -13,6 +13,7 @@ import { StatusPill } from '../components/StatusPill'
 import { useActivity, type ActivityRow, type Activity } from '../session/activity'
 import { sessionState } from '../session/SessionRow'
 import { Button } from '../ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 
 type Editor = {
   row: ActivityRow
@@ -66,13 +67,18 @@ export function AgentsPage() {
             const host = hosts.find((h) => h.hostId === hostId)
             const profile = session.agent!
             const status = sessionState(session)
+            const canEdit = host?.manageAgents || host?.manageSchedules
             return (
-              <div key={hostId + '/' + session.id} className="group flex items-center pr-1 hover:bg-elevated focus-within:bg-elevated">
+              <div key={hostId + '/' + session.id} className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-center pr-1 hover:bg-elevated focus-within:bg-elevated">
                 <Link to={chatPath(hostId, session)} aria-label={`Open ${title}`}
+                  aria-description={profile.favoritedAt ? 'Favorite' : undefined}
                   className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 focus-visible:-outline-offset-2 @min-[700px]/agents:min-h-[67px]">
                   <SessionIcon session={session} size="lg" working={status.live} count={session.backgroundTasks?.length} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">{title}</span>
+                    <span className="flex items-center gap-1 text-sm font-semibold">
+                      <span className="truncate">{title}</span>
+                      {profile.favoritedAt && <Star aria-hidden="true" className="size-2.5 shrink-0 fill-current text-muted-foreground" />}
+                    </span>
                     <span className="block truncate text-xs text-muted-foreground">{profile.job}</span>
                     <span className="block truncate text-xs text-faint-foreground @min-[700px]/agents:hidden">{machine}</span>
                   </span>
@@ -82,18 +88,30 @@ export function AgentsPage() {
                     <StatusPill tone={status.tone} className={status.tone === 'muted' ? 'font-medium' : undefined}>{status.label}</StatusPill>
                   </span>
                 </Link>
-                {(profile.favoritedAt || host?.favoriteAgents) && (
-                  <Button variant="ghost" size="icon" className="size-11 shrink-0 text-muted-foreground"
-                    aria-label={`Favorite ${title}`} aria-pressed={!!profile.favoritedAt}
-                    title={profile.favoritedAt ? 'Remove favorite' : 'Favorite'} disabled={row.stale || !host?.favoriteAgents}
-                    onClick={() => void setAgentFavorite(hostId, session.id, !profile.favoritedAt).catch((e) => toast.error(refusal(e)))}>
-                    <Star fill={profile.favoritedAt ? 'currentColor' : 'none'} />
-                  </Button>
-                )}
-                {host && (host.manageAgents || host.manageSchedules) && (
-                  <Button variant="ghost" size="icon" className="list-row-action size-11 shrink-0 text-faint-foreground" aria-label={`Edit ${title}`} title={`Edit ${title}`} disabled={!!opening} onClick={() => void openEditor(row, host)}>
-                    {opening === hostId + '/' + session.id ? <LoaderCircle className="animate-spin" /> : <Pencil />}
-                  </Button>
+                {host && (canEdit || host.favoriteAgents || host.deleteAgents) && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Actions for ${title}`} disabled={!!opening || row.stale}>
+                        {opening === hostId + '/' + session.id ? <LoaderCircle className="animate-spin" /> : <EllipsisVertical />}
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11">
+                      {(host.favoriteAgents || host.manageAgents) && (
+                        <DropdownMenuItem disabled={!host.favoriteAgents}
+                          onSelect={() => void setAgentFavorite(hostId, session.id, !profile.favoritedAt).catch((e) => toast.error(refusal(e)))}>
+                          <Star fill={profile.favoritedAt ? 'currentColor' : 'none'} />
+                          <span>{profile.favoritedAt ? 'Remove favorite' : 'Favorite'}
+                            {!host.favoriteAgents && <span className="block text-xs">Update Outpost on {machine} to use favorites.</span>}
+                          </span>
+                        </DropdownMenuItem>
+                      )}
+                      {canEdit && <DropdownMenuItem onSelect={() => void openEditor(row, host)}><Pencil /> Edit</DropdownMenuItem>}
+                      {host.deleteAgents && <>
+                        {(canEdit || host.favoriteAgents) && <DropdownMenuSeparator />}
+                        <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => setDeleting({ row })}><Trash2 /> Delete</DropdownMenuItem>
+                      </>}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )}
               </div>
             )
