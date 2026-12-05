@@ -133,6 +133,8 @@ public enum HostMethods {
     public static let agentsReadDefinition = HostMethod<AgentIdParams, AgentProfile>("agents.readDefinition", scope: "steer")
     /// Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.
     public static let agentsDelete = HostMethod<AgentIdParams, EmptyResult>("agents.delete", scope: "steer")
+    /// Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.
+    public static let agentsSetFavorite = HostMethod<AgentsSetFavoriteParams, EmptyResult>("agents.setFavorite", scope: "admin")
     /// Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
     public static let agentsSetWake = HostMethod<AgentsSetWakeParams, AgentsSetWakeResult>("agents.setWake", scope: "steer")
     /// A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.
@@ -145,7 +147,7 @@ public enum HostMethods {
     public static let usageRead = HostMethod<HarnessParams, UsageReadResult>("usage.read", scope: "view")
     /// The installed coding CLIs, their versions and whether a newer one is published.
     public static let toolsCheck = HostMethod<NoParams, ToolsCheckResult>("tools.check", scope: "view")
-    /// Run a CLI's own updater (claude or codex). A running session keeps its version; the next one gets the new one.
+    /// Run a CLI's own updater (claude, codex or antigravity). A running session keeps its version; the next one gets the new one.
     public static let toolsUpdate = HostMethod<ToolsUpdateParams, ToolsUpdateResult>("tools.update", scope: "admin")
     /// The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
     public static let shapesList = HostMethod<NoParams, ShapesListResult>("shapes.list", scope: "view")
@@ -199,6 +201,8 @@ public enum ClientNotifications {
     public static let streamAck = HostNotification<StreamAckParams>("stream.ack")
     /// Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
     public static let hostWakeDue = HostNotification<HostWakeDueParams>("host.wake.due")
+    /// Sent by a control plane process that is about to stop for maintenance: open a new connection now, and keep this one until the new one has taken over. The new connection lands on another process; once it has proved the machine's key the control plane closes this one with 4410, and the machine is never offline. After withinSeconds this socket is closed with 4411 whatever has happened. An agent from before this method ignores it and reconnects when the socket closes.
+    public static let hostRelocate = HostNotification<HostRelocateParams>("host.relocate")
     /// The account's machine directory, in full, sent after host.prove succeeds and again whenever it changes: every other machine with a proven key and its level, and the server's switches. A machine missing from it has been removed. The agent applies the newest one it is sent even when its revision is lower (a restored database), keeps it next to peers.json and wipes it on enrolment.
     public static let directorySnapshot = HostNotification<DirectorySnapshotParams>("directory.snapshot")
 }
@@ -271,6 +275,7 @@ extension HostMethods {
         "agents.saveDefinition": MethodCodec(HostMethods.agentsSaveDefinition),
         "agents.readDefinition": MethodCodec(HostMethods.agentsReadDefinition),
         "agents.delete": MethodCodec(HostMethods.agentsDelete),
+        "agents.setFavorite": MethodCodec(HostMethods.agentsSetFavorite),
         "agents.setWake": MethodCodec(HostMethods.agentsSetWake),
         "agents.getSchedule": MethodCodec(HostMethods.agentsGetSchedule),
         "agents.setSchedule": MethodCodec(HostMethods.agentsSetSchedule),

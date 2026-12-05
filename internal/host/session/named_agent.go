@@ -124,11 +124,49 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	if model != "" {
 		sess.Model = &model
 	}
-	sess.Agent = &AgentProfile{Job: settings.Job, IconURL: settings.IconURL, IconColor: iconColor, Revision: newID("rev")}
+	if sess.Agent == nil {
+		sess.Agent = &AgentProfile{}
+	}
+	sess.Agent.Job, sess.Agent.IconURL, sess.Agent.IconColor = settings.Job, settings.IconURL, iconColor
+	sess.Agent.Revision = newID("rev")
 	sess.Title, sess.TitleBy = &settings.Name, "user"
 	w.Changes = []any{touch(sess)}
 	_, err = s.commit(ctx, w)
 	return sess, err
+}
+
+// setFavorite changes only navigation metadata. Publish the session without advancing its
+// last activity time or invalidating an open profile editor's revision.
+func (s *Service) setFavorite(ctx context.Context, id, action string) error {
+	if id == "" || (action != "add" && action != "remove" && action != "import") {
+		return errf("invalid", "choose a sessionId and an action of add, remove or import")
+	}
+	l := s.session(id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := s.store.Session(ctx, id)
+	if err != nil {
+		return err
+	}
+	if sess == nil || sess.Agent == nil {
+		return errf("not_found", "choose a named agent's permanent session")
+	}
+	a := sess.Agent
+	switch action {
+	case "remove":
+		if a.FavoriteCleared {
+			return nil
+		}
+		a.FavoritedAt, a.FavoriteCleared = nil, true
+	case "add", "import":
+		if a.FavoritedAt != nil || (action == "import" && a.FavoriteCleared) {
+			return nil
+		}
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		a.FavoritedAt, a.FavoriteCleared = &now, false
+	}
+	_, err = s.commit(ctx, Write{Changes: []any{sess}})
+	return err
 }
 
 // ReadAgent reads the profile and prompt under the session lock, so the editor

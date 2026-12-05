@@ -72,6 +72,18 @@ final class AppModel {
         }
     }
 
+    func setFavorite(_ favorite: Bool, hostId: String, sessionId: String) {
+        Task {
+            do {
+                let params = AgentsSetFavoriteParams(sessionId: sessionId, action: favorite ? "add" : "remove")
+                _ = try await transport.manager.connect(hostId).call(HostMethods.agentsSetFavorite, params)
+                UISelectionFeedbackGenerator().selectionChanged()
+            } catch {
+                toasts.show(OPToast(id: "favorite-\(hostId)/\(sessionId)", kind: .error, title: AgentsBackend.refusal(error)))
+            }
+        }
+    }
+
     func renameMachine(_ hostId: String, to name: String?) {
         namesStore.set(name, for: hostId)
         machineNames = namesStore.all

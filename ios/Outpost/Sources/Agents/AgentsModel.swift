@@ -91,6 +91,8 @@ struct AgentListItem: Identifiable, Hashable {
     var manageProfile = false
     var manageSchedule = false
     var deletable = false
+    var canFavorite = false
+    var favorite = false
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -116,13 +118,15 @@ struct AgentListItem: Identifiable, Hashable {
         self.deletable = deletable
     }
 
-    init(row: ActivityRow, host: ActivityHost?) {
+    init(row: ActivityRow, host: ActivityHost?, favorite: Bool) {
         let state = SessionDisplayState(row.session, stale: row.stale)
         self.init(hostId: row.hostId, sessionId: row.session.id, name: row.title, job: row.session.agent?.job ?? "",
                   machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "", iconColor: row.session.agent?.iconColor,
                   status: state.label, tone: state.tone, live: state.live, background: row.session.backgroundTasks.count,
                   manageProfile: host?.manageAgents ?? false, manageSchedule: host?.manageSchedules ?? false,
                   deletable: host?.deleteAgents ?? false)
+        canFavorite = !row.stale && host?.favoriteAgents == true
+        self.favorite = favorite
     }
 }
 

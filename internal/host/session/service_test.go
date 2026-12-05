@@ -1178,6 +1178,53 @@ func TestChildRequestOutlivesParentTurnAndExpiresWithProcess(t *testing.T) {
 	}
 }
 
+func TestNamedAgentFavorite(t *testing.T) {
+	r := newRig(t, true)
+	settings := AgentSettings{Name: "Navi", Job: "Report", Harness: "fake"}
+	original, err := r.svc.SaveAgent(r.ctx, "navi", "/work", settings, "instructions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(action string) *Session {
+		t.Helper()
+		if err := r.svc.setFavorite(r.ctx, original.ID, action); err != nil {
+			t.Fatal(err)
+		}
+		sess, _, err := r.svc.ReadAgent(r.ctx, original.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sess
+	}
+	added := set("import")
+	if added.Agent.FavoritedAt == nil || added.Agent.Revision != original.Agent.Revision || !added.UpdatedAt.Equal(original.UpdatedAt) {
+		t.Fatal("import did not preserve the profile revision and activity time")
+	}
+	for _, action := range []string{"add", "import"} {
+		if got := set(action).Agent.FavoritedAt; got == nil || !got.Equal(*added.Agent.FavoritedAt) {
+			t.Fatal("duplicate star changed the timestamp")
+		}
+	}
+	settings.Name, settings.Revision = "Navigator", original.Agent.Revision
+	edited, err := r.svc.SaveAgent(r.ctx, original.ID, "/work", settings, "new instructions")
+	if err != nil || edited.Agent.FavoritedAt == nil || !edited.Agent.FavoritedAt.Equal(*added.Agent.FavoritedAt) {
+		t.Fatal("profile edit lost favorite", err)
+	}
+	set("remove")
+	if got := set("import").Agent; got.FavoritedAt != nil || !got.FavoriteCleared {
+		t.Fatal("late import undid an unstar")
+	}
+	if got := set("add").Agent; got.FavoritedAt == nil || got.FavoriteCleared {
+		t.Fatal("could not star again")
+	}
+	if err := r.svc.setFavorite(r.ctx, r.start(""), "add"); err == nil {
+		t.Fatal("starred an ordinary session")
+	}
+	if err := r.svc.setFavorite(r.ctx, original.ID, ""); err == nil {
+		t.Fatal("accepted a missing action")
+	}
+}
+
 func TestNamedAgentIconColor(t *testing.T) {
 	r := newRig(t, true)
 	settings := AgentSettings{Name: "Navi", Job: "Report", Harness: "fake"}

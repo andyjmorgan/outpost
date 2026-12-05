@@ -2144,6 +2144,25 @@ for (const engine of engines) {
     ok('the directory selects only Agents in navigation', await activeNavLink.count() === 1 && await activeNavLink.getAttribute('href') === '/agents')
     await shot('named-agents')
     ok('the directory restores the custom initial color and the job after reload', await naviRow.getByText('N', { exact: true }).evaluate(el => getComputedStyle(el).color) === 'rgb(188, 131, 209)' && await naviRow.getByText('Release coordinator').isVisible())
+    const shortcuts = page.getByRole('group', { name: 'Favorite agents' })
+    const shortcut = shortcuts.getByRole('link', { name: 'Navi', exact: true })
+    await page.getByRole('button', { name: 'Favorite Navi', exact: true }).click()
+    await shortcut.waitFor()
+    ok('a favorite moves above Activity and appears only once in navigation',
+      await shortcut.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('nav[aria-label="Main"] a[href="/activity"]')) & Node.DOCUMENT_POSITION_FOLLOWING))
+      && await page.locator('#app-navigation').getByRole('link', { name: 'Navi', exact: true }).count() === 1)
+    // A separate browser profile starts with empty client storage.
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    try {
+      await phone.goto(base + '/agents')
+      await phone.getByRole('button', { name: 'Open navigation' }).click()
+      await phone.getByRole('group', { name: 'Favorite agents' }).getByRole('link', { name: 'Navi' }).click()
+      await phone.getByRole('button', { name: 'Session menu' }).click()
+      await phone.getByRole('menuitem', { name: 'Remove favorite' }).click()
+      await shortcut.waitFor({ state: 'detached' })
+      await page.getByRole('region', { name: 'Agents', exact: true }).getByRole('link', { name: 'Navi', exact: true }).waitFor()
+      ok('unstarring from the phone restores the regular sidebar row on the first client', await shortcuts.count() === 0)
+    } finally { await phone.close() }
     await naviRow.click()
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
     ok('reopening after a reload returns to the same conversation', page.url() === permanentUrl)

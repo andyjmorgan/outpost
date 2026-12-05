@@ -32,6 +32,7 @@ public struct ActivityHost: Equatable, Sendable {
     public var terminal: Bool
     /// Gemini starts only in Full access for now, so a machine counts when it offers that.
     public var gemini = false
+    public var favoriteAgents = false
 }
 
 public struct MachineCounts: Equatable, Sendable {
@@ -141,7 +142,8 @@ public final class ActivityStore {
                 deleteAgents: scopes.contains("admin") && capabilities.contains("agents.delete"),
                 manageSchedules: scopes.contains("steer") && capabilities.contains("agents.getSchedule"),
                 terminal: scopes.contains("terminal"),
-                gemini: info.host?.antigravity.map { !$0.version.isEmpty && ($0.permissionModes ?? []).contains(.fullAccess) } ?? false
+                gemini: info.host?.antigravity.map { !$0.version.isEmpty && ($0.permissionModes ?? []).contains(.fullAccess) } ?? false,
+                favoriteAgents: scopes.contains("admin") && capabilities.contains("agents.setFavorite")
             )
             failed.remove(hostId)
             let feed = SessionsFeed(source: HostSessionsSource(conn), onChange: { [weak self] sessions in

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -12,6 +12,7 @@ import { Input } from '../ui/components/input'
 import { HarnessIcon, SessionIcon, harnessNames } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
+import { setAgentFavorite } from '../agents/profiles'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
@@ -560,6 +561,11 @@ function SessionPage() {
                       </DropdownMenuItem>
                     )}
                   </>
+                )}
+                {session?.agent && host.status === 'ready' && host.info.scopes.includes('admin') && machine?.capabilities?.includes('agents.setFavorite') && (
+                  <DropdownMenuItem onSelect={() => void setAgentFavorite(hostId, sessionId, !session.agent?.favoritedAt).catch((e) => toast.error(refusal(e)))}>
+                    <Star fill={session.agent.favoritedAt ? 'currentColor' : 'none'} /> {session.agent.favoritedAt ? 'Remove favorite' : 'Favorite'}
+                  </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={() => void savePreferences({ quiet: prefs.quiet === false }).catch(() => {})}>
                   {prefs.quiet === false ? <ListCollapse /> : <ListTree />} {prefs.quiet === false ? 'Fold the steps' : 'Show every step'}
