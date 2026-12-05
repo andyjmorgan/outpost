@@ -10,7 +10,7 @@ is at the end.
 session alert whenever the account has a browser or iOS client socket open
 (`hasApp` in `internal/server/cluster.go:152`, used by `needsPush` in
 `internal/server/push.go:98`). The desktop app keeps its sockets open in the tray
-(`desktop/main.go:131`), so it holds back every alert for as long as it runs. A background
+(`desktop/main.go:118`), so it holds back every alert for as long as it runs. A background
 browser tab does the same. A laptop that went to sleep does too, until TCP notices: the relay
 only pings the v2 socket (`clientmux.go:366`), and the web client is still on v1. Draft #210's
 local channel has the opposite fault: the relay can't see it at all.
@@ -42,7 +42,7 @@ notification for anything: `web/src` and `desktop/` contain no notification code
 | State | Meaning | Who can report it |
 | --- | --- | --- |
 | `active` | The window is visible and focused, and has had input in the last 2 minutes | web, desktop, later iOS |
-| `nearby` | Not active, but this computer is unlocked and had keyboard or mouse input (any app) in the last 60 seconds | desktop app only |
+| `nearby` | Not active, but this computer is unlocked, had keyboard or mouse input (any app) in the last 60 seconds, and the app may show OS notifications | desktop app only |
 | `away` | Anything else. Also what an absent or expired lease means | everyone |
 
 Input is keydown, pointerdown, pointermove, wheel and touchstart, as in the reference tracker.
@@ -90,7 +90,7 @@ The desktop app is Wails v3 (v3.1.0), not Tauri (`desktop/go.mod`, `docs/desktop
 Verified by reading the code and the Wails module:
 
 - Closing the window calls `window.Hide()` and cancels the close; the app and its sockets live
-  on (`desktop/main.go:131`).
+  on (`desktop/main.go:118`).
 - Wails hides with `[NSWindow orderOut:]` on macOS and `ShowWindow(SW_HIDE)` on Windows
   (`webview_window_darwin.go`, `webview_window_windows.go`). On Windows it deliberately keeps
   the WebView2 controller's `IsVisible` true.
@@ -196,7 +196,7 @@ to be configured.
 | Change | Where | Phase |
 | --- | --- | --- |
 | `PUT /api/v1/presence`, feature `presence`, store table for leases | relay | 1 |
-| Feature flag `presence_only`: stop counting browser sockets in `hasApp` | relay | 1 |
+| Feature flag `presence_only`: stop counting browser sockets in `hasApp` and in the per-process vouching behind `Devices.Present` (`cluster.go:98`) | relay | 1 |
 | `GET /desktop/window`, window-state DOM event, `POST /desktop/notify` | desktop shell | 2 |
 | `POST /api/v1/alerts/seen {host, session, request?}`; held alerts; a cross-process "seen" event | relay | 3 |
 | `host.lifecycle` with `attention: "cleared"` when a pending request goes away | host agent, `wire/host.openrpc.json` | 4 |
@@ -212,7 +212,7 @@ No new method lets a host say anything about presence.
 | Old web tab or desktop build (no leases) | Before `presence_only` is on: counted by its socket, as today. After: never holds a push back. The phone gets everything until the tab reloads or the app updates. Safe direction |
 | Old host agent | Phases 1 to 3 need no agent change. Without `cleared`, rule 5 is off for that machine (seen is final, as today). Without `operator.notice`, `notify_operator` stays phone-only for it |
 | Old relay, new client | No `presence` feature, so the client doesn't report |
-| Old relay, new host | An old relay ignores a `host.lifecycle` whose attention it doesn't know (`push.go:136`), so `cleared` is harmless |
+| Old relay, new host | An old relay ignores a `host.lifecycle` whose attention it doesn't know (`push.go:134`), so `cleared` is harmless |
 | iOS | Unchanged until phase 5: an open iOS socket still counts. Phase 5 replaces that with leases, because "the OS closes the socket" is a habit of iOS, not a promise |
 | #210 local channel | Nothing to do. Presence doesn't depend on channels. #210 should drop its `localClient` commit (c899030) |
 
@@ -227,7 +227,7 @@ No new method lets a host say anything about presence.
 | Person is active in one session for an hour while another waits | They were shown the toast and the badge stays. Not pushed until they leave. This is the one case where the phone stays quiet for long, and it is the case where the person is in the app |
 | `seen` reaches a different relay process than the one holding the alert | Sent on as a cross-process event. If that is lost, pushed |
 | Relay process stops gracefully | It pushes what it holds first |
-| Relay process crashes | Alerts it held or kept under rule 5 are lost; the host does not replay on reconnect (`lifecycle.go:26`). Only accounts with an active client at that moment are affected. Accepted for now; see the disagreements |
+| Relay process crashes | Alerts it held or kept under rule 5 are lost; the host does not replay on reconnect (`lifecycle.go:26`). Only accounts with an active client at that moment are affected. Accepted for now; see the decisions |
 | Store unreachable | `needsPush` already pushes when it cannot tell (`push.go:122`); leases follow the same line |
 | OS do-not-disturb hides the native notification | No click, no `seen`; pushed after 20 s |
 
@@ -280,8 +280,39 @@ Each phase ships alone and leaves things no worse than before it.
 
 ## Where the table disagreed
 
-TABLE
+Every seat rejected the reference branch's route (client → host → `appInUse` on `host.ping`):
+it trusts hosts with an account fact, splits when one host is old (`needsPush` still counts
+the old host's sockets, `push.go:114`), and relies on `visibilityState` in a hidden webview.
+All three moved to clients reporting straight to the relay. Where they differed:
+
+| Question | Codex | Gemini | Chair | Chose |
+| --- | --- | --- | --- | --- |
+| Transport | A new account control channel carrying `alert.offer/ack/withdraw` | HTTP lease | HTTP lease | HTTP lease. Web is on v1 and the relay can't read channel frames, so it can't offer anything; clients already see every request over their encrypted channels. Codex conceded |
+| Suppress or hold | Hold up to 20 s for a per-alert ack | Suppress at once while `active` or `desktop_ready`; no hold, no ack | Hold while the account is active, until it goes away or the host says cleared | Hold 10 s for a per-alert `seen`, then push (rules 2, 6). Codex showed an aggregate hold misses an alert from a machine whose channel is broken; Gemini conceded that instant suppression loses it outright, and that a banner under DND or before a walk-away is lost too |
+| Seen but unanswered | Push after the hold regardless | (conceded to the hold) | Keep until the account goes away | Rule 5: kept until the last `active` lease ends. The person was shown it and the badge stays; buzzing their phone while they sit in the app is the noise this fixes |
+| Relay crash with alerts held | Replay unresolved requests from the host, or persist the queue | Not raised | Accept the loss | Accept for now: it only affects accounts with someone in the app at that moment. See decisions |
+| Native notifications in the tray | Off by default; opt-in "desktop first" mode for one desktop | On, and the phone is suppressed | On when `nearby`, phone after 20 s | On when `nearby`, phone after 20 s. Showing a banner never suppresses the phone, so default-on can't recreate the bug. Codex agreed provided `nearby` is reliable; Gemini agreed to the 20 s escalation |
+| Old clients | — | Per-socket `X-Outpost-Presence: 1` on `ws-ticket`; sockets without it keep counting | Server flag stops counting browser sockets | Flag. The live bug is today's desktop builds, which will never send a header and would keep holding pushes back until updated by hand. The flag fails toward the phone. Gemini still prefers the header |
+| `seen` key | Opaque alert id through the host channel | Relay's `host`+`seq` | `host`, `session`, request id | `host`, `session`, request id: the client already knows them from its channel; it never sees the relay's `seq` |
+| Phones | One designated phone | All | All | All registered phones, as today. Codex withdrew |
+| Permission denied | — | Force `away` (later: never report `nearby`) | Never report `nearby` | Never report `nearby`; an app in front still reports `active` |
+| Numbers | Renew 10 s, lease 25 s; idle 2 min | Renew 20 s, lease 45 s; idle 3 min (and for `desktop_ready`) | 15 s / 45 s; 2 min, `nearby` 60 s | 15 s / 45 s, matching the host ping. Idle is Andrew's call |
+| Two desktops `nearby` | Pick one deterministically | Only one can have input | — | Each shows the banner; the first click sends `seen`. Two screens at one person's desks is harmless, and picking one can pick the wrong one |
 
 ## Decisions for Andrew
 
-DECISIONS
+- **Idle threshold for `active`.** 2 min (draft, Codex) or 3 min (Gemini). *Recommend 2 min.*
+  Under this design it only bounds how late a seen-but-unanswered alert reaches the phone.
+- **Phase 2 duplicates.** Between phases 2 and 5 a native banner and the phone both fire.
+  Accept that, or hold native notifications until phase 5 ships. *Recommend accept*: it's
+  the safe direction, and phase 2 is where the per-OS unknowns get tested.
+- **Native notifications on by default** when `nearby`, with an off switch in Preferences,
+  versus opt-in. *Recommend on by default.*
+- **Seen but unanswered while you're still in the app** (rule 5): stays quiet until you
+  leave, or also pushes after a fixed time (say 15 min). *Recommend quiet until you leave.*
+- **Presence privacy.** The relay holds a 45 s, unlogged state per client, and the desktop
+  app reads OS-wide idle time locally. *Recommend accept as written*; the alternative is
+  no `nearby`, so no native banners in the tray.
+- **Relay crash with alerts held.** Accept the loss (draft) or add a host replay of pending
+  requests on reconnect in phase 4 (Codex). *Recommend accept now, revisit if relay HA
+  makes crashes routine.*
