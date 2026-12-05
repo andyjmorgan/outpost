@@ -40,7 +40,10 @@ function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
 
 function CurrentSessions({ collapsed, named = false, onOpen }: { collapsed: boolean; named?: boolean; onOpen: () => void }) {
   const { rows } = useActivity()
-  const current = named ? sidebarAgents(rows) : rows.filter((r) => !r.session.agent && !r.session.archivedAt).slice(0, 10)
+  // A desk has the room for every open session; a phone's drawer keeps the latest ten.
+  const desktop = useMedia(DESKTOP)
+  const open = rows.filter((r) => !r.session.agent && !r.session.archivedAt)
+  const current = named ? sidebarAgents(rows) : desktop ? open : open.slice(0, 10)
   if (current.length === 0) return null
   return (
     <div data-current-sessions={named ? undefined : true} className={named ? 'sidebar-agents' : 'space-y-px'}>

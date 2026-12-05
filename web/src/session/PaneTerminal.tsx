@@ -27,7 +27,7 @@ export function PaneTerminal({ hostId, cwd, shown }: { hostId: string; cwd: stri
       </div>
     )
   return (
-    <div data-testid="pane-terminal" className="flex min-h-0 flex-1 flex-col bg-[#0b0f13]">
+    <div data-testid="pane-terminal" className="flex min-h-0 flex-1 flex-col bg-term">
       <TerminalView key={id} hostId={hostId} shell={shell} visible={shown} onExit={() => setEnded(true)} onGone={() => setEnded(true)} />
     </div>
   )
