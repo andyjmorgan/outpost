@@ -1,0 +1,61 @@
+.teamwork { --signal: var(--focus); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--band); text-align: left }
+.teamwork-bar { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 18px 26px; border-bottom: 1px solid var(--line); font-size: 15px }
+.motion-control { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); border: 0; background: none; padding: 4px; font-size: 13px }
+.motion-control[hidden], .team-stages[hidden] { display: none }
+.motion-control .play-icon, .motion-control .replay-icon { display: none }
+.motion-control[data-state=paused] .pause-icon, .motion-control[data-state=replay] .pause-icon { display: none }
+.motion-control[data-state=paused] .play-icon, .motion-control[data-state=replay] .replay-icon { display: block }
+.teamwork-map { display: block; width: 100%; height: auto; overflow: visible }
+.teamwork-map.phone { display: none }
+.team-node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.4; transition: stroke .35s, fill .35s }
+.teamwork-map text { fill: var(--ink); font-family: inherit }
+.teamwork-map .node-title { font-size: 18px; font-weight: 500; letter-spacing: -.3px }
+.teamwork-map .node-provider { font-size: 14px; font-weight: 400; fill: var(--muted) }
+.teamwork-map .node-detail { font-size: 14px; fill: var(--muted) }
+.teamwork-map .node-small, .teamwork-map .example-label { font-size: 12px; fill: var(--muted) }
+.teamwork-map .node-task, .teamwork-map .node-result { font-size: 14px }
+.teamwork-map .node-result { fill: var(--positive); display: none }
+.provider-mark.monochrome { filter: var(--harness-filter, none) }
+
+.route-track { stroke: var(--outline); stroke-width: 1.4 }
+.route-signal { stroke: var(--signal); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 4 96; stroke-dashoffset: 100; opacity: 0 }
+.work-indicator { fill: var(--outline) }
+.work-progress { stroke: var(--signal); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0 }
+.teamwork[data-phase="2"] .work-progress { opacity: 1; animation: task-progress 3.8s ease-out both }
+.teamwork[data-phase="2"] .worker-1 .work-progress { animation-duration: 3.3s }
+.teamwork[data-phase="2"] .worker-2 .work-progress { animation-duration: 2.8s }
+.teamwork[data-playing=false] .work-progress { animation-play-state: paused }
+@keyframes task-progress { to { stroke-dashoffset: 0 } }
+.teamwork[data-phase="0"] .planner-node rect, .teamwork[data-phase="1"] .planner-node rect { stroke: var(--signal); stroke-width: 2 }
+.teamwork[data-phase="1"] .worker-node rect, .teamwork[data-phase="2"] .worker-node rect { stroke: var(--signal) }
+.teamwork[data-phase="2"] .work-indicator { fill: var(--signal) }
+.teamwork[data-phase="3"] .worker-node rect { stroke: var(--positive) }
+.teamwork[data-phase="3"] .work-indicator { fill: var(--positive) }
+.teamwork[data-phase="3"] .node-task { display: none }
+.teamwork[data-phase="3"] .node-result { display: block }
+.teamwork[data-phase="0"] .brief-route .route-signal,
+.teamwork[data-phase="1"] .worker-route .route-signal { opacity: 1; animation: send-brief 1.7s ease-in-out 2 }
+.teamwork[data-phase="3"] .worker-route .route-signal { stroke: var(--positive); opacity: 1; animation: return-results 1.7s ease-in-out 2 }
+.teamwork[data-playing=false] .route-signal { animation-play-state: paused; opacity: 0 }
+@keyframes send-brief { from { stroke-dashoffset: 100 } to { stroke-dashoffset: 0 } }
+@keyframes return-results { from { stroke-dashoffset: 0 } to { stroke-dashoffset: 100 } }
+.team-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 26px; border-bottom: 1px solid var(--line) }
+.team-stages button { display: flex; align-items: center; justify-content: center; gap: 9px; border: 0; border-bottom: 2px solid transparent; padding: 14px 5px; background: none; color: var(--muted); font-size: 14px; text-align: left }
+.team-stages button span { display: grid; place-items: center; width: 23px; height: 23px; border: 1px solid var(--line); border-radius: 50%; font-size: 12px; flex-shrink: 0 }
+.team-stages button[aria-pressed=true] { color: var(--ink); border-bottom-color: var(--ink) }
+.team-stages button[aria-pressed=true] span { background: var(--ink); border-color: var(--ink); color: var(--paper) }
+.teamwork figcaption { display: flex; justify-content: space-between; align-items: center; gap: 28px; padding: 20px 26px; font-size: 14px; min-height: 88px }
+.teamwork figcaption p { max-width: 70ch; color: var(--muted) }
+.teamwork figcaption a { flex-shrink: 0; font-weight: 500; text-decoration: underline; text-underline-offset: 4px }
+@media (max-width: 850px) {
+  .teamwork-map.wide { display: none }
+  .teamwork-map.phone { display: block; max-width: 430px; margin-inline: auto }
+  .teamwork-bar { padding: 14px 18px; font-size: 13px; flex-wrap: wrap; gap: 6px }
+  .team-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline: 16px }
+  .team-stages button { justify-content: flex-start; font-size: 13px }
+  .teamwork figcaption { align-items: flex-start; flex-direction: column; padding: 18px; gap: 12px; min-height: 142px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .teamwork .route-signal, .teamwork .work-progress { animation: none !important; opacity: 0 !important }
+  .team-node rect { transition: none }
+}

@@ -1,0 +1,133 @@
+---
+import Pause from '@lucide/astro/icons/pause';
+import Play from '@lucide/astro/icons/play';
+import RotateCcw from '@lucide/astro/icons/rotate-ccw';
+import claude from '../../../web/public/harness/claude.svg?url';
+import codex from '../../../web/public/harness/openai-ink.svg?url';
+import gemini from '../../../web/public/harness/gemini.svg?url';
+import '../styles/teamwork.css';
+
+const workers = [
+  { role: 'Builder', provider: 'Codex', machine: 'Linux workstation', task: 'Implement the change', result: 'Commit and tests returned', mark: codex },
+  { role: 'Reviewer', provider: 'Claude Code', machine: 'Mac mini', task: 'Check the proposed approach', result: 'Review findings returned', mark: claude },
+  { role: 'Writer', provider: 'Gemini', machine: 'Windows PC', task: 'Draft the user guide', result: 'Draft and questions returned', mark: gemini },
+];
+const stages = [
+  { label: 'Plan together', detail: 'Give your expert the goal. Agree on the approach and what each specialist owns.' },
+  { label: 'Send the work', detail: 'Your expert sends each agent a brief, a project and a clear completion condition.' },
+  { label: 'Work in parallel', detail: 'Different providers work on different machines. Each agent has its own conversation and files.' },
+  { label: 'Bring it together', detail: 'Your expert reads the results, follows up on findings and brings the next decision back to you.' },
+];
+---
+<figure class="teamwork" data-teamwork data-phase="3" data-playing="false" aria-labelledby="teamwork-caption">
+  <div class="teamwork-bar"><span>One brief. A team on your machines.</span><button type="button" class="motion-control" data-motion hidden><Pause class="pause-icon" size={14} aria-hidden="true" /><Play class="play-icon" size={14} aria-hidden="true" /><RotateCcw class="replay-icon" size={14} aria-hidden="true" /><span>Pause animation</span></button></div>
+  {['wide', 'phone'].map(layout => {
+    const mobile = layout === 'phone';
+    const width = mobile ? 360 : 1080;
+    const height = mobile ? 660 : 432;
+    const brief = mobile ? { x: 16, y: 16, w: 328, h: 76 } : { x: 28, y: 162, w: 234, h: 108 };
+    const planner = mobile ? { x: 16, y: 132, w: 328, h: 100 } : { x: 336, y: 150, w: 270, h: 132 };
+    const paths = mobile
+      ? ['M180 92V132', 'M32 232V300Q32 318 50 318H64', 'M32 232V422Q32 440 50 440H64', 'M32 232V544Q32 562 50 562H64']
+      : ['M262 216H336', 'M606 216H634Q658 216 658 192V100Q658 80 680 80H718', 'M606 216H718', 'M606 216H634Q658 216 658 240V332Q658 352 680 352H718'];
+    return <svg class={'teamwork-map '+layout} viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={`team-title-${layout} team-desc-${layout}`}>
+      <title id={`team-title-${layout}`}>Plan with an expert, work across machines, collect the results</title>
+      <desc id={`team-desc-${layout}`}>An example team: you brief a Claude Code planning agent. It sends work to a Codex builder on Linux, a Claude Code reviewer on a Mac and a Gemini writer on Windows. The agents return their results for the planner to review with you.</desc>
+      <g fill="none" class="team-routes">
+        {paths.map((d, i) => <g class={i === 0 ? 'brief-route' : 'worker-route'}><path class="route-track" d={d} /><path class="route-signal" pathLength="100" d={d} /></g>)}
+      </g>
+      <g class="team-node brief-node" transform={`translate(${brief.x} ${brief.y})`}>
+        <rect width={brief.w} height={brief.h} rx="14" />
+        <text x="20" y={mobile ? 29 : 32} class="node-title">You set the direction</text>
+        <text x="20" y={mobile ? 54 : 60} class="node-detail">“Let’s ship this feature.”</text>
+        {!mobile && <text x="20" y="84" class="node-small">From your app or assistant</text>}
+      </g>
+      <g class="team-node planner-node" transform={`translate(${planner.x} ${planner.y})`}>
+        <rect width={planner.w} height={planner.h} rx="14" />
+        <image href={claude} x="20" y="19" width="21" height="21" class="provider-mark" />
+        <text x="51" y="35" class="node-title">Your planning expert</text>
+        <text x="20" y="62" class="node-detail">Claude Code · Your host</text>
+        <text x="20" y={mobile ? 84 : 93} class="node-small">Plans, delegates and follows up</text>
+        {!mobile && <text x="20" y="115" class="node-small">A dedicated agent with a standing job</text>}
+      </g>
+      {workers.map((worker, i) => <g class={'team-node worker-node worker-'+i} transform={`translate(${mobile ? 64 : 718} ${mobile ? 270 + i * 122 : 28 + i * 136})`}>
+        <rect width={mobile ? 280 : 334} height="104" rx="14" />
+        <image href={worker.mark} x="18" y="17" width="20" height="20" class:list={['provider-mark', { monochrome: worker.provider === 'Codex' }]} />
+        <text x="48" y="33" class="node-title">{worker.role}<tspan class="node-provider"> · {worker.provider}</tspan></text>
+        <text x="18" y="56" class="node-detail">{worker.machine}</text>
+        <text x="18" y="83" class="node-task">{worker.task}</text>
+        <text x="18" y="83" class="node-result">{worker.result}</text>
+        <path class="work-progress" d={`M18 97H${mobile ? 262 : 316}`} pathLength="100" />
+        <circle class="work-indicator" cx={mobile ? 259 : 312} cy="51" r="4" />
+      </g>)}
+      <text x={mobile ? 64 : 718} y={mobile ? 643 : 420} class="example-label">Example agents, providers and machines</text>
+    </svg>;
+  })}
+  <div class="team-stages" data-stage-controls hidden aria-label="Explore the teamwork example">
+    {stages.map((stage, i) => <button type="button" data-stage={i} aria-pressed={i === 3 ? 'true' : 'false'}><span aria-hidden="true">{i + 1}</span>{stage.label}</button>)}
+  </div>
+  <figcaption id="teamwork-caption">
+    <p data-stage-detail>Plan with a dedicated expert. Send work to agents across providers and machines, then bring their results back together.</p>
+    <a href="/docs/teamwork/">Build your agent team</a>
+  </figcaption>
+</figure>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-teamwork]');
+  if (root) {
+    const control = root.querySelector<HTMLButtonElement>('[data-motion]')!;
+    const detail = root.querySelector<HTMLElement>('[data-stage-detail]')!;
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-stage]'));
+    const descriptions = [
+      'Give your expert the goal. Agree on the approach and what each specialist owns.',
+      'Your expert sends each agent a brief, a project and a clear completion condition.',
+      'Different providers work on different machines. Each agent has its own conversation and files.',
+      'Your expert reads the results, follows up on findings and brings the next decision back to you.',
+    ];
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let phase = 3;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let playing = false;
+    let started = false;
+    const render = (next: number) => {
+      phase = next;
+      root.dataset.phase = String(phase);
+      detail.textContent = descriptions[phase];
+      buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === phase)));
+    };
+    const stop = () => {
+      clearTimeout(timer);
+      playing = false;
+      root.dataset.playing = 'false';
+      control.querySelector('span')!.textContent = phase === 3 ? 'Replay animation' : 'Resume animation';
+      control.dataset.state = phase === 3 ? 'replay' : 'paused';
+    };
+    const advance = () => {
+      timer = setTimeout(() => {
+        if (phase === 3) { stop(); return; }
+        render(phase + 1);
+        advance();
+      }, 4000);
+    };
+    const play = () => {
+      if (phase === 3) render(0);
+      playing = true;
+      root.dataset.playing = 'true';
+      control.querySelector('span')!.textContent = 'Pause animation';
+      control.dataset.state = 'playing';
+      advance();
+    };
+    control.hidden = false;
+    root.querySelector<HTMLElement>('[data-stage-controls]')!.hidden = false;
+    stop();
+    control.addEventListener('click', () => { started = true; playing ? stop() : play(); });
+    buttons.forEach((button, i) => button.addEventListener('click', () => { started = true; render(i); stop(); }));
+    reduced.addEventListener('change', () => { if (reduced.matches) { render(3); stop(); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) { if (playing) stop(); return; }
+      if (!started) { started = true; if (!reduced.matches) { render(0); play(); } }
+    }, { threshold: 0.35 });
+    observer.observe(root);
+  }
+</script>

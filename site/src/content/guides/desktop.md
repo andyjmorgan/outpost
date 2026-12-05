@@ -6,6 +6,10 @@ order: 2
 description: Download Outpost for macOS, Windows or Linux and follow your coding sessions in a native desktop window.
 ---
 
+The desktop app is your interface to Outpost. It shows conversations, changes and requests from connected hosts; it does not run the coding tools itself.
+
+The host is a separate background service on each computer where agents work. You can install both on one computer, or use the app to control hosts elsewhere. Closing the app does not stop them.
+
 ## Download Outpost
 
 The desktop app connects to computers that already run the Outpost host. To run coding agents on this computer, [set up its host first](/docs/). You can also use the app to control hosts on other computers.

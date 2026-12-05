@@ -1,0 +1,68 @@
+---
+title: Plan with an expert and put your agents to work
+nav: Agent teamwork
+group: Work with agents
+order: 4.5
+description: Give agents dedicated jobs, coordinate Claude Code, Codex and Gemini across machines, and bring their results back to one conversation.
+---
+
+Start with an expert you can plan with. Give it a goal, agree on the approach and ask it to divide the work. It can send assignments to other agents, read their results and follow up before returning to you.
+
+Your team can mix Claude Code, Codex and Gemini. An agent's provider does not have to match the provider of the agent it talks to. Each runs on the host you choose, with that machine's projects, coding tools and signed-in accounts.
+
+## Set up the machines and agents
+
+The [Outpost host](/docs/) is the background service that runs agents on a computer. Install it wherever work will happen. The [desktop app](/docs/desktop/), browser and iOS app are ways to control those hosts. Installing the desktop app alone does not set up a host.
+
+Create [named agents](/docs/agents/#create-a-named-agent) for jobs you want to keep. Each gets a standing prompt, a home machine and a permanent conversation. A team for a new feature might include:
+
+| Agent | Job | Example provider and machine |
+| --- | --- | --- |
+| Planner | Agree on the design, assign work and check results | Claude Code on your main host |
+| Builder | Implement the change and run tests | Codex on a Linux workstation |
+| Reviewer | Challenge the approach, then review the final diff | Claude Code on a Mac |
+| Writer | Draft the guide and check it against the finished behavior | Gemini on Windows |
+
+These are choices, not fixed roles. Use the provider and machine that suit each task. Gemini requires a [compatible CLI and explicit Full access](/docs/#prepare-your-machine).
+
+In each standing prompt, describe the job, project folder, permitted actions and completion condition. For a reviewer, that might mean reporting findings without editing files. For a writer, it might mean a documentation PR with checked links.
+
+Agents receive Outpost's local tools automatically. To let the planner reach other machines, set its home machine's level to **Steer** under **Preferences → Device security**. Apply the same setting to other agents' home machines if they need to send cross-machine follow-ups. See [local tool access](/docs/mcp/#use-the-local-tools-inside-outpost) for the scope of each level.
+
+## Plan before sending assignments
+
+Open your planner's conversation and describe the outcome, constraints and decisions you want to keep. Ask it to read the relevant project before proposing the split.
+
+> Help me plan search for this project. Ask the reviewer to check the proposed design. Once we agree on it, send implementation to the builder and a guide draft to the writer. Use separate branches. Bring me the tests, review findings and remaining decisions before publication.
+
+Independent tasks can run at the same time. Work that depends on a result should wait for that result. A writer can draft from an agreed design, but must check the final behavior before publishing it.
+
+The agents run on your machines while you leave the app closed. Keep those hosts online. The [Usage panel](/docs/usage/) helps you choose a provider with allowance available.
+
+## Make each handoff concrete
+
+An assignment should include the project, branch or commit, expected result and what the agent may change. The planner can use `session_send` for an existing agent or `session_start` for a fresh session. It reads progress and results with `session_read`.
+
+Each worker has its own conversation and files. Agents do not automatically share full context or a working tree. Send the relevant brief and findings; use a pushed branch or commit when another machine needs the code. Give concurrent editors separate worktrees to avoid overwriting one another.
+
+For example, the builder returns a commit and test results. The planner passes that exact commit to the reviewer, then sends any corrections to the builder. The writer checks the finished change. Your planner returns the combined result, with unresolved work explicit.
+
+## Steer the team from another assistant
+
+Connect Outpost to [ChatGPT or Claude through MCP](/docs/mcp/#connect-an-external-agent). Ask that assistant to send a message to your planner or read its latest result. You can change direction from that conversation while the coding agents continue on their hosts.
+
+You can also use [ChatGPT Live](/docs/mcp/#steer-agents-by-voice) with the connected Outpost tools. Try “Ask my planner what is blocked” or “Tell the writer to wait until the review is finished.”
+
+## Keep recurring work moving
+
+Give specialists [scheduled assignments](/docs/agents/#schedule-an-assignment) for jobs such as daily reviews, release checks or documentation upkeep. Scheduled work uses the agent's saved permissions. An **Ask** agent can stop for approval, so keep unfinished requests visible.
+
+With the native iOS app and notifications enabled, ask an agent to [send you a push notification](/docs/ios/#use-native-app-notifications) when it needs attention. Open the alert to reach its conversation. Keep notification text free of private details.
+
+Hosts [update automatically from signed releases](/docs/updates/). Desktop app updates are currently manual. Neither changes what the agents may do: access settings and required approvals still apply.
+
+## Keep control of access
+
+Connections from the Outpost app or browser to a host are end-to-end encrypted. Cross-machine local tools also use encrypted channels. The cloud relay cannot read their session content.
+
+When you connect ChatGPT or Claude, the hosted MCP service decrypts the information it returns to that assistant. Coding providers receive the requests made by their CLIs. Push notification messages travel separately. See [encryption and its boundaries](/docs/security/) before choosing what to share.

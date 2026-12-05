@@ -1,9 +1,9 @@
 ---
-title: Delegate a coding task through MCP
+title: Steer Outpost from ChatGPT, Claude or another agent
 nav: MCP delegation
 group: Work with agents
 order: 5
-description: Connect another agent to the Agent Outpost Model Context Protocol server so it can start a coding session on your machine and bring back the results.
+description: Connect ChatGPT, Claude or another MCP client to read progress and assign work to agents on your machines.
 ---
 
 MCP lets an agent inspect or assign work in Outpost. Agents running inside Outpost receive local tools automatically. To connect an agent from another service, use the hosted MCP endpoint below.
@@ -27,12 +27,22 @@ Changing a level closes that machine’s open channels. Its next call uses the n
 ## Connect an external agent
 
 1. From a browser your machine already trusts, open **Preferences**, then **Outpost MCP**. Turn on **Allow MCP** and **Allow steering**. Check that the online machine has applied the setting.
-2. In your agent’s MCP client, such as Claude.ai, add a remote MCP server. Use the hosted endpoint below and sign in with the same Agent Outpost account.
+2. Add Outpost as a remote MCP connection in ChatGPT, Claude or another supported client. Use the hosted endpoint below and sign in with the same Outpost account.
 3. Ask the agent to list your Agent Outpost machines and recent project folders. Pick an online machine with a supported coding CLI installed and signed in.
 
 ```text
 https://mcp.agentoutpost.app/mcp
 ```
+
+Use your assistant's current setup instructions: [ChatGPT apps and custom MCP connections](https://help.openai.com/en/articles/11487775-connectors-in-chatgpt) or [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). Availability depends on your plan and workspace settings. Make the Outpost tools available in the conversation where you want to use them.
+
+## Steer agents by voice
+
+ChatGPT Live can use connected apps and plugins available to your account. With Outpost connected, start a Live conversation and ask it to read an agent's progress or send an assignment.
+
+> Ask my planning agent for the team's status. Tell me what needs a decision, then ask the reviewer to check the builder's latest commit.
+
+The same access settings apply when you speak. If ChatGPT asks for approval on web or mobile, use its on-screen controls; spoken approval does not grant it. See [ChatGPT Voice availability and controls](https://help.openai.com/en/articles/20001274-chatgpt-voice). Choose **Live** in ChatGPT’s Voice settings.
 
 ## Hand off a task
 
@@ -45,6 +55,8 @@ The delegating agent can use `session_start` to open the worktree and send the a
 For Gemini, `session_start` uses `agent: "antigravity"` and requires an explicit `permissions: "full-access"`. An external client also needs **Allow full access**. See [Gemini’s CLI requirements](/docs/#prepare-your-machine). To create a named Gemini agent, use **Agents → Add** in the web console.
 
 ## Coordinate a team across machines
+
+Start with the [agent teamwork guide](/docs/teamwork/) to plan with a dedicated expert and give specialists ongoing jobs. Agents can coordinate across Claude Code, Codex and Gemini; the providers do not need to match.
 
 Give the coordinating agent a full brief, including what each specialist owns and how to tell when the work is done. For example, “Have the deployment agent on the build host check the release. Once it reports the shipped version, send the version and changes to the documentation agent on my other machine.”
 
