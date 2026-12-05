@@ -57,7 +57,8 @@ enum Startup {
             let account = Account {
                 AppModel(transport: Transport(identity: identity, pins: PinStore(store: store), server: Transport.savedServer,
                                               accessToken: { try await auth.accessToken() },
-                                              identityToken: { try await auth.idToken() }))
+                                              identityToken: { try await auth.idToken() }),
+                         account: { auth.state == .dev ? "dev" : auth.subject })
             }
             auth.willSignOut = {
                 await PushNotifications.shared.signOut()

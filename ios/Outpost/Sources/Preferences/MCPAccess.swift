@@ -32,10 +32,17 @@ enum MachineMCPStatus: Equatable {
 /// so this device applies the setting on opening Preferences and after every change.
 @MainActor @Observable
 final class MCPAccess {
+    /// What to send a machine, once what it holds is known.
+    struct Plan: Sendable {
+        var level: MCPLevel
+        var revision: Int
+        var send: @Sendable (McpState) -> Bool = { _ in true }
+    }
+
     struct Backend: Sendable {
         var hosts: @Sendable () async throws -> [RelayHost]
-        /// Applies `want` (or only reads, when nil) and answers what the machine holds; nil when it predates the setting.
-        var apply: @Sendable (_ hostId: String, _ want: McpSetting?) async throws -> McpState?
+        /// Applies `plan` (or only reads, when nil) and answers what the machine holds; nil when it predates the setting.
+        var apply: @Sendable (_ hostId: String, _ plan: Plan?) async throws -> McpState?
         var levelsOn: @Sendable () async -> Bool = { false }
         var setLevel: @Sendable (_ hostId: String, _ level: String) async throws -> Void = { _, _ in }
     }
@@ -49,10 +56,14 @@ final class MCPAccess {
     @ObservationIgnored private var version = 0
     @ObservationIgnored private let backend: Backend
     @ObservationIgnored private let preferences: AccountPreferences
+    @ObservationIgnored private let account: @MainActor () -> String?
+    private(set) var confirmed: MCPLevel?
 
-    init(preferences: AccountPreferences, backend: Backend) {
+    init(preferences: AccountPreferences, backend: Backend, account: @escaping @MainActor () -> String? = { nil }) {
         self.preferences = preferences
         self.backend = backend
+        self.account = account
+        confirmed = MCPConfirmed.read(account: account())
     }
 
     convenience init(app: AppModel) {
@@ -61,18 +72,33 @@ final class MCPAccess {
         let queue = MCPQueue()
         self.init(preferences: app.preferences, backend: Backend(
             hosts: { try await manager.fetchHosts() },
-            apply: { hostId, want in
+            apply: { hostId, plan in
                 try await queue.run(hostId) {
-                    try await Self.within(.seconds(20)) { try await Self.apply(want, on: try await manager.connect(hostId)) }
+                    try await Self.within(.seconds(20)) { try await Self.apply(plan, on: try await manager.connect(hostId)) }
                 }
             },
             levelsOn: { (try? await relay.features())?["machine_levels"] == true },
-            setLevel: { try await relay.setLevel($0, to: $1) }))
+            setLevel: { try await relay.setLevel($0, to: $1) }),
+            account: app.account)
     }
 
-    var setting: McpSetting {
-        McpSetting(enabled: preferences.mcp, steer: preferences.mcpSteer, fullAccess: preferences.mcpFullAccess,
-                   revision: preferences.mcpRevision)
+    var setting: MCPLevel { MCPLevel(enabled: preferences.mcp, steer: preferences.mcpSteer) }
+
+    /// What a machine's row shows: holding more than the setting is not fine.
+    func shown(_ hostId: String) -> MachineMCPStatus {
+        let status = status[hostId] ?? .checking
+        if case .state(let s) = status, s.configured, MCPLevel(s).rank > setting.rank {
+            return .failed("Still \(status.text.lowercased())")
+        }
+        return status
+    }
+
+    /// Machines the setting would give more than anyone chose on this device: they wait for Apply.
+    var waiting: [RelayHost] {
+        (hosts ?? []).filter { host in
+            guard case .state(let s)? = status[host.hostId], s.configured else { return false }
+            return MCPPolicy.decide(want: setting, has: MCPLevel(s), confirmed: confirmed) == .confirm
+        }
     }
 
     /// Re-reads the account's setting first, so a change made on another device is what reaches the machines.
@@ -82,7 +108,11 @@ final class MCPAccess {
         let before = version
         let fresh = await preferences.refresh()
         guard version == before else { return }
-        await sync(fresh ? setting : nil)
+        guard fresh else { return await sync(nil) }
+        let want = setting, confirmed = confirmed
+        await sync(Plan(level: want, revision: preferences.mcpRevision) {
+            MCPPolicy.unasked(want: want, has: $0, confirmed: confirmed)
+        })
     }
 
     /// Lowering never asks; the screen confirms a raise before calling this.
@@ -97,16 +127,32 @@ final class MCPAccess {
         }
     }
 
-    func change(enabled: Bool, steer: Bool, fullAccess: Bool = false) async throws {
+    /// A person's tap here: the tapped level is sent, not the relay's echo of it.
+    func change(enabled: Bool, steer: Bool) async throws {
         version += 1
         busy = true
         defer { busy = false }
-        try await preferences.save(["mcp": .bool(enabled), "mcpSteer": .bool(enabled && steer),
-                                    "mcpFullAccess": .bool(enabled && steer && fullAccess)])
-        await sync(setting)
+        let level = MCPLevel(enabled: enabled, steer: steer)
+        try await preferences.save(["mcp": .bool(level.enabled), "mcpSteer": .bool(level.steer)])
+        confirm(level)
+        await sync(Plan(level: level, revision: preferences.mcpRevision))
     }
 
-    private func sync(_ want: McpSetting?) async {
+    /// The setting as it stands, on the machines waiting for it: a person says so here.
+    func applyWaiting() async {
+        version += 1
+        busy = true
+        defer { busy = false }
+        confirm(setting)
+        await sync(Plan(level: setting, revision: preferences.mcpRevision))
+    }
+
+    private func confirm(_ level: MCPLevel) {
+        MCPConfirmed.write(level, account: account())
+        confirmed = level
+    }
+
+    private func sync(_ plan: Plan?) async {
         version += 1
         let v = version
         let list: [RelayHost]
@@ -119,14 +165,14 @@ final class MCPAccess {
         guard v == version else { return }
         hosts = list
         loadError = nil
-        status = Dictionary(uniqueKeysWithValues: list.map { ($0.hostId, $0.online ? .checking : .offline) })
+        status = Dictionary(list.map { ($0.hostId, $0.online ? .checking : .offline) }, uniquingKeysWith: { $1 })
         let backend = backend
         // Plain tasks, not a task group: iOS 27.2 crashed in TaskGroup::offer when a child finished here.
         let checks = list.filter(\.online).map { host in
             Task { [weak self] in
                 let result: MachineMCPStatus
                 do {
-                    result = try await backend.apply(host.hostId, want).map { .state($0) } ?? .outdated
+                    result = try await backend.apply(host.hostId, plan).map { .state($0) } ?? .outdated
                 } catch {
                     result = Self.status(for: error)
                 }
@@ -182,10 +228,10 @@ final class MCPAccess {
 
     /// Off is always sent, so it is ordered after another device's change under way. Turning on always goes to
     /// the machine, which fetches the key again, so a rotated secret is picked up.
-    nonisolated static func apply(_ want: McpSetting?, on conn: HostConnection) async throws -> McpState? {
+    nonisolated static func apply(_ plan: Plan?, on conn: HostConnection) async throws -> McpState? {
         let has = try await conn.call(HostMethods.grantsList).mcp
-        guard let want, !(want.enabled && !has.configured) else { return has }
-        return try await conn.call(HostMethods.mcpSet, want)
+        guard let plan, plan.send(has), !(plan.level.enabled && !has.configured) else { return has }
+        return try await conn.call(HostMethods.mcpSet, MCPPolicy.message(plan.level, revision: plan.revision, has: has))
     }
 }
 

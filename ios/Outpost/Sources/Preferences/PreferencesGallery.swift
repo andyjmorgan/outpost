@@ -115,7 +115,7 @@ private struct GalleryCase: View {
                 default: return hosts
                 }
             },
-            apply: { hostId, want in
+            apply: { hostId, plan in
                 if selected == .checking, hostId == "studio" { try await Task.sleep(for: .seconds(3600)) }
                 try await Task.sleep(for: .milliseconds(300))
                 switch hostId {
@@ -123,7 +123,7 @@ private struct GalleryCase: View {
                 case "locked": throw RpcError.fixture("This machine refused: not allowed")
                 case "cloud": return McpState(enabled: false, steer: false, revision: 0, configured: false)
                 default:
-                    return McpState(enabled: want?.enabled ?? false, steer: want?.steer ?? false, revision: want?.revision ?? 0,
+                    return McpState(enabled: plan?.level.enabled ?? false, steer: plan?.level.steer ?? false, revision: plan?.revision ?? 0,
                                     configured: true)
                 }
             })

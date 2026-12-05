@@ -158,8 +158,10 @@ private struct MCPSection: View {
     let mcp: MCPAccess
     let machineName: (RelayHost) -> String
     let refused: () -> Void
-    @State private var confirmFullAccess = false
+    @State private var asking: Asking?
     @Environment(\.op) private var c
+
+    private enum Asking { case save, apply }
 
     var body: some View {
         let setting = mcp.setting
@@ -170,19 +172,17 @@ private struct MCPSection: View {
             }
             OPSettingsCard {
                 SwitchRow(label: "Allow MCP", hint: "MCP clients you sign in with can reach your machines.",
-                          isOn: Binding(get: { setting.enabled }, set: { on in
-                              change(enabled: on, steer: on && setting.steer, fullAccess: on && setting.fullAccess == true)
-                          }))
+                          isOn: Binding(get: { setting.enabled }, set: { on in change(enabled: on, steer: on && setting.steer) }))
                     .disabled(mcp.busy)
-                SwitchRow(label: "Allow steering", hint: setting.steer ? "Can start, message, answer and stop sessions." : "Read only.",
+                SwitchRow(label: "Allow steering", hint: setting.steer ? "Can start, message, answer and stop sessions, full access included." : "Read only.",
                           isOn: Binding(get: { setting.steer }, set: { on in
-                              change(enabled: true, steer: on, fullAccess: on && setting.fullAccess == true)
+                              if on { asking = .save } else { change(enabled: true, steer: false) }
                           }))
                     .disabled(mcp.busy || !setting.enabled)
             }
             if mcp.levelsOn {
                 let unapplied = (mcp.hosts ?? []).compactMap { host -> String? in
-                    let status = mcp.status[host.hostId] ?? .checking
+                    let status = mcp.shown(host.hostId)
                     return status.tone == .danger ? "\(machineName(host)): \(status.text)" : nil
                 }
                 if !unapplied.isEmpty {
@@ -193,22 +193,30 @@ private struct MCPSection: View {
                 Text("Applies to all your machines, including ones you add later.")
                     .opFont(.footnote).foregroundStyle(c.faintForeground)
             }
-            Text("Danger zone").opFont(.footnoteMedium).foregroundStyle(c.danger).accessibilityAddTraits(.isHeader)
-                .padding(.top, 12)
-            SwitchRow(label: "Allow full access",
-                      hint: setting.steer ? "Sessions MCP starts can run commands and edit files without asking. The key is as good as a shell."
-                                          : "Turn on Allow steering first.",
-                      isOn: Binding(get: { setting.fullAccess == true }, set: { on in
-                          if on { confirmFullAccess = true } else { change(enabled: true, steer: true, fullAccess: false) }
-                      }))
-                .disabled(mcp.busy || !setting.steer)
-                .overlay(RoundedRectangle(cornerRadius: OPRadius.lg).strokeBorder(c.danger.opacity(0.6), lineWidth: 1))
+            let waiting = mcp.waiting
+            if !waiting.isEmpty {
+                HStack(spacing: 12) {
+                    Text("Not applied: " + waiting.map(machineName).joined(separator: ", "))
+                        .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(2)
+                    Spacer(minLength: 8)
+                    Button("Apply") {
+                        if setting.steer { asking = .apply } else { Task { await mcp.applyWaiting() } }
+                    }
+                    .opStyle(.accentOutline, size: .small)
+                    .disabled(mcp.busy)
+                }
+            }
         }
-        .confirmationDialog("Allow full access?", isPresented: $confirmFullAccess, titleVisibility: .visible) {
-            Button("Allow full access", role: .destructive) { change(enabled: true, steer: true, fullAccess: true) }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog("Allow steering?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                            titleVisibility: .visible) {
+            Button("Allow", role: .destructive) {
+                let a = asking
+                asking = nil
+                if a == .apply { Task { await mcp.applyWaiting() } } else { change(enabled: true, steer: true) }
+            }
+            Button("Cancel", role: .cancel) { asking = nil }
         } message: {
-            Text("MCP clients you sign in with, such as claude.ai, can start sessions that run any command and change any file on your machines without asking. Anyone with the key can do the same.")
+            Text("MCP clients can then run commands on your machines.")
         }
     }
 
@@ -220,7 +228,7 @@ private struct MCPSection: View {
                 placeholder("No machines yet.", color: c.mutedForeground)
             } else {
                 ForEach(hosts, id: \.hostId) { host in
-                    let status = mcp.status[host.hostId] ?? .checking
+                    let status = mcp.shown(host.hostId)
                     HStack(spacing: 12) {
                         Text(machineName(host)).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(1)
                         Spacer(minLength: 8)
@@ -244,9 +252,9 @@ private struct MCPSection: View {
             .padding(.horizontal, 16)
     }
 
-    private func change(enabled: Bool, steer: Bool, fullAccess: Bool = false) {
+    private func change(enabled: Bool, steer: Bool) {
         Task {
-            do { try await mcp.change(enabled: enabled, steer: steer, fullAccess: fullAccess) } catch { refused() }
+            do { try await mcp.change(enabled: enabled, steer: steer) } catch { refused() }
         }
     }
 }
