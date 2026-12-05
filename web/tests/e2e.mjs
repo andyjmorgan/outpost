@@ -391,6 +391,25 @@ for (const engine of engines) {
       ok('the Agents heading opens the directory and closes the phone drawer', await page.locator('#app-navigation').evaluate(el => el.inert))
       await page.goBack()
       await page.setViewportSize({ width: 1280, height: 800 })
+
+      // Before the Work profile joins, Gemini has the most native capacity despite an exhausted partner pool.
+      const headroomPrefs = async (defaultHarness) => {
+        const response = await page.request.put(base + '/api/v1/preferences', {
+          data: { defaultHarness, defaultModel: defaultHarness === 'lowest-usage' ? { antigravity: 'partner' } : {} },
+        })
+        if (!response.ok()) throw new Error('Could not set headroom preferences')
+        await page.reload()
+      }
+      await headroomPrefs('lowest-usage')
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('radio', { name: 'Gemini', checked: true }).waitFor()
+      await page.locator('#new-session-agent-usage').getByText('70% remaining', { exact: true }).waitFor()
+      ok('Most headroom selects a native Gemini model over the saved partner model',
+        await page.getByLabel('Model', { exact: true }).inputValue() === 'gemini-fixture')
+      ok('automatic Gemini selection still asks for Full access',
+        await page.getByLabel('Permissions', { exact: true }).inputValue() === '' && await page.getByRole('button', { name: 'Create', exact: true }).isDisabled())
+      await page.getByRole('button', { name: 'Cancel' }).click()
+      await headroomPrefs('claude')
     }
     await shot('1-sessions-empty')
     await page.getByRole('link', { name: 'Machines' }).click()

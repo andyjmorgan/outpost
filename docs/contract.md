@@ -830,9 +830,11 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 With `lowest-usage`, the New session dialog compares installed agents on the chosen machine.
-It selects the lowest of their highest reported account-wide usage percentages. An agent with
+It compares the fullest account-wide window for each Claude and Codex sign-in with the fullest native
+Gemini window (`gemini-` bucket IDs). Gemini is eligible when its catalog offers a native model.
+If it wins, the picker preselects an explicit native model from that catalog. An agent with
 reported usage takes precedence over one with unknown usage. Claude Code wins ties when installed,
-including when neither agent reports usage. Choosing an agent manually applies to that session.
+including when all readings are unknown. Choosing an agent manually applies to that session.
 
 ### Account deletion
 
