@@ -248,6 +248,8 @@ struct AccountSection: View {
     let app: AppModel
     @Environment(Auth.self) private var auth: Auth?
     @Environment(\.op) private var c
+    @State private var confirming = false
+    @State private var deleting = false
 
     var body: some View {
         OPFormSection(title: "Account") {
@@ -276,6 +278,37 @@ struct AccountSection: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
+            }
+            if !app.dev, auth != nil {
+                Button(deleting ? "Deleting account…" : "Delete account") { confirming = true }
+                    .opFont(.footnote)
+                    .foregroundStyle(c.danger)
+                    .disabled(deleting)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+            }
+        }
+        .alert("Delete your Outpost account?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete account", role: .destructive) { delete() }
+        } message: {
+            Text("Your account, its devices and its GitHub link are removed, and you are signed out everywhere. This cannot be undone. Sessions stay on your machines.")
+        }
+    }
+
+    private func delete() {
+        guard let auth else { return }
+        deleting = true
+        Task {
+            defer { deleting = false }
+            do {
+                try await app.transport.relay.deleteAccount()
+                app.preferences.clear()
+                await auth.signOut(remote: false)
+            } catch let status as RelayStatusError where status.status == 404 || status.status == 405 {
+                app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "This server cannot delete accounts yet."))
+            } catch {
+                app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "The account was not deleted. Try again."))
             }
         }
     }

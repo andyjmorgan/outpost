@@ -166,12 +166,13 @@ final class Auth {
 
     @ObservationIgnored var willSignOut: (@MainActor () async -> Void)?
 
-    func signOut() async {
+    /// remote: false skips the provider's logout page, for an account the server has already removed.
+    func signOut(remote: Bool = true) async {
         await willSignOut?()
         let idToken = tokens?.id
         save(nil)
         state = .signedOut
-        guard let endpoint = config?.endSessionEndpoint, var url = URLComponents(string: endpoint) else { return }
+        guard remote, let endpoint = config?.endSessionEndpoint, var url = URLComponents(string: endpoint) else { return }
         url.queryItems = [
             .init(name: "client_id", value: config?.clientId),
             .init(name: "post_logout_redirect_uri", value: "\(Self.scheme):/"),
