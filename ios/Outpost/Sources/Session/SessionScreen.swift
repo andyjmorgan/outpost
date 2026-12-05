@@ -754,7 +754,7 @@ private struct SessionContent: View {
             }
             // The bottom anchor can leave a conversation that fits off its top, floating mid-screen.
             .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom <= g.containerSize.height
+                g.contentSize.height <= g.containerSize.height
                     && abs(g.contentOffset.y + g.contentInsets.top) > 0.5
             } action: { _, adrift in
                 if adrift { proxy.scrollTo("top", anchor: .top) }
