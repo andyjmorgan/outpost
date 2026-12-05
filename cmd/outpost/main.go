@@ -46,8 +46,13 @@ func switchOn(key string) bool {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "agent-release" {
+		os.Exit(agentReleaseCmd(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	addr := flag.String("addr", env("OUTPOST_ADDR", "127.0.0.1:8080"), "listen address")
 	downloads := flag.String("downloads", env("OUTPOST_DOWNLOADS", ""), "directory of agent binaries to serve with the install script")
+	releasesURL := flag.String("agent-releases-url", env(EnvAgentReleasesURL, ""), "where published agent releases are (<url>/<version>/<file>), fetched when a target version is set")
+	agentCache := flag.String("agent-cache", env("OUTPOST_AGENT_CACHE", ""), "directory for verified agent releases fetched from --agent-releases-url (default: under the temp directory)")
 	dev := flag.Bool("dev", false, "no sign-in: every host and browser is one account (loopback only)")
 	issuer := flag.String("oidc-issuer", env("OUTPOST_OIDC_ISSUER", ""), "OpenID Connect issuer URL")
 	audience := flag.String("oidc-audience", env("OUTPOST_OIDC_AUDIENCE", "outpost"), "audience access tokens must carry")
@@ -137,8 +142,16 @@ func main() {
 		}
 		w.Write([]byte("ok\n"))
 	})
-	if *downloads != "" {
-		inst := server.Installer(*downloads)
+	if *downloads != "" || *releasesURL != "" {
+		// The agents this server offers: the target version set in the database (`outpost
+		// agent-release`), fetched from the releases URL and verified, or the image's own.
+		releases := &server.AgentReleases{Dir: *downloads, BaseURL: *releasesURL, CacheDir: *agentCache,
+			Auth: s.Auth, Devices: s.Devices, ServerVersion: version, Logf: log.Printf}
+		if v, ok := s.Devices.(server.AgentVersions); ok {
+			releases.Versions = v
+		}
+		go releases.Run(ctx)
+		inst := releases.Handler()
 		mux.Handle("GET /install.sh", inst)
 		mux.Handle("GET /download/", inst)
 		mux.Handle("GET /api/v1/agent/latest", inst)

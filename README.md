@@ -165,6 +165,7 @@ Capture records new messages in both directions, including while your browser is
 | Monitor connections and relay traffic | [OpenTelemetry metrics and Datadog setup](docs/relay-telemetry.md) |
 | Run your own MCP service | [MCP configuration](docs/mcp.md#configuration), [service entry point](cmd/outpost-mcp) |
 | Install a released build or manage host updates | [GitHub releases](https://github.com/andyjmorgan/outpost/releases), [release and update guide](docs/releases.md) |
+| Ship a new host agent without a server deploy | [Shipping an agent](docs/releases.md#shipping-an-agent): publish, pin a canary, set the target; [one-time Cloudflare R2 setup](docs/releases.md#setting-up-cloudflare-r2-once) |
 
 To run the Go and browser tests after building the local app, install tmux and run the following from the repository root. The browser suite uses stand-in coding CLIs.
 

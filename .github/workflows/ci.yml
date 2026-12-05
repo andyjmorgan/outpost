@@ -335,3 +335,46 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --latest
+      # The servers fetch agents from Cloudflare R2 when a target version is set, so a new agent
+      # ships without a new server image (docs/releases.md#shipping-an-agent). The bucket gets
+      # <version>/ with the four agents, SHA256SUMS and SHA256SUMS.sig. The servers check the
+      # signature and every checksum themselves, so the bucket is not trusted. Until the R2
+      # settings below exist this is skipped with a notice, and the release is still published.
+      #   vars.R2_ACCOUNT_ID, vars.R2_BUCKET            the account and the bucket (outpost-releases)
+      #   secrets.R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY an R2 API token's S3 credentials:
+      #                                                 Object Read & Write, on that bucket only
+      #   vars.OUTPOST_AGENT_RELEASES_URL               optional: the bucket's public URL, to
+      #                                                 read the upload back and verify it
+      - name: Upload the agents to R2
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          PUBLIC_URL: ${{ vars.OUTPOST_AGENT_RELEASES_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # R2 doesn't take every checksum newer AWS CLIs add by default.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "::notice title=R2 upload skipped::Set vars R2_ACCOUNT_ID and R2_BUCKET and secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to publish agents to R2 (docs/releases.md). $VERSION is on GitHub Releases only."
+            exit 0
+          fi
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          # The signature goes last: a release is only complete once it is there.
+          for f in outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64 SHA256SUMS SHA256SUMS.sig; do
+            aws s3 cp "dist/$f" "s3://$R2_BUCKET/$VERSION/$f" --endpoint-url "$endpoint" --only-show-errors --content-type application/octet-stream
+          done
+          echo "uploaded $VERSION to $R2_BUCKET"
+          if [ -n "$PUBLIC_URL" ]; then
+            check=$(mktemp -d)
+            for f in outpost-host-linux-amd64 outpost-host-linux-arm64 outpost-host-darwin-amd64 outpost-host-darwin-arm64 SHA256SUMS SHA256SUMS.sig; do
+              curl -fsSL --retry 5 --retry-all-errors -o "$check/$f" "${PUBLIC_URL%/}/$VERSION/$f"
+            done
+            "$RUNNER_TEMP/releasesign" verify -version "$VERSION" -sums "$check/SHA256SUMS" -sig "$check/SHA256SUMS.sig"
+            (cd "$check" && grep ' outpost-host-' SHA256SUMS | sha256sum -c -)
+            echo "$VERSION reads back from ${PUBLIC_URL%/}/$VERSION/ and verifies"
+          fi

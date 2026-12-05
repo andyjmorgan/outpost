@@ -44,7 +44,8 @@ RUN set -eu; \
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/outpost /outpost
 COPY --from=build /out/outpost-mcp /outpost-mcp
-# What GET /api/v1/agent/latest reports: installed agents update to this version (docs/releases.md).
+# The agents GET /api/v1/agent/latest offers until a target version is set in the database; after
+# that, the fallback when the target can't be fetched (docs/releases.md#shipping-an-agent).
 COPY --from=agents /downloads /downloads
 ENV OUTPOST_ADDR=0.0.0.0:8080 OUTPOST_DOWNLOADS=/downloads
 EXPOSE 8080

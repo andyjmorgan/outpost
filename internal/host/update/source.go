@@ -31,6 +31,17 @@ type Release struct {
 	verified bool
 	// header is sent with every download (GitHub's API needs an Accept, and a token for a private repository).
 	header http.Header
+	// headerFor, when set, makes the header for each request instead: a download can come hours
+	// after the check, and a short-lived token in it must be fresh.
+	headerFor func(ctx context.Context) http.Header
+}
+
+// requestHeader is what to send with one request for this release.
+func (r *Release) requestHeader(ctx context.Context) http.Header {
+	if r.headerFor != nil {
+		return r.headerFor(ctx)
+	}
+	return r.header
 }
 
 // Source is somewhere releases come from.
@@ -114,16 +125,36 @@ func validDigest(s string) bool {
 	return err == nil && len(b) == 32
 }
 
-// ServerSource follows the Outpost server this machine is enrolled with: the agent runs whatever
-// that server was deployed with. Nothing on the machine needs a token for it.
+// ServerSource follows the Outpost server this machine is enrolled with: the agent runs the
+// release that server offers. Nothing on the machine needs a token for it, but an agent that
+// has its sign-in sends it, with its device id, so the server can offer a machine pinned to
+// another release (a canary) that release.
 type ServerSource struct {
 	// ControlPlane is the server's URL, as in the enrolment.
 	ControlPlane string
 	HTTP         *http.Client
 	UserAgent    string
+	// DeviceID and Token, when set, identify this machine to the server (X-Device-Id and its
+	// host access token). Without them, or when Token fails, the check goes without: the
+	// server then offers its default release.
+	DeviceID string
+	Token    func(ctx context.Context) (string, error)
 }
 
 func (s *ServerSource) Name() string { return "server" }
+
+// header identifies the machine when it can. It is sent to this server only: every path the
+// source builds is on it.
+func (s *ServerSource) header(ctx context.Context) http.Header {
+	h := http.Header{"User-Agent": {s.UserAgent}}
+	if s.DeviceID != "" && s.Token != nil {
+		if token, err := s.Token(ctx); err == nil && token != "" {
+			h.Set("X-Device-Id", s.DeviceID)
+			h.Set("Authorization", "Bearer "+token)
+		}
+	}
+	return h
+}
 
 // Manifest is what GET /api/v1/agent/latest answers (internal/server writes the same shape).
 type Manifest struct {
@@ -143,8 +174,7 @@ type ManifestAsset struct {
 func (s *ServerSource) Latest(ctx context.Context, goos, goarch string) (*Release, error) {
 	base := strings.TrimRight(s.ControlPlane, "/")
 	var m Manifest
-	h := http.Header{"User-Agent": {s.UserAgent}}
-	if err := getJSON(ctx, s.HTTP, base+"/api/v1/agent/latest", h, &m); err != nil {
+	if err := getJSON(ctx, s.HTTP, base+"/api/v1/agent/latest", s.header(ctx), &m); err != nil {
 		return nil, err
 	}
 	name := AssetName(goos, goarch)
@@ -155,7 +185,7 @@ func (s *ServerSource) Latest(ctx context.Context, goos, goarch string) (*Releas
 		// The download paths are ours to build: the server names a file, never a URL. The
 		// manifest's digest is not trusted: the binary is checked against the signed SHA256SUMS.
 		return &Release{Version: m.Version, Asset: name, URL: base + "/download/" + name,
-			SumsURL: base + "/download/SHA256SUMS", SigURL: base + "/download/" + SigName, header: h}, nil
+			SumsURL: base + "/download/SHA256SUMS", SigURL: base + "/download/" + SigName, headerFor: s.header}, nil
 	}
 	return nil, ErrNoRelease
 }

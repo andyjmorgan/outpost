@@ -133,7 +133,7 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7411001)`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, schema+relaySchema)
+		_, err := tx.Exec(ctx, schema+relaySchema+agentVersionsSchema)
 		return err
 	})
 	if err != nil {
@@ -272,3 +272,6 @@ func (p *PostgresStore) CountDevices(ctx context.Context) (int64, error) {
 	err := p.pool.QueryRow(ctx, "SELECT count(*) FROM devices").Scan(&n)
 	return n, err
 }
+
+// Close closes the connections (a one-off command; the server keeps its store open).
+func (p *PostgresStore) Close() { p.pool.Close() }

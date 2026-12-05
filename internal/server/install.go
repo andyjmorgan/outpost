@@ -3,10 +3,7 @@ package server
 import (
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
-	"strings"
 )
 
 // installScript is what `curl -fsSL <server>/install.sh | sh` runs: fetch the agent for this
@@ -61,31 +58,9 @@ func publicOrigin(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-// Installer serves the agent binaries in dir and the script that installs them.
+// Installer serves the agent binaries in dir and the script that installs them: the release
+// baked into the image, and nothing else. The server uses AgentReleases, which also follows the
+// target version set in the database.
 func Installer(dir string) http.Handler {
-	mux := http.NewServeMux()
-	// What installed agents ask to keep themselves current. Public, like the binaries.
-	mux.Handle("GET /api/v1/agent/latest", &agentRelease{dir: dir})
-	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Write([]byte(strings.ReplaceAll(installScript, "__SERVER__", publicOrigin(r))))
-	})
-	mux.HandleFunc("GET /download/{name}", func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("name")
-		// The agents, and the release's signed checksums the updating agents check them against.
-		if !downloadName.MatchString(name) && name != "SHA256SUMS" && name != "SHA256SUMS.sig" {
-			http.NotFound(w, r)
-			return
-		}
-		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, path)
-	})
-	return mux
+	return (&AgentReleases{Dir: dir}).Handler()
 }
