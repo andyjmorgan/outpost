@@ -305,8 +305,10 @@ struct AccountSection: View {
                 try await app.transport.relay.deleteAccount()
                 app.preferences.clear()
                 await auth.signOut(remote: false)
-            } catch let status as RelayStatusError where status.status == 404 || status.status == 405 {
+            } catch let status as RelayStatusError where [404, 405, 503].contains(status.status) {
                 app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "This server cannot delete accounts yet."))
+            } catch let status as RelayStatusError where status.status == 409 {
+                app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "Reconnect GitHub in Preferences, then try again."))
             } catch {
                 app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "The account was not deleted. Try again."))
             }
