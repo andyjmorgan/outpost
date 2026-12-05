@@ -6,8 +6,9 @@
 // comes back says "this account, on this key". A machine checks that token itself; the Outpost
 // server only carries it.
 
-import { ErrorResponse, User, UserManager, WebStorageStateStore } from 'oidc-client-ts'
+import { ErrorResponse, OidcClient, User, UserManager, WebStorageStateStore, type UserManagerSettings } from 'oidc-client-ts'
 import { loadIdentity } from './outpost/keystore'
+import { DESKTOP_CALLBACK, isDesktop, openExternal } from './desktop'
 
 export interface Me {
   name?: string
@@ -15,6 +16,8 @@ export interface Me {
 }
 
 let manager: UserManager | null = null
+let settings: UserManagerSettings | null = null
+let endSession: string | undefined
 let user: User | null = null
 let dev = false
 
@@ -29,7 +32,8 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
     dev = true
     return { signedIn: true }
   }
-  manager = new UserManager({
+  endSession = cfg.endSessionEndpoint
+  settings = {
     authority: cfg.issuer!,
     client_id: cfg.clientId!,
     // The browser only ever navigates to the identity provider. It may be on a private address
@@ -42,7 +46,9 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
       end_session_endpoint: cfg.endSessionEndpoint,
     },
     loadUserInfo: false,
-    redirect_uri: location.origin + CALLBACK,
+    // The desktop app signs in through the system browser, which comes back to the app's own
+    // address and is passed on to CALLBACK here (desktop.ts).
+    redirect_uri: location.origin + (isDesktop ? DESKTOP_CALLBACK : CALLBACK),
     post_logout_redirect_uri: location.origin + '/',
     response_type: 'code',
     // offline_access: the sign-in outlives the identity provider's 30-minute idle session, so a
@@ -51,7 +57,8 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
     automaticSilentRenew: true,
     // Kept across tabs and relaunches of the home-screen app, like this browser's Noise key.
     userStore: new WebStorageStateStore({ store: localStorage }),
-  })
+  }
+  manager = new UserManager(settings)
   manager.events.addUserLoaded((u) => {
     user = u
   })
@@ -83,11 +90,19 @@ export async function keyNonce(): Promise<string> {
 
 /** Starts a sign-in; `idp` picks a provider on the identity provider's side (kc_idp_hint). */
 export async function login(returnTo?: string, idp?: string) {
-  await manager?.signinRedirect({
+  const args = {
     nonce: await keyNonce(),
     state: { returnTo: returnTo ?? location.pathname + location.search + location.hash },
-    extraQueryParams: idp ? { kc_idp_hint: idp } : {},
-  })
+    extraQueryParams: (idp ? { kc_idp_hint: idp } : {}) as Record<string, string>,
+  }
+  if (isDesktop && settings) {
+    // The same request signinRedirect makes, its state kept in the same store, but opened in
+    // the system browser. The answer comes back to CALLBACK, where signinCallback finds it.
+    const request = await new OidcClient(settings).createSigninRequest({ ...args, request_type: 'si:r' })
+    await openExternal(request.url)
+    return
+  }
+  await manager?.signinRedirect(args)
 }
 
 function claims(jwt: string): { nonce?: string; exp?: number } {
@@ -136,6 +151,20 @@ export class IdentityError extends Error {
 }
 
 export function logout() {
+  if (isDesktop) {
+    // The identity provider's session lives in the system browser, so end it there.
+    const hint = user?.id_token
+    void manager?.removeUser().then(async () => {
+      if (endSession && settings) {
+        const url = new URL(endSession)
+        url.searchParams.set('client_id', settings.client_id)
+        if (hint) url.searchParams.set('id_token_hint', hint)
+        await openExternal(url.toString()).catch(() => {})
+      }
+      location.assign('/')
+    })
+    return
+  }
   void manager?.signoutRedirect()
 }
 
