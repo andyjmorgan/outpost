@@ -1,0 +1,14 @@
+# Ubuntu 23.10 and later refuse unprivileged user namespaces to apps without an AppArmor profile
+# that allows them, and WebKitGTK's sandbox (bubblewrap) needs one: without it the window fails to
+# start ("bwrap: setting up uid map: Permission denied"). Like Ubuntu's own profiles for Chrome,
+# VS Code and Epiphany, this confines nothing; it only allows user namespaces. postinstall.sh
+# installs it where AppArmor 4 is present.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile outpost-desktop /usr/bin/outpost-desktop flags=(unconfined) {
+  userns,
+
+  include if exists <local/outpost-desktop>
+}

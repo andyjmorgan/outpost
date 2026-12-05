@@ -142,7 +142,15 @@ jobs:
       - name: package
         working-directory: desktop
         run: scripts/package.sh ${{ matrix.target }} ${{ steps.version.outputs.version }}
-      - uses: actions/upload-artifact@v4
+      # Install the .deb as a user would and open the app. Ubuntu 24.04 restricts user
+      # namespaces, so this fails if the package's AppArmor profile is missing (docs/desktop.md).
+      - if: matrix.target == 'linux'
+        name: install and start (.deb)
+        working-directory: desktop
+        run: |
+          sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y -qq ./dist/*.deb
+          scripts/smoke-linux.sh
         with:
           name: desktop-${{ matrix.target }}-${{ runner.arch }}
           path: desktop/dist/*
