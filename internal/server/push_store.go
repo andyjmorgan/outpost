@@ -28,6 +28,9 @@ type pushStore interface {
 func (m *MemoryStore) registerPush(_ context.Context, r pushRegistration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.accountDeleted(r.Owner) {
+		return errAccountDeleted
+	}
 	m.push = slices.DeleteFunc(m.push, func(old pushRegistration) bool {
 		return old.Owner == r.Owner && old.Installation == r.Installation ||
 			old.Topic == r.Topic && old.Environment == r.Environment && old.Token == r.Token
@@ -75,7 +78,7 @@ func (m *MemoryStore) expirePush(_ context.Context, old pushRegistration) error 
 }
 
 func (p *PostgresStore) registerPush(ctx context.Context, r pushRegistration) error {
-	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+	return p.withActiveAccount(ctx, r.Owner, func(tx pgx.Tx) error {
 		// Rotation replaces the installation's old token. Reinstallation or an
 		// account switch can also claim its new token from an existing row.
 		// Serialize these infrequent writes across both unique keys.

@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	mrand "math/rand/v2"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -172,9 +174,11 @@ func (s *Server) onEvent(e Event) {
 		s.mu.Lock()
 		h := s.hosts[e.ID]
 		s.mu.Unlock()
-		if h != nil {
+		if h != nil && (e.Owner == "" || e.Owner == h.owner) {
 			s.revoke(h)
 		}
+	case EventAccountGone:
+		s.closeAccountSockets(e.Owner)
 	case EventDirectory:
 		s.mu.Lock()
 		held := false
@@ -203,12 +207,25 @@ func (s *Server) recheck(ctx context.Context, within time.Duration) {
 	for _, h := range s.hosts {
 		held = append(held, h)
 	}
+	muxOwners := map[string]bool{}
+	for m := range s.muxes {
+		muxOwners[m.owner] = true
+	}
 	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, within)
+	defer cancel()
+	if len(muxOwners) > 0 {
+		revoked, err := s.Devices.RevokedOwners(ctx, slices.Collect(maps.Keys(muxOwners)))
+		if err != nil {
+			s.logf("checking client sockets: %v", err)
+		}
+		for _, owner := range revoked {
+			s.closeAccountSockets(owner)
+		}
+	}
 	if len(held) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, within)
-	defer cancel()
 	ids, owners := make([]string, 0, len(held)), map[string]bool{}
 	for _, h := range held {
 		ids = append(ids, h.id)

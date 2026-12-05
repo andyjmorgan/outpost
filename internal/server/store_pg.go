@@ -15,6 +15,10 @@ import (
 type PostgresStore struct{ pool *pgxpool.Pool }
 
 const schema = `
+CREATE TABLE IF NOT EXISTS revoked_accounts (
+	subject_hash bytea PRIMARY KEY,
+	expires timestamptz NOT NULL
+);
 CREATE TABLE IF NOT EXISTS devices (
 	id            text PRIMARY KEY,
 	owner         text NOT NULL,
@@ -152,7 +156,7 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 func (p *PostgresStore) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }
 
 func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
-	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+	return p.withActiveAccount(ctx, d.Owner, func(tx pgx.Tx) error {
 		var oldName *string
 		if err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id = $1 AND owner = $2 FOR UPDATE`, d.ID, d.Owner).Scan(&oldName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -217,7 +221,7 @@ func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, err
 			return err
 		}
 		// Whichever process holds the machine's socket closes it.
-		return notify(ctx, tx, Event{Kind: EventGone, ID: id})
+		return notify(ctx, tx, Event{Kind: EventGone, ID: id, Owner: owner})
 	})
 	return found, err
 }

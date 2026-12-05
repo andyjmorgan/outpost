@@ -14,6 +14,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
 import { cn, relativeTime, absoluteTime } from '../lib'
+import { thisMachine } from '../desktop'
 
 const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px 72px'
 
@@ -21,6 +22,8 @@ interface Row extends RelayHost {
   label: string
   /** The machine's own name, what an empty rename goes back to. */
   own: string
+  /** The computer the desktop app is running on. */
+  self: boolean
 }
 
 const systems: Record<string, string> = { linux: 'Linux', darwin: 'macOS', windows: 'Windows' }
@@ -41,14 +44,14 @@ export function MachinesPage() {
     let live = true
     const load = async () => {
       try {
-        const [relay, pinned] = await Promise.all([listRelayHosts(), pinnedHosts()])
+        const [relay, pinned, self] = await Promise.all([listRelayHosts(), pinnedHosts(), thisMachine()])
         if (!live) return
         // Your rename wins; then the machine's own name for itself, learned over the encrypted
         // channel; then the label it enrolled with.
         const local = new Map(pinned.map((p) => [p.hostId, p.name]))
         const next = relay
-          .map((r) => ({ ...r, label: machineLabel(r, local.get(r.hostId)), own: local.get(r.hostId) || r.name || '' }))
-          .sort((a, b) => Number(b.online) - Number(a.online) || a.label.localeCompare(b.label))
+          .map((r) => ({ ...r, label: machineLabel(r, local.get(r.hostId)), own: local.get(r.hostId) || r.name || '', self: r.hostId === self }))
+          .sort((a, b) => Number(b.self) - Number(a.self) || Number(b.online) - Number(a.online) || a.label.localeCompare(b.label))
         // A machine that enrols while this page is open simply appears. Say so, once.
         if (seen.current) {
           for (const r of next) {
@@ -158,7 +161,7 @@ export function MachinesPage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold leading-5">{row.label}</span>
-                    <span className="block truncate text-xs leading-4 text-muted-foreground">{[system(row), row.agentVersion ? `agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ')}</span>
+                    <span className="block truncate text-xs leading-4 text-muted-foreground">{[row.self ? 'This machine' : '', system(row), row.agentVersion ? `agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold', row.online ? 'text-success' : 'text-muted-foreground')}>
                     <span className="size-1.5 rounded-full bg-current" />
@@ -171,7 +174,7 @@ export function MachinesPage() {
                 <ListRow cols={COLS} onClick={() => open(row)}>
                   <div className="flex min-w-0 items-center gap-3">
                     <IconTile icon={Server} tone={tile} />
-                    <Primary title={row.label} subtitle={[row.displayName && row.own !== row.displayName ? row.own : '', row.agentVersion ? `Agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ') || undefined} />
+                    <Primary title={row.label} subtitle={[row.self ? 'This machine' : '', row.displayName && row.own !== row.displayName ? row.own : '', row.agentVersion ? `Agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ') || undefined} />
                   </div>
                   <Cell label="Status">
                     <StatusPill tone={row.online ? 'success' : 'muted'}>{row.online ? 'Online' : 'Offline'}</StatusPill>

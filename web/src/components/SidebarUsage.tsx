@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
+import { Gauge } from 'lucide-react'
 import { cn } from '../lib'
 import { quotaGroups, type Limit } from '../outpost/catalog'
 import { resetsIn } from '../session/Limits'
 import { useAccounts, type Account } from '../session/usage'
+import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { HarnessGlyph, harnessNames } from './HarnessIcon'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
@@ -120,7 +122,13 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
       </h2>
       <SidebarDisclosure title="Usage" folded={folded} toggle={toggle} />
     </div>}
-    <div hidden={!collapsed && folded} className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1', collapsed && 'flex-col')}>
+    {collapsed && folded && (
+      <Button variant="ghost" size="icon" className="h-11 w-full text-muted-foreground" aria-label="Usage" title="Usage"
+        aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}>
+        <Gauge aria-hidden="true" />
+      </Button>
+    )}
+    <div hidden={folded} className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1', collapsed && 'flex-col')}>
       {visible.map(a => {
         const label = accountLabel(a)
         return <button key={a.key} type="button" aria-label={`${label} usage`} title={label} aria-haspopup="dialog"

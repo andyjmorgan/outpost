@@ -46,14 +46,15 @@ func handler(dir string) http.Handler {
 		}
 		w.Write([]byte("ok\n"))
 	})
-	notHere := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		http.NotFound(w, r)
-	}
-	for _, p := range []string{"/api/", "/healthz", "/install.sh", "/download/"} {
-		mux.HandleFunc(p, notHere)
-	}
-	mux.Handle("/", webapp.Handler(dir))
+	client := webapp.Handler(dir)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if webapp.ServerPath(r.URL.Path) || r.URL.Path == "/healthz" {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+			return
+		}
+		client.ServeHTTP(w, r)
+	})
 	return mux
 }
 

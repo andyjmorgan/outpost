@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Outpost
+Comment=Your coding agents, on every machine
+Exec=outpost-desktop
+Icon=outpost-desktop
+Categories=Development;
+StartupWMClass=outpost-desktop
+Terminal=false

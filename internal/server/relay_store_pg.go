@@ -64,7 +64,8 @@ func (p *PostgresStore) Heartbeat(ctx context.Context, pod Pod) error {
 	// Processes that ended without saying so, and what they left behind.
 	_, _ = p.pool.Exec(ctx, `WITH old AS (DELETE FROM relay_pods WHERE heartbeat < now() - interval '1 hour' RETURNING id)
 		DELETE FROM relay_presence WHERE pod IN (SELECT id FROM old) OR expires < now() - interval '1 hour'`)
-	return nil
+	_, err = p.pool.Exec(ctx, `DELETE FROM revoked_accounts WHERE expires <= now()`)
+	return err
 }
 
 func (p *PostgresStore) RemovePod(ctx context.Context, id string) error {
@@ -254,10 +255,12 @@ func (p *PostgresStore) Revisions(ctx context.Context, owners []string) (map[str
 }
 
 func (p *PostgresStore) NewTicket(ctx context.Context, hash []byte, owner, clientType string, ttl time.Duration) error {
-	_, err := p.pool.Exec(ctx, `WITH expired AS (DELETE FROM relay_tickets WHERE expires < now())
+	return p.withActiveAccount(ctx, owner, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `WITH expired AS (DELETE FROM relay_tickets WHERE expires < now())
 		INSERT INTO relay_tickets (hash, owner, client_type, expires) VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
-		hash, owner, clientType, seconds(ttl))
-	return err
+			hash, owner, clientType, seconds(ttl))
+		return err
+	})
 }
 
 func (p *PostgresStore) SpendTicket(ctx context.Context, hash []byte) (owner, clientType string, ok bool, err error) {
@@ -273,10 +276,15 @@ func (p *PostgresStore) SetPresence(ctx context.Context, pod string, owners []st
 		owners = []string{}
 	}
 	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		// A heartbeat computed before deletion must not recreate presence after it.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended(o, 7411002)) FROM unnest($1::text[]) o ORDER BY o`, owners); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM relay_presence WHERE pod = $1 AND NOT (owner = ANY($2))`, pod, owners); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO relay_presence (owner, pod, expires) SELECT o, $1, now() + make_interval(secs => $3) FROM unnest($2::text[]) o
+			WHERE NOT EXISTS (SELECT 1 FROM revoked_accounts WHERE subject_hash = sha256(convert_to(o, 'UTF8')) AND expires > now())
 			ON CONFLICT (owner, pod) DO UPDATE SET expires = EXCLUDED.expires`, pod, owners, seconds(ttl))
 		return err
 	})
@@ -290,7 +298,7 @@ func (p *PostgresStore) Present(ctx context.Context, owner string) (bool, error)
 }
 
 func (p *PostgresStore) UpdatePreferences(ctx context.Context, owner string, change func(json.RawMessage) (json.RawMessage, error)) error {
-	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+	return p.withActiveAccount(ctx, owner, func(tx pgx.Tx) error {
 		// The account may have no row to lock yet, so lock its name.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('outpost-preferences:' || $1, 0))`, owner); err != nil {
 			return err

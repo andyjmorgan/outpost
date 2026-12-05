@@ -1,0 +1,26 @@
+# nfpm builds the .deb and .rpm (scripts/package.sh linux).
+name: outpost-desktop
+arch: @ARCH@
+platform: linux
+version: @VERSION@
+section: devel
+priority: optional
+maintainer: Outpost <noreply@agentoutpost.app>
+description: Outpost desktop app. Your coding agents, on every machine.
+homepage: https://agentoutpost.app
+license: Proprietary
+contents:
+  - src: ./bin/outpost-desktop
+    dst: /usr/bin/outpost-desktop
+  - src: ./build/linux/outpost-desktop.desktop
+    dst: /usr/share/applications/outpost-desktop.desktop
+  - src: ./build/linux/outpost-desktop.png
+    dst: /usr/share/icons/hicolor/512x512/apps/outpost-desktop.png
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4
+overrides:
+  rpm:
+    depends:
+      - gtk4
+      - webkitgtk6.0

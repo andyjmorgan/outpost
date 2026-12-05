@@ -195,6 +195,9 @@ func (s *Server) listShapes(w http.ResponseWriter, r *http.Request) {
 func (m *MemoryStore) ReportShape(_ context.Context, owner string, s ReportedShape) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.accountDeleted(owner) {
+		return errAccountDeleted
+	}
 	if m.shapes == nil {
 		m.shapes = map[string]map[string]ReportedShape{}
 	}
@@ -262,7 +265,7 @@ func (p *PostgresStore) ReportShape(ctx context.Context, owner string, s Reporte
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+	return p.withActiveAccount(ctx, owner, func(tx pgx.Tx) error {
 		// The row, if the account has room for a new one. seen 0 marks it as not yet counted.
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO shapes (owner, id, place, shape, agent_version, seen, first_seen, last_seen)

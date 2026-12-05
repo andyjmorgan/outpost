@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { Button } from '../ui/components/button'
 import { Logo } from '../components/Logo'
 import { login } from '../auth'
+import { isDesktop } from '../desktop'
 
 // Each provider button sends its Keycloak identity-provider hint.
 
@@ -52,6 +54,12 @@ const providers = [
 export function LoginPage() {
   // The search and fragment come back too.
   const returnTo = location.pathname === '/auth/callback' ? '/' : location.pathname + location.search + location.hash
+  // The desktop app signs in in the system browser and this window waits.
+  const [waiting, setWaiting] = useState(false)
+  const start = (idp: string) => {
+    if (isDesktop) setWaiting(true)
+    void login(returnTo, idp).catch(() => setWaiting(false))
+  }
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <main className="flex flex-1 items-center justify-center p-4">
@@ -71,12 +79,13 @@ export function LoginPage() {
                 className="size-12 px-0"
                 title={`Sign in with ${provider.name}`}
                 aria-label={`Sign in with ${provider.name}`}
-                onClick={() => void login(returnTo, provider.id)}
+                onClick={() => start(provider.id)}
               >
                 <provider.icon className="!size-6" />
               </Button>
             ))}
           </div>
+          {waiting && <p className="text-sm text-muted-foreground">Finish signing in in your browser. This window carries on when you're done.</p>}
         </div>
       </main>
       <footer className="p-4 text-center text-sm text-muted-foreground">Built with questionable decisions and caffeine</footer>

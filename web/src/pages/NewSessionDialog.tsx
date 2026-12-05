@@ -46,6 +46,7 @@ import { cn, tilde } from "../lib";
 import { Pick, plain, Row, Switch } from "../components/SettingsList";
 import { MODES, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
+import { thisMachine } from "../desktop";
 
 // Starting a session: which machine, which agent, how much it may do on its own, and where it
 // works. Everything below the machine comes from that machine over the encrypted channel.
@@ -275,8 +276,8 @@ export function NewSessionDialog({
   // The machines on the account, online ones first.
   useEffect(() => {
     let live = true;
-    Promise.all([listRelayHosts(), pinnedHosts()]).then(
-      ([relay, pinned]) => {
+    Promise.all([listRelayHosts(), pinnedHosts(), thisMachine()]).then(
+      ([relay, pinned, self]) => {
         if (!live) return;
         const local = new Map(pinned.map((p) => [p.hostId, p.name]));
         const rows = relay
@@ -290,7 +291,8 @@ export function NewSessionDialog({
               a.label.localeCompare(b.label),
           );
         setMachines(rows);
-        setHostId((cur) => cur ?? rows.find((r) => r.online)?.hostId);
+        // In the desktop app, the computer it runs on comes first when it is online.
+        setHostId((cur) => cur ?? rows.find((r) => r.online && r.hostId === self)?.hostId ?? rows.find((r) => r.online)?.hostId);
       },
       () => live && setMachines([]),
     );
