@@ -1,5 +1,5 @@
 ---
-title: Update the coding tools and the Outpost host
+title: Keep Outpost and your coding tools up to date
 nav: Software updates
 group: Manage machines
 order: 10
@@ -26,11 +26,11 @@ The server operator chooses the host release offered to machines and can pin a m
 
 ## Update the desktop app
 
-Desktop updates are manual. Install a newer package from the [desktop release list](https://github.com/andyjmorgan/outpost/releases?q=desktop). These releases have `desktop-` tags; GitHub’s **Latest** link refers to the host-agent release.
+Desktop updates are manual and separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) to install a newer app package.
 
 ## Check the installed version
 
-Run these commands on the machine that runs the host.
+Run these commands on the host. In Windows PowerShell, use `.\outpost-host.exe` from its installation folder in place of `outpost-host`.
 
 ```sh
 outpost-host version

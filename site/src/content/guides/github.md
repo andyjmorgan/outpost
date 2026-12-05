@@ -12,7 +12,7 @@ Open **Preferences** in the hosted web console. Under **Integrations**, choose *
 
 ## Start from a repository
 
-1. Open **Activity** and choose **New session**. Select the machine and coding agent.
+1. Open **Activity** and choose **New**. Select the machine and coding agent.
 2. Under **Work in**, select **GitHub**. Search for the repository and choose the branch you want to start from.
 3. Set **New branch** to a name for this change and create the session.
 4. Send your assignment. Agent Outpost prepares a working copy on the selected machine, where the agent can edit files and run your project’s tests.
