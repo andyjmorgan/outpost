@@ -143,21 +143,18 @@ final class TerminalStore {
     /// tmux.list on every machine that allows terminals; any failure is an empty list for that machine.
     func loadTmux(hosts: [ActivityHost]) async {
         let connect = connectLink
-        let found = await withTaskGroup(of: [TmuxListing].self) { group in
-            for host in hosts where host.terminal {
-                group.addTask {
-                    guard let link = try? await connect(host.hostId),
-                          let value = try? await link.call("tmux.list", nil, timeout: .seconds(10)),
-                          let result = try? value.decode(TmuxListResult.self), result.installed else { return [] }
-                    return result.sessions.map {
-                        TmuxListing(hostId: host.hostId, machine: host.machine, name: $0.name, windows: $0.windows, attached: $0.attached)
-                    }
+        let lists = hosts.filter(\.terminal).map { host in
+            Task { () -> [TmuxListing] in
+                guard let link = try? await connect(host.hostId),
+                      let value = try? await link.call("tmux.list", nil, timeout: .seconds(10)),
+                      let result = try? value.decode(TmuxListResult.self), result.installed else { return [] }
+                return result.sessions.map {
+                    TmuxListing(hostId: host.hostId, machine: host.machine, name: $0.name, windows: $0.windows, attached: $0.attached)
                 }
             }
-            var all: [[TmuxListing]] = []
-            for await part in group { all.append(part) }
-            return all
         }
+        var found: [[TmuxListing]] = []
+        for list in lists { found.append(await list.value) }
         let queried = Set(hosts.map(\.hostId))
         let order = (tmux.map(\.hostId) + hosts.map(\.hostId)).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         let next = (tmux.filter { !queried.contains($0.hostId) } + found.flatMap { $0 }).sorted {

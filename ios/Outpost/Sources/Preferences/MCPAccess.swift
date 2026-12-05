@@ -121,17 +121,22 @@ final class MCPAccess {
         loadError = nil
         status = Dictionary(uniqueKeysWithValues: list.map { ($0.hostId, $0.online ? .checking : .offline) })
         let backend = backend
-        await withTaskGroup(of: (String, MachineMCPStatus).self) { group in
-            for host in list where host.online {
-                group.addTask {
-                    do {
-                        return (host.hostId, try await backend.apply(host.hostId, want).map { .state($0) } ?? .outdated)
-                    } catch {
-                        return (host.hostId, Self.status(for: error))
-                    }
+        // Plain tasks, not a task group: iOS 27.2 crashed in TaskGroup::offer when a child finished here.
+        let checks = list.filter(\.online).map { host in
+            Task { [weak self] in
+                let result: MachineMCPStatus
+                do {
+                    result = try await backend.apply(host.hostId, want).map { .state($0) } ?? .outdated
+                } catch {
+                    result = Self.status(for: error)
                 }
+                if let self, v == self.version { self.status[host.hostId] = result }
             }
-            for await (hostId, result) in group where v == version { status[hostId] = result }
+        }
+        await withTaskCancellationHandler {
+            for check in checks { await check.value }
+        } onCancel: {
+            checks.forEach { $0.cancel() }
         }
     }
 
@@ -148,6 +153,7 @@ final class MCPAccess {
         if let rpc = error as? RpcError { return rpc.message }
         if let status = error as? RelayStatusError, !status.body.isEmpty { return status.body }
         if error is CallTimedOut { return "Timed out" }
+        if let closed = error as? ChannelClosed { return closed.reason.message }
         return error.localizedDescription
     }
 
