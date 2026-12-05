@@ -9,6 +9,7 @@ import { LoginPage } from './pages/LoginPage'
 import { initAuth } from './auth'
 import { watchForUpdates } from './staleBuild'
 import { startPresence } from './outpost/presence'
+import { startDesktopNotices } from './session/desktopNotice'
 
 watchForUpdates()
 
@@ -19,7 +20,10 @@ initAuth().then(
     // After the identity provider's redirect, put the address back to where the person was.
     if (returnTo) history.replaceState(null, '', returnTo)
     // Phone alerts are held back only while someone is using an app, so say when this one is.
-    if (signedIn) startPresence()
+    if (signedIn) {
+      startPresence()
+      startDesktopNotices()
+    }
     root.render(
       <StrictMode>
         {signedIn ? (

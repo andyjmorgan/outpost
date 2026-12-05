@@ -62,6 +62,19 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
   - **Checking it.** With the app and the agent running:
     `OUTPOST_DESKTOP_LIVE=1 go test -run TestLiveHostBridge -v .` in `desktop/`.
 
+- **Telling the page about the window.** `GET /desktop/window` answers with what the app knows
+  now: whether the window is showing and focused, how long since the keyboard or mouse was
+  used in any app, whether the screen is locked, and whether the system lets the app notify.
+  `GET /desktop/events` stays open and sends a line of JSON when the window shows, hides,
+  or gains or loses the keyboard, and when a notification is clicked (`desktop/events.go`,
+  `web/src/desktop.ts`). See
+  [What the app knows about its window](#what-the-app-knows-about-its-window).
+- **System notifications.** When a session needs an answer (an approval or a question) and
+  you are at the computer but not in Outpost, the app shows a system notification. Clicking
+  it brings the window forward at that session, and it is taken back once the request is
+  answered. **Notify me on this computer** in Preferences turns it off; the switch belongs to
+  the computer, not the account. See [Notifications](#notifications).
+
 Your phone and other browsers reach the computer's sessions through its host agent, as they do
 for any machine, whether or not the desktop app is open.
 
@@ -76,11 +89,62 @@ is looking. Read from Wails v3.1.0, the version in `desktop/go.mod`:
 | Windows | `ShowWindow(SW_HIDE)`, then the WebView2 controller's `IsVisible` is set to false | `pkg/application/webview_window_windows.go`, `internal/webview2/pkg/edge/chromium.go` |
 | Linux | `gtk_widget_set_visible(window, false)` | `pkg/application/linux_cgo.go` |
 
-Not yet checked on a packaged build of any OS: what `document.visibilityState` and
-`document.hasFocus()` report while the window is hidden, and whether the page's timers keep
-running. The lease is safe either way. A hidden window gets no input, so the page is away
-after 3 minutes at the latest, and a page whose timers stop renews nothing, so its lease runs
-out in 45 seconds. Both leave the phone alerted.
+The page does not decide from what the web view reports. Measured on Linux (WebKitGTK 2.52,
+GTK 4.14, X11) with the window hidden to the tray: `document.visibilityState` is `hidden`,
+but `document.hasFocus()` stays true, and timers run at about half speed. So the app tells
+the page (`desktopEnv` in `web/src/outpost/presence.ts`): the page is in use only while the
+app says its window is showing and focused, and input arrived in the last 3 minutes. Until
+the app has answered, the page counts as away, so a failure leaves the phone alerted. The
+page asks again when the web view's own events fire and every 15 seconds, in case an event
+from the app is missed.
+
+The app does not use Wails' `ExecJS` to reach the page. Wails holds scripts back until its own
+runtime has loaded in the page, and this page is the web client from the loopback server,
+which never loads it, so nothing sent that way arrives. The page holds `/desktop/events` open.
+
+How the app reads the person's last input and the lock (`desktop/idle_*.go`):
+
+| OS | Last input | Screen locked |
+| --- | --- | --- |
+| macOS | `CGEventSourceSecondsSinceLastEventType` | `CGSSessionScreenIsLocked` in the session dictionary |
+| Windows | `GetLastInputInfo` | `OpenInputDesktop` is refused |
+| Linux | GNOME's `org.gnome.Mutter.IdleMonitor`; else the X screen saver extension, in an X11 session | logind's `LockedHint` |
+
+The X extension needs `libXss` (`libxss1`, or `libXScrnSaver` on Fedora), which the packages
+recommend and the app opens only if it is there.
+
+On Linux with neither source (KDE and others on Wayland), the app cannot say when the
+computer was last used. It then counts nobody as being at the computer and shows no
+notifications; the phone is alerted as usual.
+
+## Notifications
+
+`web/src/session/desktopNotice.ts` decides and `desktop/notify.go` shows, through Wails'
+notification service: the notification centre on macOS, toasts on Windows,
+`org.freedesktop.Notifications` on Linux.
+
+- **When.** A session starts waiting on an approval or a question, the app is not in use
+  (its window is hidden, behind another, or untouched for 3 minutes), the screen is
+  unlocked, and the keyboard or mouse was used in the last 60 seconds. A session that
+  finished or failed raises none. In the app you get the toast, and away from the computer
+  the phone has it.
+- **The phone is alerted as before.** Showing a notification holds nothing back yet.
+- **What it says** comes from the page, which knows the session over its encrypted channel.
+  The title never passes the relay.
+- **A click** brings the window forward and opens the session. `/desktop/notify` takes only a
+  path of the client itself, so a notification can't send the window to another site.
+- **Permission.** macOS asks the first time, once you are signed in. If the system refuses,
+  Preferences says so. If the service can't start (no session bus on Linux, or `go run` on
+  macOS, which has no bundle), the app runs without notifications.
+
+Checked on Linux by running the app under Xvfb with a stand-in notification daemon and a real
+session asking for approval: in the tray with the mouse moving, one notification, taken back
+when the request was answered in a browser; in the tray and untouched for over a minute, none;
+with the window in front and in use, none. A click showed the window and opened the path.
+
+Not checked, for want of the machines: anything on macOS or Windows beyond compiling. That
+covers the idle and lock readings, the permission prompt, whether a hidden page keeps
+running on macOS (App Nap), and that Windows can't take a toast back.
 
 ## Build and run
 
@@ -94,6 +158,9 @@ cd desktop && go run .
 ```
 
 Tests: `cd desktop && go test ./...`.
+
+To run the app against another server, such as `outpost --dev` on this computer, set it at
+build time: `go build -ldflags "-X main.controlPlane=http://127.0.0.1:8080" .`
 
 To package, install the Wails CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`)
 and run `scripts/package.sh <darwin|linux|windows> <version>` in `desktop/`. Packages land in
@@ -174,9 +241,9 @@ no internet at all. The agent's side does, once it knows a key.
   the app says when that is: the client reports a presence lease straight to the relay
   ([contract.md](contract.md#presence-leases), `web/src/outpost/presence.ts`). A lease doesn't
   depend on a channel, so it covers a desktop that talks to its host only locally, and an app
-  hidden in the tray stops holding alerts back. Until the shell reports the window's state
-  itself, the page decides from `document.visibilityState`, `document.hasFocus()` and input.
-  See [What the app knows about its window](#what-the-app-knows-about-its-window).
+  hidden in the tray stops holding alerts back. The app tells the page whether its window
+  is showing and focused; see
+  [What the app knows about its window](#what-the-app-knows-about-its-window).
 - **Reuse.** The desktop's `alive_*.go` gives way to `procgroup` from the Windows port.
   Desktop releases sign `SHA256SUMS` with `releasesign`, the agent's signing tool and keys.
 
@@ -187,4 +254,6 @@ no internet at all. The agent's side does, once it knows a key.
   [Windows quickstart](https://agentoutpost.app/docs/#add-a-windows-machine).
 - **Updates.** Updates are manual: install the newer package. The plan is to check the same
   Ed25519 release signatures the agent uses ([releases.md](releases.md#signed-releases)).
-- **Notifications** for attention signals while the window is hidden.
+- **A dot on the tray icon** while a session is waiting.
+- **Holding the phone back** while a notification is showing on this computer. Today both
+  alert.
