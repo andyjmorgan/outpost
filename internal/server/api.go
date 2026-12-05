@@ -38,6 +38,7 @@ func (s *Server) Handler() http.Handler {
 	// when the operator has paused registration and delivery.
 	mux.HandleFunc("DELETE /api/v1/push/installations/{id}", s.pushInstallation)
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
+	mux.HandleFunc("DELETE /api/v1/account", s.deleteAccount)
 	mux.HandleFunc("GET /api/v1/preferences", s.getPreferences)
 	mux.HandleFunc("PUT /api/v1/preferences", s.putPreferences)
 	mux.HandleFunc("GET /api/v1/mcp-access", s.getMCPAccess)
@@ -103,7 +104,7 @@ func (s *Server) relayClient(w http.ResponseWriter, r *http.Request) (string, bo
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return "", false
 	}
-	return owner, true
+	return owner, s.activeAccount(w, r, owner)
 }
 
 // client authenticates a browser request by its bearer token.
@@ -113,7 +114,7 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request) (string, bool) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return "", false
 	}
-	return owner, true
+	return owner, s.activeAccount(w, r, owner)
 }
 
 func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +181,9 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !s.activeAccount(w, r, owner) {
 		return
 	}
 	var body struct {

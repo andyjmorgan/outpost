@@ -82,7 +82,9 @@ We keep your data while you have an account, and delete it when you delete the a
 
 ### Deleting your account
 
-You can delete your account in the iOS app under Preferences, then Account, or by emailing [andrew@andrewmorgan.ie](mailto:andrew@andrewmorgan.ie). Deleting it removes your account details, machines, devices, settings, notification details and GitHub connection, and signs you out everywhere. It cannot be undone.
+You can delete your account in the iOS app or web dashboard under Preferences, then Account, or by emailing [andrew@andrewmorgan.ie](mailto:andrew@andrewmorgan.ie). Deleting it removes your account details, machines, devices, settings, notification details and GitHub connection, and signs you out everywhere. It cannot be undone.
+
+We temporarily keep a one-way hash of your account ID to block old sign-in tokens. We erase the hash after the time allowed for those tokens to expire.
 
 Your conversations and files stay on your own machines, because we never had them. To remove them, uninstall the Outpost agent and delete its data folder on each machine.
 

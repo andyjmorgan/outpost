@@ -64,6 +64,7 @@ var ErrOtherOwner = errors.New("this device is enrolled to another account")
 
 // DeviceStore keeps enrolments.
 type DeviceStore interface {
+	accountStore
 	wakeStore
 	pushStore
 	relayStore
@@ -105,6 +106,7 @@ type MemoryStore struct {
 	prefs     map[string]json.RawMessage
 	shapes    map[string]map[string]ReportedShape
 	sighted   map[string]map[string]map[string]bool // owner, shape id, host line (see ReportedShape.Sighting)
+	revoked   map[[32]byte]time.Time
 	github    memoryGitHub
 	push      []pushRegistration
 	agents    memAgentVersions
@@ -121,6 +123,9 @@ type MemoryStore struct {
 func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.accountDeleted(d.Owner) {
+		return errAccountDeleted
+	}
 	if m.devices == nil {
 		m.devices = map[string]Device{}
 	}
@@ -244,13 +249,18 @@ func (m *MemoryStore) Remove(_ context.Context, owner, id string) (bool, error) 
 	if d, ok := m.devices[id]; !ok || d.Owner != owner {
 		return false, nil
 	}
+	m.removeDevice(owner, id)
+	m.bump(owner)
+	return true, nil
+}
+
+// removeDevice is called with m.mu held.
+func (m *MemoryStore) removeDevice(owner, id string) {
 	delete(m.devices, id)
 	delete(m.wakes, id)
 	delete(m.agents.pins, id)
 	delete(m.claims, id)
-	m.bump(owner)
-	m.publish(Event{Kind: EventGone, ID: id})
-	return true, nil
+	m.publish(Event{Kind: EventGone, ID: id, Owner: owner})
 }
 
 func (m *MemoryStore) CountDevices(context.Context) (int64, error) {

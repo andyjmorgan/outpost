@@ -18,6 +18,7 @@ vi.mock('oidc-client-ts', () => {
     async signinSilent() {
       return h.outcomes.shift()!()
     }
+    stopSilentRenew() {}
     async removeUser() {
       h.removed++
     }
@@ -42,7 +43,7 @@ async function start() {
 beforeEach(() => {
   h.outcomes = []
   h.removed = 0
-  vi.stubGlobal('location', { pathname: '/', origin: 'https://outpost.test', assign: vi.fn() })
+  vi.stubGlobal('location', { pathname: '/', origin: 'https://outpost.test', assign: vi.fn(), replace: vi.fn() })
   vi.stubGlobal('localStorage', { tag: 'local' })
   vi.stubGlobal('sessionStorage', { tag: 'session' })
   vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ dev: false, issuer: 'https://idp.test', clientId: 'outpost' }) }))
@@ -86,5 +87,29 @@ describe('signing in again on load', () => {
     h.outcomes = [down, down, down, down]
     await expect(auth.initAuth()).rejects.toThrow('Failed to fetch')
     expect(h.removed).toBe(0)
+  })
+})
+
+describe('deleting the signed-in account', () => {
+  it('clears the local session on 204 and returns to the sign-in screen', async () => {
+    const auth = await start()
+    h.outcomes = [() => fresh]
+    await auth.initAuth()
+    const request = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', request)
+    await auth.deleteAccount()
+    expect(request).toHaveBeenCalledWith('/api/v1/account', { method: 'DELETE', headers: new Headers({ Authorization: 'Bearer at' }) })
+    expect(h.removed).toBe(1)
+    expect(location.replace).toHaveBeenCalledWith('/')
+  })
+
+  it.each([404, 405, 502])('preserves the sign-in after HTTP %i', async (status) => {
+    const auth = await start()
+    h.outcomes = [() => fresh]
+    await auth.initAuth()
+    vi.stubGlobal('fetch', async () => new Response('Keycloak deletion failed.', { status }))
+    await expect(auth.deleteAccount()).rejects.toThrow(status === 502 ? 'Keycloak deletion failed.' : 'This server cannot delete accounts yet.')
+    expect(h.removed).toBe(0)
+    expect(location.replace).not.toHaveBeenCalled()
   })
 })

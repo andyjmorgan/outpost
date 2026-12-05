@@ -101,6 +101,21 @@ func main() {
 			log.Fatal(err)
 		}
 		auth.OtherClients = *otherClients
+		id, secret := os.Getenv("OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID"), os.Getenv("OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET")
+		if id != "" && secret != "" {
+			s.Keycloak, err = server.NewKeycloakAdmin(*issuer, id, secret)
+			if err != nil {
+				log.Fatal(err)
+			}
+		} else {
+			log.Print("account deletion unavailable: configure OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID and OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET")
+		}
+		if value := os.Getenv("OUTPOST_MAX_ACCESS_TOKEN_LIFETIME"); value != "" {
+			s.AccessTokenLifetime, err = time.ParseDuration(value)
+			if err != nil || s.AccessTokenLifetime <= 0 {
+				log.Fatal("OUTPOST_MAX_ACCESS_TOKEN_LIFETIME must be a positive duration")
+			}
+		}
 		s.Auth, s.Devices, ready = auth, store, store.Ping
 	}
 	if s.Features.On(server.FeatureAPNS) {

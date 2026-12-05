@@ -265,6 +265,10 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		m.serving.Wait()
 	}()
+	// Catch deletion between spending the ticket and registering this socket.
+	if deleted, err := s.Devices.RevokedOwners(ctx, []string{pass.owner}); err != nil || len(deleted) != 0 {
+		return
+	}
 	if m.notify(MethodRelayHello, RelayHelloParams{Protocol: MuxProtocol, MaxChannels: muxMaxChannels}) != nil {
 		return
 	}

@@ -139,6 +139,20 @@ export function logout() {
   void manager?.signoutRedirect()
 }
 
+/** Both account data and the Keycloak user are gone on success. Clear this browser directly. */
+export async function deleteAccount() {
+  const res = await api('/api/v1/account', { method: 'DELETE' })
+  if (res.status === 404 || res.status === 405) throw new Error('This server cannot delete accounts yet.')
+  if (!res.ok) {
+    const message = res.headers.get('Content-Type')?.startsWith('text/plain') ? (await res.text()).trim() : ''
+    throw new Error(message || `Account deletion failed (HTTP ${res.status}).`)
+  }
+  manager?.stopSilentRenew()
+  await manager?.removeUser()
+  user = null
+  location.replace('/')
+}
+
 export function me(): Me | null {
   if (dev) return { name: 'Local server' }
   if (!user) return null

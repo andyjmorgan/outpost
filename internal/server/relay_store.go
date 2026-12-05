@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"time"
 )
 
@@ -40,8 +41,8 @@ type Claim struct {
 // can be lost, so every process also checks what it holds on a timer (Server.recheck).
 type Event struct {
 	// Kind is EventClaim (a newer connection of device ID, at Gen), EventGone (device ID was
-	// removed), EventDirectory (Owner's directory changed) or EventResync (events may have
-	// been missed: check everything).
+	// removed), EventAccountGone (Owner was deleted), EventDirectory (Owner's directory changed)
+	// or EventResync (events may have been missed: check everything).
 	Kind  string `json:"k"`
 	ID    string `json:"id,omitempty"`
 	Owner string `json:"o,omitempty"`
@@ -49,10 +50,11 @@ type Event struct {
 }
 
 const (
-	EventClaim     = "claim"
-	EventGone      = "gone"
-	EventDirectory = "dir"
-	EventResync    = "resync"
+	EventAccountGone = "account-gone"
+	EventClaim       = "claim"
+	EventGone        = "gone"
+	EventDirectory   = "dir"
+	EventResync      = "resync"
 )
 
 // Proof states of a device's current connection (devices.conn_proof).
@@ -196,7 +198,9 @@ func (m *MemoryStore) Heartbeat(_ context.Context, pod Pod) error {
 	if m.pods == nil {
 		m.pods = map[string]memPod{}
 	}
-	m.pods[pod.ID] = memPod{pod, time.Now()}
+	now := time.Now()
+	m.pods[pod.ID] = memPod{pod, now}
+	maps.DeleteFunc(m.revoked, func(_ [32]byte, expires time.Time) bool { return !expires.After(now) })
 	return nil
 }
 
@@ -347,6 +351,9 @@ func (m *MemoryStore) Revisions(_ context.Context, owners []string) (map[string]
 func (m *MemoryStore) NewTicket(_ context.Context, hash []byte, owner, clientType string, ttl time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.accountDeleted(owner) {
+		return errAccountDeleted
+	}
 	if m.tickets == nil {
 		m.tickets = map[string]memTicket{}
 	}
@@ -379,7 +386,9 @@ func (m *MemoryStore) SetPresence(_ context.Context, pod string, owners []string
 	}
 	set := map[string]time.Time{}
 	for _, o := range owners {
-		set[o] = time.Now().Add(ttl)
+		if !m.accountDeleted(o) {
+			set[o] = time.Now().Add(ttl)
+		}
 	}
 	m.present[pod] = set
 	return nil
@@ -403,6 +412,9 @@ func (m *MemoryStore) Present(_ context.Context, owner string) (bool, error) {
 func (m *MemoryStore) UpdatePreferences(_ context.Context, owner string, change func(json.RawMessage) (json.RawMessage, error)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.accountDeleted(owner) {
+		return errAccountDeleted
+	}
 	doc, err := change(m.prefs[owner])
 	if err != nil {
 		return err
