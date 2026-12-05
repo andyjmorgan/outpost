@@ -3,6 +3,7 @@ import '@xterm/xterm/css/xterm.css'
 import { connect, whenBack } from '../outpost/hosts'
 import { RpcError, type HostConnection } from '../outpost/connection'
 import type { Shell } from './store'
+import { usePalette, useTheme } from '../theme'
 
 // One shell on a machine. Its bytes travel as a stream inside the same encrypted channel as
 // everything else, so the relay carries a terminal without being able to read it. When the
@@ -14,12 +15,31 @@ const enc = new TextEncoder()
 const WAITS = [1000, 2000, 5000, 10000]
 const ATTEMPTS = WAITS.length + 1
 
+// xterm.js's default ANSI colours, and darker stand-ins on a light page, where yellow, cyan and
+// white would wash out. The same as iOS (TerminalPalette.swift).
+const ANSI_DARK = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf', '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec']
+const ANSI_LIGHT = ['#2e3436', '#b42318', '#1e7a36', '#8a6100', '#1f5fad', '#7a3e8c', '#0b6e73', '#6b7280', '#555753', '#d92d20', '#2e8b47', '#9e7500', '#2970cc', '#8e4fa3', '#0e8a90', '#4b5563']
+const ANSI_NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const
+
+/** The terminal's colours, read from the page's --term tokens: light or dark with the app, in its palette. */
+function terminalTheme() {
+  const css = getComputedStyle(document.documentElement)
+  const v = (n: string) => css.getPropertyValue(n).trim()
+  const ansi = document.documentElement.classList.contains('dark') ? ANSI_DARK : ANSI_LIGHT
+  const named = Object.fromEntries(ANSI_NAMES.flatMap((n, i) => [[n, ansi[i]], ['bright' + n[0].toUpperCase() + n.slice(1), ansi[i + 8]]]))
+  const background = v('--term')
+  return { ...named, background, foreground: v('--term-foreground'), cursor: v('--term-caret'), cursorAccent: background, selectionBackground: v('--term-selection') }
+}
+
 /** onGone, when given, hears that the machine no longer has the shell at all (its agent restarted). */
 export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostId: string; shell: Shell; visible: boolean; onExit: () => void; onGone?: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const [note, setNote] = useState('Opening…')
   const [retry, setRetry] = useState<(() => void) | null>(null)
   const fitRef = useRef<() => void>(() => {})
+  const repaintRef = useRef<() => void>(() => {})
+  const mode = useTheme()
+  const palette = usePalette()
 
   useEffect(() => {
     let live = true
@@ -27,15 +47,13 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
     ;(async () => {
       const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-web-links')])
       if (!live || !box.current) return
-      const css = getComputedStyle(document.documentElement)
-      const v = (n: string) => css.getPropertyValue(n).trim()
       const term = new Terminal({
         fontFamily: "'IBM Plex Mono', ui-monospace, Menlo, monospace",
         fontSize: 12.5,
         lineHeight: 1.25,
         cursorBlink: true,
         scrollback: 5000,
-        theme: { background: '#0b0f13', foreground: '#d7ddd8', cursor: v('--accent') || '#76947d', selectionBackground: '#39453f' },
+        theme: terminalTheme(),
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
@@ -43,6 +61,9 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
       term.open(box.current)
       fit.fit()
       fitRef.current = () => fit.fit()
+      repaintRef.current = () => {
+        term.options.theme = terminalTheme()
+      }
 
       let conn: HostConnection | undefined
       let channel: number | undefined
@@ -202,6 +223,11 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostId, shell.id])
 
+  // Follow the app between light and dark, and between palettes, without reopening the shell.
+  useEffect(() => {
+    repaintRef.current()
+  }, [mode, palette])
+
   // A terminal measured while hidden has no size; fit it when it comes back into view.
   useEffect(() => {
     if (visible) requestAnimationFrame(() => fitRef.current())
@@ -211,10 +237,10 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
     <div className={visible ? 'relative min-h-0 flex-1' : 'hidden'} data-testid="terminal">
       <div ref={box} className="absolute inset-0 px-2 pt-1.5" />
       {note && (
-        <p className="absolute left-3 top-2 flex items-center gap-2 font-mono text-[11px] text-slate-500">
+        <p className="absolute left-3 top-2 flex items-center gap-2 font-mono text-[11px] text-term-note">
           {note}
           {retry && (
-            <button type="button" onClick={retry} className="cursor-pointer rounded border border-slate-600 px-1.5 text-slate-300 hover:bg-slate-800">
+            <button type="button" onClick={retry} className="cursor-pointer rounded border border-term-hairline px-1.5 text-term-chrome-foreground hover:bg-term-chrome">
               Retry
             </button>
           )}

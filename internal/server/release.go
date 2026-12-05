@@ -3,9 +3,7 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,15 +92,4 @@ func (a *agentRelease) current() (AgentRelease, bool) {
 		rel.Assets = append(rel.Assets, AgentAsset{Name: e.Name(), OS: m[1], Arch: m[2], Size: fi.Size(), SHA256: sum})
 	}
 	return rel, len(rel.Assets) > 0
-}
-
-func (a *agentRelease) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rel, ok := a.current()
-	if !ok {
-		http.Error(w, "this server ships no versioned agent", http.StatusNotFound)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache")
-	_ = json.NewEncoder(w).Encode(rel)
 }
