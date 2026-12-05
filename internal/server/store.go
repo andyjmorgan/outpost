@@ -117,6 +117,7 @@ type MemoryStore struct {
 	gens    map[string]int64
 	tickets map[string]memTicket
 	present map[string]map[string]time.Time // pod, owner, until
+	leases  map[string]map[string]memLease  // owner, client
 	subs    []chan Event
 }
 

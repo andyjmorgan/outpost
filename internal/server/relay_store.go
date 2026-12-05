@@ -10,7 +10,8 @@ import (
 )
 
 // What several server processes share so that any of them can serve any request: which process
-// holds each machine's socket, tickets, which accounts have an app open, and word of changes.
+// holds each machine's socket, tickets, which accounts have an app open or in use, and word of
+// changes.
 // PostgresStore keeps it in the database; MemoryStore keeps it in memory, where two Servers
 // given the same MemoryStore behave as two processes do (development and tests).
 
@@ -127,6 +128,13 @@ type relayStore interface {
 	// set again. Present reports whether any process says owner has one.
 	SetPresence(ctx context.Context, pod string, owners []string, ttl time.Duration) error
 	Present(ctx context.Context, owner string) (bool, error)
+
+	// SetLease records what one of owner's clients says of the person at it, for ttl from now
+	// by the store's clock; DropLease forgets it. LeaseHeld reports whether any of owner's
+	// clients holds an unexpired lease in state (presence.go).
+	SetLease(ctx context.Context, l Lease, ttl time.Duration) error
+	DropLease(ctx context.Context, owner, client string) error
+	LeaseHeld(ctx context.Context, owner, state string) (bool, error)
 
 	// UpdatePreferences reads owner's preferences, has change make the new document, and
 	// stores it, as one step no other change to them can come between.
@@ -403,6 +411,53 @@ func (m *MemoryStore) Present(_ context.Context, owner string) (bool, error) {
 			continue
 		}
 		if until, ok := set[owner]; ok && time.Now().Before(until) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+type memLease struct {
+	kind, state string
+	expires     time.Time
+}
+
+func (m *MemoryStore) SetLease(_ context.Context, l Lease, ttl time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.accountDeleted(l.Owner) {
+		return errAccountDeleted
+	}
+	if m.leases == nil {
+		m.leases = map[string]map[string]memLease{}
+	}
+	now := time.Now()
+	for owner, held := range m.leases {
+		maps.DeleteFunc(held, func(_ string, l memLease) bool { return !l.expires.After(now) })
+		if len(held) == 0 {
+			delete(m.leases, owner)
+		}
+	}
+	if m.leases[l.Owner] == nil {
+		m.leases[l.Owner] = map[string]memLease{}
+	}
+	m.leases[l.Owner][l.Client] = memLease{l.Kind, l.State, now.Add(ttl)}
+	return nil
+}
+
+func (m *MemoryStore) DropLease(_ context.Context, owner, client string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.leases[owner], client)
+	return nil
+}
+
+func (m *MemoryStore) LeaseHeld(_ context.Context, owner, state string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	for _, l := range m.leases[owner] {
+		if l.state == state && l.expires.After(now) {
 			return true, nil
 		}
 	}

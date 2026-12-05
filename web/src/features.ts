@@ -5,9 +5,12 @@ import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'r
 
 // client_mux: the relay serves API v2 (one socket for all machines, docs/relay-mux.md). No
 // client code uses it yet.
-export type FeatureName = 'github' | 'machine_levels' | 'client_mux'
+// presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
+// that has the endpoint lists it.
+export type FeatureName = 'github' | 'machine_levels' | 'client_mux' | 'presence'
 
 let flags: Record<string, boolean> = {}
+let loaded = false
 let loading: Promise<void> | undefined
 const listeners = new Set<() => void>()
 
@@ -20,11 +23,18 @@ function load() {
     })
     .then((f: Record<string, boolean>) => {
       flags = f ?? {}
+      loaded = true
       listeners.forEach((l) => l())
     })
     .catch(() => {
       loading = undefined
     }))
+}
+
+/** The server's switches, for code outside a component. Undefined when they could not be read. */
+export async function features(): Promise<Partial<Record<FeatureName, boolean>> | undefined> {
+  await load()
+  return loaded ? flags : undefined
 }
 
 export function useFeature(name: FeatureName): boolean {

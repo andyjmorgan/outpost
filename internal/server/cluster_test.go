@@ -57,7 +57,7 @@ func newCluster(t *testing.T, n int) *cluster {
 			}
 			t.Cleanup(p.pool.Close)
 			if i == 0 {
-				if _, err := p.pool.Exec(context.Background(), `TRUNCATE devices, directory, preferences, relay_pods, relay_tickets, relay_presence CASCADE`); err != nil {
+				if _, err := p.pool.Exec(context.Background(), `TRUNCATE devices, directory, preferences, relay_pods, relay_tickets, relay_presence, relay_leases CASCADE`); err != nil {
 					t.Fatal(err)
 				}
 			}

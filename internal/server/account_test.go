@@ -214,6 +214,7 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 		check(store.SetPreferences(ctx, o, json.RawMessage(`{"quiet":true}`)))
 		check(store.ReportShape(ctx, o, ReportedShape{ID: "shape", Shape: json.RawMessage(`{}`), Sighting: "event"}))
 		check(store.NewTicket(ctx, []byte(o), o, "web", time.Minute))
+		check(store.SetLease(ctx, Lease{Owner: o, Client: "client", Kind: "web", State: PresenceActive}, time.Minute))
 	}
 	check(store.SetPresence(ctx, "account-test", []string{owner, other}, time.Minute))
 	// A browser can have a preference write in flight when deletion takes the
@@ -261,10 +262,12 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 		check(err)
 		_, _, ticket, err := store.SpendTicket(ctx, []byte(o))
 		check(err)
+		leased, err := store.LeaseHeld(ctx, o, PresenceActive)
+		check(err)
 		for name, got := range map[string]bool{
 			"device": d != nil, "pin": pin != "", "wakes": len(wakes) > 0,
 			"preferences": len(prefs) > 0, "shapes": len(shapes) > 0, "github": a != nil,
-			"push": push, "presence": present, "ticket": ticket,
+			"push": push, "presence": present, "ticket": ticket, "lease": leased,
 		} {
 			if got != exists {
 				t.Errorf("%s for %s: got %t, want %t", name, o, got, exists)
@@ -284,6 +287,9 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 	check(store.SetPresence(ctx, "account-test", []string{owner, other}, time.Minute))
 	if active, err := store.Present(ctx, owner); err != nil || active {
 		t.Fatalf("stale presence: %t %v", active, err)
+	}
+	if err := store.SetLease(ctx, Lease{Owner: owner, Client: "client", Kind: "web", State: PresenceActive}, time.Minute); !errors.Is(err, errAccountDeleted) {
+		t.Fatalf("late lease: %v", err)
 	}
 	err := store.ConnectGitHubAccount(ctx, owner, func() (*GitHubAccount, error) {
 		t.Fatal("redeemed a stale OAuth callback")

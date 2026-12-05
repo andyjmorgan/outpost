@@ -92,9 +92,13 @@ func (s *Server) pushEnabled(h *hostConn) bool {
 	return ok && err == nil
 }
 
-// An open app receives lifecycle events in place. Explicit operator alerts always go to the phone.
-// The app may be open on a machine whose socket is at another process, so when none is open
-// here the store is asked whether any process vouches for one.
+// A person using an app sees lifecycle events there, so the phone is left alone. Explicit
+// operator alerts always go to the phone.
+//
+// Someone is using an app when a client of the account holds an active lease (presence.go),
+// or when an app's socket is open: the iOS app's, and until FeaturePresenceOnly a browser's
+// too. The socket may be to a machine held by another process, so when none is open here the
+// store is asked whether any process vouches for one.
 func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
 	s.mu.Lock()
 	current := s.hosts[host.id] == host
@@ -111,16 +115,20 @@ func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
 	if alert.attention == "" {
 		return true
 	}
+	browsers := !s.Features.On(FeaturePresenceOnly)
 	for _, h := range mine {
-		if h.hasApp() {
+		if h.hasApp(browsers) {
 			return false
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	present, err := s.Devices.Present(ctx, host.owner)
 	// When the store cannot say, send: an extra notification is better than a missed one.
-	return err != nil || !present
+	if present, err := s.Devices.Present(ctx, host.owner); err != nil || present {
+		return err != nil
+	}
+	active, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
+	return err != nil || !active
 }
 
 func (s *Server) queuePush(h *hostConn, msg *wire.Message) {

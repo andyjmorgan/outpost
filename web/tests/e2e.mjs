@@ -281,9 +281,40 @@ for (const engine of engines) {
       await lab.context().close()
     }
 
+    // What the page tells the server of its presence (src/outpost/presence.ts).
+    const presence = []
+    page.on('requestfinished', async (req) => {
+      if (req.method() !== 'PUT' || new URL(req.url()).pathname !== '/api/v1/presence') return
+      const res = await req.response().catch(() => null)
+      presence.push({ ...req.postDataJSON(), status: res?.status() })
+    })
+    const presenceSaid = async (state, from = 0) => {
+      const deadline = Date.now() + 5000
+      while (Date.now() < deadline && !presence.slice(from).some((p) => p.state === state)) await page.waitForTimeout(50)
+      return presence.slice(from).find((p) => p.state === state)
+    }
+
     // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
     await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
+    {
+      // A window in use holds a lease; hidden, it gives the lease up at once; shown, it takes it again.
+      const first = await presenceSaid('active')
+      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
+      const hide = (hidden) => page.evaluate((h) => {
+        if (h) Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+        else delete document.visibilityState
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, hidden)
+      let from = presence.length
+      await hide(true)
+      const away = await presenceSaid('away', from)
+      ok('a hidden window gives its lease up', away?.status === 204 && away.client === first?.client, JSON.stringify(presence))
+      from = presence.length
+      await hide(false)
+      const back = await presenceSaid('active', from)
+      ok('a window shown again takes its lease back', back?.status === 204 && back.client === first?.client, JSON.stringify(presence))
+    }
     // Every step is shown for most of this run; quiet mode, the default, has its own check.
     const quiet = (on) => page.evaluate((q) => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quiet: q }) }).then((r) => r.status), on)
     ok('preferences can be saved', (await quiet(false)) === 200)

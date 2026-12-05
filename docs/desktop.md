@@ -65,6 +65,23 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
 Your phone and other browsers reach the computer's sessions through its host agent, as they do
 for any machine, whether or not the desktop app is open.
 
+## What the app knows about its window
+
+Closing the window hides it and the app stays connected, so the page has to know that nobody
+is looking. Read from Wails v3.1.0, the version in `desktop/go.mod`:
+
+| OS | How Wails hides the window | Source |
+| --- | --- | --- |
+| macOS | `[NSWindow orderOut:]` | `pkg/application/webview_window_darwin.go` |
+| Windows | `ShowWindow(SW_HIDE)`, then the WebView2 controller's `IsVisible` is set to false | `pkg/application/webview_window_windows.go`, `internal/webview2/pkg/edge/chromium.go` |
+| Linux | `gtk_widget_set_visible(window, false)` | `pkg/application/linux_cgo.go` |
+
+Not yet checked on a packaged build of any OS: what `document.visibilityState` and
+`document.hasFocus()` report while the window is hidden, and whether the page's timers keep
+running. The lease is safe either way. A hidden window gets no input, so the page is away
+after 3 minutes at the latest, and a page whose timers stop renews nothing, so its lease runs
+out in 45 seconds. Both leave the phone alerted.
+
 ## Build and run
 
 You need Go 1.26.4, Node.js 22, and on Linux the GTK 4 and WebKitGTK 6.0 development packages
@@ -140,12 +157,13 @@ no internet at all. The agent's side does, once it knows a key.
   The app runs the agent's own commands and doesn't reimplement them. There's no token exchange:
   the approval is the user's consent to make the computer reachable. A host enrolled to another
   account is left alone, and the app says so.
-- **Push presence (not the desktop's to build).** The relay holds back phone alerts while a
-  client is connected through it (`needsPush` in `internal/server/push.go`). It cannot see a
-  local channel, so a desktop that talks only locally does not hold alerts back. Do not add a
-  "local client connected" flag as first designed: an app hidden in the tray is connected but
-  nobody is watching it, and the same is true today of a background tab. Deciding when a
-  person is really using an app is a backend question, still open.
+- **Push presence.** The relay holds back phone alerts while someone is using an app, and
+  the app says when that is: the client reports a presence lease straight to the relay
+  ([contract.md](contract.md#presence-leases), `web/src/outpost/presence.ts`). A lease doesn't
+  depend on a channel, so it covers a desktop that talks to its host only locally, and an app
+  hidden in the tray stops holding alerts back. Until the shell reports the window's state
+  itself, the page decides from `document.visibilityState`, `document.hasFocus()` and input.
+  See [What the app knows about its window](#what-the-app-knows-about-its-window).
 - **Reuse.** The desktop's `alive_*.go` gives way to `procgroup` from the Windows port.
   Desktop releases sign `SHA256SUMS` with `releasesign`, the agent's signing tool and keys.
 

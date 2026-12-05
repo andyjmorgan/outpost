@@ -136,6 +136,12 @@ into completion alerts. Repeat the PUT to replace this installation's token or c
 Before sign-out, or when notifications are disabled, send an authenticated
 `DELETE /api/v1/push/installations/{installation-uuid}`. Both operations return 204. Unregistration also works while the feature flag is off.
 
+The relay holds an alert back while someone is using an app on the account, which each client
+reports as a [presence lease](docs/contract.md#presence-leases). Set
+`OUTPOST_FEATURE_PRESENCE_ONLY=true` once the web and desktop clients that report leases are
+out: until then an open browser tab or desktop app holds alerts back as well, whether or not
+anyone is looking at it.
+
 A question push carries a generic `aps.alert`, `attention: "question"`, and an optional opaque
 `sessionId`. Open the session or Activity and read the pending question over the encrypted channel.
 The future `ask_operator` tool can use the existing session request of kind `question` to trigger
