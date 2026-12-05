@@ -20,9 +20,9 @@ if sys.argv[1:] == ["models"]:
     sys.exit()
 if sys.argv[1:] == ["usage", "--json"]:
     groups = []
-    for group, prefix in [("Gemini Models", "gemini"), ("Claude and GPT models", "3p")]:
+    for group, prefix, weekly in [("Gemini Models", "gemini", 0.70), ("Claude and GPT models", "3p", 0.0)]:
         buckets = [{"id": prefix+"-"+window, "name": window, "window": window,
-                    "remaining_fraction": 0.875, "reset_time": "1970-01-01T00:00:00Z"} for window in ["5h", "weekly"]]
+                    "remaining_fraction": weekly if window == "weekly" else 0.875, "reset_time": "1970-01-01T00:00:00Z"} for window in ["5h", "weekly"]]
         groups.append({"name":group, "buckets":buckets})
     print(json.dumps({"status":"SUCCESS","command":{"data":{"groups":groups}}}))
     sys.exit()

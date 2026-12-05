@@ -65,26 +65,37 @@ export interface HarnessUsage extends HarnessChoice {
   fableUsedPercent?: number
 }
 
-/** Compare the fullest account-wide window for each installed agent. The caller's order breaks ties. */
-export async function lowestUsageHarness(hostId: string, installed: HarnessChoice[]): Promise<HarnessUsage | undefined> {
-  if (!installed.length) return undefined
-  const choices = await Promise.all(installed.map(async ({ id, profile }) => {
-    const usage = await readUsage(hostId, id, profile).catch(() => undefined)
-    if (id === 'antigravity') {
-      return { id, profile, pools: quotaGroups(usage?.limits ?? []).map(({ name, tightest }) => ({
-        name: name || tightest.label, usedPercent: tightest.usedPercent,
-      })) }
-    }
-    // Claude also reports model-specific limits and an optional extra-spend budget.
-    const limits = (usage?.limits ?? []).filter((limit) => Number.isFinite(limit.usedPercent))
-    const windows = limits.filter((limit) => id === 'codex' || limit.id === 'five_hour' || limit.id === 'seven_day')
-    return {
-      id, profile,
-      usedPercent: windows.length ? Math.max(...windows.map((w) => w.usedPercent)) : undefined,
-      fableUsedPercent: id === 'claude' ? limits.find((limit) => limit.id === 'seven_day_fable')?.usedPercent : undefined,
-    }
-  }))
-  return choices.reduce((best, choice) =>
-    (choice.usedPercent ?? Infinity) < (best.usedPercent ?? Infinity) ? choice : best
-  )
+export async function readHarnessUsage(hostId: string, choice: HarnessChoice): Promise<HarnessUsage> {
+  const { id, profile } = choice
+  const usage = await readUsage(hostId, id, profile).catch(() => undefined)
+  const limits = (usage?.limits ?? []).filter(limit => Number.isFinite(limit.usedPercent))
+  const windows = limits.filter(limit => {
+    if (id === 'antigravity') return limit.id.startsWith('gemini-')
+    return id === 'codex' || limit.id === 'five_hour' || limit.id === 'seven_day'
+  })
+  return {
+    ...choice,
+    usedPercent: windows.length ? Math.max(...windows.map(w => w.usedPercent)) : undefined,
+    fableUsedPercent: id === 'claude' ? limits.find(limit => limit.id === 'seven_day_fable')?.usedPercent : undefined,
+    pools: id === 'antigravity' ? quotaGroups(limits).map(({ name, tightest }) => ({
+      name: name || tightest.label, usedPercent: tightest.usedPercent,
+    })) : undefined,
+  }
+}
+
+export interface HeadroomChoice extends HarnessUsage {
+  gemini?: { models: Model[]; suggestedModel: string }
+}
+
+/** Compare each subscription's tightest window, preserving the caller's order on ties. */
+export async function lowestUsageHarness(hostId: string, installed: HarnessChoice[], lastGeminiModel?: string): Promise<HeadroomChoice | undefined> {
+  const choices = await Promise.all(installed.map(choice => readHarnessUsage(hostId, choice)))
+  choices.sort((a, b) => (a.usedPercent ?? Infinity) - (b.usedPercent ?? Infinity))
+  for (const choice of choices) {
+    if (choice.id !== 'antigravity') return choice
+    const models = (await listModels(hostId, choice.id, choice.profile).catch(() => undefined))?.models ?? []
+    const native = models.filter(model => model.id.startsWith('gemini-'))
+    const model = native.find(m => m.id === lastGeminiModel) ?? native.find(m => m.default) ?? native[0]
+    if (model) return { ...choice, gemini: { models, suggestedModel: model.id } }
+  }
 }

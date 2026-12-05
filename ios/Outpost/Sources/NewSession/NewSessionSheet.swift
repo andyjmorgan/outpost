@@ -272,21 +272,22 @@ struct NewSessionSheet: View {
             .accessibilityLabel("Agent")
     }
 
-    private var permission: PermissionMode {
-        PermissionMode.allCases.first { $0.id == model.mode } ?? .fullAccess
+    private var permission: PermissionMode? {
+        PermissionMode.allCases.first { $0.id == model.mode }
     }
 
     private var permissionsRow: some View {
-        line("Permissions", hint: permission.hint) {
+        line("Permissions", hint: permission?.hint) {
             Menu {
                 Picker("Permissions", selection: $model.mode) {
+                    if model.harness == .gemini { Text("Choose permissions").tag("") }
                     ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
                         Text($0.label).tag($0.id)
                     }
                 }
                 .pickerStyle(.inline)
             } label: {
-                menuValue(permission.label, tint: permission == .fullAccess ? c.danger : nil)
+                menuValue(permission?.label ?? "Choose permissions", tint: permission == .fullAccess ? c.danger : nil)
             }
             .disabled(model.harness == nil)
             .accessibilityLabel("Permissions")
@@ -441,7 +442,7 @@ struct NewSessionSheet: View {
             } else if let models = model.models {
                 Menu {
                     Picker("Model", selection: $model.model) {
-                        Text("Default").tag("")
+                        if !model.automaticGemini { Text("Default").tag("") }
                         ForEach(models, id: \.id) { Text($0.label).tag($0.id) }
                     }
                     .pickerStyle(.inline)
