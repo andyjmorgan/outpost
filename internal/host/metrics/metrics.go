@@ -35,6 +35,29 @@ var skipFS = map[string]bool{
 	"hugetlbfs": true, "nsfs": true, "binfmt_misc": true, "fuse.snapfuse": true, "fuse.portal": true,
 }
 
+// storage says whether a mount is storage a user would recognise. macOS marks what Finder
+// hides as nobrowse: the system's own volumes (including /System/Volumes/Data, which shares /'s
+// container and so repeats its numbers) and cryptex mounts such as simulator runtimes. A local
+// read-only mount other than / is a mounted .dmg there, and always looks full. Linux's options
+// never say local, so a read-only volume there, or a read-only network share anywhere, stays.
+func storage(p disk.PartitionStat) bool {
+	if skipFS[p.Fstype] || strings.HasPrefix(p.Mountpoint, "/snap/") {
+		return false
+	}
+	ro, local := false, false
+	for _, o := range p.Opts {
+		switch o {
+		case "nobrowse":
+			return false
+		case "ro":
+			ro = true
+		case "local":
+			local = true
+		}
+	}
+	return !ro || !local || p.Mountpoint == "/"
+}
+
 type procTimes struct {
 	total float64 // user + system CPU seconds
 	at    time.Time
@@ -174,8 +197,7 @@ func (s *Sampler) sample(ctx context.Context, warmup time.Duration, full bool) w
 	if parts, err := disk.PartitionsWithContext(ctx, false); err == nil {
 		seen := map[string]bool{}
 		for _, p := range parts {
-			if skipFS[p.Fstype] || seen[p.Mountpoint] || strings.HasPrefix(p.Mountpoint, "/snap/") ||
-				strings.HasPrefix(p.Mountpoint, "/System/Volumes/") && p.Mountpoint != "/System/Volumes/Data" {
+			if seen[p.Mountpoint] || !storage(p) {
 				continue
 			}
 			u, err := disk.UsageWithContext(ctx, p.Mountpoint)

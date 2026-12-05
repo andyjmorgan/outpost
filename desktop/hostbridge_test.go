@@ -13,13 +13,14 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/andyjmorgan/outpost/internal/host/usersock"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 // bridgeTest serves the app's loopback server at a real address, beside a stand-in for the
 // agent's socket that answers each frame with "got:" and the frame.
 func bridgeTest(t *testing.T) (app *server, origin, socket string) {
 	t.Helper()
-	socket = filepath.Join(t.TempDir(), "client.sock")
+	socket = filepath.Join(testdir.New(t), "client.sock")
 	ln, err := usersock.Listen(socket)
 	if err != nil {
 		t.Fatal(err)

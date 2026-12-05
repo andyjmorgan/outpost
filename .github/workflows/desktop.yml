@@ -11,6 +11,8 @@ on:
       - 'web/**'
       - 'wire/**'
       - 'internal/host/config/**'
+      - 'internal/host/usersock/**'
+      - 'internal/testdir/**'
       - 'internal/webapp/**'
       - 'go.mod'
       - 'go.sum'
@@ -22,6 +24,8 @@ on:
       - 'web/**'
       - 'wire/**'
       - 'internal/host/config/**'
+      - 'internal/host/usersock/**'
+      - 'internal/testdir/**'
       - 'internal/webapp/**'
       - 'go.mod'
       - 'go.sum'
@@ -96,8 +100,8 @@ jobs:
           nsis="/c/Program Files (x86)/NSIS"
           [ -x "$nsis/makensis.exe" ] || choco install nsis -y --no-progress
           cygpath -w "$nsis" >> "$GITHUB_PATH"
-      # The tests on Windows itself: the test job runs them on Linux only.
-      - if: matrix.target == 'windows'
+      # The tests on Windows and macOS themselves: the test job runs them on Linux only.
+      - if: matrix.target == 'windows' || matrix.target == 'darwin'
         working-directory: desktop
         run: go vet ./... && go test ./...
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}

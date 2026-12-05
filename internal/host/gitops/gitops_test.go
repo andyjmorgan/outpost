@@ -16,6 +16,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/fence"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 // repo is a scratch repository under a temp home whose origin is a local bare repository.
@@ -32,7 +33,7 @@ func newRepo(t *testing.T) *repo {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	home := t.TempDir()
+	home := testdir.New(t)
 	r := &repo{t: t, home: home, dir: filepath.Join(home, "work"), svc: &Service{Fence: fence.New(home)},
 		call: &rpc.Call{Ctx: context.Background()}}
 	r.git(home, "init", "-q", "--bare", "-b", "main", filepath.Join(home, "remote.git"))
@@ -272,7 +273,7 @@ func TestParseNumstat(t *testing.T) {
 // filter that the repository's configuration names must not run.
 func TestViewCallsRunNoRepositoryPrograms(t *testing.T) {
 	r := newRepo(t)
-	marks := t.TempDir()
+	marks := testdir.New(t)
 	r.write("a.txt", "one\n")
 	r.write("b.txt", "keep\n")
 	r.commit("seed")

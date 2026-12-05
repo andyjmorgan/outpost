@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/catalog"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 // The `initialize` response of claude 2.1.332, cut to two models and with the account removed.
@@ -117,7 +118,7 @@ func TestTranslatorHandsOverRateLimits(t *testing.T) {
 
 func fakeCatalog(t *testing.T, extra ...string) (*Catalog, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testdir.New(t)
 	fake, _ := filepath.Abs("testdata/fakecli")
 	log := filepath.Join(dir, "cli.log")
 	env := append([]string{"HOME=" + dir, "PATH=" + fake + ":/usr/bin:/bin", "FAKE_CLAUDE_LOG=" + log, "ANTHROPIC_API_KEY=sk-should-never-reach-the-cli"}, extra...)
@@ -186,19 +187,19 @@ func TestCatalogWithACLIBeforeGetUsage(t *testing.T) {
 }
 
 func TestCatalogWithoutACLI(t *testing.T) {
-	c := &Catalog{Adapter: &Adapter{Binary: "/nonexistent/claude", Env: func() []string { return nil }}, Dir: t.TempDir()}
+	c := &Catalog{Adapter: &Adapter{Binary: "/nonexistent/claude", Env: func() []string { return nil }}, Dir: testdir.New(t)}
 	if _, err := c.Models(context.Background()); err == nil {
 		t.Fatal("no error without a CLI")
 	}
 }
 
 func TestIdentityUsesTheActiveProfile(t *testing.T) {
-	dir := t.TempDir()
+	dir := testdir.New(t)
 	err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"user","organizationUuid":"org","emailAddress":"person@example.org","organizationName":"Work","organizationRateLimitTier":"default_claude_max_20x"}}`), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"HOME=" + t.TempDir(), "CLAUDE_CONFIG_DIR=" + dir}
+	env := []string{"HOME=" + testdir.New(t), "CLAUDE_CONFIG_DIR=" + dir}
 	account := initAccount{Email: "person@example.org", Organization: "Work"}
 	key, tier := account.identity(env)
 	if key != catalog.AccountKey("claude", "user", "org") || tier != "Claude Max 20×" {
