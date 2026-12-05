@@ -22,6 +22,8 @@ struct CanvasGallery: View {
                 VStack(alignment: .leading, spacing: 12) {
                     GalleryLabel("request · pinned, long")
                     RequestCard(request: Self.longQuestion, model: model, pinned: true, preview: true, maxBody: 220)
+                    GalleryLabel("request · pinned, collapsed, tap to open")
+                    CollapsingPinned(request: Self.longQuestion, model: model)
                     if let plain {
                         GalleryLabel("run · folded, not spicy")
                         RunLine(items: [1, 3, 4, 6, 7, 8].map { Self.items[$0] }, working: false, model: plain, open: $open)
@@ -707,6 +709,17 @@ private struct ScriptedSetup: View {
 }
 
 /// Replays a run step by step, so the tool stack's moves and the work phrase can be watched; Grep's second call pushes web search out. It loops.
+private struct CollapsingPinned: View {
+    let request: SessionRequest
+    let model: SessionScreenModel
+    @State private var collapsed = true
+
+    var body: some View {
+        RequestCard(request: request, model: model, pinned: true, preview: true, maxBody: 220, collapsed: collapsed,
+                    onToggle: { withAnimation(OPMotion.pinnedIn) { collapsed.toggle() } })
+    }
+}
+
 private struct ScriptedRun: View {
     let model: SessionScreenModel
     @Binding var open: Set<String>

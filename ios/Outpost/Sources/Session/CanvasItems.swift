@@ -930,11 +930,14 @@ struct RequestCard: View {
     var pendingCount = 1
     var preview = false
     var maxBody: CGFloat? = nil
+    var collapsed = false
+    var onToggle: (() -> Void)? = nil
     @State private var browsing: BrowsedLink?
     @State private var copied = false
     @State private var showsChanges = false
     @State private var showsSchema = false
     @FocusState private var chatFocused: Bool
+    @FocusState private var typing: String?
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -979,24 +982,45 @@ struct RequestCard: View {
     var body: some View {
         let sent = model.answering.contains(request.id) || resolved
         VStack(alignment: .leading, spacing: 0) {
-            heading
-            if let maxBody {
-                ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading) }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollDismissesKeyboard(.interactively)
-                    .frame(maxHeight: maxBody)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let onToggle {
+                Button(action: onToggle) { heading.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(collapsed ? "Shows the question" : "Hides the question")
+            } else {
+                heading
+            }
+            if collapsed {
+                EmptyView()
+            } else if let maxBody {
+                ScrollViewReader { proxy in
+                    ScrollView { content(sent: sent).frame(maxWidth: .infinity, alignment: .leading) }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
+                        .contentMargins(.vertical, 4, for: .scrollContent)
+                        .frame(maxHeight: maxBody)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onChange(of: maxBody) { _, _ in reveal(typing, proxy) }
+                        .onChange(of: typing) { _, field in reveal(field, proxy) }
+                }
             } else {
                 content(sent: sent)
             }
-            footer(sent: sent)
+            if !collapsed { footer(sent: sent) }
         }
-        .padding(12)
+        .padding(collapsed ? 10 : 12)
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
         .accessibilityElement(children: .contain)
         .sheet(item: $browsing) { link in
             RequestSafariView(url: link.url).ignoresSafeArea()
+        }
+    }
+
+    private func reveal(_ field: String?, _ proxy: ScrollViewProxy) {
+        guard let field else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("typed-\(field)", anchor: .bottom) }
         }
     }
 
@@ -1010,6 +1034,10 @@ struct RequestCard: View {
                 Text("1 of \(pendingCount)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(c.warning.opacity(0.15), in: Capsule())
+            }
+            if onToggle != nil {
+                OPIcon.chevronDown.view(size: 12).foregroundStyle(c.mutedForeground)
+                    .rotationEffect(.degrees(collapsed ? 180 : 0))
             }
         }
     }
@@ -1530,6 +1558,8 @@ struct RequestCard: View {
                     }
                 }), prompt: Text(placeholder(q)).foregroundStyle(c.faintForeground))
                 .opField()
+                .focused($typing, equals: q.id)
+                .id("typed-\(q.id)")
                 .keyboardType(q.input == nil ? .default : .numbersAndPunctuation)
                 .submitLabel(request.questions.count == 1 || isForm ? .send : .next)
                 .onSubmit {
