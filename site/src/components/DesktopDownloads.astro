@@ -1,0 +1,17 @@
+---
+import { platforms, version, releaseUrl, releasesUrl, checksumsUrl } from '../data/desktop-release.json';
+---
+<section id="download-desktop" class="desktop-downloads wrap" aria-labelledby="download-title">
+  <h2 id="download-title">Download the desktop app</h2>
+  <p>Outpost {version} puts your connected machines in a native window on macOS, Windows or Linux.</p>
+  <dl class="desktop-platforms">
+    {platforms.map(({ name, downloads }) => <div>
+      <dt>{name}</dt>
+      <dd>{downloads.map(({ label, url }) => <a href={url}>{label}</a>)}</dd>
+    </div>)}
+  </dl>
+  <p class="download-note">macOS downloads are signed and notarized. Windows and Linux downloads are unsigned. On Windows, SmartScreen may show a warning: choose More info, then Run anyway for the installer from this release.</p>
+  <p class="download-note">The desktop app connects to your hosts; install the host agent separately on each computer where agents will work. See the <a href="/docs/desktop/">desktop installation guide</a>.</p>
+  <p class="download-links"><a href={releaseUrl}>Release notes</a><a href={checksumsUrl}>SHA256SUMS</a><a href={releasesUrl}>All desktop releases</a></p>
+  <p class="download-note">Downloads are hosted on GitHub Releases. Desktop releases use separate tags; GitHub’s Latest link points to the host-agent release.</p>
+</section>

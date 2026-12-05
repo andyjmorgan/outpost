@@ -19,6 +19,7 @@ import Site from '../layouts/Site.astro';
 import SessionPreview from '../components/SessionPreview.astro';
 import { consoleURL } from '../config';
 import FleetDiagram from '../components/FleetDiagram.astro';
+import DesktopDownloads from '../components/DesktopDownloads.astro';
 import '../styles/home.css';
 
 const features = [
@@ -29,25 +30,27 @@ const features = [
   { icon: SquareTerminal, title: 'A shell when you need one', body: 'Open a terminal in the project directory or attach to a running tmux session from the desktop console.', href: '/docs/terminal/' },
   { icon: Smartphone, title: 'Take a session between devices', body: 'Start a change in your desktop browser. Open the same session on your phone to review the diff or answer a tool’s question while the agent keeps working on its host.', href: '/docs/web-console/' },
   { icon: Activity, title: 'See which machine has room', body: 'Open a host to see live CPU, memory, load and network traffic. Check the last five minutes before you send another build its way.', href: '/docs/machine-performance/' },
-  { icon: Download, title: 'Update the coding tools remotely', body: 'When Claude Code or Codex has a newer version, start its updater from that machine’s page. Your next session uses the updated CLI.', href: '/docs/updates/#update-claude-code-or-codex' },
+  { icon: Download, title: 'Update the coding tools remotely', body: 'When Claude Code, Codex or Gemini has a newer version, start its updater from that machine’s page. Your next session uses the updated CLI.', href: '/docs/updates/#update-claude-code-codex-or-gemini' },
   { icon: RefreshCw, title: 'Hosts that update themselves', body: 'The host checks for signed releases, verifies the download and waits for pending approvals before it restarts.', href: '/docs/updates/' },
 ];
 ---
-<Site title="Agent Outpost — One console for all your agent machines" description="Use the Agent Outpost web console from your desktop or phone. Run Claude Code, Codex and Gemini on your own machines and delegate coding tasks through MCP.">
+<Site title="Agent Outpost — One console for all your agent machines" description="Download Outpost for macOS, Windows or Linux, or use the web console. Run Claude Code, Codex and Gemini on your own machines and follow their work from your phone.">
   <main id="main">
     <section class="fleet-hero" aria-labelledby="hero-title">
       <div class="wrap">
         <div class="hero-copy">
           <h1 id="hero-title">One console for all your agent machines.</h1>
-          <p class="lede">Run Claude Code, Codex and Gemini across your Macs and Linux hosts. Follow the work from a desktop or phone browser. Choose between Claude Code and Codex by subscription headroom, or select Gemini explicitly.</p>
+          <p class="lede">Run your coding agents across Mac, Linux and Windows hosts. Use the desktop app or a browser to follow their work. Choose between Claude Code and Codex by subscription headroom, or select Gemini explicitly.</p>
           <div class="hero-actions">
             <a class="button primary" href={consoleURL}>Open web console <ArrowUpRight size={17} aria-hidden="true" /></a>
+            <a class="button secondary" href="#download-desktop"><Download size={16} aria-hidden="true" /> Download desktop app</a>
             <a class="button secondary" href="/docs/"><BookOpen size={16} aria-hidden="true" /> Quickstart</a>
           </div>
         </div>
         <FleetDiagram />
       </div>
     </section>
+    <DesktopDownloads />
     <section id="why-outpost" class="founder-note" aria-labelledby="why-title">
       <div class="wrap founder-grid">
         <div>
@@ -115,7 +118,7 @@ const features = [
       </div>
     </section>
     <section class="docs-cta wrap">
-      <div><h2>Connect your first machine.</h2><p>Add a Mac or Linux host, then connect the rest of your machines to the same account.</p></div>
+      <div><h2>Connect your first machine.</h2><p>Add a Mac, Linux or Windows host, then connect the rest of your machines to the same account.</p></div>
       <a class="button primary" href="/docs/#add-a-machine">Get the install command <ArrowRight size={17} aria-hidden="true" /></a>
     </section>
   </main>

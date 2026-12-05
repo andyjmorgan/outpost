@@ -13,6 +13,8 @@ Run `npm run build` to generate `dist/`. Run `npm run preview` to serve the prod
 
 The landing page is `src/pages/index.astro`. Add guides under `src/content/guides/` with a title, navigation label, group, order and description. The build generates the guide URLs, contents lists and sidebar from these files.
 
+Desktop download links live in `src/data/desktop-release.json` and appear in the home page's `DesktopDownloads` component. After a successful desktop release, update the version, release URL and asset URLs from GitHub's published release metadata. Verify each linked asset and `SHA256SUMS` before publishing. Use `desktop-*` releases, never `/releases/latest`, which is reserved for host agents. The desktop guide links to this download section so package URLs have one source.
+
 ## Production
 
 Cloudflare Workers Static Assets serves `dist/` on the exact host `agentoutpost.app`. The console has its own deployment at `dash.agentoutpost.app`. To test the same asset routing locally, run `npm run build` followed by `npm exec -- wrangler dev --local`.

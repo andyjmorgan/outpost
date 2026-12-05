@@ -10,6 +10,8 @@ description: Connect another agent to the Agent Outpost Model Context Protocol s
 
 Claude Code, Codex and Gemini sessions receive `outpost-local` on their home machine without another sign-in. Use these tools first when they are available. They can inspect and steer sessions on the same machine, including full-access sessions. The external MCP switches below do not limit this local access.
 
+Codex does not ask for approval on each call to Outpost’s own `outpost` and `outpost-local` servers. Outpost still enforces the connection’s access settings. Other MCP servers keep their own approval settings.
+
 To reach your other machines, set the source machine’s level under **Preferences → Device security**. The level controls what agents on that machine may do elsewhere:
 
 | Level | Access to your other machines |
