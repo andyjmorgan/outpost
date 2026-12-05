@@ -262,7 +262,7 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 		check(err)
 		_, _, ticket, err := store.SpendTicket(ctx, []byte(o))
 		check(err)
-		leased, err := store.LeaseHeld(ctx, o, PresenceActive)
+		leased, _, err := store.LeaseHeld(ctx, o, PresenceActive)
 		check(err)
 		for name, got := range map[string]bool{
 			"device": d != nil, "pin": pin != "", "wakes": len(wakes) > 0,

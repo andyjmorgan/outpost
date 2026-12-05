@@ -300,7 +300,7 @@ for (const engine of engines) {
     {
       // A window in use holds a lease; hidden, it gives the lease up at once; shown, it takes it again.
       const first = await presenceSaid('active')
-      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
+      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && first.seen === true && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
       const hide = (hidden) => page.evaluate((h) => {
         if (h) Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
         else delete document.visibilityState
@@ -909,6 +909,13 @@ for (const engine of engines) {
     await page.locator('[data-current-sessions] a').first().waitFor()
     await page.waitForTimeout(500)
     ok('nothing needs you while nothing waits', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-sonner-toast]').count()) === 0)
+    // What the page tells the server it showed the person (src/outpost/alerts.ts).
+    const seenSaid = []
+    page.on('requestfinished', async (req) => {
+      if (req.method() !== 'POST' || new URL(req.url()).pathname !== '/api/v1/alerts/seen') return
+      const res = await req.response().catch(() => null)
+      seenSaid.push({ ...req.postDataJSON(), status: res?.status() })
+    })
     const afar = await (await browser.newContext()).newPage()
     await afar.goto(waitingUrl)
     await afar.getByPlaceholder('Message Claude…').fill('from afar')
@@ -916,6 +923,10 @@ for (const engine of engines) {
     const waitToast = page.locator('[data-sonner-toast]', { hasText: 'Needs you' })
     await waitToast.waitFor({ timeout: 15000 })
     ok('a session that starts waiting elsewhere is announced', (await waitToast.getByRole('button', { name: 'Open' }).count()) === 1)
+    for (const deadline = Date.now() + 5000; Date.now() < deadline && !seenSaid.length; ) await page.waitForTimeout(50)
+    ok('and the server is told the person was shown it, so the phone stays quiet',
+      seenSaid.length === 1 && seenSaid[0].status === 204 && waitingUrl.endsWith('/' + seenSaid[0].session) && !!seenSaid[0].host && /^req_[0-9a-f]{32}$/.test(seenSaid[0].request ?? ''),
+      JSON.stringify(seenSaid))
     const strip = page.locator('[data-needs-you]')
     await strip.waitFor()
     await page.waitForTimeout(600)

@@ -75,6 +75,7 @@ When the relay runs as more than one process ([relay-ha.md](relay-ha.md)), every
 | `outpost.relay.drain.machines` | Counter | `outcome` | Machines on a process when it was told to stop: `moved` in time, or `closed` at the end. |
 | `outpost.relay.drain.clients` | Counter | `outcome` | The same for clients whose machine is at another process. |
 | `outpost.relay.draining` | Gauge | None | 1 once the process has been told to stop, else 0. |
+| `outpost.relay.alerts.held` | Counter | `outcome` | Alerts that waited for an app to say the person saw them ([contract.md](contract.md#alerts-seen-in-an-app)). `seen`: an app said so, and the phone was left alone. `unseen`: none did in 10 seconds, and the phone was alerted. `flushed`: sent because the process was stopping. `unseen` close to `seen` means clients are in use but not reporting: look for a client that can't reach the machine, or `NOTIFY` not crossing between processes. |
 | `outpost.relay.recheck.corrections` | Counter | `kind` | What the 15 second check had to put right because no event had: `fenced`, `revoked` or `directory`. Steadily above zero means events are being lost. |
 | `outpost.relay.events.listens` | Counter | None | Times the PostgreSQL event listener started. More than one per process means its connection dropped. |
 

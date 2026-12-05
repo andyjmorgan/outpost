@@ -284,7 +284,9 @@ function serverEnv(): ReportEnv {
       const res = await api('/api/v1/presence', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client, kind, state }),
+        // seen: this client tells the server which requests it showed (alerts.ts), so the
+        // server may wait for that word before it alerts the phone.
+        body: JSON.stringify({ client, kind, state, seen: true }),
         // Closing the tab hides it first, and that last `away` must outlive the page.
         keepalive: true,
       })
