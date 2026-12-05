@@ -6,7 +6,14 @@ order: 1
 description: Install the Outpost host on a Mac, Linux or Windows machine, then start a coding session from the app or web console.
 ---
 
-The Outpost host runs on the computer with your code and coding tools. The desktop app or web console lets you control that host, from the same computer or another device.
+Outpost has two parts: a host that runs your agents and an interface that lets you control them.
+
+| Part | Where it runs | What it does |
+| --- | --- | --- |
+| Outpost host | Each computer where agents will work | Runs coding tools beside your projects and stores session history |
+| Desktop app or web console | The same computer, another computer or your phone's browser | Shows the work and lets you send instructions or answer requests |
+
+Install a host first. The desktop app is optional and does not install a host. Closing the app leaves the host working.
 
 ## Prepare your machine
 
@@ -78,3 +85,5 @@ Install the host on each computer you want to use and sign in with the same acco
 ## If your machine is missing
 
 Check that the host is online, that the installer finished signing in and that the console uses the same account. If the machine appears but an agent is unavailable, check that the host’s user can run that coding CLI and has signed in to it.
+
+To work across providers and machines, [plan a task with a dedicated agent team](/docs/teamwork/).

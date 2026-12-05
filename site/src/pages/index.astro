@@ -5,7 +5,6 @@ import BookOpen from '@lucide/astro/icons/book-open';
 import Cloud from '@lucide/astro/icons/cloud';
 import Activity from '@lucide/astro/icons/activity';
 import Download from '@lucide/astro/icons/download';
-import GitFork from '@lucide/astro/icons/git-fork';
 import CanvasPreview from '../components/CanvasPreview.astro';
 import Monitor from '@lucide/astro/icons/monitor';
 import LockKeyhole from '@lucide/astro/icons/lock-keyhole';
@@ -18,7 +17,9 @@ import RefreshCw from '@lucide/astro/icons/refresh-cw';
 import Site from '../layouts/Site.astro';
 import SessionPreview from '../components/SessionPreview.astro';
 import { consoleURL } from '../config';
-import FleetDiagram from '../components/FleetDiagram.astro';
+import TeamworkDiagram from '../components/TeamworkDiagram.astro';
+import Bell from '@lucide/astro/icons/bell';
+import Server from '@lucide/astro/icons/server';
 import DesktopDownloads from '../components/DesktopDownloads.astro';
 import '../styles/home.css';
 
@@ -26,28 +27,65 @@ const features = [
   { icon: Gauge, title: 'Choose a subscription with room', body: 'See Claude Code, Codex and Gemini usage and reset times. Choose Most headroom to select between Claude Code and Codex for new sessions, or pick Gemini yourself.', href: '/docs/usage/' },
   { icon: CalendarClock, title: 'Agents with a standing job', body: 'Give an agent a name, a standing job and a schedule. Read each scheduled result in its permanent conversation.', href: '/docs/agents/' },
   { icon: GitBranch, title: 'Start from GitHub', body: 'Pick a repository and branch. Agent Outpost pulls the code onto your machine so the agent can build and test in its own worktree.', href: '/docs/github/' },
-  { icon: GitFork, title: 'Fork an agent session', body: 'Follow a second idea from a finished reply. Choose Fork, give the new session a name and continue with the conversation up to that point.', href: '/docs/session-canvas/#fork-from-a-reply' },
+  { icon: Bell, title: 'Know when an agent needs you', body: 'Get push notifications in the native iOS app when an agent needs your attention. Open the alert to read its update or answer a request.', href: '/docs/ios/#use-native-app-notifications' },
   { icon: SquareTerminal, title: 'A shell when you need one', body: 'Open a terminal in the project directory. On Mac and Linux hosts, return to a running tmux session from the sidebar.', href: '/docs/terminal/' },
   { icon: Smartphone, title: 'Take a session between devices', body: 'Start work on your computer, then open the same session on your phone. The agent keeps working while you switch devices.', href: '/docs/web-console/' },
   { icon: Activity, title: 'See which machine has room', body: 'Check a host’s processor, memory and network activity before starting another build. Open a chart to see its recent readings.', href: '/docs/machine-performance/' },
   { icon: Download, title: 'Update the coding tools remotely', body: 'When Claude Code, Codex or Gemini has a newer version, start its updater from that machine’s page. Your next session uses the updated CLI.', href: '/docs/updates/#update-claude-code-codex-or-gemini' },
-  { icon: RefreshCw, title: 'Hosts that update themselves', body: 'The host checks for signed releases, verifies the download and waits for pending approvals before it restarts.', href: '/docs/updates/' },
+  { icon: RefreshCw, title: 'Hosts that update themselves', body: 'Host agents install signed, verified updates automatically and wait for pending approvals before restarting. Desktop app updates are currently manual.', href: '/docs/updates/' },
 ];
 ---
-<Site title="Agent Outpost — One console for all your agent machines" description="Download Outpost for macOS, Windows or Linux, or use the web console. Run Claude Code, Codex and Gemini on your own machines and follow their work from your phone.">
+<Site title="Agent Outpost — Your agents, working together" description="Plan with a dedicated expert and coordinate Claude Code, Codex and Gemini across your machines. Steer your team from Outpost, ChatGPT or Claude.">
   <main id="main">
     <section class="fleet-hero" aria-labelledby="hero-title">
       <div class="wrap">
         <div class="hero-copy">
-          <h1 id="hero-title">One console for all your agent machines.</h1>
-          <p class="lede">Use Claude Code, Codex and Gemini on your own machines. Read replies, review changes and answer requests from the desktop app or a browser, wherever you are.</p>
+          <h1 id="hero-title">Your agents, working together.</h1>
+          <p class="lede">Plan with a dedicated expert. Let it send work to Claude Code, Codex and Gemini across your machines, follow up with each agent and bring the results back to you.</p>
           <div class="hero-actions">
             <a class="button primary" href={consoleURL}>Open web console <ArrowUpRight size={17} aria-hidden="true" /></a>
             <a class="button secondary" href="#download-desktop"><Download size={16} aria-hidden="true" /> Download desktop app</a>
             <a class="button secondary" href="/docs/"><BookOpen size={16} aria-hidden="true" /> Quickstart</a>
           </div>
         </div>
-        <FleetDiagram />
+        <TeamworkDiagram />
+      </div>
+    </section>
+    <section class="host-app wrap" aria-labelledby="host-app-title">
+      <div class="host-app-heading">
+        <h2 id="host-app-title"><span>Hosts run the agents.</span><span>Apps put you in control.</span></h2>
+        <p>They can run on the same computer, or be miles apart.</p>
+      </div>
+      <div class="host-app-roles">
+        <article>
+          <Server size={28} stroke-width={1.5} aria-hidden="true" />
+          <h3>Outpost host</h3>
+          <p>Install this background service on every computer where agents will work. It runs your coding tools beside your projects and keeps the session history there.</p>
+          <a class="text-link" href="/docs/">Set up a host <ArrowRight size={17} aria-hidden="true" /></a>
+        </article>
+        <article>
+          <Monitor size={28} stroke-width={1.5} aria-hidden="true" />
+          <h3>Outpost app</h3>
+          <p>Use the desktop app to view and steer those agents. Prefer a browser or phone? Those work too. Closing the app leaves your hosts working.</p>
+          <a class="text-link" href="#download-desktop">Get the desktop app <ArrowRight size={17} aria-hidden="true" /></a>
+        </article>
+      </div>
+      <p class="host-app-note">The desktop app does not install a host. Start with one host and use whichever interface suits you.</p>
+    </section>
+    <section class="team-story" aria-labelledby="team-story-title">
+      <div class="wrap team-story-grid">
+        <div>
+          <h2 id="team-story-title">Give each agent a job.<br />Keep the team moving.</h2>
+          <p>Create a planner, a reviewer or a documentation expert with a standing brief and a permanent conversation. Choose the provider and home machine for each one.</p>
+          <p>Ask your planner to divide a project, send assignments and check the results. Independent tasks can run in parallel while you focus on the decisions.</p>
+          <a class="text-link" href="/docs/teamwork/">Plan and run a team assignment <ArrowRight size={17} aria-hidden="true" /></a>
+        </div>
+        <div class="team-brief">
+          <p class="brief-label">A brief for your planning expert</p>
+          <blockquote>“Help me plan the new search feature. Have the builder implement it, the reviewer check the approach and the writer draft the guide. Bring back their results and flag anything that needs my decision.”</blockquote>
+          <p>Keep the same specialists for the next task. Add schedules for recurring reviews, release checks or documentation updates.</p>
+          <a class="text-link" href="/docs/agents/">Create a dedicated agent <ArrowRight size={17} aria-hidden="true" /></a>
+        </div>
       </div>
     </section>
     <DesktopDownloads />
@@ -83,10 +121,10 @@ const features = [
     <section class="workflow" aria-labelledby="workflow-title">
       <div class="wrap workflow-grid">
         <div>
-          <h2 id="workflow-title">Delegate work across your machines</h2>
-          <p>Connect another agent through the Model Context Protocol (MCP) to start and follow sessions on your machines. Give one agent the deployment and another the documentation. A coordinator can pass the release details between them.</p>
-          <p>You control whether external agents can read session summaries or start and steer sessions across your account’s machines. The coding work uses the tools and accounts already on each host.</p>
-          <a class="text-link" href="/docs/mcp/#coordinate-a-team-across-machines">Coordinate agents across machines <ArrowRight size={17} aria-hidden="true" /></a>
+          <h2 id="workflow-title">Steer your team from ChatGPT or Claude</h2>
+          <p>Connect Outpost to ChatGPT or Claude through MCP. Ask for a progress report, send a new assignment or change direction without opening another console.</p>
+          <p>You can talk to your team through ChatGPT Live when the Outpost connection is available in that conversation. Your existing permissions still apply; approve actions on screen when asked.</p>
+          <a class="text-link" href="/docs/mcp/#connect-an-external-agent">Connect your assistant <ArrowRight size={17} aria-hidden="true" /></a>
         </div>
         <SessionPreview />
       </div>
@@ -106,8 +144,9 @@ const features = [
       <div class="wrap security-grid">
         <div>
           <LockKeyhole size={28} stroke-width={1.6} aria-hidden="true" />
-          <h2 id="security-title">An encrypted connection to each host</h2>
-          <p>Your app or browser encrypts session traffic for the host you select. Outpost Cloud relays that traffic without the keys to read it. The host keeps the conversation history.</p>
+          <h2 id="security-title">End-to-end encryption to your hosts</h2>
+          <p>Your app or browser uses end-to-end encryption for session traffic to the host you select. Outpost Cloud relays that traffic without the keys to read it. The host keeps the conversation history.</p>
+          <p>Choose what connected agents may read or steer. Hosted MCP decrypts the results it shares with ChatGPT or Claude; coding providers and push notifications have their own data flows.</p>
           <a class="text-link" href="/docs/security/">How encryption works <ArrowRight size={17} aria-hidden="true" /></a>
         </div>
         <div class="channel" role="img" aria-label="Your app or browser and the selected host hold the session keys. Outpost Cloud forwards their encrypted traffic.">

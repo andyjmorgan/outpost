@@ -6,6 +6,8 @@ order: 4
 description: Give a Claude Code, Codex or Gemini agent a standing prompt and schedule recurring assignments on its home machine.
 ---
 
+A named agent is a specialist you can keep working with. Give it a job such as planning, reviewing code or maintaining documentation. It keeps a permanent conversation and can work with agents on other providers and machines. See [how to plan and run an agent team](/docs/teamwork/).
+
 ## Create a named agent
 
 1. Open **Agents** and choose **Add**.
