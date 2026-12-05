@@ -184,6 +184,8 @@ struct MachineDetail: View {
         switch model.state {
         case .failed(let code, _, _) where code == CloseReason.Known.hostKeyChanged.rawValue:
             KeyChangedCallout(busy: model.accepting) { trusting = true }
+        case .failed(let code, let message, _) where code == CloseReason.Known.signInToPair.rawValue:
+            SignInToPairCallout(message: message) { Task { await model.attach() } }
         case .failed(let code, let message, let retrying) where !retrying:
             FinalErrorCallout(message: message, code: code)
         case .ready where !model.scopes.contains("steer"):

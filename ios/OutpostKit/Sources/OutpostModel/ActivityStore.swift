@@ -50,6 +50,8 @@ public final class ActivityStore {
     public private(set) var hosts: [ActivityHost] = []
     /// Each reachable machine's own hostname, before any name given on this device.
     public private(set) var hostnames: [String: String] = [:]
+    /// The server's name for each listed machine, for one this device has not reached yet.
+    public private(set) var listedNames: [String: String] = [:]
     /// Names given on this device, which win over the machine's hostname.
     public var renamed: [String: String] = [:] {
         didSet { if renamed != oldValue { publish() } }
@@ -102,6 +104,7 @@ public final class ActivityStore {
             return
         }
         displayNames = Dictionary(hosts.compactMap { h in h.displayName.flatMap { $0.isEmpty ? nil : (h.hostId, $0) } }) { a, _ in a }
+        listedNames = Dictionary(hosts.compactMap { h in (h.displayName ?? h.name).flatMap { $0.isEmpty ? nil : (h.hostId, $0) } }) { a, _ in a }
         let online = hosts.filter(\.online)
         let onlineIds = Set(online.map(\.hostId))
         for hostId in watches.keys where !onlineIds.contains(hostId) {

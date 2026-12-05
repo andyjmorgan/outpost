@@ -21,6 +21,7 @@ public enum CloseReason: Equatable, Hashable, Sendable, CustomStringConvertible 
         case decryptFailed = "decrypt_failed"
         case hostGone = "host_gone"
         case relayMoved = "relay_moved"
+        case signInToPair = "sign_in_to_pair"
         case backpressure
         case protocolError = "protocol_error"
         case timeout
@@ -52,7 +53,7 @@ public enum CloseReason: Equatable, Hashable, Sendable, CustomStringConvertible 
         guard case .known(let k) = self else { return false }
         switch k {
         case .signedOut, .browserKeyChanged, .clockSkew, .noIdentityToken, .notYours, .notTrusted,
-             .approvalRequired, .hostKeyChanged, .hostKeyMismatch, .handshakeFailed:
+             .approvalRequired, .hostKeyChanged, .hostKeyMismatch, .handshakeFailed, .signInToPair:
             return true
         default:
             return false
@@ -75,6 +76,7 @@ public enum CloseReason: Equatable, Hashable, Sendable, CustomStringConvertible 
         case .decryptFailed: "The encrypted connection was corrupted in transit and has been closed."
         case .hostGone: "The machine went offline."
         case .relayMoved: "The connection is moving to another server. It will be back in a moment."
+        case .signInToPair: "Sign in again to add this machine. This device’s sign-in is too old for a machine it hasn’t met."
         case .backpressure: "This connection fell too far behind and was closed."
         default: Self.unexpected
         }

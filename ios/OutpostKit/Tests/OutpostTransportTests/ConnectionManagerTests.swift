@@ -52,6 +52,7 @@ final class Harness: @unchecked Sendable {
     var openResult: @Sendable (OpenRequest) throws -> FakeConnection
     var waits: [Duration] = []
     var connections: [FakeConnection] = []
+    var idToken: @Sendable () throws -> String = { "token" }
     let pins: PinStore
     let store = MemoryStore()
 
@@ -70,7 +71,7 @@ final class Harness: @unchecked Sendable {
     func manager() -> ConnectionManager {
         ConnectionManager(
             relay: FakeRelay(harness: self), identity: Identity(), pins: pins,
-            identityToken: { "token" },
+            identityToken: { try self.lock.withLock { self.idToken }() },
             open: { request in
                 let conn = try self.lock.withLock { () throws -> FakeConnection in
                     self.opens.append(request)
@@ -256,6 +257,31 @@ struct ConnectionManagerTests {
         let seen = await toasts(m) { $0.action != nil }
         #expect(seen.contains { $0.trailing == "Try 5 of 5" })
         #expect(seen.last?.title == "Could not reconnect to studio")
+    }
+
+    @Test func aRefusedTokenIsNotOfferedAgainUntilItChanges() async throws {
+        let h = Harness()
+        h.openResult = { request in
+            let conn = FakeConnection(hostId: request.hostId)
+            conn.answer = { _ in throw RpcError(code: 403, message: "not trusted") }
+            return conn
+        }
+        let m = h.manager()
+        await #expect(throws: ChannelClosed(.known(.notTrusted))) { try await m.connect("h1") }
+        await #expect(throws: ChannelClosed(.known(.notTrusted))) { try await m.connect("h1") }
+        #expect(h.patterns == [.ik])
+        h.lock.withLock { h.idToken = { "fresh" } }
+        await #expect(throws: ChannelClosed(.known(.notTrusted))) { try await m.connect("h1") }
+        #expect(h.patterns == [.ik, .ik])
+    }
+
+    @Test func aTokenTooOldToPairOpensNothing() async throws {
+        let h = Harness()
+        h.idToken = { throw ChannelClosed(.known(.signInToPair)) }
+        let m = h.manager()
+        await #expect(throws: ChannelClosed(.known(.signInToPair))) { try await m.connect("h1") }
+        #expect(h.patterns.isEmpty)
+        #expect(CloseReason.known(.signInToPair).isFinal)
     }
 
     @Test func aLocalCloseDoesNotRecover() async throws {

@@ -82,6 +82,8 @@ public actor ConnectionManager {
     private var recoveries: [String: Recovery] = [:]
     private var gaveUp: [String: Task<Void, Never>] = [:]
     private var names: [String: String] = [:]
+    /// The identity token each machine last refused, so it is not offered again until it changes.
+    private var refusedTokens: [String: String] = [:]
     private var relayDown = false
     private var relayPollTask: Task<Void, Never>?
     private var hostsInFlight: Task<[RelayHost], Error>?
@@ -195,11 +197,13 @@ public actor ConnectionManager {
             } catch let closed as ChannelClosed where closed.reason == .known(.unknownClient) {}
         }
         let token = try await identityToken()
+        if refusedTokens[hostId] == token { throw ChannelClosed(.known(.notTrusted)) }
         let conn = try await openWithTicket(hostId, hostKey, .ik)
         do {
             _ = try await conn.call("auth.token", .object(["idToken": .string(token)]), timeout: .seconds(30))
         } catch is RpcError {
             await conn.close()
+            refusedTokens[hostId] = token
             throw ChannelClosed(.known(.notTrusted))
         } catch let closed as ChannelClosed where closed.reason == .known(.notTrusted) {
             throw closed

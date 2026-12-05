@@ -56,14 +56,11 @@ final class UsageStore {
             if accounts == nil { accounts = [] }
             return
         }
-        let answers = await withTaskGroup(of: Answer?.self) { group in
-            for (index, host) in hosts.enumerated() where host.online {
-                group.addTask { await self.read(host, index: index) }
-            }
-            var all: [Answer] = []
-            for await answer in group { if let answer { all.append(answer) } }
-            return all.sorted { $0.index < $1.index }
+        let reads = hosts.enumerated().filter { $0.element.online }.map { index, host in
+            Task { await self.read(host, index: index) }
         }
+        var answers: [Answer] = []
+        for read in reads { if let answer = await read.value { answers.append(answer) } }
         var merged: [Account] = []
         for answer in answers {
             for (harness, profile, usage) in answer.found {
