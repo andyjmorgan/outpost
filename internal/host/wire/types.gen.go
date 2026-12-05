@@ -844,6 +844,11 @@ type HostWakeDueParams struct {
 	IDS []string `json:"ids"`
 }
 
+type HostRelocateParams struct {
+	// How long this socket stays open for the new connection to take over.
+	WithinSeconds int64 `json:"withinSeconds"`
+}
+
 type HostProveParams struct {
 	// Hex, the control plane's ephemeral X25519 public key (32 bytes).
 	Ephemeral string `json:"ephemeral"`
@@ -1048,9 +1053,11 @@ type Session struct {
 
 // Set on a named agent's permanent session.
 type SessionAgent struct {
-	Job      string `json:"job"`
-	IconURL  string `json:"iconUrl"`
-	Revision string `json:"revision"`
+	Job     string `json:"job"`
+	IconURL string `json:"iconUrl"`
+	// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+	IconColor *string `json:"iconColor,omitempty"`
+	Revision  string  `json:"revision"`
 }
 
 type SessionBackgroundTask struct {
@@ -1403,6 +1410,16 @@ type SessionRecentRequest struct {
 	CreatedAt string                 `json:"createdAt"`
 }
 
+type SessionCommandsResult struct {
+	Commands []ComposerCommand `json:"commands"`
+}
+
+type ComposerCommand struct {
+	ArgumentHint string `json:"argumentHint"`
+	Description  string `json:"description"`
+	Token        string `json:"token"`
+}
+
 type SessionDetails struct {
 	FetchedAt  string             `json:"fetchedAt"`
 	Context    *SessionContext    `json:"context"`
@@ -1493,6 +1510,9 @@ type WorktreeDraft struct {
 
 type AgentIDParams struct {
 	ID string `json:"id"`
+	// agents.delete only: the profile revision the caller read. Required without the admin
+	// scope.
+	Revision *string `json:"revision,omitempty"`
 }
 
 // A named agent's profile. name and job are required for agents.create and
@@ -1506,8 +1526,10 @@ type AgentProfile struct {
 	Name   *string `json:"name,omitempty"`
 	Job    *string `json:"job,omitempty"`
 	// http or https.
-	IconURL *string  `json:"iconUrl,omitempty"`
-	Harness *Harness `json:"harness,omitempty"`
+	IconURL *string `json:"iconUrl,omitempty"`
+	// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+	IconColor *string  `json:"iconColor,omitempty"`
+	Harness   *Harness `json:"harness,omitempty"`
 	// The revision an edit read.
 	Revision *string      `json:"revision,omitempty"`
 	Mode     *SessionMode `json:"mode,omitempty"`

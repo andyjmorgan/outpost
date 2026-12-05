@@ -83,6 +83,7 @@ struct AgentListItem: Identifiable, Hashable {
     var machine: String
     var harness: String
     var iconUrl: String
+    var iconColor: String?
     var status: String
     var tone: StatusTone
     var live: Bool
@@ -95,7 +96,7 @@ struct AgentListItem: Identifiable, Hashable {
     var canEdit: Bool { manageProfile || manageSchedule }
     var iconURL: URL? { URL(string: iconUrl.trimmingCharacters(in: .whitespaces)) }
 
-    init(hostId: String, sessionId: String, name: String, job: String, machine: String, harness: String, iconUrl: String = "",
+    init(hostId: String, sessionId: String, name: String, job: String, machine: String, harness: String, iconUrl: String = "", iconColor: String? = nil,
          status: String, tone: StatusTone, live: Bool = false, background: Int = 0,
          manageProfile: Bool = true, manageSchedule: Bool = true, deletable: Bool = true) {
         self.hostId = hostId
@@ -105,6 +106,7 @@ struct AgentListItem: Identifiable, Hashable {
         self.machine = machine
         self.harness = harness
         self.iconUrl = iconUrl
+        self.iconColor = iconColor
         self.status = status
         self.tone = tone
         self.live = live
@@ -117,7 +119,7 @@ struct AgentListItem: Identifiable, Hashable {
     init(row: ActivityRow, host: ActivityHost?) {
         let state = SessionDisplayState(row.session, stale: row.stale)
         self.init(hostId: row.hostId, sessionId: row.session.id, name: row.title, job: row.session.agent?.job ?? "",
-                  machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "",
+                  machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "", iconColor: row.session.agent?.iconColor,
                   status: state.label, tone: state.tone, live: state.live, background: row.session.backgroundTasks.count,
                   manageProfile: host?.manageAgents ?? false, manageSchedule: host?.manageSchedules ?? false,
                   deletable: host?.deleteAgents ?? false)

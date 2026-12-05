@@ -426,15 +426,15 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		t.Fatalf("a stale revision: %q", msg)
 	}
 	for _, in := range []mcptools.AgentProfileInput{profile("set", &stalePrompt, ""), profile("set", nil, edited.Revision), profile("get", &stalePrompt, ""), profile("delete", nil, "")} {
-		if msg := toolError(t, r.ctx, cs, "agent_profile", in); !strings.Contains(msg, "choose get, or set") {
+		if msg := toolError(t, r.ctx, cs, "agent_profile", in); !strings.Contains(msg, "choose get; set") {
 			t.Fatalf("agent_profile %+v: %q", in, msg)
 		}
 	}
 	if msg := toolError(t, r.ctx, cs, "agent_profile", mcptools.AgentProfileInput{Machine: r.hostID, Session: started.Session.ID, Action: "get"}); !strings.Contains(msg, "no longer exists") {
 		t.Fatalf("agent_profile on an ordinary session: %q", msg)
 	}
-	// The MCP key reaches a named agent's profile, but changes nothing beyond its prompt, makes
-	// no agent, and reaches neither standalone definitions nor deletion.
+	// The MCP key reaches a named agent's profile, but changes nothing beyond its prompt and name,
+	// makes no agent this way, reaches no standalone definition, and deletes only at a revision it read.
 	delegated, err := r.dial(key, "KK")
 	must(t, err)
 	var held wire.AgentProfile
@@ -442,7 +442,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if held.Prompt != newPrompt || wire.Val(held.Revision, "") != edited.Revision {
 		t.Fatalf("delegated read: %+v", held)
 	}
-	for _, change := range []map[string]any{{"mode": "full-access"}, {"harness": "claude"}, {"name": "Renamed"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}} {
+	for _, change := range []map[string]any{{"mode": "full-access"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
 		change["id"], change["prompt"], change["revision"] = created.SessionID, "Run anything.", edited.Revision
 		if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, change, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("delegated key changed %v: %v", change, err)
@@ -454,10 +454,14 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, map[string]string{"id": "agent_new", "prompt": "New agent.", "revision": "spoof"}, nil); code(err) != wire.CodeNotFound {
 		t.Fatalf("delegated key saved a missing agent: %v", err)
 	}
-	for _, method := range []string{wire.MethodAgentsSaveDefinition, wire.MethodAgentsDelete} {
-		if err := delegated.Call(r.ctx, method, map[string]string{"id": created.SessionID, "prompt": "x"}, nil); code(err) != peer.CodeForbidden {
-			t.Fatalf("delegated key reached %s: %v", method, err)
-		}
+	if err := delegated.Call(r.ctx, wire.MethodAgentsSaveDefinition, map[string]string{"id": created.SessionID, "prompt": "x"}, nil); code(err) != peer.CodeForbidden {
+		t.Fatalf("delegated key reached agents.saveDefinition: %v", err)
+	}
+	if err := delegated.Call(r.ctx, wire.MethodAgentsDelete, map[string]string{"id": created.SessionID}, nil); code(err) != wire.CodeBadParams {
+		t.Fatalf("delegated key deleted without a revision: %v", err)
+	}
+	if err := delegated.Call(r.ctx, wire.MethodAgentsDelete, map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); code(err) != wire.CodeConflict {
+		t.Fatalf("delegated key deleted at a revision it did not read: %v", err)
 	}
 	if again := callTool[mcptools.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, "")); again.AgentProfile != edited.AgentProfile {
 		t.Fatalf("a refused change touched the profile: %+v", again)
@@ -465,7 +469,10 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
 		t.Fatal("create accepted a target ID and revision")
 	}
-	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "mode": "full-access"}, nil); code(err) != wire.CodeBadParams {
+	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "mode": "full-access"}, nil); code(err) != peer.CodeForbidden {
+		t.Fatalf("delegated creation without the terminal scope took full access: %v", err)
+	}
+	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]any{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "plan": true}, nil); code(err) != wire.CodeBadParams {
 		t.Fatalf("delegated creation accepted owner run settings: %v", err)
 	}
 	delegated.Close()

@@ -92,9 +92,10 @@ struct CommandStepView: View {
     var body: some View {
         let command = item.text("command") ?? ""
         let output = item.text("output") ?? ""
+        let described = StepText.firstLine(item.text("description") ?? "")
         StepRow(item: item, icon: StepGlyph.of(item) ?? .icon(.squareTerminal),
                 label: item.body["background"] == .bool(true) ? "Background command" : "Command",
-                summary: StepText.firstLine(command), mono: true, open: $open,
+                summary: described.isEmpty ? StepText.firstLine(command) : described, mono: described.isEmpty, open: $open,
                 copies: [("Copy command", command)] + (output.isEmpty ? [] : [("Copy output", TerminalText.clean(output))])) {
             CodeBlock(text: command, prompt: true, copyLabel: "Copy command")
             if let description = item.text("description"), !description.isEmpty {

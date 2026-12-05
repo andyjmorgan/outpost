@@ -109,6 +109,8 @@ public enum HostMethods {
     public static let sessionRecent = HostMethod<SessionRecentParams, SessionRecent>("session.recent", scope: "view")
     /// session.recent with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Reachable by the Outpost MCP key.
     public static let sessionRead = HostMethod<SessionRecentParams, SessionRecent>("session.read", scope: "steer")
+    /// The active harness's composer commands in this session's workspace and profile. Opens a dormant session without sending a prompt. Tokens include the slash or dollar prefix used to invoke them.
+    public static let sessionCommands = HostMethod<SessionIdParams, SessionCommandsResult>("session.commands", scope: "steer")
     /// What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).
     public static let sessionInspect = HostMethod<SessionInspectParams, SessionDetails>("session.inspect", scope: "view")
     /// The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.
@@ -121,16 +123,16 @@ public enum HostMethods {
     public static let sessionWorktreeDraft = HostMethod<SessionIdParams, WorktreeDraft>("session.worktreeDraft", scope: "view")
     /// Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. session.start refuses a cwd (or a worktree's repository) that is not an existing directory, 422, or the agent's state directory, 403, with data.reason folderMissing, notAFolder, folderUnreadable or protected. Reachable by the Outpost MCP key.
     public static let command = HostMethod<Command, CommandResult>("command", scope: "steer")
-    /// Create a named agent's idle permanent session (Ask mode, home directory). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, mode, plan and model. Reachable by the Outpost MCP key.
+    /// Create a named agent's idle permanent session (home directory). mode is optional (default ask); full-access needs the terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, plan and model. Reachable by the Outpost MCP key.
     public static let agentsCreate = HostMethod<AgentProfile, Session>("agents.create", scope: "steer")
-    /// Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
+    /// Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt and name, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
     public static let agentsSaveProfile = HostMethod<AgentProfile, Session>("agents.saveProfile", scope: "steer")
     /// Save a standalone definition (id and prompt only). Refused for a named agent's id (409).
     public static let agentsSaveDefinition = HostMethod<AgentProfile, EmptyResult>("agents.saveDefinition", scope: "admin")
     /// A named agent's editable profile and exact standing prompt, or a standalone definition's id and prompt. A caller without the admin scope (the Outpost MCP key) reads named agents only.
     public static let agentsReadDefinition = HostMethod<AgentIdParams, AgentProfile>("agents.readDefinition", scope: "steer")
-    /// Remove a named agent: its definition file, permanent session, profile and pending timers.
-    public static let agentsDelete = HostMethod<AgentIdParams, EmptyResult>("agents.delete", scope: "admin")
+    /// Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.
+    public static let agentsDelete = HostMethod<AgentIdParams, EmptyResult>("agents.delete", scope: "steer")
     /// Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
     public static let agentsSetWake = HostMethod<AgentsSetWakeParams, AgentsSetWakeResult>("agents.setWake", scope: "steer")
     /// A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.
@@ -257,6 +259,7 @@ extension HostMethods {
         "session.page": MethodCodec(HostMethods.sessionPage),
         "session.recent": MethodCodec(HostMethods.sessionRecent),
         "session.read": MethodCodec(HostMethods.sessionRead),
+        "session.commands": MethodCodec(HostMethods.sessionCommands),
         "session.inspect": MethodCodec(HostMethods.sessionInspect),
         "session.debug": MethodCodec(HostMethods.sessionDebug),
         "session.mcpSignIn": MethodCodec(HostMethods.sessionMcpSignIn),

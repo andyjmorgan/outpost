@@ -1074,6 +1074,13 @@ export interface HostWakeDueParams {
     ids: string[];
 }
 
+export interface HostRelocateParams {
+    /**
+     * How long this socket stays open for the new connection to take over.
+     */
+    withinSeconds: number;
+}
+
 export interface HostProveParams {
     /**
      * Hex, the control plane's ephemeral X25519 public key (32 bytes).
@@ -1381,9 +1388,13 @@ export interface Session {
  * Set on a named agent's permanent session.
  */
 export interface SessionAgent {
-    iconUrl:  string;
-    job:      string;
-    revision: string;
+    /**
+     * Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+     */
+    iconColor?: string;
+    iconUrl:    string;
+    job:        string;
+    revision:   string;
 }
 
 export interface SessionBackgroundTask {
@@ -1890,6 +1901,16 @@ export interface SessionRecentRequest {
     tool?:      string;
 }
 
+export interface SessionCommandsResult {
+    commands: ComposerCommand[];
+}
+
+export interface ComposerCommand {
+    argumentHint: string;
+    description:  string;
+    token:        string;
+}
+
 export interface SessionDetails {
     context: null | SessionContext;
     /**
@@ -2005,6 +2026,11 @@ export interface WorktreeDraft {
 
 export interface AgentIdParams {
     id: string;
+    /**
+     * agents.delete only: the profile revision the caller read. Required without the admin
+     * scope.
+     */
+    revision?: string;
 }
 
 /**
@@ -2014,6 +2040,10 @@ export interface AgentIdParams {
  */
 export interface AgentProfile {
     harness?: Harness;
+    /**
+     * Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+     */
+    iconColor?: string;
     /**
      * http or https.
      */
@@ -2421,6 +2451,7 @@ export interface HostMethods {
     "github.list": { params: GithubListParams; result: GithubListResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
     "host.prove": { params: HostProveParams; result: HostProveResult };
+    "host.relocate": { params: HostRelocateParams; result: void };
     "directory.snapshot": { params: DirectorySnapshotParams; result: void };
     "auth.token": { params: AuthTokenParams; result: AuthTokenResult };
     "host.info": { params: undefined; result: HostInfoResult };
@@ -2433,6 +2464,7 @@ export interface HostMethods {
     "session.page": { params: SessionPageParams; result: SessionPage };
     "session.recent": { params: SessionRecentParams; result: SessionRecent };
     "session.read": { params: SessionRecentParams; result: SessionRecent };
+    "session.commands": { params: SessionIdParams; result: SessionCommandsResult };
     "session.inspect": { params: SessionInspectParams; result: SessionDetails };
     "session.debug": { params: SessionDebugParams; result: SessionDebugPage | EmptyResult };
     "session.mcpSignIn": { params: SessionMcpServerParams; result: SessionMcpSignInResult };

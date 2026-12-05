@@ -44,6 +44,13 @@ const (
 	ReasonRevoked          = "revoked"
 	ReasonGrantExpired     = "grant_expired"
 	ReasonHostGone         = "host_gone"
+	// ReasonRelayMoved is the relay's: this path to the machine is closing while the machine
+	// stays online (it reconnected, or the relay is being restarted). Connect again at once.
+	ReasonRelayMoved = "relay_moved"
+	// Reasons the relay gives for refusing or ending a channel of a client's one socket (API v2).
+	ReasonHostOffline      = "host_offline"      // no such machine, not the client's, or not connected
+	ReasonRelayUnavailable = "relay_unavailable" // the relay could not look the machine up: try again
+	ReasonTooManyChannels  = "too_many_channels" // the socket has as many channels as it may
 	// Sibling channels (machine to machine).
 	ReasonSiblingOff     = "sibling_access_off" // the server's siblingAccess switch is off
 	ReasonNotAllowed     = "not_allowed"        // the relay refused the dial (CHECK 1)

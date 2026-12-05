@@ -9,14 +9,15 @@ import (
 )
 
 type AgentSettings struct {
-	Name     string  `json:"name"`
-	Job      string  `json:"job"`
-	IconURL  string  `json:"iconUrl"`
-	Harness  string  `json:"harness"`
-	Revision string  `json:"revision"`
-	Mode     string  `json:"mode,omitempty"`
-	Plan     *bool   `json:"plan,omitempty"`
-	Model    *string `json:"model,omitempty"`
+	Name      string  `json:"name"`
+	Job       string  `json:"job"`
+	IconURL   string  `json:"iconUrl"`
+	IconColor *string `json:"iconColor,omitempty"`
+	Harness   string  `json:"harness"`
+	Revision  string  `json:"revision"`
+	Mode      string  `json:"mode,omitempty"`
+	Plan      *bool   `json:"plan,omitempty"`
+	Model     *string `json:"model,omitempty"`
 }
 
 type AgentDocument struct {
@@ -98,8 +99,14 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	if settings.Model != nil {
 		model = *settings.Model
 	}
+	iconColor := ""
+	if settings.IconColor != nil {
+		iconColor = *settings.IconColor
+	} else if sess.Agent != nil {
+		iconColor = sess.Agent.IconColor
+	}
 	if sess.Agent != nil {
-		if mode == sess.Mode && plan == sess.Plan && model == currentModel && *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL {
+		if mode == sess.Mode && plan == sess.Plan && model == currentModel && *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL && sess.Agent.IconColor == iconColor {
 			current, err := s.store.agentDocument(ctx, id)
 			if err != nil {
 				return nil, err
@@ -117,7 +124,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	if model != "" {
 		sess.Model = &model
 	}
-	sess.Agent = &AgentProfile{Job: settings.Job, IconURL: settings.IconURL, Revision: newID("rev")}
+	sess.Agent = &AgentProfile{Job: settings.Job, IconURL: settings.IconURL, IconColor: iconColor, Revision: newID("rev")}
 	sess.Title, sess.TitleBy = &settings.Name, "user"
 	w.Changes = []any{touch(sess)}
 	_, err = s.commit(ctx, w)
@@ -141,8 +148,9 @@ func (s *Service) ReadAgent(ctx context.Context, id string) (*Session, string, e
 // DeleteAgent removes a named agent: its permanent chat, profile document, pending wake and
 // schedule commit away together, then its process is let go and the cloud timers cancelled. unpublish
 // runs first, under the lock: if the commit then fails, or the machine stops, the surviving
-// document restores the file on the next start.
-func (s *Service) DeleteAgent(ctx context.Context, id string, unpublish func() error, restore func(document string) error) error {
+// document restores the file on the next start. A non-empty revision must be the profile's
+// current one, checked under the lock.
+func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublish func() error, restore func(document string) error) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	l := s.session(id)
@@ -154,6 +162,9 @@ func (s *Service) DeleteAgent(ctx context.Context, id string, unpublish func() e
 	}
 	if sess == nil || sess.Agent == nil {
 		return errf("not_found", "this agent no longer exists")
+	}
+	if revision != "" && sess.Agent.Revision != revision {
+		return errf("conflict", "the profile changed; read it again before deleting")
 	}
 	if sess.Preparation != nil && !sess.Preparation.stopped() {
 		return errf("conflict", "cancel worktree setup first")

@@ -16,6 +16,23 @@ type Access struct {
 	Steer   bool `json:"steer"`
 	// FullAccess: the account lets MCP start sessions in full-access mode (Danger zone).
 	FullAccess bool `json:"fullAccess"`
+	// DefaultMode is the Default permissions the person saved in Preferences, or empty when
+	// they saved none. It is a preference, not a grant: FullAccess still decides full access.
+	DefaultMode string `json:"defaultMode,omitempty"`
+}
+
+// AgentMode is the permission mode agent_create gives a new named agent: the saved default when
+// it is a known mode this access allows, otherwise Ask.
+func (a Access) AgentMode() string {
+	switch a.DefaultMode {
+	case "accept-edits", "auto":
+		return a.DefaultMode
+	case "full-access":
+		if a.FullAccess {
+			return a.DefaultMode
+		}
+	}
+	return "ask"
 }
 
 // The plain answers a tool gives when the account's setting does not allow it.

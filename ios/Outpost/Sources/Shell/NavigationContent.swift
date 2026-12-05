@@ -351,7 +351,7 @@ private struct SidebarSessionRow: View {
         } label: {
             HStack(spacing: 8) {
                 OPSessionIcon(harness: Harness(row.session.harness.rawValue),
-                              agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl)) },
+                              agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
                               size: .sm, tinted: false, dim: row.session.status == "idle", working: state.live,
                               count: row.session.backgroundTasks.count)
                     .overlay(alignment: .topTrailing) {

@@ -56,4 +56,32 @@ The service name defaults to `outpost`. To supply a full metrics URL, use `OTEL_
 
 `channel` is `control` or `relay`. `direction` is `in` or `out` at the relay. The dashboard multiplies per-second counter rates by 60. Use the maximum across reporters for the shared device registry. Connected users are deduplicated within each relay process. Summing user gauges across relays can count the same account twice.
 
+## Several relay processes
+
+When the relay runs as more than one process ([relay-ha.md](relay-ha.md)), every process exports its own series. The readings above keep their meaning:
+
+- A client is counted, as a user and as a socket, at the process that holds its machine, wherever the client's own socket is. Summing the gauges over processes counts each socket once.
+- A client channel message is counted as a WebSocket message once at each socket it passes: the client's and the machine's. The hop between two processes is not a WebSocket message and is counted separately, below.
+
+| OTel metric | Instrument | Attributes | Meaning |
+| --- | --- | --- | --- |
+| `outpost.relay.mesh.channels` | Gauge | `kind` | Channels open now to another process. `kind` is `client` (a client whose machine is elsewhere) or `link` (machine to machine). |
+| `outpost.relay.mesh.opens` | Counter | `kind`, `result` | Attempts to open one. `result` is `ok` or `failed`. A failure with no restart under way means a process cannot reach another: check the mesh port and its network policy. |
+| `outpost.relay.mesh.open.duration` | Histogram (s) | `kind`, `result` | How long opening one took. |
+| `outpost.relay.mesh.messages` | Counter | `direction` | Frames carried between processes: `out` to the other process, `in` from it. |
+| `outpost.relay.mesh.bytes` | Counter (bytes) | `direction` | The same, in bytes. |
+| `outpost.relay.mesh.peers` | Gauge | None | Other processes this one holds a connection to. |
+| `outpost.relay.host.closes` | Counter | `reason` | Machine sockets the relay closed. `fenced`: a newer connection of the machine took over (every move counts one). `revoked`: the machine was removed. `restarting`: still here when a drain ran out of time. `silent`: said nothing for 75 seconds. `key_held`: refused, because a live connection holds the machine with another key. |
+| `outpost.relay.drain.machines` | Counter | `outcome` | Machines on a process when it was told to stop: `moved` in time, or `closed` at the end. |
+| `outpost.relay.drain.clients` | Counter | `outcome` | The same for clients whose machine is at another process. |
+| `outpost.relay.draining` | Gauge | None | 1 once the process has been told to stop, else 0. |
+| `outpost.relay.recheck.corrections` | Counter | `kind` | What the 15 second check had to put right because no event had: `fenced`, `revoked` or `directory`. Steadily above zero means events are being lost. |
+| `outpost.relay.events.listens` | Counter | None | Times the PostgreSQL event listener started. More than one per process means its connection dropped. |
+
+The mesh series are counted at the process that opened the channel, so their sum over processes counts each channel and frame once. A process flushes its metrics when it exits, so a drain's counts arrive with its last export. The drain also logs one line with the same numbers and how long it took.
+
+What to watch during a restart: `drain.machines` with `outcome:closed` should be zero once every agent understands `host.relocate`; `host.closes` with `reason:fenced` should rise by the number of machines moved and then stop. `fenced` rising steadily with no restart is two copies of one enrolment taking a machine from each other.
+
+The series for clients on one socket (API v2), `outpost.relay.mux.*`, are described in [relay-mux.md](relay-mux.md#telemetry).
+
 [Datadog Agent OTLP setup](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/) · [OTLP metric types in Datadog](https://docs.datadoghq.com/opentelemetry/reference/otlp_metric_types/)

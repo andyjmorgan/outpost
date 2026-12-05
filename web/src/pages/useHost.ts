@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RpcError, type HostConnection } from '../outpost/connection'
 import { reportShapes } from '../outpost/shapes'
-import { connect, explain, FINAL, reasonOf, recover, whenBack, type HostInfo } from '../outpost/hosts'
+import { connect, explain, FINAL, MOVED, reasonOf, recover, whenBack, type HostInfo } from '../outpost/hosts'
 
 export type HostState =
   | { status: 'connecting' }
@@ -18,15 +18,24 @@ export function useHost(hostId: string): HostState {
   useEffect(() => {
     let live = true
     let off: (() => void) | undefined
+    let moving: ReturnType<typeof setTimeout> | undefined
     const attempt = async () => {
       try {
         const conn = await connect(hostId)
         const info = (await conn.call('host.info')) as HostInfo
         if (!live) return
+        clearTimeout(moving)
         setState({ status: 'ready', conn, info })
         void reportShapes(hostId, conn)
         off?.()
-        off = conn.onClose((reason) => live && failed(reason, true))
+        off = conn.onClose((reason) => {
+          if (!live) return
+          // The path moved and the machine did not go anywhere: the page stays as it is while
+          // hosts.ts reopens it, and only says something if that takes longer than a moment.
+          if (reason !== MOVED) return failed(reason, true)
+          clearTimeout(moving)
+          moving = setTimeout(() => live && failed(reason, true), 1500)
+        })
       } catch (e) {
         if (!live) return
         // The machine answered and refused: connecting again would get the same answer.
@@ -44,6 +53,7 @@ export function useHost(hostId: string): HostState {
     void attempt()
     return () => {
       live = false
+      clearTimeout(moving)
       stop()
       off?.()
     }

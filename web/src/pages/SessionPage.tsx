@@ -30,6 +30,7 @@ import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
+import { CommandField } from '../session/CommandField'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
 import { PinnedRequest } from '../session/PinnedRequest'
@@ -189,6 +190,16 @@ function SessionPage() {
   }, [])
   const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const [boxWidth, setBoxWidth] = useState(320)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || wide) return
+    const update = () => setBoxWidth(el.clientWidth)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [wide])
   // The model by the name its agent gives it ("Opus 5.5"), not its id.
   const [modelNames, setModelNames] = useState<Record<string, string>>({})
   const harness = snap.session?.harness
@@ -366,12 +377,12 @@ function SessionPage() {
   const open = useMemo(() => {
     if (wide || draft.includes('\n')) return true
     if (!draft) return false
-    const room = (box.current?.clientWidth ?? 320) - (stopShown ? 142 : 108)
+    const room = boxWidth - (stopShown ? 142 : 108)
     const ctx = (measure.current ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return draft.length > 34
     ctx.font = `13px ${getComputedStyle(box.current ?? document.body).fontFamily}`
     return ctx.measureText(draft).width > room
-  }, [wide, draft, stopShown])
+  }, [wide, draft, stopShown, boxWidth])
   const uploading = attachments.some((a) => !a.path && !a.error)
   const sendable = attachments.filter((a) => a.path)
   const canSend = canSteer && !!session && !session.preparation && !uploading && !sending && (draft.trim() !== '' || sendable.length > 0)
@@ -707,16 +718,18 @@ function SessionPage() {
           <div
             data-open={open || undefined}
             ref={box}
-            className="relative flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 has-[textarea:focus-visible]:border-faint-foreground"
+            className="relative flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1"
           >
-            <textarea
+            <CommandField
+              key={sessionId}
+              conn={machine?.capabilities?.includes('session.commands') ? conn : undefined}
+              sessionId={sessionId} codex={session?.harness === 'codex'} setDraft={setDraft}
               rows={1}
               value={draft}
               disabled={!canSteer || !session || preparing}
               readOnly={sending}
               placeholder={!online ? 'Waiting for the machine…' : preparing ? 'Setting up the worktree…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'claude' ? 'Claude' : session ? harnessNames[session.harness] : 'agent'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
-              onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
                 const files = imagesIn(e.clipboardData.files)
                 if (!files.length) return

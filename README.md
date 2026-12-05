@@ -80,18 +80,23 @@ From the repository root, build the server, host agent and web client with Go 1.
 
 ```sh
 go build -o bin/ ./cmd/outpost ./cmd/outpost-host
-(cd web && npm ci && npm run build)
-bin/outpost --dev --addr 127.0.0.1:8080 --web web/dist
+bin/outpost --dev --addr 127.0.0.1:8080
 ```
 
-In a second terminal at the repository root, start the host agent. This gives the local demo its own state directory.
+The server serves the API and the sockets, not the web client. In a second terminal, start the web client. Vite serves it and proxies the server's paths to `127.0.0.1:8080`.
+
+```sh
+cd web && npm ci && npm run dev
+```
+
+In a third terminal at the repository root, start the host agent. This gives the local demo its own state directory.
 
 ```sh
 OUTPOST_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/outpost-host-dev" \
   bin/outpost-host run --insecure-no-auth --hub ws://127.0.0.1:8080/api/v1/hosts/connect
 ```
 
-Open [the local Outpost app](http://127.0.0.1:8080). This loopback setup skips Outpost sign-in. To run a coding session, use a CLI you’ve signed in to on this machine.
+Open [the local Outpost app](http://localhost:5173). This loopback setup skips Outpost sign-in. To run a coding session, use a CLI you’ve signed in to on this machine. To try a production build instead, run `npm run build && npx vite preview` in `web/`; it proxies the same way.
 
 ## Configure Apple push on the relay
 

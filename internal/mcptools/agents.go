@@ -24,12 +24,20 @@ type AgentCreateInput struct {
 }
 
 type AgentCreated struct {
-	MachineID string `json:"machineId,omitempty"`
-	SessionID string `json:"sessionId,omitempty" jsonschema:"permanent chat and agent ID; pass it as session to session_send or session_read"`
-	Name      string `json:"name,omitempty"`
-	ChatURL   string `json:"chatUrl,omitempty"`
-	Access    string `json:"access,omitempty"`
-	Error     string `json:"error,omitempty"`
+	MachineID   string `json:"machineId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty" jsonschema:"permanent chat and agent ID; pass it as session to session_send or session_read"`
+	Name        string `json:"name,omitempty"`
+	ChatURL     string `json:"chatUrl,omitempty"`
+	Permissions string `json:"permissions,omitempty" jsonschema:"the agent's permission mode, which its scheduled and woken runs use: the user's Default permissions where allowed, else ask"`
+	Note        string `json:"note,omitempty" jsonschema:"why the agent did not get the user's Default permissions"`
+	Access      string `json:"access,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// refusesMode reports a machine from before agents.create took a mode.
+func refusesMode(err error) bool {
+	var rpcErr *wire.Error
+	return errors.As(err, &rpcErr) && rpcErr.Code == wire.CodeBadParams && strings.Contains(rpcErr.Message, "run settings belong to the profile editor")
 }
 
 func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in AgentCreateInput) (*mcp.CallToolResult, AgentCreated, error) {
@@ -42,7 +50,7 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		return nil, AgentCreated{}, errors.New("pass a home machine, name, job and standing prompt")
 	}
 	if in.Harness == string(wire.HarnessAntigravity) || in.Harness == "gemini" {
-		return nil, AgentCreated{}, errors.New("agent_create starts agents in Ask mode. Create the Gemini agent under Agents in the Outpost web app and choose Full access")
+		return nil, AgentCreated{}, errors.New("agent_create does not create Gemini agents. Create the Gemini agent under Agents in the Outpost web app and choose Full access")
 	}
 	if in.Harness != "claude" && in.Harness != "codex" {
 		return nil, AgentCreated{}, errors.New("harness must be claude or codex")
@@ -53,18 +61,48 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	// Creating also fetches the shared Outpost prompt, with its own 15-second deadline.
 	ctx, cancel := context.WithTimeout(ctx, perHost+20*time.Second)
 	defer cancel()
-	c, h, early, err := s.reach(ctx, u, in.Machine, true)
+	a, err := s.gate(ctx, u, true)
+	if err != nil {
+		return nil, AgentCreated{}, err
+	}
+	c, h, early, err := s.reachGated(ctx, u, in.Machine)
 	if c == nil {
 		return nil, AgentCreated{MachineID: h.ID, Access: early.Access, Error: early.Error}, err
 	}
 	defer c.Close()
+	// The agent starts in the person's saved Default permissions, as the web app's editor does,
+	// but only as far as this connection is allowed: full access still needs Allow full access.
+	mode, note := a.AgentMode(), ""
+	if a.DefaultMode == "full-access" && mode != "full-access" {
+		note = "started in Ask: Default permissions is Full access, but Outpost MCP may not start full-access sessions for this account"
+	}
 	// The MCP service handles the private prompt, then sends it over the encrypted channel.
 	// Machine selection is already complete and the host derives the permanent ID.
 	var created wire.Session
-	// A map rather than wire.AgentProfile: that writes its fields in the schema's order, and this
-	// request has always gone with its keys sorted. The host reads either.
-	args := map[string]string{"name": in.Name, "job": in.Job, "harness": in.Harness, "prompt": in.Prompt, "iconUrl": in.IconURL, "requestKey": in.RequestKey}
-	if err := c.Call(ctx, wire.MethodAgentsCreate, args, &created); err != nil {
+	create := func(mode string) error {
+		// A map rather than wire.AgentProfile: that writes its fields in the schema's order, and this
+		// request has always gone with its keys sorted. The host reads either.
+		args := map[string]string{"name": in.Name, "job": in.Job, "harness": in.Harness, "prompt": in.Prompt, "iconUrl": in.IconURL, "requestKey": in.RequestKey}
+		if mode != "ask" {
+			// Ask is the host's own default; a host from before modes refuses the key.
+			args["mode"] = mode
+		}
+		return c.Call(ctx, wire.MethodAgentsCreate, args, &created)
+	}
+	err = create(mode)
+	if err != nil && mode != "ask" {
+		// Nothing was created. The machine has not taken Allow full access yet, or predates
+		// modes on agents.create: fall back to Ask, which needs neither.
+		switch {
+		case needsTerminal(err):
+			note = "started in Ask: Default permissions is Full access, but " + h.Name + " has not taken the Allow full access setting"
+			err = create("ask")
+		case refusesMode(err):
+			note = "started in Ask: update Outpost on " + h.Name + " to start agents in the Default permissions"
+			err = create("ask")
+		}
+	}
+	if err != nil {
 		var rpcErr *wire.Error
 		if errors.As(err, &rpcErr) {
 			switch {
@@ -76,5 +114,10 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		}
 		return nil, AgentCreated{}, err
 	}
-	return nil, AgentCreated{MachineID: h.ID, SessionID: created.ID, Name: in.Name, ChatURL: strings.TrimRight(s.WebURL, "/") + "/agents/" + url.PathEscape(h.ID) + "/" + url.PathEscape(created.ID)}, nil
+	if created.Mode != "ask" {
+		// A retry can find the agent already made, in the mode it had then.
+		note = ""
+	}
+	return nil, AgentCreated{MachineID: h.ID, SessionID: created.ID, Name: in.Name, Permissions: string(created.Mode), Note: note,
+		ChatURL: strings.TrimRight(s.WebURL, "/") + "/agents/" + url.PathEscape(h.ID) + "/" + url.PathEscape(created.ID)}, nil
 }

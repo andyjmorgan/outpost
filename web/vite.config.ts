@@ -2,8 +2,17 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// In dev, the API and both sockets are proxied to a local `outpost --dev`.
+// The server's paths, sent to a local `outpost --dev` as the tunnel sends them in production
+// (docs/web-deploy.md): the API and both sockets, the install script and the agent downloads.
+// `vite preview` (a production build) proxies the same way.
+const server = 'http://127.0.0.1:8080'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: { proxy: { '/api': { target: 'http://127.0.0.1:8080', ws: true } } },
+  server: {
+    proxy: {
+      '/api': { target: server, ws: true },
+      '/install.sh': server,
+      '/download/': server,
+    },
+  },
 })

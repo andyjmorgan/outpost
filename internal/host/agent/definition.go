@@ -23,6 +23,8 @@ import (
 
 var definitionID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 
+var rgbColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+
 const promptDivider = "\n\n## Standing prompt\n\n"
 
 type definitionRequest struct {
@@ -79,7 +81,7 @@ type profileRequest struct {
 func profileFromWire(p *wire.AgentProfile) *profileRequest {
 	return &profileRequest{
 		definitionRequest: definitionRequest{ID: wire.Val(p.ID, ""), Prompt: p.Prompt},
-		AgentSettings: session.AgentSettings{Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""),
+		AgentSettings: session.AgentSettings{Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""), IconColor: p.IconColor,
 			Harness: string(wire.Val(p.Harness, "")), Revision: wire.Val(p.Revision, ""), Mode: string(wire.Val(p.Mode, "")), Plan: p.Plan, Model: p.Model},
 		RequestKey: wire.Val(p.RequestKey, ""),
 	}
@@ -126,10 +128,11 @@ func restoreDocument(root, id, doc string) error {
 const scopeAdmin = "admin"
 
 // promptOnly holds an agents.saveProfile from a caller without the admin scope (the Outpost MCP
-// key) to the standing prompt of an existing named agent, at the revision it read. The profile's
-// name, job, icon, harness and run settings stay as stored: run settings decide what the agent
-// may do on the machine, which is the owner's call. Fields it leaves out are taken from the
-// stored profile; any it sends must match it.
+// key) to the standing prompt and name of an existing named agent, at the revision it read. A
+// rename keeps the agent's id, permanent chat, schedule and wakes. The profile's job, icon,
+// harness and run settings stay as stored: run settings decide what the agent may do on the
+// machine, which is the owner's call. Fields it leaves out are taken from the stored profile;
+// any it sends must match it.
 func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) error {
 	if p.Revision == "" {
 		return wire.Errorf(wire.CodeBadParams, "send the revision you read; only an existing named agent's standing prompt can change")
@@ -151,9 +154,12 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 		}
 		return *field == stored
 	}
-	if !keep(&p.Name, *sess.Title) || !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
-		!keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
-		return wire.Errorf(403, "only the standing prompt can change without the admin scope; edit the rest of the profile in the Outpost web app")
+	if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
+		p.Name = *sess.Title
+	}
+	if !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
+		(p.IconColor != nil && *p.IconColor != sess.Agent.IconColor) || !keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
+		return wire.Errorf(403, "only the standing prompt and name can change without the admin scope; edit the rest of the profile in the Outpost web app")
 	}
 	return nil
 }
@@ -174,6 +180,9 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			p.Name, p.Job = strings.TrimSpace(p.Name), strings.TrimSpace(p.Job)
 			if p.Name == "" || p.Job == "" {
 				return nil, wire.Errorf(wire.CodeBadParams, "name and job are required")
+			}
+			if p.IconColor != nil && *p.IconColor != "" && !rgbColor.MatchString(*p.IconColor) {
+				return nil, wire.Errorf(wire.CodeBadParams, "use a six-digit hex icon color, such as #4f735d")
 			}
 			if p.IconURL != "" {
 				u, err := url.Parse(p.IconURL)
@@ -196,7 +205,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			}
 			if existing != nil {
 				_, prompt, _ := strings.Cut(saved, promptDivider)
-				if *existing.Title != p.Name || existing.Harness != p.Harness || existing.Agent.Job != p.Job || existing.Agent.IconURL != p.IconURL || prompt != p.Prompt {
+				if *existing.Title != p.Name || existing.Harness != p.Harness || existing.Agent.Job != p.Job || existing.Agent.IconURL != p.IconURL || existing.Agent.IconColor != wire.Val(p.IconColor, "") || prompt != p.Prompt {
 					return nil, wire.Errorf(wire.CodeConflict, "this creation key already has an agent; open its chat or choose a new requestKey")
 				}
 				if err := restoreDocument(root, p.ID, saved); err != nil {
@@ -246,8 +255,13 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 	if svc != nil {
 		router.Handle(wire.MethodAgentsCreate, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
 			p := profileFromWire(in)
-			if p.Mode != "" || p.Model != nil || p.Plan != nil {
+			if p.Model != nil || p.Plan != nil {
 				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
+			}
+			// The caller may pick the starting mode, as a session start does. Full access runs
+			// commands without asking, so it needs the terminal scope; an empty mode is Ask.
+			if p.Mode == session.ModeFullAccess && !c.Caller.Has(session.ScopeTerminal) {
+				return nil, wire.Errorf(403, "full-access mode runs commands without asking, which needs the terminal scope this key lacks")
 			}
 			if p.ID != "" || p.Revision != "" {
 				return nil, wire.Errorf(wire.CodeBadParams, "agents.create cannot target an existing profile")
@@ -273,11 +287,17 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			if err != nil {
 				return nil, err
 			}
+			// Without admin (the Outpost MCP key), only the named agent at the revision the
+			// caller read: it confirmed that agent, and a rename or edit since needs a fresh look.
+			revision := wire.Val(p.Revision, "")
+			if !c.Caller.Has(scopeAdmin) && revision == "" {
+				return nil, wire.Errorf(wire.CodeBadParams, "send the revision you read to delete this named agent")
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			unpublish := func() error { return os.RemoveAll(filepath.Dir(path)) }
 			restore := func(doc string) error { return restoreDocument(root, p.ID, doc) }
-			if err := svc.DeleteAgent(c.Ctx, p.ID, unpublish, restore); err != nil {
+			if err := svc.DeleteAgent(c.Ctx, p.ID, revision, unpublish, restore); err != nil {
 				return nil, session.WireError(err)
 			}
 			return wire.EmptyResult{}, nil
@@ -297,7 +317,7 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 			}
 			if sess != nil {
 				_, prompt, _ := strings.Cut(doc, promptDivider)
-				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL,
+				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL, IconColor: wire.Opt(sess.Agent.IconColor),
 					Harness: wire.Ptr(wire.Harness(sess.Harness)), Revision: &sess.Agent.Revision, Mode: wire.Opt(wire.SessionMode(sess.Mode)), Plan: &sess.Plan, Model: sess.Model}, nil
 			}
 		}

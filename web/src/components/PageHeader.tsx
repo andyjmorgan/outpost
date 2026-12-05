@@ -1,7 +1,17 @@
 import { createContext, useContext, type ReactNode } from 'react'
+import { Plus } from 'lucide-react'
+import { Button } from '../ui/components/button'
 
 /** The drawer opener goes in the page's title row on phones. */
 export const MobileMenuContext = createContext<ReactNode>(null)
+
+export function PageAddButton({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <Button variant="outline" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+      <Plus aria-hidden="true" /> <span>Add</span>
+    </Button>
+  )
+}
 
 export function PageHeader({
   title,

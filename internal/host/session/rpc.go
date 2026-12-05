@@ -155,6 +155,14 @@ func (s *Service) Register(r *rpc.Router) {
 		}), false)
 	}
 
+	r.Handle(wire.MethodSessionCommands, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
+		list, err := s.composerCommands(c.Ctx, p.SessionID)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return wire.SessionCommandsResult{Commands: list}, nil
+	}), false)
+
 	r.Handle(wire.MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *wire.SessionInspectParams) (any, error) {
 		// With ifRunning, start nothing to answer: a harness not running is reported from the
 		// store (Dormant).

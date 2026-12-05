@@ -5,6 +5,13 @@
 // stop. Processes and terminals live in the agent, not the connection, so they survive all of
 // this; their channels end with the socket and are re-opened by process.reattach.
 //
+// The control plane is several processes behind one address. One that is about to stop for
+// maintenance says so (host.relocate): the agent then opens a second socket, which reaches a
+// process that is staying, and moves to it once the control plane closes the first (4410, a
+// newer connection has taken over) or sends the first channel frame on the second. The
+// machine is never offline, and no backoff is involved. Any other 4410 or 4411 is an ordinary
+// close: connect again.
+//
 // Text frames on this socket are the control plane's JSON-RPC, in the clear: hello, the host
 // key, pings, auth and wakes. Binary frames are opaque: they belong to clients' encrypted
 // channels and go to Config.Peers untouched. In production the control plane gets no Router,
@@ -125,6 +132,14 @@ type Client struct {
 	cfg      Config
 	connects atomic.Int64
 	current  atomic.Pointer[session]
+
+	// hmu guards the move to a second socket (host.relocate): moving is set while one is
+	// under way, and standby is the second socket once it is open and before it takes over.
+	hmu     sync.Mutex
+	moving  bool
+	standby *session
+	// run is Run's context: a second socket lives under it, not under the first socket's.
+	run context.Context
 }
 
 // New returns a client with defaults filled in.
@@ -250,14 +265,47 @@ func (c *Client) Notify(method string, params any) error {
 
 // Run connects and reconnects until ctx ends or the device is revoked or replaced.
 func (c *Client) Run(ctx context.Context) error {
+	c.hmu.Lock()
+	c.run = ctx
+	c.hmu.Unlock()
 	attempt := 0
+	// next is a socket that took over from the last one while it was still open.
+	var next *session
 	for {
-		c.cfg.OnState(StateConnecting, nil)
 		started := time.Now()
-		connected, err := c.once(ctx)
+		s, connected := next, next != nil
+		next = nil
+		var err error
+		if s == nil {
+			c.cfg.OnState(StateConnecting, nil)
+			if s, err = c.dial(ctx); err == nil {
+				connected = true
+				c.cfg.OnState(StateConnected, nil)
+				c.promote(s)
+				err = s.open(false)
+			}
+		}
+		if s != nil {
+			if err == nil {
+				<-s.done
+				err = s.result()
+			}
+			next = c.successor(s)
+			s.release()
+		}
 		if ctx.Err() != nil {
+			if next != nil {
+				next.release()
+			}
 			c.cfg.OnState(StateStopped, nil)
 			return ctx.Err()
+		}
+		if next != nil {
+			// The machine moved to its second socket: nothing was lost, so there is nothing
+			// to wait for or report.
+			c.cfg.Logf("moved to a new connection")
+			attempt = 0
+			continue
 		}
 		switch {
 		case errors.Is(err, ErrRevoked), errors.Is(err, ErrReplaced):
@@ -299,8 +347,8 @@ func describe(err error) string {
 	return err.Error()
 }
 
-// once runs one connection to its end; connected reports whether the socket opened.
-func (c *Client) once(ctx context.Context) (connected bool, err error) {
+// dial opens a socket to the control plane. Nothing is sent on it yet.
+func (c *Client) dial(ctx context.Context) (*session, error) {
 	header := http.Header{}
 	header.Set("X-Device-Id", c.cfg.DeviceID)
 	if c.cfg.UserAgent != "" {
@@ -309,7 +357,7 @@ func (c *Client) once(ctx context.Context) (connected bool, err error) {
 	if c.cfg.Tokens != nil {
 		token, _, err := c.cfg.Tokens.Token(ctx)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		header.Set("Authorization", "Bearer "+token)
 	}
@@ -323,69 +371,187 @@ func (c *Client) once(ctx context.Context) (connected bool, err error) {
 				if c.cfg.Tokens != nil {
 					c.cfg.Tokens.Invalidate()
 				}
-				return false, fmt.Errorf("connect: 401 unauthorized")
+				return nil, fmt.Errorf("connect: 401 unauthorized")
 			case http.StatusForbidden:
-				return false, ErrRevoked
+				return nil, ErrRevoked
 			}
-			return false, fmt.Errorf("connect: %s", resp.Status)
+			return nil, fmt.Errorf("connect: %s", resp.Status)
 		}
-		return false, fmt.Errorf("connect: %w", err)
+		return nil, fmt.Errorf("connect: %w", err)
 	}
 	ws.SetReadLimit(wire.MessageLimit)
 	n := c.connects.Add(1)
 	c.cfg.Logf("connected to %s (connection %d)", c.cfg.URL, n)
-	c.cfg.OnState(StateConnected, nil)
 
 	sctx, scancel := context.WithCancel(ctx)
-	s := &session{c: c, ws: ws, ctx: sctx, cancel: scancel}
+	s := &session{c: c, ws: ws, ctx: sctx, cancel: scancel, done: make(chan struct{}), taken: make(chan struct{})}
 	s.ep = rpc.NewEndpoint(sctx, c.cfg.Router, s.write)
 	s.ep.Logf = c.cfg.Logf
 	s.ep.Local = s.local
 	s.lastRecv.Store(time.Now().UnixNano())
+	return s, nil
+}
+
+// promote makes s the socket the agent works on: clients' channels are served on it, and the
+// calls the agent makes to the control plane go to it. The channels of the socket before it,
+// if there was one, end here.
+func (c *Client) promote(s *session) {
+	s.primary.Store(true)
 	c.current.Store(s)
 	if c.cfg.Peers != nil {
 		c.cfg.Peers.Attach(s.writeBinary)
 	}
-	defer func() {
-		c.current.CompareAndSwap(s, nil)
-		scancel()
-		if c.cfg.Peers != nil {
-			c.cfg.Peers.Detach()
-		}
-		if c.cfg.Directory != nil {
-			c.cfg.Directory.Disconnected()
-		}
-		s.ep.Mux.Close()
-		ws.CloseNow()
-	}()
+}
 
-	if err := s.Notify(wire.MethodHostHello, c.cfg.Hello()); err != nil {
-		return true, err
+// successor is the socket that takes over from s, which has ended or is about to: the one
+// already promoted in its place, or the second socket waiting to be. Nil when there is none.
+func (c *Client) successor(s *session) *session {
+	// Under the lock takeOver promotes under, so a socket being promoted is seen either as the
+	// standby or as the current one, never as neither.
+	c.hmu.Lock()
+	standby := c.standby
+	c.standby = nil
+	if cur := c.current.Load(); cur != nil && cur != s {
+		c.hmu.Unlock()
+		return cur
 	}
-	if c.cfg.Announce != nil {
-		c.cfg.Announce(s.Notify)
+	if standby == nil {
+		c.hmu.Unlock()
+		return nil
 	}
-	if c.cfg.Wake != nil {
-		if err := s.Notify(wire.MethodHostWakeReady, struct{}{}); err != nil {
-			return true, err
+	if standby.ctx.Err() != nil {
+		// It ended before it could take over. Nobody else holds it now.
+		c.hmu.Unlock()
+		standby.release()
+		return nil
+	}
+	c.promote(standby)
+	c.hmu.Unlock()
+	// Not under the lock: this writes to the socket.
+	standby.activate()
+	return standby
+}
+
+// takeOver promotes the second socket while the first is still open: the control plane has
+// started using it.
+func (c *Client) takeOver(s *session) {
+	c.hmu.Lock()
+	if c.standby != s {
+		c.hmu.Unlock()
+		return
+	}
+	c.standby = nil
+	old := c.current.Load()
+	c.promote(s)
+	c.hmu.Unlock()
+	close(s.taken)
+	s.activate()
+	if old != nil && old != s {
+		// The control plane closes the old socket, having told the clients on it that the
+		// machine moved. Run is waiting on it and takes this one when it ends. If the close
+		// never comes, or this socket ends first, end the old one here so Run moves on.
+		go func() {
+			t := time.NewTimer(10 * time.Second)
+			defer t.Stop()
+			select {
+			case <-old.ctx.Done():
+			case <-s.done:
+				old.cancel()
+			case <-t.C:
+				old.cancel()
+			}
+		}()
+	}
+}
+
+// relocate opens a second socket because the control plane process holding from is about to
+// stop, and keeps from until the second has taken over. It gives up when from ends or the
+// time the control plane allowed runs out; the agent then reconnects the usual way.
+func (c *Client) relocate(from *session, within time.Duration) {
+	c.hmu.Lock()
+	if c.moving || c.current.Load() != from {
+		c.hmu.Unlock()
+		return
+	}
+	c.moving = true
+	c.hmu.Unlock()
+	defer func() {
+		c.hmu.Lock()
+		c.moving = false
+		c.hmu.Unlock()
+	}()
+	if within <= 0 {
+		within = 30 * time.Second
+	}
+	deadline := time.Now().Add(within)
+	wait := func(d time.Duration) bool {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			return time.Now().Before(deadline)
+		case <-from.ctx.Done():
+			return false
 		}
 	}
-	go s.ep.Run()
-	go s.pingLoop()
-	if c.cfg.Tokens != nil {
-		go s.authLoop()
+	// Every machine on the stopping process is told at once: do not all arrive together.
+	if !wait(time.Duration(rand.Int64N(int64(min(within/6, 3*time.Second)) + 1))) {
+		return
 	}
-	err = s.readLoop()
-	if f := s.fatal.Load(); f != nil {
-		return true, *f
+	c.cfg.Logf("the control plane asked this machine to move: opening a new connection")
+	c.hmu.Lock()
+	run := c.run
+	c.hmu.Unlock()
+	if run == nil {
+		return
 	}
-	switch websocket.CloseStatus(err) {
-	case CloseRevoked:
-		return true, ErrRevoked
-	case CloseReplaced:
-		return true, ErrReplaced
+	for {
+		s, err := c.dial(run)
+		if err == nil {
+			c.hmu.Lock()
+			if from.ctx.Err() != nil {
+				// The first socket ended while this one was being opened, and Run has
+				// already moved on without it.
+				c.hmu.Unlock()
+				s.release()
+				return
+			}
+			c.standby = s
+			c.hmu.Unlock()
+			if err = s.open(true); err != nil {
+				// Run may already be waiting on this socket: tell it that it has ended.
+				s.err = err
+				s.cancel()
+				close(s.done)
+			} else {
+				select {
+				case <-s.done:
+					err = s.result()
+				case <-s.taken:
+					// It has taken over: this move is finished, and the next one may begin.
+					return
+				case <-from.ctx.Done():
+					// The first socket ended: Run takes the second one from here.
+					return
+				}
+			}
+			c.hmu.Lock()
+			mine := c.standby == s
+			if mine {
+				c.standby = nil
+			}
+			c.hmu.Unlock()
+			if !mine {
+				// It was promoted, and has since ended: Run deals with it.
+				return
+			}
+			s.release()
+		}
+		c.cfg.Logf("moving to a new connection failed (%v)", describe(err))
+		if errors.Is(err, ErrRevoked) || !wait(time.Second) {
+			return
+		}
 	}
-	return true, err
 }
 
 // session is one socket.
@@ -396,10 +562,92 @@ type session struct {
 	cancel context.CancelFunc
 	ep     *rpc.Endpoint
 
+	// primary is set once this is the socket the agent works on (Client.promote). A second
+	// socket opened for a move is not, until it takes over.
+	primary   atomic.Bool
+	activated sync.Once
+	released  sync.Once
+	// done is closed when the read loop has ended, with err.
+	done chan struct{}
+	// taken is closed when this socket, opened as a second one, took over while the first was
+	// still open (Client.takeOver).
+	taken chan struct{}
+	err   error
+
 	wmu             sync.Mutex
 	processingWakes atomic.Bool
 	lastRecv        atomic.Int64
 	fatal           atomic.Pointer[error]
+}
+
+// open says hello on a new socket and starts reading it. A standby socket (a move's second
+// one) does only that: it proves the machine's key when asked, and waits to take over.
+func (s *session) open(standby bool) error {
+	c := s.c
+	if err := s.Notify(wire.MethodHostHello, c.cfg.Hello()); err != nil {
+		return err
+	}
+	if c.cfg.Announce != nil {
+		c.cfg.Announce(s.Notify)
+	}
+	go s.ep.Run()
+	go func() {
+		s.err = s.readLoop()
+		s.cancel()
+		close(s.done)
+	}()
+	if !standby {
+		s.activate()
+	}
+	return nil
+}
+
+// activate starts what only the socket the agent works on does: wakes, pings and token
+// refreshes.
+func (s *session) activate() {
+	s.activated.Do(func() {
+		c := s.c
+		if c.cfg.Wake != nil {
+			_ = s.Notify(wire.MethodHostWakeReady, struct{}{})
+		}
+		go s.pingLoop()
+		if c.cfg.Tokens != nil {
+			go s.authLoop()
+		}
+	})
+}
+
+// result is why the socket ended, as Run acts on it.
+func (s *session) result() error {
+	if f := s.fatal.Load(); f != nil {
+		return *f
+	}
+	switch websocket.CloseStatus(s.err) {
+	case CloseRevoked:
+		return ErrRevoked
+	case CloseReplaced:
+		return ErrReplaced
+	}
+	return s.err
+}
+
+// release frees an ended socket. Its channels and directory go with it only when no other
+// socket has taken over from it.
+func (s *session) release() {
+	s.released.Do(func() {
+		c := s.c
+		s.cancel()
+		if c.current.CompareAndSwap(s, nil) {
+			if c.cfg.Peers != nil {
+				c.cfg.Peers.Detach()
+			}
+			if c.cfg.Directory != nil {
+				c.cfg.Directory.Disconnected()
+			}
+		}
+		s.ep.Mux.Close()
+		s.ws.CloseNow()
+	})
 }
 
 func (s *session) write(msg *wire.Message) error {
@@ -446,6 +694,16 @@ func (s *session) readLoop() error {
 		}
 		s.lastRecv.Store(time.Now().UnixNano())
 		if typ != websocket.MessageText {
+			if !s.primary.Load() {
+				// The control plane has started sending channels to the second socket of a
+				// move: it has taken over. A socket that has been moved away from drops them.
+				s.c.takeOver(s)
+				if !s.primary.Load() || s.c.current.Load() != s {
+					continue
+				}
+			} else if s.c.current.Load() != s {
+				continue
+			}
 			if s.c.cfg.Peers != nil {
 				s.c.cfg.Peers.HandleFrame(data)
 			} else {
@@ -492,6 +750,11 @@ func (s *session) local(msg *wire.Message) bool {
 		return true
 	}
 	switch {
+	case msg.Method == wire.MethodHostRelocate && !msg.IsRequest():
+		var p wire.HostRelocateParams
+		_ = json.Unmarshal(msg.Params, &p)
+		go s.c.relocate(s, time.Duration(p.WithinSeconds)*time.Second)
+		return true
 	case msg.Method == wire.MethodHostProve && msg.IsRequest() && s.c.cfg.Prove != nil:
 		var p wire.HostProveParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {

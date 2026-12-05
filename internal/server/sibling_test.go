@@ -185,6 +185,9 @@ func TestATargetMustCatchUpBeforeItIsReached(t *testing.T) {
 	r.enrol("alice", "box1", "box2")
 	a := startRelayHost(t, r, "alice", "box1")
 	b := startRelayHost(t, r, "alice", "box2")
+	// Let the word of box2's proof reach the server first: it would push the directory again
+	// and undo the next line.
+	time.Sleep(200 * time.Millisecond)
 	r.conn("box2").snapshotSent.Store(false)
 	a.dial(dialCh, "box2")
 	if _, k, p := a.frame(t); k != sc.KindClose || string(p) != sc.ReasonNotAllowed {

@@ -86,3 +86,57 @@ func (t *relayTraffic) record(path stream, size int) {
 	t[path].messages.Add(1)
 	t[path].bytes.Add(int64(size))
 }
+
+// Why a machine's socket was closed by the relay, as counted in relayStats.closes.
+const (
+	closedFenced = iota
+	closedRevoked
+	closedRestarting
+	closedSilent
+	closedKeyHeld
+	closeReasons
+)
+
+var closeReasonNames = [closeReasons]string{"fenced", "revoked", "restarting", "silent", "key_held"}
+
+// What the periodic check had to put right because no event had, as counted in
+// relayStats.corrections.
+const (
+	correctedFenced = iota
+	correctedRevoked
+	correctedDirectory
+	correctionKinds
+)
+
+var correctionNames = [correctionKinds]string{"fenced", "revoked", "directory"}
+
+func meshKind(kind string) int {
+	if kind == meshLink {
+		return 1
+	}
+	return 0
+}
+
+// relayStats counts what several processes do between them. It is always kept, and exported
+// when telemetry is on. Mesh numbers are counted at the process that opened the channel, so
+// their sum over processes counts each channel and frame once.
+type relayStats struct {
+	// meshChannels are the channels open now, by kind (client, link).
+	meshChannels [2]atomic.Int64
+	// meshOpens are the attempts to open one, by kind and by whether it failed.
+	meshOpens [2][2]atomic.Int64
+	// meshMessages and meshBytes are the frames carried, out to the other process and in from it.
+	meshMessages, meshBytes [2]atomic.Int64
+	closes                  [closeReasons]atomic.Int64
+	corrections             [correctionKinds]atomic.Int64
+	// muxChannels are the channels open now on clients' v2 sockets at this process, and
+	// muxDials the attempts to open one: answered, and refused.
+	muxChannels atomic.Int64
+	muxDials    [2]atomic.Int64
+	// listens is how often the event listener started: once, plus once for each time it lost
+	// its connection.
+	listens atomic.Int64
+	// A drain's outcome: machines that moved before the time was up and those closed at the
+	// end, and the same for clients whose machine is elsewhere.
+	drainMoved, drainClosed, drainClientsLeft, drainClientsClosed atomic.Int64
+}

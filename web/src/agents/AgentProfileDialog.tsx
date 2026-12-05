@@ -12,12 +12,13 @@ import { effortLabel } from '../session/SessionSettings'
 import { ScheduleFields } from './ScheduleFields'
 import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
 import { MODES } from '../session/modes'
-import { AgentIcon } from './AgentIcon'
+import { AgentIcon, isAgentSvg } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
-import { cn } from '../lib'
+import { cn, webUrl } from '../lib'
 
 /** The profile as the editor holds it: the wire's fields all set, plus where it runs and its effort. */
-export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision'>> & {
+export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision' | 'iconColor'>> & {
+  iconColor?: string
   machine: string
   effort?: string
 }
@@ -84,7 +85,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent className={expanded ? 'h-[min(85dvh,50rem)] max-w-3xl max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:rounded-none' : 'max-w-md'} aria-describedby={undefined}
         onEscapeKeyDown={(e) => { if (expanded) { e.preventDefault(); resizePrompt(false) } }}>
-        <DialogHeader><DialogTitle>{editing ? 'Edit agent' : 'Create agent'}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{editing ? 'Edit agent' : 'Add an agent'}</DialogTitle></DialogHeader>
         {profile && schedule && !expanded && (
           <div role="tablist" aria-label="Agent settings" className="flex shrink-0 gap-4 border-b border-border px-4">
             {(['Profile', 'Schedule'] as const).map((name) => (
@@ -184,8 +185,14 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
               </Row>
               <Row label="Icon URL">
                 <input aria-label="Icon URL" type="url" pattern="https?://.+" className={plain} value={draft.iconUrl} placeholder="Optional" onChange={(e) => change({ iconUrl: e.target.value })} />
-                <span className="ml-2 self-center"><AgentIcon name={draft.name} iconUrl={draft.iconUrl.trim()} px={16} /></span>
+                <span className="ml-2 self-center"><AgentIcon name={draft.name} iconUrl={draft.iconUrl.trim()} iconColor={draft.iconColor} px={16} /></span>
               </Row>
+              {(!draft.iconUrl.trim() || isAgentSvg(webUrl(draft.iconUrl.trim()))) && <Row label="Icon color">
+                {draft.iconColor && <Button variant="ghost" size="sm" onClick={() => change({ iconColor: '' })}>Reset</Button>}
+                <input type="color" aria-label="Icon color" className="h-7 w-9 cursor-pointer bg-transparent"
+                  value={draft.iconColor || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()}
+                  onChange={e => change({ iconColor: e.target.value })} />
+              </Row>}
             </div>
             <div className={cn('flex min-h-0 flex-col gap-1.5', expanded && 'flex-1')}>
               <div className="flex items-center justify-between gap-2">
@@ -207,7 +214,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           <DialogFooter>
             {onDelete && <Button variant="danger" className="mr-auto" disabled={saving} onClick={onDelete}>Delete agent</Button>}
             <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : scheduleOnly ? 'Save schedule' : editing ? 'Save changes' : 'Create agent'}</Button>
+            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : scheduleOnly ? 'Save schedule' : editing ? 'Save changes' : 'Add'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

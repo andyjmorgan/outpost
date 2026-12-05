@@ -618,7 +618,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const git = gitActivity(str(b.command), str(b.output), item.status)
       if (git) return <GitCards activities={git} status={item.status} command={str(b.command)} output={str(b.output)} truncated={!!b.outputTruncated} cwd={b.cwd ? str(b.cwd) : undefined} onCommit={ctx.onCommit} />
       return (
-        <Step shape="command" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.command))}>
+        <Step shape="command" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? SquareTerminal} label={b.background ? 'Background command' : 'Command'} summary={firstLine(str(b.description)) || firstLine(str(b.command))} mono={!str(b.description).trim()}>
           <Code>
             <span className="select-none text-faint-foreground">$ </span>
             {str(b.command)}
@@ -1114,203 +1114,205 @@ export function RequestControl({
     }
 
   return (
-    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="rounded-lg border border-border border-l-2 border-l-warning bg-card p-3 [overflow-wrap:anywhere]">
-      <div className="flex items-center gap-2 text-[13px] font-semibold">
+    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="flex max-h-[var(--request-max-height,65dvh)] flex-col rounded-lg border border-border bg-card p-3 [overflow-wrap:anywhere]">
+      <div className="flex shrink-0 items-center gap-2 text-[13px] font-semibold">
         <Icon className="size-4 shrink-0 text-warning" />
-        <span className="min-w-0 flex-1">{r.title}</span>
+        <span className="line-clamp-2 min-w-0 flex-1" title={r.title}>{r.title}</span>
         {aside}
       </div>
 
-      {r.kind === 'command' && <Code className="mt-3"><span className="select-none text-faint-foreground">$ </span>{str(d.command)}</Code>}
-      {r.kind === 'file_change' && (
-        <ul className="mt-3 space-y-1">
-          {(d.paths ?? []).map((p: string) => (
-            <li key={p} className="truncate rounded-lg bg-code px-3 py-2 font-mono text-xs text-code-foreground">
-              {p}
-            </li>
-          ))}
-        </ul>
-      )}
-      {r.kind === 'plan' && (
-        <div className="mt-3 rounded-lg border border-border bg-card p-3">
-          <Prose text={str(d.plan)} />
-        </div>
-      )}
-      {isQuestion && d.message && <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{str(d.message)}</p>}
-      {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
-        <>
-          {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
-          {isURLRequest && (
-            <div className="relative mt-2">
-              <Input
-                type="url"
-                aria-label="Destination URL"
-                dir="ltr"
-                readOnly
-                value={d.url}
-                title={d.url}
-                className="h-9 truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
-              />
-              <div className="absolute inset-y-0 right-1 flex items-center">
-                <Button
-                  variant="ghost"
-                  size="iconSm"
-                  aria-label="Copy"
-                  title="Copy URL"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(d.url)
-                      setURLCopied(true)
-                      setTimeout(() => setURLCopied(false), 1500)
-                    } catch {
-                      toast.error('Could not copy the link. Select the URL to copy it.')
-                    }
+      <div className="min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+        {r.kind === 'command' && <Code className="mt-3 max-h-none overflow-visible"><span className="select-none text-faint-foreground">$ </span>{str(d.command)}</Code>}
+        {r.kind === 'file_change' && (
+          <ul className="mt-3 space-y-1">
+            {(d.paths ?? []).map((p: string) => (
+              <li key={p} className="truncate rounded-lg bg-code px-3 py-2 font-mono text-xs text-code-foreground">
+                {p}
+              </li>
+            ))}
+          </ul>
+        )}
+        {r.kind === 'plan' && (
+          <div className="mt-3 rounded-lg border border-border bg-card p-3">
+            <Prose text={str(d.plan)} />
+          </div>
+        )}
+        {isQuestion && d.message && <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{str(d.message)}</p>}
+        {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
+          <>
+            {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
+            {isURLRequest && (
+              <div className="relative mt-2">
+                <Input
+                  type="url"
+                  aria-label="Destination URL"
+                  dir="ltr"
+                  readOnly
+                  value={d.url}
+                  title={d.url}
+                  className="h-9 truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
+                />
+                <div className="absolute inset-y-0 right-1 flex items-center">
+                  <Button
+                    variant="ghost"
+                    size="iconSm"
+                    aria-label="Copy"
+                    title="Copy URL"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(d.url)
+                        setURLCopied(true)
+                        setTimeout(() => setURLCopied(false), 1500)
+                      } catch {
+                        toast.error('Could not copy the link. Select the URL to copy it.')
+                      }
+                    }}
+                  >
+                    {urlCopied ? <Check aria-hidden="true" className="text-success" /> : <Copy aria-hidden="true" />}
+                  </Button>
+                  {webLink && canSteer && !sent && r.answer === 'live' && (
+                    <Button asChild variant="ghost" size="iconSm">
+                      <a
+                        href={webLink.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Open"
+                        title="Open URL in a new tab"
+                        onClick={() => {
+                          setOpened(true)
+                          sessionStorage.setItem(openedKey, '1')
+                        }}
+                      >
+                        <ExternalLink aria-hidden="true" />
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+            {isURLRequest && webLink && <p className="mt-2 text-xs text-muted-foreground">Finish in the other tab, then return here to continue.</p>}
+            {d.tool && <p className="mt-2 font-mono text-xs text-muted-foreground">{str(d.tool)}</p>}
+            {d.input && Object.keys(d.input).length > 0 && <Code className="mt-2 max-h-none overflow-visible">{str(d.input)}</Code>}
+          </>
+        )}
+        {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Needs access to {str(d.blockedPath)}</p>}
+
+        {tabbed && (
+          <div role="tablist" aria-label="Questions" className="-mx-1 mt-3 flex items-end overflow-x-auto border-b border-border px-1 [scrollbar-width:none]">
+            {[...qs.map((q, n) => ({ key: q.id, label: q.header || `Q${n + 1}`, done: valueOf(q).length > 0 })), { key: '__review', label: 'Submit', done: false }].map((t, n) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === n}
+                onClick={() => setTab(n)}
+                className={cn(
+                  '-mb-px flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold',
+                  tab === n ? 'border-accent text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {t.done && <Check aria-label="Answered" className="size-3 text-success" />}
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {shown.map((q) => (
+          <fieldset key={q.id} className="mt-3 space-y-2">
+            <legend className="text-[13px] leading-5">
+              {!tabbed && q.header && <span className="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{q.header}</span>}
+              {q.text}
+              {isForm && q.optional && <span className="ml-1.5 text-xs text-muted-foreground">(optional)</span>}
+              {q.multi && <span className="block text-xs text-muted-foreground">Choose any that apply.</span>}
+            </legend>
+            <div className="flex flex-col gap-1.5">
+              {(q.options ?? []).map((o, n) => {
+                const on = own(picked, q.id)?.includes(o.label) ?? false
+                return (
+                  <button
+                    key={o.label}
+                    type="button"
+                    role={q.multi ? 'checkbox' : 'radio'}
+                    aria-checked={on}
+                    data-key={numbered === q && n < 9 ? String(n + 1) : undefined}
+                    disabled={!canSteer || sent}
+                    onClick={() => choose(q, o.label)}
+                    className={cn(
+                      'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] leading-5 transition-colors disabled:opacity-50',
+                      on ? 'border-accent text-accent' : 'border-border hover:bg-elevated',
+                      numbered === q && n < 9 && cn(KEY_HINT, 'after:mt-0.5'),
+                    )}
+                  >
+                    <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-current' : 'border-border-strong')}>
+                      {on && <Check className="size-3" strokeWidth={3} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="font-semibold">{o.label}</span>
+                      {o.description && <span className="block text-xs text-muted-foreground">{o.description}</span>}
+                    </span>
+
+                  </button>
+                )
+              })}
+              {q.freeText && (
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (isForm ? !canAccept : !valueOf(q).length) return
+                    if (tabbed) setTab(qs.indexOf(q) + 1)
+                    else click('accept')
                   }}
                 >
-                  {urlCopied ? <Check aria-hidden="true" className="text-success" /> : <Copy aria-hidden="true" />}
-                </Button>
-                {webLink && canSteer && !sent && r.answer === 'live' && (
-                  <Button asChild variant="ghost" size="iconSm">
-                    <a
-                      href={webLink.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Open"
-                      title="Open URL in a new tab"
-                      onClick={() => {
-                        setOpened(true)
-                        sessionStorage.setItem(openedKey, '1')
-                      }}
-                    >
-                      <ExternalLink aria-hidden="true" />
-                    </a>
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-          {isURLRequest && webLink && <p className="mt-2 text-xs text-muted-foreground">Finish in the other tab, then return here to continue.</p>}
-          {d.tool && <p className="mt-2 font-mono text-xs text-muted-foreground">{str(d.tool)}</p>}
-          {d.input && Object.keys(d.input).length > 0 && <Code className="mt-2">{str(d.input)}</Code>}
-        </>
-      )}
-      {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Needs access to {str(d.blockedPath)}</p>}
-
-      {tabbed && (
-        <div role="tablist" aria-label="Questions" className="-mx-1 mt-3 flex items-end overflow-x-auto border-b border-border px-1 [scrollbar-width:none]">
-          {[...qs.map((q, n) => ({ key: q.id, label: q.header || `Q${n + 1}`, done: valueOf(q).length > 0 })), { key: '__review', label: 'Submit', done: false }].map((t, n) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === n}
-              onClick={() => setTab(n)}
-              className={cn(
-                '-mb-px flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold',
-                tab === n ? 'border-accent text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {t.done && <Check aria-label="Answered" className="size-3 text-success" />}
-              {t.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {shown.map((q) => (
-        <fieldset key={q.id} className="mt-3 space-y-2">
-          <legend className="text-[13px] leading-5">
-            {!tabbed && q.header && <span className="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">{q.header}</span>}
-            {q.text}
-            {isForm && q.optional && <span className="ml-1.5 text-xs text-muted-foreground">(optional)</span>}
-            {q.multi && <span className="block text-xs text-muted-foreground">Choose any that apply.</span>}
-          </legend>
-          <div className="flex flex-col gap-1.5">
-            {(q.options ?? []).map((o, n) => {
-              const on = own(picked, q.id)?.includes(o.label) ?? false
-              return (
-                <button
-                  key={o.label}
-                  type="button"
-                  role={q.multi ? 'checkbox' : 'radio'}
-                  aria-checked={on}
-                  data-key={numbered === q && n < 9 ? String(n + 1) : undefined}
-                  disabled={!canSteer || sent}
-                  onClick={() => choose(q, o.label)}
-                  className={cn(
-                    'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] leading-5 transition-colors disabled:opacity-50',
-                    on ? 'border-accent text-accent' : 'border-border hover:bg-elevated',
-                    numbered === q && n < 9 && cn(KEY_HINT, 'after:mt-0.5'),
+                  <input
+                    aria-label={isForm ? q.text : `Your own answer: ${q.text}`}
+                    aria-invalid={misfit(q) || undefined}
+                    inputMode={q.input === 'integer' ? 'numeric' : q.input === 'number' ? 'decimal' : undefined}
+                    placeholder={q.options?.length ? 'Other: type your own answer' : q.input ? 'Type a number' : 'Type an answer'}
+                    disabled={!canSteer || sent}
+                    value={own(typed, q.id) ?? ''}
+                    onChange={(e) => {
+                      touch(q)
+                      setTyped({ ...typed, [q.id]: e.target.value })
+                      if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
+                    }}
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:text-sm"
+                  />
+                  {tabbed && (
+                    <Button type="submit" variant="secondary" size="sm" className="h-9" disabled={!canSteer || sent || !valueOf(q).length}>
+                      Next
+                    </Button>
                   )}
-                >
-                  <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-current' : 'border-border-strong')}>
-                    {on && <Check className="size-3" strokeWidth={3} />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="font-semibold">{o.label}</span>
-                    {o.description && <span className="block text-xs text-muted-foreground">{o.description}</span>}
-                  </span>
-
-                </button>
+                </form>
+              )}
+              {misfit(q) && <p className="text-xs text-danger">{q.input === 'integer' ? 'Enter a whole number.' : 'Enter a number.'}</p>}
+              {tabbed && !q.freeText && q.multi && (
+                <Button variant="secondary" size="sm" className="self-end" disabled={!valueOf(q).length} onClick={() => setTab(qs.indexOf(q) + 1)}>
+                  Next
+                </Button>
+              )}
+            </div>
+          </fieldset>
+        ))}
+        {onReview && (
+          <ul className="mt-3 space-y-1" data-testid="question-review">
+            {qs.map((q, n) => {
+              const v = valueOf(q)
+              return (
+                <li key={q.id}>
+                  <button type="button" title="Change this answer" onClick={() => setTab(n)} className="block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left text-sm hover:bg-elevated">
+                    <span className="block text-xs text-muted-foreground">{q.text}</span>
+                    <span className={cn('block font-semibold', !v.length && 'font-normal italic text-muted-foreground')}>{v.length ? v.join(', ') : 'Not answered'}</span>
+                  </button>
+                </li>
               )
             })}
-            {q.freeText && (
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (isForm ? !canAccept : !valueOf(q).length) return
-                  if (tabbed) setTab(qs.indexOf(q) + 1)
-                  else click('accept')
-                }}
-              >
-                <input
-                  aria-label={isForm ? q.text : `Your own answer: ${q.text}`}
-                  aria-invalid={misfit(q) || undefined}
-                  inputMode={q.input === 'integer' ? 'numeric' : q.input === 'number' ? 'decimal' : undefined}
-                  placeholder={q.options?.length ? 'Other: type your own answer' : q.input ? 'Type a number' : 'Type an answer'}
-                  disabled={!canSteer || sent}
-                  value={own(typed, q.id) ?? ''}
-                  onChange={(e) => {
-                    touch(q)
-                    setTyped({ ...typed, [q.id]: e.target.value })
-                    if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
-                  }}
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:text-sm"
-                />
-                {tabbed && (
-                  <Button type="submit" variant="secondary" size="sm" className="h-9" disabled={!canSteer || sent || !valueOf(q).length}>
-                    Next
-                  </Button>
-                )}
-              </form>
-            )}
-            {misfit(q) && <p className="text-xs text-danger">{q.input === 'integer' ? 'Enter a whole number.' : 'Enter a number.'}</p>}
-            {tabbed && !q.freeText && q.multi && (
-              <Button variant="secondary" size="sm" className="self-end" disabled={!valueOf(q).length} onClick={() => setTab(qs.indexOf(q) + 1)}>
-                Next
-              </Button>
-            )}
-          </div>
-        </fieldset>
-      ))}
-      {onReview && (
-        <ul className="mt-3 space-y-1" data-testid="question-review">
-          {qs.map((q, n) => {
-            const v = valueOf(q)
-            return (
-              <li key={q.id}>
-                <button type="button" title="Change this answer" onClick={() => setTab(n)} className="block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left text-sm hover:bg-elevated">
-                  <span className="block text-xs text-muted-foreground">{q.text}</span>
-                  <span className={cn('block font-semibold', !v.length && 'font-normal italic text-muted-foreground')}>{v.length ? v.join(', ') : 'Not answered'}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+          </ul>
+        )}
+      </div>
 
       {canAnswerHere ? (
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+        <div className="mt-3 flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {keys && canSteer && r.answer === 'message' && <span className="mr-auto text-xs text-muted-foreground">Reply with a message below to answer.</span>}
           {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
           {[...r.options].reverse().map((o) => {

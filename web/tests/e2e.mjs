@@ -1,6 +1,8 @@
 // Drives the built web client in real browsers against the real server and host agent, with
 // stand-in Claude, Codex and Antigravity CLIs on the host's PATH. Usage: node tests/e2e.mjs [chromium firefox webkit]
-// Needs: ../bin/outpost and ../bin/outpost-host built, and `npm run build` done.
+// Needs: ../bin/outpost, ../bin/outpost-web and ../bin/outpost-host built, and `npm run build` done.
+// The page is served as in production: outpost-web serves the client and a front (tests/front.mjs)
+// routes the server's paths to the server, as the Cloudflare tunnel does.
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -9,17 +11,21 @@ import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
+import { startFront } from './front.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
 const shots = process.env.SHOTS
-const port = await new Promise((res) => {
+const freePort = () => new Promise((res) => {
   const s = createServer().listen(0, '127.0.0.1', () => {
     const p = s.address().port
     s.close(() => res(p))
   })
 })
-const base = `http://127.0.0.1:${port}`
+// The server (machines dial it directly), outpost-web, and the one origin the browser sees.
+const port = await freePort()
+const webPort = await freePort()
+const base = `http://127.0.0.1:${await startFront({ server: port, web: webPort })}`
 const home = mkdtempSync(join(tmpdir(), 'outpost-e2e-'))
 mkdirSync(join(home, 'work'))
 // A stand-in for the Outpost MCP service's key endpoint: the machine fetches its owner's MCP
@@ -82,9 +88,10 @@ exec /usr/bin/git "$@"
 }
 const procs = [
   startServer(),
+  spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`, '--web', join(root, 'web/dist')], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -270,12 +277,12 @@ for (const engine of engines) {
 
     // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
-    await page.getByRole('heading', { name: 'Activity' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     // Every step is shown for most of this run; quiet mode, the default, has its own check.
     const quiet = (on) => page.evaluate((q) => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quiet: q }) }).then((r) => r.status), on)
     ok('preferences can be saved', (await quiet(false)) === 200)
     await page.reload()
-    await page.getByRole('heading', { name: 'Activity' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('activity is the home screen', page.url().endsWith('/activity'))
     if (engine === engines[0]) {
@@ -296,10 +303,24 @@ for (const engine of engines) {
       await page.getByRole('heading', { name: 'Terminals', level: 2 }).waitFor()
       const headingStyles = await page.locator('#app-navigation .sidebar-heading').evaluateAll(elements => elements.map(el => {
         const s = getComputedStyle(el)
-        return [s.fontSize, s.fontWeight, s.textTransform, s.letterSpacing, s.color].join(' ')
+        return [s.fontSize, s.fontWeight, s.textTransform, s.letterSpacing].join(' ')
       }))
-      ok('Agents, Terminals and Usage share the same small uppercase heading', headingStyles.length === 3 && new Set(headingStyles).size === 1 && headingStyles[0].includes('uppercase'))
+      ok('Activity, Agents, Terminals and Usage share the same small uppercase heading', headingStyles.length === 4 && new Set(headingStyles).size === 1 && headingStyles[0].includes('uppercase'))
+      const activityHeading = page.getByRole('heading', { name: 'Activity', level: 2 })
+      ok('expanded Activity is a text link and cannot be folded', await activityHeading.getByRole('link', { name: 'Activity' }).isVisible()
+        && await activityHeading.locator('svg').count() === 0 && await activityHeading.locator('..').locator('[aria-expanded]').count() === 0)
       ok('three subscriptions form a centered 160px group on desktop', await checkCentered())
+      const fold = (name) => page.getByRole('button', { name, exact: true })
+      await fold('Hide Usage').click()
+      await fold('Hide Terminals').click()
+      await page.reload()
+      await fold('Show Terminals').waitFor()
+      await fold('Show Usage').waitFor()
+      ok('Usage and Terminals remember their own folded state', await pairs.first().isHidden()
+        && await page.getByRole('navigation', { name: 'Terminals' }).getByRole('button').count() === 1)
+      await fold('Show Terminals').click()
+      ok('expanding Terminals leaves Usage folded', await fold('Show Usage').getAttribute('aria-expanded') === 'false')
+      await fold('Show Usage').click()
       const allUsage = usageTitle.getByRole('button', { name: 'Usage', exact: true })
       const details = page.getByRole('dialog', { name: 'Usage' })
       await allUsage.focus()
@@ -314,6 +335,9 @@ for (const engine of engines) {
         await Promise.all(el.getAnimations().map(anim => anim.finished))
       })
       ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered())
+      await fold('Hide Usage').click()
+      ok('the phone drawer can fold Usage', await pairs.first().isHidden())
+      await fold('Show Usage').click()
       if (shots) {
         const drawer = await page.locator('#app-navigation').boundingBox()
         const usage = await page.getByRole('region', { name: 'Usage' }).boundingBox()
@@ -414,6 +438,24 @@ for (const engine of engines) {
       await page.getByRole('menuitem', { name: 'Reload harness' }).click()
     }
     await shot('4-approval')
+    const approvalUrl = page.url()
+    const badge = '[data-attention="warning"]:visible'
+    ok('a session awaiting approval has an exclamation badge in the sidebar', await page.locator('#app-navigation').locator(badge).innerText() === '!')
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click()
+    const approvalRow = page.getByRole('main').getByRole('button').filter({ hasText: 'Approval' }).filter({ has: page.locator(badge) })
+    const checkListBadge = async (list) => {
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
+        await approvalRow.waitFor()
+        ok(`${list} shows the approval exclamation at ${width}px`, await approvalRow.locator(badge).innerText() === '!')
+        if (shots) await approvalRow.screenshot({ path: join(shots, `${engine}-${list}-approval-${width}.png`) })
+      }
+    }
+    await checkListBadge('Activity')
+    await page.getByRole('link', { name: 'Machines' }).click()
+    await page.locator('main').getByText(/^Agent /).last().click()
+    await checkListBadge('Machine')
+    await page.goto(approvalUrl)
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.getByText('Allowed', { exact: true }).waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -421,6 +463,12 @@ for (const engine of engines) {
     await shot('5-done')
 
     // The host resumes the same native conversation while its page and draft stay open.
+    const claudeComposer = page.getByPlaceholder('Message Claude…')
+    await claudeComposer.fill('/con')
+    await page.getByRole('option', { name: /context.*Context usage/ }).waitFor()
+    await claudeComposer.press('Tab')
+    ok('Claude completes a discovered command', await claudeComposer.inputValue() === '/context ')
+    await claudeComposer.fill('')
     const chatUrl = page.url()
     const firstLaunch = JSON.parse(readFileSync(join(home, 'cli.log'), 'utf8').trim().split('\n').findLast((line) => JSON.parse(line).argv?.includes('--session-id')))
     const nativeId = firstLaunch.argv[firstLaunch.argv.indexOf('--session-id') + 1]
@@ -581,6 +629,11 @@ for (const engine of engines) {
     await fp.waitForFunction(() => document.querySelector('aside').contains(document.activeElement))
     const opened = await drawer()
     ok('the phone drawer leaves New session on the Activity page', await fp.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' }).count() === 0)
+    ok('the drawer opens directly on Activity', await fp.getByRole('link', { name: 'Activity', exact: true }).evaluate(link => link === document.activeElement)
+      && await fp.locator('aside img[src^="/brand/"], aside [aria-label="Close navigation"]').count() === 0)
+    await fp.getByRole('button', { name: 'Close navigation' }).click({ position: { x: fp.viewportSize().width - 8, y: 80 } })
+    await fp.waitForFunction(() => document.querySelector('aside').inert)
+    await fp.getByRole('button', { name: 'Open navigation' }).click()
     await fp.keyboard.press('Escape')
     await fp.waitForFunction(() => document.querySelector('aside').inert)
     ok('the closed drawer cannot be reached, and opening it moves focus in', closed.inert && closed.hidden === 'true' && !opened.inert && opened.hidden === null && opened.focusIn && (await fp.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Open navigation', JSON.stringify({ closed, opened }))
@@ -598,6 +651,23 @@ for (const engine of engines) {
     })
     if (shots) await fp.screenshot({ path: join(shots, `${engine}-5g-pinned-phone.png`) })
     ok('the pinned request fits a phone, above the composer', phoneFit.top > 100 && phoneFit.bottom <= phoneFit.composer + 1 && phoneFit.width <= phoneFit.inner, JSON.stringify(phoneFit))
+    const fixedActions = await allow.evaluate(button => {
+      const card = button.closest('[data-shape="request"]')
+      const command = card.querySelector('pre')
+      const body = command.parentElement
+      const extra = command.appendChild(document.createTextNode('\nline'.repeat(150)))
+      const before = button.getBoundingClientRect()
+      body.scrollTop = body.scrollHeight
+      const after = button.getBoundingClientRect()
+      const bounds = card.getBoundingClientRect()
+      const style = getComputedStyle(card)
+      const fits = body.scrollTop > 0 && before.top === after.top && after.bottom <= bounds.bottom
+        && card.scrollHeight <= card.clientHeight + 1 && style.borderLeftColor === style.borderRightColor
+        && style.borderLeftWidth === style.borderRightWidth
+      extra.remove()
+      return fits
+    })
+    ok('a long command scrolls inside a neutral approval card with its actions always visible', fixedActions)
     gate.cut = { min: 0, forward: false }
     await allow.click()
     await fp.getByText('The machine is not reachable right now.').waitFor({ timeout: 15000 })
@@ -857,7 +927,15 @@ for (const engine of engines) {
     // On a desktop the details, changes and files are tabs of a pane beside the conversation,
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
-    await side.getByRole('tab', { name: 'Details' }).click()
+    const detailsTab = side.getByRole('tab', { name: 'Details' })
+    const hintFor = name => page.getByRole('tooltip', { name, exact: true })
+    await detailsTab.hover()
+    const detailsHint = hintFor('Details')
+    await detailsHint.waitFor()
+    ok('hovering a side pane tab labels it below the toolbar', await detailsHint.getAttribute('data-side') === 'bottom'
+      && (await detailsHint.boundingBox()).y >= (await detailsTab.boundingBox()).y + (await detailsTab.boundingBox()).height)
+    await detailsTab.click()
+    await detailsHint.waitFor({ state: 'hidden' })
     const workspace = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Workspace' }) })
     await workspace.getByText('claude/e2e-' + engine, { exact: true }).waitFor()
     ok('details start with the machine, working path, branch and main checkout',
@@ -873,6 +951,18 @@ for (const engine of engines) {
     await page.keyboard.press('Escape')
     await side.getByRole('button', { name: 'Fold the side pane' }).click()
     ok('the side pane folds to a rail', (await side.getAttribute('data-pane')) === 'folded')
+    const terminalShortcut = side.getByRole('button', { name: 'Terminal', exact: true })
+    await terminalShortcut.hover()
+    const terminalHintInRail = hintFor('Terminal')
+    await terminalHintInRail.waitFor()
+    ok('hovering the folded Terminal shortcut labels it to the left', await terminalHintInRail.getAttribute('data-side') === 'left')
+    await page.mouse.move(0, 0, { steps: 12 })
+    await terminalHintInRail.waitFor({ state: 'hidden' })
+    await terminalShortcut.focus()
+    await terminalHintInRail.waitFor()
+    await page.keyboard.press('Escape')
+    await terminalHintInRail.waitFor({ state: 'hidden' })
+    ok('keyboard focus shows the rail hint and Escape dismisses it', await terminalShortcut.evaluate(el => el === document.activeElement))
     await shot('side-pane-folded')
     writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'README.md'), 'hello\nand a second line\n')
     writeFileSync(join(repo, '.claude/worktrees', 'e2e-' + engine, 'notes.txt'), 'new\n')
@@ -1010,6 +1100,18 @@ for (const engine of engines) {
     await page.getByText('Allowed', { exact: true }).waitFor()
     await page.locator('[data-session-status="idle"]').waitFor()
     await page.getByPlaceholder('Message Codex…').waitFor()
+    const skillField = page.getByPlaceholder('Message Codex…')
+    for (const [prefix, expected] of [['/check-w', '$check-worktree '], ['Please use $check-w', 'Please use $check-worktree ']]) {
+      await skillField.fill(prefix)
+      await page.getByRole('option', { name: /check-worktree/ }).waitFor()
+      await skillField.press('Tab')
+      ok('Codex inserts its native skill token for ' + prefix, await skillField.inputValue() === expected)
+    }
+    await skillField.fill('$')
+    await page.getByRole('option', { name: /check-worktree/ }).waitFor()
+    ok('the dollar menu contains only enabled skills', await page.getByRole('listbox', { name: 'Composer commands' }).getByRole('option').count() === 1)
+    await skillField.press('Escape')
+    await skillField.fill('')
     const codexCalls = readFileSync(join(home, 'codex.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
     ok('the first turn runs in the selected subscription', codexCalls.some(call =>
       call.method === 'turn/start' && call.params.input[0]?.text === 'the codex files' && call.workProfile))
@@ -1146,7 +1248,10 @@ for (const engine of engines) {
     await page.getByTestId('mcp-servers').waitFor()
     const sheet = await page.getByTestId('session-details').innerText()
     ok('the session sheet lists the tool servers and their state', /github[\s\S]*3 tools/.test(sheet) && /drive[\s\S]*Needs sign-in/.test(sheet), sheet.slice(0, 300))
-    ok('the session sheet offers to compact an idle session', await page.getByTestId('compact').isEnabled())
+    const compactSession = page.getByRole('button', { name: 'Compact', exact: true })
+    const borderOf = button => button.evaluate(el => getComputedStyle(el).borderTop)
+    const compactBorder = await borderOf(compactSession)
+    ok('the session sheet offers to compact an idle session', await compactSession.isEnabled() && await compactSession.locator('svg').isVisible())
     ok('Codex offers no tool server sign-in', (await page.getByTestId('mcp-sign-in-drive').count()) === 0)
 
     // The composer: what the session runs with is read above it and changed behind the cog, and
@@ -1168,15 +1273,20 @@ for (const engine of engines) {
     await page.keyboard.press('Escape')
     await sessionSettings.waitFor({ state: 'hidden' })
     await settingsCog.and(page.locator(':focus')).waitFor()
+    const composerBorder = () => composer.evaluate((field) => getComputedStyle(field.parentElement).borderColor)
+    const idleBorder = await composerBorder()
     await settingsCog.click()
     await composer.click()
     await sessionSettings.waitFor({ state: 'hidden' })
     ok('clicking the composer dismisses the popup and lets you type', await composer.evaluate((el) => el === document.activeElement))
+    ok('focusing the message box keeps its usual border', await composerBorder() === idleBorder)
 
     await page.setViewportSize({ width: 390, height: 844 })
     await composer.fill('short')
+    await page.locator('div:not([data-open]) > textarea').and(composer).waitFor()
     ok('a short phone draft fits between the controls', !(await controlsBelowDraft()))
     await composer.fill('a message that is far too long to sit on one line between the attach button and the send button of the box, '.repeat(4))
+    await page.locator('div[data-open] > textarea').and(composer).waitFor()
     ok('a long phone draft puts the controls on a second row', await controlsBelowDraft())
     await composer.fill('')
     await settingsCog.click()
@@ -1363,7 +1473,7 @@ for (const engine of engines) {
     await page.getByRole('heading', { name: 'Tidy the worktree ' + engine }).waitFor()
     ok('a session can be renamed', true)
     await menu('Mark complete')
-    await page.getByRole('heading', { name: 'Activity' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     await page.getByRole('button', { name: /^Complete/ }).waitFor()
     ok('a completed session leaves the list', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
     await page.getByRole('button', { name: /^Complete/ }).click()
@@ -1383,7 +1493,7 @@ for (const engine of engines) {
     ok('dirty worktree refusal keeps the session and its files', existsSync(join(tree, 'cleanup-untracked.txt')) && page.url() === worktreeSession)
     unlinkSync(join(tree, 'cleanup-untracked.txt'))
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
-    await page.getByRole('heading', { name: 'Activity' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
@@ -1496,11 +1606,18 @@ for (const engine of engines) {
     ok('Device security omits the activity log', await page.locator('#device-security').getByRole('heading', { name: 'Activity', exact: true }).count() === 0)
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/online/).first().waitFor()
+    const machineAdd = page.getByRole('button', { name: 'Add a machine', exact: true })
+    const addBorder = await borderOf(machineAdd)
     await page.locator('main').getByText(/^Agent /).last().click()
     await page.waitForFunction(() => Number(document.querySelector('[aria-label="Performance"]')?.getAttribute('data-readings')) >= 4, null, { timeout: 4000 })
     ok('performance opens with what the machine remembers', true)
+    const machineName = await page.getByRole('main').getByRole('heading', { level: 1 }).innerText()
+    const machineBorder = await borderOf(page.getByRole('button', { name: 'Files', exact: true }))
+    ok('Add and Compact use the same outline as Files', addBorder === machineBorder && compactBorder === machineBorder)
+    ok('the menu toggle and New session shortcut match the machine actions', await borderOf(sidebarStart) === machineBorder
+      && await borderOf(page.getByRole('button', { name: 'Collapse navigation' })) === machineBorder)
     // A terminal on the machine, over the same encrypted channel. It opens docked in the main area.
-    await page.getByRole('button', { name: 'Terminal' }).click()
+    await page.getByRole('button', { name: 'Terminal', exact: true }).click()
     const term = page.getByTestId('floating-terminal')
     await term.locator('.xterm').waitFor({ timeout: 20000 })
     await term.locator('.xterm-helper-textarea').focus()
@@ -1509,8 +1626,7 @@ for (const engine of engines) {
     ok('a terminal on the machine runs commands', true)
     ok('it opens docked at its own address', (await term.getAttribute('data-mode')) === 'docked' && new URL(page.url()).pathname.startsWith('/terminals/'))
     const terminalNav = page.getByRole('navigation', { name: 'Terminals' })
-    const machineEntry = terminalNav.getByRole('button')
-    const machineName = await machineEntry.getAttribute('aria-label')
+    const machineEntry = terminalNav.getByRole('button', { name: machineName, exact: true })
     const logsTab = term.getByRole('tab', { name: 'logs', exact: true })
     await logsTab.waitFor()
     ok('one machine entry groups the shell and both tmux sessions', await machineEntry.count() === 1 && await term.getByRole('tab').count() === 3)
@@ -1519,7 +1635,7 @@ for (const engine of engines) {
     ok('selecting a tmux tab attaches just that session', await logsTab.getAttribute('aria-selected') === 'true' && !(await term.getByRole('button', { name: 'Close build' }).count()))
     await term.getByRole('tab', { name: 'shell', exact: true }).click()
     await term.getByRole('button', { name: 'Minimize' }).click()
-    await page.getByRole('heading', { name: 'Activity' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     ok('minimised, it floats over the agents', (await term.getAttribute('data-mode')) === 'floating' && (await term.isVisible()) && (await term.getByText('outpost-42').count()) > 0)
     await term.getByRole('button', { name: 'Hide' }).click()
     ok('a hidden terminal stays under its machine in the sidebar', !(await term.isVisible()) && await machineEntry.isVisible())
@@ -1540,7 +1656,7 @@ for (const engine of engines) {
     await term.getByText('outpost-42').first().waitFor()
     ok('and docks again, the shell still running', (await term.getAttribute('data-mode')) === 'docked')
     await page.getByRole('link', { name: 'Activity' }).click()
-    await page.getByRole('heading', { name: 'Activity' }).waitFor()
+    await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     ok('a docked terminal steps aside for another page', !(await term.isVisible()))
     await machineEntry.click()
     await term.getByText('outpost-42').first().waitFor()
@@ -1601,7 +1717,9 @@ for (const engine of engines) {
     const rail = await pairs.evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().x))
     ok('the collapsed rail stacks each subscription', rail.length === 5 && rail.every(x => x === rail[0]) && await page.getByRole('region', { name: 'Usage' }).getByRole('heading').count() === 0)
     const railAgents = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents', exact: true })
-    ok('the collapsed rail keeps the text link to Agents', await railAgents.isVisible() && await railAgents.evaluate(el => el.scrollWidth <= el.clientWidth))
+    ok('the collapsed rail shows the Agents icon without its title', await railAgents.locator('svg').isVisible() && await railAgents.innerText() === '')
+    const railActivity = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity', exact: true })
+    ok('the collapsed rail shows the Activity icon without its title', await railActivity.locator('svg').isVisible() && await railActivity.innerText() === '')
     ok('the Google wheel has one ring per model pool', await pairs.last().locator('[data-ring]').count() === 2)
     await page.waitForTimeout(300)
     await shot('5f-rail')
@@ -1630,7 +1748,7 @@ for (const engine of engines) {
       await dialog.getByRole('tab', { name: 'Schedule' }).click()
       ok('a removed wake is gone once saved', await dialog.getByRole('list', { name: 'Wakes' }).getByRole('listitem').count() === 1 && await dialog.getByText('Check whether the installer', { exact: false }).count() === 0)
       await dialog.getByRole('button', { name: 'Cancel' }).click()
-      await gallery.getByRole('button', { name: 'Create agent' }).click()
+      await gallery.getByRole('button', { name: 'Add an agent', exact: true }).click()
       await dialog.getByLabel('Name', { exact: true }).fill('Scout')
       await dialog.getByLabel('Job', { exact: true }).fill('Build monitor')
       await dialog.getByRole('radio', { name: 'Claude Code' }).check()
@@ -1640,7 +1758,7 @@ for (const engine of engines) {
       await prompt.fill(longPrompt)
       await prompt.press('Escape')
       ok('collapsing a long prompt keeps the draft open', await dialog.getByRole('button', { name: 'Expand' }).isVisible() && await prompt.inputValue() === longPrompt)
-      await dialog.getByRole('button', { name: 'Create agent' }).click()
+      await dialog.getByRole('button', { name: 'Add', exact: true }).click()
       await gallery.getByRole('textbox', { name: 'Message Scout' }).fill('Watch the next build.')
       await gallery.getByRole('button', { name: 'Send message' }).click()
       await gallery.getByRole('button', { name: 'Edit Scout' }).click()
@@ -1726,8 +1844,20 @@ for (const engine of engines) {
     await formSubmit.click()
     ok('a form is sent with what was filled in, and nothing for what was left empty', (await page.getByTestId('gallery-answer').innerText()).includes('{"decision":"accept","answers":{"environment":["Production"],"replicas":["3"],"notify":["Yes"],"regions":["eu-west"]}}'), await page.getByTestId('gallery-answer').innerText())
     ok('an answered form shows what was sent', /Submitted[\s\S]*Which environment should this deploy to\?[\s\S]*Production/.test(await page.locator('[data-kind="elicitation"][data-status="resolved"]').filter({ hasText: 'Submitted' }).innerText()))
-    // A folded run ends with its most used tools as icons; one whose call failed is red.
-    ok('a run shows its most used tools, a failed one in red', (await page.locator('[data-shape="work"] [data-tool="go"][data-failed]').count()) >= 1)
+    const failedRun = page.locator('[data-shape="work"] > button').filter({ hasText: '1 failed' }).filter({ has: page.locator('[data-tool="read"]') }).first()
+    const toolChips = failedRun.locator('[data-tool]')
+    ok('a desktop run shows fifteen 28px tools with the same neutral styling after a failed call', await toolChips.count() === 15
+      && await toolChips.first().getAttribute('data-tool') === 'go'
+      && await toolChips.evaluateAll(chips => chips.every(chip => {
+        const style = getComputedStyle(chip)
+        return style.width === '28px' && style.height === '28px' && style.color === getComputedStyle(chips[0]).color
+          && style.backgroundColor === getComputedStyle(chips[0]).backgroundColor
+      })))
+    const galleryViewport = page.viewportSize()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await toolChips.nth(5).waitFor({ state: 'detached' })
+    ok('the same run shows its top five tools on a phone', await toolChips.count() === 5 && await toolChips.first().getAttribute('data-tool') === 'go')
+    await page.setViewportSize(galleryViewport)
     await page.waitForFunction(() => (document.querySelector('[data-shape-part="work-phrase"]')?.textContent ?? '').endsWith('…'), null, { timeout: 10000 })
     ok('a working run types a cheeky line beneath itself', true)
     await page.locator('[data-shape-part="work-phrase"]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -1794,7 +1924,7 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Show npm run dev in the conversation' }).click()
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
     await page.waitForFunction(() => {
-      const el = [...document.querySelectorAll('[data-item-id]')].find((e) => e.textContent?.includes('npm run dev'))
+      const el = [...document.querySelectorAll('[data-item-id]')].find((e) => e.textContent?.includes('Start the dev server'))
       const r = el?.getBoundingClientRect()
       return !!r && r.top >= 0 && r.bottom <= innerHeight
     }, null, { timeout: 5000 })
@@ -1943,14 +2073,16 @@ for (const engine of engines) {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(base + '/agents')
     const agentDialog = page.getByRole('dialog')
-    await page.getByRole('button', { name: 'Create agent' }).click()
+    await page.getByRole('button', { name: 'Add an agent', exact: true }).click()
     await agentDialog.getByLabel('Name', { exact: true }).fill('Navi')
     await agentDialog.getByLabel('Job', { exact: true }).fill('Release coordinator')
     await agentDialog.getByLabel('Permissions').selectOption('ask')
     await agentDialog.getByLabel('Model', { exact: true }).selectOption('gpt-fake')
+    const colorPicker = agentDialog.getByLabel('Icon color', { exact: true })
+    await colorPicker.fill('#bc83d1')
     const standing = '  Follow the current release and report what shipped.\n'
     await agentDialog.getByLabel('Standing prompt').fill(standing)
-    await agentDialog.getByRole('button', { name: 'Create agent' }).click()
+    await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     const navi = page.getByPlaceholder('Message Navi…')
     await navi.fill('the release checklist')
     await page.getByRole('button', { name: 'Send' }).click()
@@ -1958,6 +2090,11 @@ for (const engine of engines) {
     const naviMark = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Navi', exact: true }).getByRole('img')
     await naviMark.getByRole('status', { name: 'Approval' }).waitFor()
     ok('an agent waiting for approval shows dots with no outline', await naviMark.evaluate((icon) => getComputedStyle(icon).outlineStyle === 'none'))
+    await page.getByRole('button', { name: 'Hide Agents' }).click()
+    ok('folding Agents hides its rows and keeps the directory link', await naviMark.isHidden()
+      && await page.getByRole('heading', { name: 'Agents', exact: true }).getByRole('link').isVisible())
+    await page.getByRole('button', { name: 'Show Agents' }).click()
+    await naviMark.waitFor()
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
     await naviMark.getByRole('status').waitFor({ state: 'detached' })
@@ -1975,7 +2112,7 @@ for (const engine of engines) {
     const activeNavLink = page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]')
     ok('the directory selects only Agents in navigation', await activeNavLink.count() === 1 && await activeNavLink.getAttribute('href') === '/agents')
     await shot('named-agents')
-    ok('the live directory shows the accent initial and the job', await naviRow.getByText('N', { exact: true }).isVisible() && await naviRow.getByText('Release coordinator').isVisible())
+    ok('the directory restores the custom initial color and the job after reload', await naviRow.getByText('N', { exact: true }).evaluate(el => getComputedStyle(el).color) === 'rgb(188, 131, 209)' && await naviRow.getByText('Release coordinator').isVisible())
     await naviRow.click()
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
     ok('reopening after a reload returns to the same conversation', page.url() === permanentUrl)
@@ -2003,7 +2140,14 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Model', { exact: true }).selectOption('')
     const iconUrl = 'https://icons.example.test/compass.svg'
     await page.route(iconUrl, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="9"/></svg>' }))
+    const raster = 'https://icons.example.test/compass.png'
+    await page.route(raster, route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }))
+    await agentDialog.getByLabel('Icon URL').fill(raster)
+    const rasterPreview = agentDialog.locator('img[src="' + raster + '"]')
+    await rasterPreview.evaluate(img => img.decode())
+    ok('raster agent artwork keeps its original colors and hides the picker', await colorPicker.count() === 0 && await rasterPreview.evaluate(img => getComputedStyle(img).filter) === 'none')
     await agentDialog.getByLabel('Icon URL').fill(iconUrl)
+    await colorPicker.fill('#538ecd')
     await page.waitForFunction((url) => [...document.querySelectorAll('img')].some((img) => img.src === url && img.naturalWidth > 0), iconUrl)
     await agentDialog.getByLabel('Name', { exact: true }).fill(renamed)
     await agentDialog.getByLabel('Standing prompt').fill(revised)
@@ -2019,7 +2163,13 @@ for (const engine of engines) {
     await renamedRow.waitFor()
     ok('saving both tabs returns to the directory', new URL(page.url()).pathname === '/agents')
     const directoryIcon = renamedRow.locator('img').first()
+    await page.reload()
     await directoryIcon.evaluate((img) => img.decode())
+    const tint = await directoryIcon.evaluate(img => {
+      const match = getComputedStyle(img).filter.match(/#([^")]+)/)
+      return document.getElementById(match?.[1])?.querySelector('feFlood')?.getAttribute('flood-color')
+    })
+    ok('the reloaded SVG uses the saved tint', tint === '#538ecd', tint)
     ok('the agent directory renders the 24px SVG', await directoryIcon.evaluate((img) => img.getBoundingClientRect().width === 24))
     await page.setViewportSize({ width: 1280, height: 800 })
     await renamedRow.click()
@@ -2034,6 +2184,55 @@ for (const engine of engines) {
     ok('the resumed harness takes the edited model and permissions', resume?.params.model === undefined && resume?.params.sandbox === 'workspace-write')
     const sidebarIcon = page.getByRole('link', { name: renamed, exact: true }).locator('img')
     ok('the sidebar renders the 18px SVG', await sidebarIcon.evaluate((img) => img.naturalWidth > 0 && img.getBoundingClientRect().width === 18))
+    // A server restart moves this browser's path (docs/relay-ha.md): the server says relay_moved
+    // and closes it, and the machine never left. The sidebar keeps its agents and the Activity
+    // page its sessions, frame by frame, and nothing says it reconnected.
+    {
+      const paths = new Set()
+      let dialled = 0
+      const drained = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+      await drained.routeWebSocket(/\/api\/v1\/clients\/connect/, (ws) => {
+        dialled++
+        const server = ws.connectToServer()
+        const path = { ws, server }
+        paths.add(path)
+        ws.onMessage((m) => server.send(m))
+        server.onMessage((m) => ws.send(m))
+        ws.onClose(() => (paths.delete(path), server.close()))
+        server.onClose(() => (paths.delete(path), ws.close()))
+      })
+      const dp = await drained.newPage()
+      dp.on('pageerror', (e) => errors.push(e.stack ?? e.message))
+      await dp.goto(base + '/activity')
+      const agentLink = dp.locator('#app-navigation').getByRole('link', { name: renamed, exact: true })
+      await agentLink.waitFor()
+      await dp.locator('[data-group]').first().waitFor()
+      const href = await agentLink.getAttribute('href')
+      const rows = await dp.locator('main .session-summary').count()
+      await dp.evaluate(({ href, rows }) => {
+        window.__flicker = []
+        const look = () => {
+          const n = document.querySelectorAll('main .session-summary').length
+          if (![...document.querySelectorAll('#app-navigation a')].some((a) => a.getAttribute('href') === href)) window.__flicker.push('agent gone')
+          if (n < rows) window.__flicker.push(`rows ${n} of ${rows}`)
+          if (/Reconnect/.test(document.body.innerText)) window.__flicker.push('reconnect notice')
+          window.__look = requestAnimationFrame(look)
+        }
+        look()
+      }, { href, rows })
+      const before = dialled
+      for (const { ws, server } of [...paths]) {
+        ws.send(Buffer.concat([Buffer.from([4]), Buffer.from('relay_moved')]))
+        server.close()
+        ws.close()
+      }
+      for (let i = 0; i < 100 && dialled === before; i++) await dp.waitForTimeout(50)
+      await dp.waitForTimeout(2500)
+      const flicker = await dp.evaluate(() => (cancelAnimationFrame(window.__look), [...new Set(window.__flicker)]))
+      ok('a server restart that moves the path leaves the sidebar agents and sessions in place, unannounced',
+        dialled > before && flicker.length === 0 && await agentLink.isVisible(), `${dialled - before} new paths; ${flicker.join(', ')}`)
+      await drained.close()
+    }
     // A shutdown between the profile commit and file publication is repaired at startup.
     writeFileSync(doc, originalDoc)
     // The connection drops (the agent restarts): a toast says so, and it comes back by itself.
@@ -2058,6 +2257,7 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Repeat').selectOption('off')
     await agentDialog.getByRole('button', { name: 'Cancel' }).click()
     await edit(renamed)
+    await agentDialog.getByRole('button', { name: 'Reset', exact: true }).click()
     await scheduleTab.click()
     ok('Cancel discards the schedule draft', await agentDialog.getByLabel('Repeat').inputValue() === 'daily')
     await agentDialog.getByLabel('Repeat').selectOption('interval')
@@ -2076,6 +2276,10 @@ for (const engine of engines) {
     await agentDialog.waitFor({ state: 'detached' })
     await page.reload()
     await edit(renamed)
+    const accent = await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--accent').trim())
+    ok('Reset restores the theme tint after save and reload', await colorPicker.inputValue() === accent &&
+      await agentDialog.getByRole('button', { name: 'Reset', exact: true }).count() === 0 &&
+      await agentDialog.locator('img[src="' + iconUrl + '"]').evaluate(img => getComputedStyle(img).filter.includes('#agent-icon-ink')))
     await scheduleTab.click()
     ok('the interval, calendar date and typed time survive a reload', await agentDialog.getByLabel('Interval in hours').inputValue() === '6'
       && await agentDialog.getByLabel('Time', { exact: true }).inputValue() === '14:00'
@@ -2114,19 +2318,23 @@ for (const engine of engines) {
     await createSession.click()
     await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()
     ok('a mobile Gemini session delivers the first reply through the host', true)
+    const geminiComposer = page.getByPlaceholder('Message Gemini…')
+    await geminiComposer.fill('/com')
+    await page.getByRole('option', { name: /compact.*Compact the conversation/ }).click()
+    ok('the mobile composer inserts a command advertised by Gemini', await geminiComposer.inputValue() === '/compact ')
     await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
     await page.getByTestId('mcp-servers').getByText('outpost-local', { exact: true }).waitFor()
     ok('regular Gemini chats receive the local Outpost server', true)
 
     await page.goto(base + '/agents')
-    await page.getByRole('button', { name: 'Create agent' }).click()
+    await page.getByRole('button', { name: 'Add an agent', exact: true }).click()
     await agentDialog.getByRole('combobox', { name: 'Harness' }).selectOption('antigravity')
     await agentDialog.getByLabel('Name', { exact: true }).fill('Gemini MCP check')
     await agentDialog.getByLabel('Job', { exact: true }).fill('Check Outpost tools')
     await agentDialog.getByLabel('Standing prompt').fill('Use the local tools when asked.')
-    ok('a named Gemini agent requires an explicit full-access choice', await agentDialog.getByRole('button', { name: 'Create agent' }).isDisabled())
+    ok('a named Gemini agent requires an explicit full-access choice', await agentDialog.getByRole('button', { name: 'Add', exact: true }).isDisabled())
     await agentDialog.getByLabel('Permissions').selectOption('full-access')
-    await agentDialog.getByRole('button', { name: 'Create agent' }).click()
+    await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByPlaceholder('Message Gemini MCP check…').fill('Check the local tools')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     await page.getByText('OUTPOST-GREEN-482', { exact: true }).waitFor()

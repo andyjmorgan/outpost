@@ -52,3 +52,52 @@ it('gives a relay outage one toast and resumes individual machines when the rela
   await vi.advanceTimersByTimeAsync(40000)
   expect(toast.error).toHaveBeenCalledExactlyOnceWith('Could not reconnect to Beta', expect.objectContaining({ description: 'Offline' }))
 })
+
+it('reopens a path the relay moved without a word, and speaks up only if that does not work', async () => {
+  vi.useFakeTimers()
+  vi.resetModules()
+  const { connect, MOVED } = await import('./hosts')
+  const { HostConnection: Conn, ChannelClosed } = await import('./connection')
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path.endsWith('ws-ticket')) return Response.json({ ticket: 'ticket' })
+    return Response.json({ hosts: [{ hostId: 'alpha', name: 'Alpha', online: true, hostKey: 'aa' }] })
+  })
+  const closers: ((reason: string) => void)[] = []
+  const good = () => ({ closedReason: null, onClose: (fn: (reason: string) => void) => closers.push(fn), call: vi.fn() }) as unknown as HostConnection
+  const open = vi.spyOn(Conn, 'open').mockImplementation(async () => good())
+
+  await connect('alpha')
+  expect(open).toHaveBeenCalledTimes(1)
+
+  // Moved: one new connection straight away, and no toast of any kind.
+  closers.pop()!(MOVED)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(open).toHaveBeenCalledTimes(2)
+  expect(toast.loading).not.toHaveBeenCalled()
+  expect(toast.success).not.toHaveBeenCalled()
+
+  // Moved, and the first try lands on the server that is restarting: a second follows quickly, still silent.
+  open.mockRejectedValueOnce(new ChannelClosed('host_offline'))
+  closers.pop()!(MOVED)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(open).toHaveBeenCalledTimes(3)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(open).toHaveBeenCalledTimes(4)
+  expect(toast.loading).not.toHaveBeenCalled()
+  expect(toast.success).not.toHaveBeenCalled()
+
+  // Moved, and it does not come back: after the quick tries it is reported like any other drop.
+  open.mockRejectedValue(new ChannelClosed('host_offline'))
+  closers.pop()!(MOVED)
+  await vi.advanceTimersByTimeAsync(1300)
+  expect(toast.loading).toHaveBeenLastCalledWith('Reconnecting to Alpha…', expect.anything())
+  open.mockImplementation(async () => good())
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Reconnected to Alpha', expect.anything())
+
+  // An ordinary drop still says it reconnected.
+  vi.mocked(toast.success).mockClear()
+  closers.pop()!('host_gone')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('Reconnected to Alpha', expect.anything())
+})

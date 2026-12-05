@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
+import * as Tooltip from '@radix-ui/react-tooltip'
 import { Bug, FileDiff, FolderTree, Gauge, ListTodo, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
 import { cn } from '../lib'
 
@@ -29,6 +30,20 @@ interface State {
   open: boolean
   tab: PaneTab
   width: number
+}
+
+function PaneButton({ label, side, ...props }: ComponentPropsWithoutRef<'button'> & { label: string; side: 'bottom' | 'left' }) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger asChild><button type="button" aria-label={label} {...props} /></Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content side={side} sideOffset={6} collisionPadding={8}
+          className="z-[70] rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground shadow-sm">
+          {label}
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  )
 }
 
 function stored(): State {
@@ -164,43 +179,30 @@ export function SidePane({
           }}
         />
       ) : null}
-      {open ? (
-        <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-[11px]">
-          <div role="tablist" aria-label="Session pane" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                aria-label={t.name}
-                title={t.name}
-                onClick={() => pane.show(t.id)}
-                className={cn(icon, 'relative min-w-7 shrink', tab === t.id && 'bg-elevated text-foreground')}
-              >
+      <Tooltip.Provider delayDuration={200}>
+        <div className={open ? 'flex shrink-0 items-center gap-1 border-b border-border px-2 py-[11px]' : 'flex flex-col items-center gap-1'}>
+          {!open && <>
+            <PaneButton className={icon} label="Open the side pane" side="left" aria-expanded={false} onClick={pane.toggle}>
+              <PanelRightOpen className="size-4" />
+            </PaneButton>
+            <div aria-hidden className="my-1 w-6 border-t border-border" />
+          </>}
+          <div role={open ? 'tablist' : undefined} aria-label={open ? 'Session pane' : undefined}
+            className={open ? 'flex min-w-0 flex-1 gap-0.5 overflow-x-auto' : 'flex flex-col gap-1'}>
+            {tabs.map(t => (
+              <PaneButton key={t.id} label={t.name} side={open ? 'bottom' : 'left'} role={open ? 'tab' : undefined}
+                aria-selected={open ? tab === t.id : undefined} onClick={() => pane.show(t.id)}
+                className={cn(icon, 'relative', open && 'min-w-7 shrink', open && tab === t.id && 'bg-elevated text-foreground')}>
                 <t.icon className="size-4" />
                 {badge(t.id)}
-              </button>
+              </PaneButton>
             ))}
           </div>
-          <button type="button" className={icon} aria-label="Fold the side pane" title="Fold the side pane" aria-expanded onClick={pane.toggle}>
+          {open && <PaneButton className={icon} label="Fold the side pane" side="bottom" aria-expanded onClick={pane.toggle}>
             <PanelRightClose className="size-4" />
-          </button>
+          </PaneButton>}
         </div>
-      ) : (
-        <div className="flex flex-col items-center gap-1">
-          <button type="button" className={cn(icon, 'disabled:pointer-events-none disabled:opacity-40')} disabled={!fits} aria-label="Open the side pane" title={fits ? 'Open the side pane' : 'Too narrow for the pane'} aria-expanded={false} onClick={pane.open ? undefined : pane.toggle}>
-            <PanelRightOpen className="size-4" />
-          </button>
-          <div aria-hidden className="my-1 w-6 border-t border-border" />
-          {tabs.map((t) => (
-            <button key={t.id} type="button" className={cn(icon, 'relative disabled:pointer-events-none disabled:opacity-40')} disabled={!fits} aria-label={t.name} title={t.name} onClick={() => pane.show(t.id)}>
-              <t.icon className="size-4" />
-              {badge(t.id)}
-            </button>
-          ))}
-        </div>
-      )}
+      </Tooltip.Provider>
       {panels}
     </aside>
   )

@@ -5799,17 +5799,21 @@ public struct SessionUsage: Codable, Hashable, Sendable {
 public struct SessionAgent: Codable, Hashable, Sendable {
     public var job: String
     public var iconUrl: String
+    /// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+    public var iconColor: String?
     public var revision: String
 
     enum CodingKeys: String, CodingKey {
         case job
         case iconUrl
+        case iconColor
         case revision
     }
 
-    public init(job: String, iconUrl: String, revision: String) {
+    public init(job: String, iconUrl: String, iconColor: String? = nil, revision: String) {
         self.job = job
         self.iconUrl = iconUrl
+        self.iconColor = iconColor
         self.revision = revision
     }
 
@@ -5817,6 +5821,7 @@ public struct SessionAgent: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.job = try c.decode(String.self, forKey: .job)
         self.iconUrl = try c.decode(String.self, forKey: .iconUrl)
+        self.iconColor = try c.decodeIfPresent(String.self, forKey: .iconColor)
         self.revision = try c.decode(String.self, forKey: .revision)
     }
 
@@ -5824,6 +5829,7 @@ public struct SessionAgent: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(job, forKey: .job)
         try c.encode(iconUrl, forKey: .iconUrl)
+        try c.encodeIfPresent(iconColor, forKey: .iconColor)
         try c.encode(revision, forKey: .revision)
     }
 }
@@ -7003,6 +7009,60 @@ public struct SessionRecent: Codable, Hashable, Sendable {
     }
 }
 
+public struct ComposerCommand: Codable, Hashable, Sendable {
+    public var token: String
+    public var description: String
+    public var argumentHint: String
+
+    enum CodingKeys: String, CodingKey {
+        case token
+        case description
+        case argumentHint
+    }
+
+    public init(token: String, description: String, argumentHint: String) {
+        self.token = token
+        self.description = description
+        self.argumentHint = argumentHint
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.token = try c.decode(String.self, forKey: .token)
+        self.description = try c.decode(String.self, forKey: .description)
+        self.argumentHint = try c.decode(String.self, forKey: .argumentHint)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(token, forKey: .token)
+        try c.encode(description, forKey: .description)
+        try c.encode(argumentHint, forKey: .argumentHint)
+    }
+}
+
+public struct SessionCommandsResult: Codable, Hashable, Sendable {
+    public var commands: [ComposerCommand]
+
+    enum CodingKeys: String, CodingKey {
+        case commands
+    }
+
+    public init(commands: [ComposerCommand]) {
+        self.commands = commands
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.commands = try c.decodeLossyArray(ComposerCommand.self, forKey: .commands) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(commands, forKey: .commands)
+    }
+}
+
 public struct SessionDetails: Codable, Hashable, Sendable {
     public var fetchedAt: String
     public var context: SessionContext?
@@ -7490,23 +7550,29 @@ public struct WorktreeDraft: Codable, Hashable, Sendable {
 
 public struct AgentIdParams: Codable, Hashable, Sendable {
     public var id: String
+    /// agents.delete only: the profile revision the caller read. Required without the admin scope.
+    public var revision: String?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case revision
     }
 
-    public init(id: String) {
+    public init(id: String, revision: String? = nil) {
         self.id = id
+        self.revision = revision
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(String.self, forKey: .id)
+        self.revision = try c.decodeIfPresent(String.self, forKey: .revision)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(revision, forKey: .revision)
     }
 }
 
@@ -7520,6 +7586,8 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     public var job: String?
     /// http or https.
     public var iconUrl: String?
+    /// Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
+    public var iconColor: String?
     public var harness: Harness?
     /// The revision an edit read.
     public var revision: String?
@@ -7535,6 +7603,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         case name
         case job
         case iconUrl
+        case iconColor
         case harness
         case revision
         case mode
@@ -7543,12 +7612,13 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         case requestKey
     }
 
-    public init(id: String? = nil, prompt: String, name: String? = nil, job: String? = nil, iconUrl: String? = nil, harness: Harness? = nil, revision: String? = nil, mode: SessionMode? = nil, plan: Bool? = nil, model: String? = nil, requestKey: String? = nil) {
+    public init(id: String? = nil, prompt: String, name: String? = nil, job: String? = nil, iconUrl: String? = nil, iconColor: String? = nil, harness: Harness? = nil, revision: String? = nil, mode: SessionMode? = nil, plan: Bool? = nil, model: String? = nil, requestKey: String? = nil) {
         self.id = id
         self.prompt = prompt
         self.name = name
         self.job = job
         self.iconUrl = iconUrl
+        self.iconColor = iconColor
         self.harness = harness
         self.revision = revision
         self.mode = mode
@@ -7564,6 +7634,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         self.name = try c.decodeIfPresent(String.self, forKey: .name)
         self.job = try c.decodeIfPresent(String.self, forKey: .job)
         self.iconUrl = try c.decodeIfPresent(String.self, forKey: .iconUrl)
+        self.iconColor = try c.decodeIfPresent(String.self, forKey: .iconColor)
         self.harness = try c.decodeIfPresent(Harness.self, forKey: .harness)
         self.revision = try c.decodeIfPresent(String.self, forKey: .revision)
         self.mode = try c.decodeIfPresent(SessionMode.self, forKey: .mode)
@@ -7579,6 +7650,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         try c.encodeIfPresent(name, forKey: .name)
         try c.encodeIfPresent(job, forKey: .job)
         try c.encodeIfPresent(iconUrl, forKey: .iconUrl)
+        try c.encodeIfPresent(iconColor, forKey: .iconColor)
         try c.encodeIfPresent(harness, forKey: .harness)
         try c.encodeIfPresent(revision, forKey: .revision)
         try c.encodeIfPresent(mode, forKey: .mode)

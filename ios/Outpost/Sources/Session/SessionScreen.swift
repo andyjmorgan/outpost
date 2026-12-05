@@ -517,7 +517,7 @@ private struct SessionContent: View {
             }
             HStack(spacing: 6) {
                 if let agent {
-                    NamedAgentTitle(name: title, job: agent.job, machine: agent.machine, iconUrl: agent.iconUrl,
+                    NamedAgentTitle(name: title, job: agent.job, machine: agent.machine, iconUrl: agent.iconUrl, iconColor: agent.iconColor,
                                     harness: agent.harness, working: agent.live)
                 } else {
                     Text([row?.machine, row?.folder].compactMap { $0 }.joined(separator: " · "))
@@ -549,7 +549,7 @@ private struct SessionContent: View {
         if let agent {
             HStack(spacing: 6) {
                 if case .ready = model.connection {} else { connectionDot }
-                NamedAgentTitle(name: title, job: agent.job, machine: agent.machine, iconUrl: agent.iconUrl,
+                NamedAgentTitle(name: title, job: agent.job, machine: agent.machine, iconUrl: agent.iconUrl, iconColor: agent.iconColor,
                                 harness: agent.harness, working: agent.live)
             }
             .frame(maxWidth: 260)
