@@ -88,14 +88,18 @@ and run `scripts/package.sh <darwin|linux|windows> <version>` in `desktop/`. Pac
 | `windows` | anywhere with `makensis` | `outpost-desktop.exe` and a per-user installer, for amd64 and arm64 |
 | `linux` | Linux, per architecture | `.deb` and `.rpm`, plus an AppImage on x86_64 |
 
-**Linux and AppArmor.** Ubuntu 23.10 and later refuse unprivileged user namespaces to an app
-without an AppArmor profile that allows them, and WebKitGTK's sandbox needs one: without it the
-window fails at start with `bwrap: setting up uid map: Permission denied`. The `.deb` and `.rpm`
-carry a profile (`build/linux/apparmor-profile`) that, like Ubuntu's own for Chrome and VS Code,
-confines nothing and only allows user namespaces. Their install script copies it into
-`/etc/apparmor.d` where AppArmor 4 is present. A profile names a path, so the AppImage, which
-runs from wherever it was saved, does not start on those systems: use the `.deb` there. CI
-installs the `.deb` on Ubuntu 24.04 and opens the app (`scripts/smoke-linux.sh`).
+**Linux and AppArmor.** Ubuntu 24.04 and later refuse unprivileged user namespaces to an app
+without an AppArmor profile that allows them (23.10 had this as an option, off by default), and
+WebKitGTK's sandbox needs one: without it the window fails at start with
+`bwrap: setting up uid map: Permission denied`. The `.deb` and `.rpm` carry a profile
+(`build/linux/apparmor-profile`) that, like Ubuntu's own for Chrome and VS Code, confines nothing
+and only allows user namespaces. Their install script copies it into `/etc/apparmor.d` where
+AppArmor 4 is present, and the package's removal takes it away again. A profile changed locally
+is left alone (local additions belong in `/etc/apparmor.d/local/outpost-desktop`), and one
+disabled under `/etc/apparmor.d/disable` is not loaded. A profile names a path, so the AppImage,
+which runs from wherever it was saved, does not start where the restriction is on: use the
+`.deb` there. CI installs the `.deb` on Ubuntu 24.04, opens the app, and checks that it does not
+start without the profile (`scripts/smoke-linux.sh`).
 
 ## Releases
 
