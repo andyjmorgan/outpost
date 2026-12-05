@@ -100,7 +100,7 @@ export function AgentsPage() {
                         <DropdownMenuItem disabled={!host.favoriteAgents}
                           onSelect={() => void setAgentFavorite(hostId, session.id, !profile.favoritedAt).catch((e) => toast.error(refusal(e)))}>
                           <Star fill={profile.favoritedAt ? 'currentColor' : 'none'} />
-                          <span>{profile.favoritedAt ? 'Remove favorite' : 'Favorite'}
+                          <span>{profile.favoritedAt ? 'Unfavorite' : 'Favorite'}
                             {!host.favoriteAgents && <span className="block text-xs">Update Outpost on {machine} to use favorites.</span>}
                           </span>
                         </DropdownMenuItem>
