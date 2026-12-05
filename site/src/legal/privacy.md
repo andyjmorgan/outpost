@@ -27,7 +27,7 @@ We collect the following, and nothing else.
 | Optional diagnostics | The field names and types of messages Outpost could not display, never their contents | Your machines, only if you turn on "Report messages Outpost cannot show" |
 | Server logs and counts | Request times, IP addresses and error details in our logs, and totals such as how many machines are connected | Our server, as it runs |
 
-Favourite agents are kept only on your iPhone or iPad and are never sent to us.
+Which agents you mark as favourites is stored on each agent's own machine and reaches your devices through the encrypted channel, so it is never sent to us.
 
 ## What we do not collect
 
