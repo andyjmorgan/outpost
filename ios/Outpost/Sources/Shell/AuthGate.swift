@@ -95,7 +95,7 @@ struct LoginScreen: View {
     }
 }
 
-extension Auth.Provider {
+private extension Auth.Provider {
     var name: String {
         switch self {
         case .google: "Google"

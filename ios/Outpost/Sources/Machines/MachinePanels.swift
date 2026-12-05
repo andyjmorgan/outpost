@@ -275,7 +275,6 @@ struct SignInToPairCallout: View {
     let message: String
     let signedIn: () -> Void
     @Environment(Auth.self) private var auth: Auth?
-    @State private var choosing = false
 
     var body: some View {
         OPCallout(tone: .danger) {
@@ -283,24 +282,15 @@ struct SignInToPairCallout: View {
                 Text(message).opFont(.footnote)
                 if let auth {
                     Button("Sign in again") {
-                        if let provider = auth.lastProvider { signIn(auth, provider) } else { choosing = true }
+                        Task {
+                            await auth.signIn()
+                            if auth.signInError == nil { signedIn() }
+                        }
                     }
                     .opStyle(.dangerOutline, size: .small)
                     .disabled(auth.signingIn)
-                    .confirmationDialog("Sign in with", isPresented: $choosing) {
-                        ForEach(Auth.Provider.offered) { provider in
-                            Button(provider.name) { signIn(auth, provider) }
-                        }
-                    }
                 }
             }
-        }
-    }
-
-    private func signIn(_ auth: Auth, _ provider: Auth.Provider) {
-        Task {
-            await auth.signIn(with: provider)
-            if auth.signInError == nil { signedIn() }
         }
     }
 }
