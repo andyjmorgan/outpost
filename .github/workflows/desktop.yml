@@ -151,6 +151,7 @@ jobs:
           sudo apt-get install -y -qq xvfb
           sudo apt-get install -y -qq ./dist/*.deb
           scripts/smoke-linux.sh
+      - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.target }}-${{ runner.arch }}
           path: desktop/dist/*
