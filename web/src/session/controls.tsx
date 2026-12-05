@@ -43,6 +43,7 @@ import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { cn, webUrl } from '../lib'
 import { LinkedText } from './links'
+import { LoopbackSignIn } from './LoopbackSignIn'
 import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
@@ -799,8 +800,7 @@ function Divider({ shape, status, icon: Icon, children }: { shape: string; statu
  * reach), the address the browser ends on is pasted back and replayed there.
  */
 function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
-  const [pasted, setPasted] = useState('')
-  const [state, setState] = useState<'idle' | 'sending' | 'done' | string>('idle')
+  const [done, setDone] = useState(false)
   const url = str(b.url)
   let host = ''
   try {
@@ -809,28 +809,8 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
     // shown without a host
   }
   const port = typeof b.redirectPort === 'number' ? b.redirectPort : null
-  const finish = async () => {
-    let back: URL
-    try {
-      const address = pasted.trim()
-      // Safari can leave the scheme off a copied localhost address.
-      const bareLoopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(address)
-      back = new URL(bareLoopback ? 'http://' + address : address)
-    } catch {
-      return setState('That is not an address.')
-    }
-    if (!port || Number(back.port || (back.protocol === 'https:' ? 443 : 80)) !== port || !['localhost', '127.0.0.1', '[::1]'].includes(back.hostname))
-      return setState(`Paste the localhost callback address for port ${port}.`)
-    setState('sending')
-    try {
-      const status = await ctx.loopback!(port, back.pathname + back.search)
-      setState(status >= 200 && status < 400 ? 'done' : `The machine answered ${status}.`)
-    } catch (e) {
-      setState((e as Error).message || 'The machine could not be reached.')
-    }
-  }
   return (
-    <div data-shape="link" data-status={state === 'done' ? 'completed' : 'waiting'} className="rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
+    <div data-shape="link" data-status={done ? 'completed' : 'waiting'} className="rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 font-semibold">
         <KeyRound className="size-3.5 shrink-0 text-info" />
         {b.server ? `Sign in to ${str(b.server)}` : `Sign in${host && ` at ${host}`}`}
@@ -843,30 +823,9 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
           Copy link
         </Button>
       </div>
-      {port !== null && ctx.loopback && state !== 'done' && (
-        <form
-          className="mt-2.5 flex gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void finish()
-          }}
-        >
-          <input
-            aria-label="The address the sign-in ended on"
-            placeholder={`Paste the localhost:${port} address it ends on`}
-            value={pasted}
-            onChange={(e) => (setPasted(e.target.value), setState('idle'))}
-            spellCheck={false}
-            autoCapitalize="off"
-            className="h-7 min-w-0 flex-1 rounded-lg border border-border bg-elevated px-2 font-mono text-xs outline-none placeholder:font-sans placeholder:text-faint-foreground focus:border-accent"
-          />
-          <Button size="sm" type="submit" variant="secondary" disabled={!ctx.canSteer || !pasted.trim() || state === 'sending'}>
-            Finish
-          </Button>
-        </form>
+      {port !== null && ctx.loopback && (
+        <LoopbackSignIn port={port} loopback={ctx.loopback} canSteer={ctx.canSteer} onDone={() => setDone(true)} />
       )}
-      {state === 'done' && <p className="mt-2 flex items-center gap-1.5 text-xs text-success"><Check className="size-3.5" /> Signed in on the machine.</p>}
-      {state !== 'idle' && state !== 'sending' && state !== 'done' && <p className="mt-1.5 text-xs text-danger">{state}</p>}
     </div>
   )
 }

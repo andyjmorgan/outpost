@@ -525,10 +525,10 @@ it can be signed in from here.
 `session.mcpSignIn { sessionId, server }` (steer) starts a tool server's sign-in, Claude Code
 only, with its `mcp_authenticate`, and answers `{ url, callback }`. Like `session.inspect` it
 starts the process if it is not running and never replaces one. The CLI opens no browser: the
-page is given to the client, and also added to the conversation as a `link` item with
-`server` set. When `callback` is true the sign-in ends on a localhost address on the machine; the
-CLI listens there and reconnects the server by itself, and the item carries the redirect port so
-that address can be pasted back from another device (`http.loopbackGet`, for ten minutes). When it is
+page is given to the client for the details pane, without adding a conversation item.
+When `callback` is true the sign-in ends on a localhost address on the machine; the CLI listens
+there and reconnects the server by itself. The details pane reads the redirect port from the
+sign-in URL so that address can be pasted back from another device (`http.loopbackGet`, for ten minutes). When it is
 false (a claude.ai connector) the sign-in ends on the provider's site, and
 `session.mcpReconnect { sessionId, server }` (steer, `mcp_reconnect`) connects the server again
 afterwards. It also retries a server that failed for another reason.

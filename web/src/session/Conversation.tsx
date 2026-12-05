@@ -19,8 +19,10 @@ const isWork = (i: Item, requests: Map<string, Request>) =>
 
 type Block = { kind: 'item'; item: Item } | { kind: 'work'; items: Item[] }
 
-/** A reply with nothing in it (the agent often sends one between two tool calls): not drawn, and it does not split a run. */
-const blank = (i: Item) => i.type === 'assistant_message' && !String(i.body?.text ?? '').trim()
+/** Empty replies and legacy MCP sign-in links are hidden and do not split a run. */
+const hidden = (i: Item) =>
+  (i.type === 'assistant_message' && !String(i.body?.text ?? '').trim()) ||
+  (i.type === 'link' && i.body?.source === 'mcp')
 
 // Older hosts gave repeated compaction progress updates separate rows. Each superseded
 // row stayed open until the turn ended, overlapping the next update in the same turn.
@@ -41,7 +43,7 @@ export function endsInLiveRun(items: Item[], turns: Map<string, Turn>, requests:
   // A turn's latest step, as Conversation draws it: a queued message after it does not count.
   const ids = new Set(items.map((i) => i.id))
   const latest = new Map<string, Item>()
-  for (const i of items) if (i.turnId && !blank(i) && !(i.parentItemId && ids.has(i.parentItemId))) latest.set(i.turnId, i)
+  for (const i of items) if (i.turnId && !hidden(i) && !(i.parentItemId && ids.has(i.parentItemId))) latest.set(i.turnId, i)
   return [...latest].some(([turn, last]) => isWork(last, requests) && turnRunning(turns.get(turn)))
 }
 
@@ -195,7 +197,7 @@ export function Conversation({
     const kids = new Map<string, Item[]>()
     const blocks: Block[] = []
     for (const i of items) {
-      if (blank(i)) continue
+      if (hidden(i)) continue
       // A child whose card is on an older page still belongs to that child's canvas.
       if (i.parentItemId && !ids.has(i.parentItemId) && childWorking === undefined) continue
       if (i.parentItemId && ids.has(i.parentItemId)) {
