@@ -5,7 +5,6 @@
 package hostenv
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -24,9 +23,20 @@ func Merge(base []string, overrides map[string]*string) []string {
 		return append([]string(nil), base...)
 	}
 	out := make([]string, 0, len(base)+len(overrides))
+	overridden := func(name string) bool {
+		if _, ok := overrides[name]; ok {
+			return true
+		}
+		for o := range overrides {
+			if SameName(o, name) { // Windows: Path is PATH
+				return true
+			}
+		}
+		return false
+	}
 	for _, kv := range base {
 		name, _, _ := strings.Cut(kv, "=")
-		if _, over := overrides[name]; over {
+		if overridden(name) {
 			continue
 		}
 		out = append(out, kv)
@@ -47,7 +57,7 @@ func Merge(base []string, overrides map[string]*string) []string {
 // Get returns name's value in env.
 func Get(env []string, name string) string {
 	for i := len(env) - 1; i >= 0; i-- {
-		if v, ok := strings.CutPrefix(env[i], name+"="); ok {
+		if n, v, ok := strings.Cut(env[i], "="); ok && SameName(n, name) {
 			return v
 		}
 	}
@@ -57,7 +67,8 @@ func Get(env []string, name string) string {
 // Login captures the user's login-shell environment once (`$SHELL -l -c 'env -0'`, 10 s
 // timeout) over the agent's own, and puts ~/.local/bin on PATH. Under systemd or launchd the
 // agent's environment is bare; children should see what the user's terminal sees. On failure
-// the agent's environment is used.
+// the agent's environment is used. Windows has no login shell to ask: there the agent's own
+// environment is the user's already, and %USERPROFILE%\.local\bin is added to PATH.
 type Login struct {
 	Disabled bool
 	once     sync.Once
@@ -85,53 +96,6 @@ var volatile = map[string]bool{"_": true, "PWD": true, "OLDPWD": true, "SHLVL": 
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func loginShellEnv() []string {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		if u, err := user.Current(); err == nil {
-			shell = shellOf(u.Username)
-		}
-	}
-	if shell == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, "-l", "-c", "env -0")
-	cmd.Stdin = nil
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil
-	}
-	var env []string
-	for _, kv := range strings.Split(out.String(), "\x00") {
-		// A profile that prints something leaves it in front of the first variable.
-		if i := strings.LastIndexByte(kv[:max(0, strings.IndexByte(kv, '='))], '\n'); i >= 0 {
-			kv = kv[i+1:]
-		}
-		name, _, ok := strings.Cut(kv, "=")
-		if ok && envName.MatchString(name) && !volatile[name] {
-			env = append(env, kv)
-		}
-	}
-	return env
-}
-
-func shellOf(username string) string {
-	data, err := os.ReadFile("/etc/passwd")
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Split(line, ":")
-		if len(fields) >= 7 && fields[0] == username {
-			return fields[6]
-		}
-	}
-	return ""
-}
-
 func mergeLists(base, over []string) []string {
 	overrides := map[string]*string{}
 	for _, kv := range over {
@@ -139,25 +103,6 @@ func mergeLists(base, over []string) []string {
 		overrides[name] = &value
 	}
 	return Merge(base, overrides)
-}
-
-func withLocalBin(env []string) []string {
-	home := Get(env, "HOME")
-	if home == "" {
-		home, _ = os.UserHomeDir()
-	}
-	path := Get(env, "PATH")
-	if path == "" {
-		path = "/usr/local/bin:/usr/bin:/bin"
-	}
-	for _, dir := range []string{filepath.Join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"} {
-		if !strings.Contains(":"+path+":", ":"+dir+":") {
-			if st, err := os.Stat(dir); err == nil && st.IsDir() {
-				path = path + ":" + dir
-			}
-		}
-	}
-	return Merge(env, map[string]*string{"PATH": &path})
 }
 
 // Facts are the host's identity, for host.info (never sent to the control plane).
@@ -204,15 +149,15 @@ func Version(env []string, name string, args ...string) string {
 	return versionRE.FindString(string(out))
 }
 
-// LookPath finds name on env's PATH ("" when missing).
+// LookPath finds name on env's PATH ("" when missing). On Windows a name without an extension
+// is tried with each of PATHEXT's (.exe, .cmd and the rest), as the shell would.
 func LookPath(env []string, name string) string {
-	for _, dir := range strings.Split(Get(env, "PATH"), ":") {
+	for _, dir := range filepath.SplitList(Get(env, "PATH")) {
 		if dir == "" {
 			continue
 		}
-		candidate := filepath.Join(dir, name)
-		if st, err := os.Stat(candidate); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return candidate
+		if found := executable(env, filepath.Join(dir, name)); found != "" {
+			return found
 		}
 	}
 	return ""

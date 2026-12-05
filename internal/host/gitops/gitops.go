@@ -16,10 +16,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/fence"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -80,8 +80,8 @@ func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration,
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	if s.job != nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		procgroup.Own(cmd)
+		procgroup.CancelWith(cmd, procgroup.Kill)
 		cmd.WaitDelay = 2 * time.Second
 	}
 	cmd.Dir = dir
@@ -96,7 +96,11 @@ func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration,
 	if s.job != nil {
 		cmd.Stderr = io.MultiWriter(&limitedError{buf: &errb}, s.job)
 	}
-	err := cmd.Run()
+	run := cmd.Run
+	if s.job != nil {
+		run = func() error { return procgroup.Run(cmd) }
+	}
+	err := run()
 	if ctx.Err() == context.Canceled {
 		return -1, "", "", ctx.Err()
 	}

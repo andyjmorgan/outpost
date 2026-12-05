@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -213,7 +214,8 @@ func TestApplyReplacesTheBinary(t *testing.T) {
 		t.Fatalf("binary is %q", got)
 	}
 	fi, _ := os.Stat(f.binary)
-	if fi.Mode().Perm() != 0o755 {
+	// Windows has no execute bits to check.
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
 		t.Errorf("mode %v, want 0755", fi.Mode().Perm())
 	}
 	if l := f.leftovers(); len(l) != 0 {

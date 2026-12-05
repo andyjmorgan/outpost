@@ -79,8 +79,8 @@ func (a *agentRelease) current() (AgentRelease, bool) {
 		return rel, false
 	}
 	for _, e := range entries {
-		m := downloadName.FindStringSubmatch(e.Name())
-		if m == nil {
+		goos, goarch, ok := agentBinary(e.Name())
+		if !ok {
 			continue
 		}
 		fi, err := e.Info()
@@ -91,7 +91,7 @@ func (a *agentRelease) current() (AgentRelease, bool) {
 		if err != nil {
 			continue
 		}
-		rel.Assets = append(rel.Assets, AgentAsset{Name: e.Name(), OS: m[1], Arch: m[2], Size: fi.Size(), SHA256: sum})
+		rel.Assets = append(rel.Assets, AgentAsset{Name: e.Name(), OS: goos, Arch: goarch, Size: fi.Size(), SHA256: sum})
 	}
 	return rel, len(rel.Assets) > 0
 }

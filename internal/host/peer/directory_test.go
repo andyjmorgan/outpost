@@ -1,3 +1,7 @@
+//go:build unix
+
+// They check Unix file modes.
+
 package peer_test
 
 import (
