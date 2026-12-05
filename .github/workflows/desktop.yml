@@ -67,10 +67,14 @@ jobs:
       matrix:
         include:
           - { name: macOS, target: darwin, os: macos-latest }
-          - { name: Windows, target: windows, os: ubuntu-24.04 }
+          - { name: Windows, target: windows, os: windows-latest }
           - { name: Linux x86_64, target: linux, os: ubuntu-24.04 }
           - { name: Linux arm64, target: linux, os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
+    # Each package is built on its own system. On Windows bash is Git Bash, as package.sh expects.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,9 +90,16 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - if: matrix.target == 'linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev libfuse2t64
-      # The wails3 CLI links GTK on Linux even when it only packages for Windows.
+      # makensis builds the installer. The runner image usually has NSIS; install it if not.
       - if: matrix.target == 'windows'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis libgtk-4-dev libwebkitgtk-6.0-dev
+        run: |
+          nsis="/c/Program Files (x86)/NSIS"
+          [ -x "$nsis/makensis.exe" ] || choco install nsis -y --no-progress
+          cygpath -w "$nsis" >> "$GITHUB_PATH"
+      # The tests on Windows itself: the test job runs them on Linux only.
+      - if: matrix.target == 'windows'
+        working-directory: desktop
+        run: go vet ./... && go test ./...
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
       - id: version
         run: echo "version=v${VERSION_BASE}.$(git rev-list --count HEAD)" | tee -a "$GITHUB_OUTPUT"
