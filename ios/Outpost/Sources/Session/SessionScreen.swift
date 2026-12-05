@@ -194,7 +194,6 @@ private struct SessionContent: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }
         .animation(.easeInOut(duration: 0.2), value: model.session?.preparation == nil)
         .onChange(of: model.detailsAsked) { _, asked in
             if asked { present(.details); model.detailsAsked = false }
@@ -223,6 +222,7 @@ private struct SessionContent: View {
             .background(c.background)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { available = $0 }
         .onAppear {
             if panes == nil { panes = SessionPanes(sessionId: model.sessionId) { [model] in try await model.channel() } }
         }
