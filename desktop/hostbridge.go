@@ -55,7 +55,11 @@ func (s *server) hostBridge(w http.ResponseWriter, r *http.Request) {
 				_ = ws.Close(websocket.StatusNormalClosure, "")
 				return
 			}
-			if ws.Write(ctx, websocket.MessageBinary, frame) != nil {
+			// A window that stops reading must not hold the agent's frames up for ever.
+			wctx, done := context.WithTimeout(ctx, 10*time.Second)
+			err = ws.Write(wctx, websocket.MessageBinary, frame)
+			done()
+			if err != nil {
 				return
 			}
 		}

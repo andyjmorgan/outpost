@@ -21,7 +21,7 @@ import (
 // These channels are not the relay socket's. They stay open while it reconnects, and work with
 // no relay at all once a key is known.
 func (t *Table) ServeLocal(ctx context.Context, ln net.Listener) {
-	go t.sweep(ctx, t.localPeers)
+	go t.sweep(ctx)
 	go func() {
 		<-ctx.Done()
 		ln.Close()
@@ -39,6 +39,9 @@ func (t *Table) ServeLocal(ctx context.Context, ln net.Listener) {
 		go t.serveLocal(ctx, c)
 	}
 }
+
+// localWriteTimeout is how long one frame may take to reach a client on this computer.
+const localWriteTimeout = 10 * time.Second
 
 // localPeers is the channels of clients on this computer.
 func (t *Table) localPeers() []*Peer {
@@ -76,7 +79,14 @@ func (t *Table) serveLocal(ctx context.Context, c net.Conn) {
 		out: func(kind byte, payload []byte) error {
 			wmu.Lock()
 			defer wmu.Unlock()
-			return usersock.WriteFrame(c, append([]byte{kind}, payload...))
+			// A client that stops reading must not hold up whoever is writing to it: the lock
+			// is also what a notification to every client waits on. Give up on it and hang up.
+			_ = c.SetWriteDeadline(time.Now().Add(localWriteTimeout))
+			err := usersock.WriteFrame(c, append([]byte{kind}, payload...))
+			if err != nil {
+				c.Close()
+			}
+			return err
 		}}
 	t.mu.Lock()
 	if t.locals == nil {

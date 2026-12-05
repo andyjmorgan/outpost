@@ -68,6 +68,8 @@ type Table struct {
 	// locals are the channels of clients on this computer (ServeLocal). They are not the relay
 	// socket's, so they outlive it.
 	locals map[*Peer]struct{}
+	// sweeping keeps the two sweeps from running at once.
+	sweeping sync.Mutex
 }
 
 // Identity is what a verified identity token says.
@@ -163,18 +165,7 @@ func (t *Table) Attach(send func([]byte) error) {
 	t.send = send
 	t.peers = map[uint32]*Peer{}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
-	go t.sweep(t.ctx, t.relayPeers)
-}
-
-// relayPeers is the channels on the relay socket.
-func (t *Table) relayPeers() []*Peer {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	peers := make([]*Peer, 0, len(t.peers))
-	for _, p := range t.peers {
-		peers = append(peers, p)
-	}
-	return peers
+	go t.sweep(t.ctx)
 }
 
 // Detach ends every channel: the socket they ran on is gone. Processes are untouched.
@@ -189,7 +180,11 @@ func (t *Table) Detach() {
 
 // sweep keeps connected browsers' idle timers fresh, drops keys that are no longer active, and
 // closes the channels of keys revoked or dropped, including from another process (the CLI).
-func (t *Table) sweep(ctx context.Context, which func() []*Peer) {
+//
+// One runs for the relay socket and one for this computer's clients (ServeLocal), since either
+// can be there without the other. Each looks at every channel, one at a time: a key that expires
+// is found expired once, and whichever finds it must close all its channels for that reason.
+func (t *Table) sweep(ctx context.Context) {
 	tick := time.NewTicker(revokeSweep)
 	defer tick.Stop()
 	for {
@@ -198,24 +193,30 @@ func (t *Table) sweep(ctx context.Context, which func() []*Peer) {
 			return
 		case <-tick.C:
 		}
-		peers := which()
-		// A browser that stays connected is in use: its idle timer must not run out under it.
-		for _, p := range peers {
-			if rec := p.rec.Load(); rec != nil && rec.Grant == nil && time.Since(rec.LastUsed) > time.Hour {
-				if fresh := t.Store.Use(p.clientID, time.Now()); fresh != nil {
-					p.rec.Store(fresh)
-				}
+		t.sweepOnce()
+	}
+}
+
+func (t *Table) sweepOnce() {
+	t.sweeping.Lock()
+	defer t.sweeping.Unlock()
+	peers := t.everyone()
+	// A browser that stays connected is in use: its idle timer must not run out under it.
+	for _, p := range peers {
+		if rec := p.rec.Load(); rec != nil && rec.Grant == nil && time.Since(rec.LastUsed) > time.Hour {
+			if fresh := t.Store.Use(p.clientID, time.Now()); fresh != nil {
+				p.rec.Store(fresh)
 			}
 		}
-		expired := t.Store.Expire(time.Now())
-		for _, p := range peers {
-			switch {
-			case p.rec.Load() == nil:
-			case slices.Contains(expired, p.clientID):
-				p.close(sc.ReasonGrantExpired)
-			case t.Store.Lookup(p.clientID) == nil:
-				p.close(sc.ReasonRevoked)
-			}
+	}
+	expired := t.Store.Expire(time.Now())
+	for _, p := range peers {
+		switch {
+		case p.rec.Load() == nil:
+		case slices.Contains(expired, p.clientID):
+			p.close(sc.ReasonGrantExpired)
+		case t.Store.Lookup(p.clientID) == nil:
+			p.close(sc.ReasonRevoked)
 		}
 	}
 }
