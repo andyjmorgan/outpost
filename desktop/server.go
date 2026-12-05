@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"path"
 	"strings"
 	"sync"
 	"time"
@@ -46,24 +45,19 @@ type shell interface {
 type server struct {
 	origin   string // http://127.0.0.1:<port>
 	upstream *url.URL
-	web      fs.FS
-	index    []byte // index.html, marked as the desktop app's
+	client   http.Handler // the built web client, its page marked as the desktop app's
 	shell    shell
 	self     func() desktopSelf
 	proxy    *httputil.ReverseProxy
-	client   *http.Client
+	http     *http.Client
 
 	mu         sync.Mutex
 	allowedIdP map[string]bool // hosts /desktop/open may send the system browser to
 }
 
 func newServer(origin string, upstream *url.URL, web fs.FS, sh shell, self func() desktopSelf) (*server, error) {
-	index, err := fs.ReadFile(web, "index.html")
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	s := &server{origin: origin, upstream: upstream, web: web, index: markIndex(index), shell: sh, self: self,
-		client: &http.Client{Timeout: 10 * time.Second}}
+	s := &server{origin: origin, upstream: upstream, client: webapp.HandlerFS(web, markIndex), shell: sh, self: self,
+		http: &http.Client{Timeout: 10 * time.Second}}
 	s.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(upstream)
@@ -84,16 +78,7 @@ func newServer(origin string, upstream *url.URL, web fs.FS, sh shell, self func(
 
 // markIndex adds the marker web/src/desktop.ts looks for.
 func markIndex(index []byte) []byte {
-	if index == nil {
-		return nil
-	}
 	return bytes.Replace(index, []byte("<head>"), []byte(`<head><meta name="outpost-desktop" content="1">`), 1)
-}
-
-// passThrough reports whether the Outpost server answers this path, as the tunnel in front of
-// dash.agentoutpost.app decides (docs/web-deploy.md, web/vite.config.ts).
-func passThrough(p string) bool {
-	return strings.HasPrefix(p, "/api/") || p == "/install.sh" || strings.HasPrefix(p, "/download/")
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -127,38 +112,11 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			http.NotFound(w, r)
 		}
-	case passThrough(p):
+	case webapp.ServerPath(p):
 		s.proxy.ServeHTTP(w, r)
 	default:
-		s.static(w, r)
+		s.client.ServeHTTP(w, r)
 	}
-}
-
-// static serves the built web client from the app, and index.html for the client's own routes.
-func (s *server) static(w http.ResponseWriter, r *http.Request) {
-	h := w.Header()
-	webapp.SecurityHeaders(h)
-	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-	if name != "" && name != "index.html" {
-		if info, err := fs.Stat(s.web, name); err == nil && !info.IsDir() {
-			if strings.HasPrefix(name, "assets/") {
-				h.Set("Cache-Control", "public, max-age=31536000, immutable")
-			}
-			http.ServeFileFS(w, r, s.web, name)
-			return
-		}
-		if strings.HasPrefix(name, "assets/") {
-			http.NotFound(w, r)
-			return
-		}
-	}
-	if s.index == nil {
-		http.Error(w, "this build of the app has no web client: run `npm run build` in web/ and build again", http.StatusNotFound)
-		return
-	}
-	h.Set("Cache-Control", "no-cache")
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(s.index)
 }
 
 // callback is where the identity provider sends the system browser after sign-in. The answer
@@ -233,7 +191,7 @@ func (s *server) identityProviders(ctx context.Context) (map[string]bool, error)
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.client.Do(req)
+	res, err := s.http.Do(req)
 	if err != nil {
 		return nil, err
 	}
