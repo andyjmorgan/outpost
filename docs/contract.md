@@ -834,6 +834,40 @@ It selects the lowest of their highest reported account-wide usage percentages. 
 reported usage takes precedence over one with unknown usage. Claude Code wins ties when installed,
 including when neither agent reports usage. Choosing an agent manually applies to that session.
 
+### Account deletion
+
+`DELETE /api/v1/account` takes no body. The web console and iOS app send the signed-in
+owner's bearer token. The subject identifies the account. Host tokens, relay-only clients
+and anonymous requests receive 401.
+
+On success the response is **204 No Content**. Both clients clear their local sign-in.
+Outpost revokes the owner's GitHub grant, forgets the GitHub credentials, push installations,
+preferences, reported shapes and sightings, wake timers, socket tickets and enrolled machines.
+Machine removal closes live hosts (4403) and their client channels across the relay. The
+owner's multiplexed client sockets also close. Sessions and files stay on the machines.
+Deleting the user in the issuing Keycloak realm invalidates online and offline refresh tokens.
+A repeat with a still-valid owner token is safe and returns 204, including when Keycloak
+reports that the user is already gone.
+
+Configure a confidential Keycloak client in the realm of `OUTPOST_OIDC_ISSUER`
+(`…/realms/{realm}`). Enable service accounts, allow the service account to delete users
+(for example the realm's `realm-management/manage-users` role), and supply
+`OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID` and `OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET` to each
+Outpost server. The server obtains its own token with the client credentials grant.
+Set `OUTPOST_MAX_ACCESS_TOKEN_LIFETIME` (Go duration, default `24h`) to cover the longest
+access token lifetime of any accepted client, including realm and per-client overrides.
+Until those tokens and outstanding GitHub sign-in requests expire, Outpost retains a
+one-way subject hash to refuse stale credentials and concurrent writes.
+
+Missing admin credentials return 503 before erasure starts. A saved GitHub grant needs
+the GitHub app credentials even when its feature is disabled. A temporary GitHub failure
+preserves the link for retry. A saved link whose credentials have already expired and
+cannot be renewed may require reconnecting GitHub in Preferences (409).
+Outpost commits local removal before deleting the Keycloak user so a storage failure
+can be retried while the user can still sign in. A Keycloak failure returns 502. Retrying
+finishes deletion. Clients treat 404 or 405 as an older server without account deletion
+and surface other failures.
+
 ## 11. SQLite schema
 
 One file in the agent's state directory, WAL mode, pure-Go driver (the agent is built without cgo).

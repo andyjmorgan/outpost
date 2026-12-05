@@ -1,10 +1,11 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { LogOut } from 'lucide-react'
-import { isDev, logout, me } from '../auth'
+import { deleteAccount, isDev, logout, me } from '../auth'
 import { cn, initials } from '../lib'
 import { Button } from '../ui/components/button'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormSection } from '../components/FormField'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
@@ -42,6 +43,19 @@ function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boo
 const CARD = 'divide-y divide-border rounded-xl border border-border bg-card'
 
 export function PreferencesPage() {
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const removeAccount = async () => {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await deleteAccount()
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : 'Account deletion failed.')
+      setDeleting(false)
+    }
+  }
   const account = me()
   const prefs = usePreferences()
   const mode = useTheme()
@@ -86,6 +100,19 @@ export function PreferencesPage() {
           </div>
           {!isDev() && <Button size="sm" onClick={logout}><LogOut /> Sign out</Button>}
         </div>
+        {!isDev() && <>
+          <Button size="sm" variant="danger" onClick={() => { setDeleteError(''); setConfirmDelete(true) }}>Delete account</Button>
+          <ConfirmDialog
+            open={confirmDelete}
+            title="Delete account?"
+            description="Your account, its devices and its GitHub link are removed, and you are signed out everywhere. This cannot be undone. Sessions stay on your machines."
+            confirmLabel="Delete account"
+            busy={deleting}
+            error={deleteError}
+            onCancel={() => setConfirmDelete(false)}
+            onConfirm={() => void removeAccount()}
+          />
+        </>}
       </FormSection>
       <FormSection title="Theme">
         <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-2">

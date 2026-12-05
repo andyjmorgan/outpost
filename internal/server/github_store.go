@@ -22,9 +22,23 @@ func (m *MemoryStore) GitHubAccount(_ context.Context, owner string) (*GitHubAcc
 	return &a, nil
 }
 
-func (m *MemoryStore) SetGitHubAccount(_ context.Context, owner string, a *GitHubAccount) error {
+func (m *MemoryStore) SetGitHubAccount(ctx context.Context, owner string, a *GitHubAccount) error {
+	return m.ConnectGitHubAccount(ctx, owner, func() (*GitHubAccount, error) { return a, nil })
+}
+
+func (m *MemoryStore) ConnectGitHubAccount(_ context.Context, owner string, connect func() (*GitHubAccount, error)) error {
 	m.github.mu.Lock()
 	defer m.github.mu.Unlock()
+	m.mu.Lock()
+	deleted := m.accountDeleted(owner)
+	m.mu.Unlock()
+	if deleted {
+		return errAccountDeleted
+	}
+	a, err := connect()
+	if err != nil {
+		return err
+	}
 	if m.github.accounts == nil {
 		m.github.accounts = map[string]GitHubAccount{}
 	}
@@ -79,11 +93,21 @@ func (p *PostgresStore) GitHubAccount(ctx context.Context, owner string) (*GitHu
 }
 
 func (p *PostgresStore) SetGitHubAccount(ctx context.Context, owner string, a *GitHubAccount) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO github_accounts (owner, login, token, scope, connected_at, refresh_token, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+	return p.ConnectGitHubAccount(ctx, owner, func() (*GitHubAccount, error) { return a, nil })
+}
+
+func (p *PostgresStore) ConnectGitHubAccount(ctx context.Context, owner string, connect func() (*GitHubAccount, error)) error {
+	return p.withActiveAccount(ctx, owner, func(tx pgx.Tx) error {
+		a, err := connect()
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO github_accounts (owner, login, token, scope, connected_at, refresh_token, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (owner) DO UPDATE SET login = EXCLUDED.login, token = EXCLUDED.token, scope = EXCLUDED.scope, connected_at = EXCLUDED.connected_at,
 		refresh_token = EXCLUDED.refresh_token, expires_at = EXCLUDED.expires_at`,
-		owner, a.Login, a.Token, a.Scope, a.ConnectedAt, a.RefreshToken, a.ExpiresAt)
-	return err
+			owner, a.Login, a.Token, a.Scope, a.ConnectedAt, a.RefreshToken, a.ExpiresAt)
+		return err
+	})
 }
 
 func (p *PostgresStore) RemoveGitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error) {

@@ -50,6 +50,8 @@ type GitHubAccount struct {
 type GitHubStore interface {
 	GitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error)
 	SetGitHubAccount(ctx context.Context, owner string, a *GitHubAccount) error
+	// Serialize exchanging a new grant and saving it with account deletion.
+	ConnectGitHubAccount(ctx context.Context, owner string, connect func() (*GitHubAccount, error)) error
 	RemoveGitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error)
 	// Serialize changes to an existing token. If another request replaced it, return the
 	// current account without calling change. A disconnect must never recreate the row.
@@ -236,23 +238,25 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	a, err := s.GitHub.exchange(ctx, url.Values{"code": {q.Get("code")}, "redirect_uri": {s.githubCallbackURL(r)}})
+	err := s.githubStore().ConnectGitHubAccount(ctx, owner, func() (*GitHubAccount, error) {
+		a, err := s.GitHub.exchange(ctx, url.Values{"code": {q.Get("code")}, "redirect_uri": {s.githubCallbackURL(r)}})
+		if err != nil {
+			return nil, err
+		}
+		var user struct {
+			Login string `json:"login"`
+		}
+		if err := s.GitHub.get(ctx, a.Token, "/user", &user); err != nil {
+			return nil, err
+		}
+		if user.Login == "" {
+			return nil, errors.New("GitHub returned no login")
+		}
+		a.Login, a.ConnectedAt = user.Login, time.Now().UTC()
+		return a, nil
+	})
 	if err != nil {
-		s.logf("github: exchanging a code: %v", err)
-		back("failed")
-		return
-	}
-	var user struct {
-		Login string `json:"login"`
-	}
-	if err := s.GitHub.get(ctx, a.Token, "/user", &user); err != nil || user.Login == "" {
-		s.logf("github: reading the user: %v", err)
-		back("failed")
-		return
-	}
-	a.Login, a.ConnectedAt = user.Login, time.Now().UTC()
-	if err := s.githubStore().SetGitHubAccount(ctx, owner, a); err != nil {
-		s.logf("github: saving a connection: %v", err)
+		s.logf("github: connecting an account: %v", err)
 		back("failed")
 		return
 	}

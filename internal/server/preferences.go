@@ -203,14 +203,8 @@ func (m *MemoryStore) Preferences(_ context.Context, owner string) (json.RawMess
 	return m.prefs[owner], nil
 }
 
-func (m *MemoryStore) SetPreferences(_ context.Context, owner string, doc json.RawMessage) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.prefs == nil {
-		m.prefs = map[string]json.RawMessage{}
-	}
-	m.prefs[owner] = doc
-	return nil
+func (m *MemoryStore) SetPreferences(ctx context.Context, owner string, doc json.RawMessage) error {
+	return m.UpdatePreferences(ctx, owner, func(json.RawMessage) (json.RawMessage, error) { return doc, nil })
 }
 
 func (p *PostgresStore) Preferences(ctx context.Context, owner string) (json.RawMessage, error) {
@@ -223,9 +217,7 @@ func (p *PostgresStore) Preferences(ctx context.Context, owner string) (json.Raw
 }
 
 func (p *PostgresStore) SetPreferences(ctx context.Context, owner string, doc json.RawMessage) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO preferences (owner, doc) VALUES ($1, $2)
-		ON CONFLICT (owner) DO UPDATE SET doc = EXCLUDED.doc, updated_at = now()`, owner, []byte(doc))
-	return err
+	return p.UpdatePreferences(ctx, owner, func(json.RawMessage) (json.RawMessage, error) { return doc, nil })
 }
 
 // getMCPAccess tells the MCP service, forwarding the person's own token, whether the account

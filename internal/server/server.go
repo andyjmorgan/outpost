@@ -73,8 +73,11 @@ type Server struct {
 	AutoEnrol bool
 	Logf      func(format string, args ...any)
 	// GitHub is the OAuth app accounts connect to start sessions from GitHub (nil: none).
-	// It is used only while the github feature is on.
-	GitHub *GitHub
+	// Account deletion also revokes a saved grant when the feature is off.
+	GitHub   *GitHub
+	Keycloak *KeycloakAdmin
+	// AccessTokenLifetime bounds how long a previously issued token can survive deletion.
+	AccessTokenLifetime time.Duration
 	// APNS sends Apple push notifications when configured.
 	APNS *APNS
 	// Features are the switches from the environment (features.go).
