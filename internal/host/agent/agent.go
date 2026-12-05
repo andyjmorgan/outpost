@@ -244,25 +244,12 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	a.startCatalog(dir, svc, claudeAdapter, codexAdapter, googleAdapter)
 	svc.Logf = log.Printf
 	if links := a.OpenURL; links != nil {
-		// A tool server's sign-in link, from the session's harness rather than a spawned
-		// process: it goes in the conversation like one, and its callback may be replayed.
-		svc.OpenLink = func(sessionID string, link map[string]any) error {
-			raw, _ := link["url"].(string)
-			u, err := url.Parse(raw)
-			if err != nil {
-				return err
-			}
+		// A tool server's sign-in is returned to the details pane; allow its callback there.
+		svc.AnnounceSignIn = func(u *url.URL) {
 			host, port, path, callback := openurl.ParseRedirect(u)
-			if callback {
-				link["redirectPort"], link["redirectHost"], link["redirectPath"] = port, host, path
-			}
-			if err := svc.AddItem(context.Background(), sessionID, "link", link); err != nil {
-				return err
-			}
 			if callback {
 				links.Announce(host, port, path)
 			}
-			return nil
 		}
 	}
 	if err := svc.EachAgentDocument(context.Background(), func(id, doc string) error {

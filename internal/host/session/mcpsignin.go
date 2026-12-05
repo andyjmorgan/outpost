@@ -52,9 +52,9 @@ func (s *Service) ReconnectMCP(ctx context.Context, sessionID, server string) er
 	return nil
 }
 
-// SignInMCP starts the sign-in of a session's tool server and puts its link in the conversation,
-// where any device can open it and paste the callback back. Like Inspect, it starts the session's
-// process if it is not running, and never replaces a running one.
+// SignInMCP starts the sign-in of a session's tool server and returns its link for the details
+// pane. Like Inspect, it starts the session's process if it is not running, and never replaces
+// a running one.
 func (s *Service) SignInMCP(ctx context.Context, sessionID, server string) (*MCPSignIn, error) {
 	server = strings.TrimSpace(server)
 	if server == "" {
@@ -75,17 +75,12 @@ func (s *Service) SignInMCP(ctx context.Context, sessionID, server string) (*MCP
 	if in.URL == "" {
 		return in, nil // signed in already, without anyone's help
 	}
-	if u, perr := url.Parse(in.URL); perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	u, perr := url.Parse(in.URL)
+	if perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errf("agent_error", "the sign-in page for %s is not a web address", server)
 	}
-	link := map[string]any{"id": newID("lnk"), "url": in.URL, "source": "mcp", "server": server}
-	if s.OpenLink != nil {
-		err = s.OpenLink(sessionID, link)
-	} else {
-		err = s.AddItem(ctx, sessionID, "link", link)
-	}
-	if err != nil {
-		s.Logf("session %s: sign-in link for %s: %v", sessionID, server, err)
+	if in.Callback && s.AnnounceSignIn != nil {
+		s.AnnounceSignIn(u)
 	}
 	return in, nil
 }

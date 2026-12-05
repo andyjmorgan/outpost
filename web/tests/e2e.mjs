@@ -1472,16 +1472,14 @@ for (const engine of engines) {
     const workspaceFields = await workspace.locator('dl').innerText()
     if (shots) await side.screenshot({ path: join(shots, `${engine}-workspace-details.png`) })
     ok('the session sheet shows what is in the context', /30\.0k of 200k · 15%/.test(claudeSheet) && /System tools[\s\S]*21\.0k/.test(claudeSheet) && /Messages[\s\S]*5\.5k/.test(claudeSheet) && claudeSheet.includes('/work/CLAUDE.md') && !claudeSheet.includes('secret.example.invalid'), claudeSheet.slice(0, 400))
-    // A tool server that needs signing in is signed in from here: the page opens from the
-    // details, and its link (with the paste-back for its localhost callback) lands in the
-    // conversation.
+    // Tool server sign-in and its localhost callback stay in the details pane.
     await page.getByTestId('mcp-sign-in-drive').click()
     const signInOpen = page.getByTestId('mcp-sign-in-open-drive')
     await signInOpen.waitFor()
     ok('a tool server sign-in opens the page the CLI gave', (await signInOpen.getAttribute('href')).startsWith('https://auth.example/authorize'))
     const signInCard = page.locator('[data-shape="link"]').filter({ hasText: 'Sign in to drive' })
-    await signInCard.waitFor()
-    ok('the sign-in link lands in the conversation with its paste-back', await signInCard.getByPlaceholder(/localhost:41999/).isVisible())
+    ok('the sign-in callback stays in the details pane', await page.getByTestId('session-details').getByPlaceholder(/localhost:41999/).isVisible())
+    ok('the sign-in adds no conversation card', (await signInCard.count()) === 0)
     ok('a server on the machine is offered a retry, not a sign-in', (await page.getByTestId('mcp-sign-in-local').count()) === 0 && (await page.getByTestId('mcp-retry-local').count()) === 1)
     await page.getByTestId('mcp-retry-local').click()
     await page.getByTestId('mcp-retry-local').waitFor()
