@@ -188,7 +188,8 @@ signature names another version and refuses it. It installs the new target on it
 
    Until these exist the upload step is skipped with a notice, and releases go to GitHub only.
 6. Give the server deployment `OUTPOST_AGENT_RELEASES_URL=<the public URL>`. If its root
-   filesystem is read-only, mount an `emptyDir` and point `OUTPOST_AGENT_CACHE` at it.
+   filesystem is read-only, mount an `emptyDir` at `/tmp` (1 GiB is plenty): the cache lives
+   there, and `outpost agent-release set` and `pin` check a release in a scratch directory there.
 
 The first release published after step 5 is the first in R2. To put an earlier one there too:
 
