@@ -1,3 +1,7 @@
+//go:build unix
+
+// They compare git's output byte for byte, which Git for Windows changes (line endings, paths).
+
 package gitops
 
 import (

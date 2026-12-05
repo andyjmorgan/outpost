@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/andyjmorgan/outpost/internal/host/filelock"
 	"io"
 	"math/rand/v2"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -230,13 +230,13 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 		mode = fi.Mode().Perm() | 0o100
 	}
 	// What an interrupted update left behind.
-	for _, pattern := range []string{".outpost-host.new-*", ".outpost-host.prev-*"} {
+	for _, pattern := range []string{".outpost-host.new-*", ".outpost-host.prev-*", ".outpost-host.old-*"} {
 		old, _ := filepath.Glob(filepath.Join(dir, pattern))
 		for _, p := range old {
 			_ = os.Remove(p)
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".outpost-host.new-*")
+	tmp, err := os.CreateTemp(dir, ".outpost-host.new-*"+exeSuffix)
 	if err != nil {
 		return fmt.Errorf("cannot write beside %s: %w", u.Binary, err)
 	}
@@ -300,7 +300,7 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (err error) {
 		unrecord()
 		return fmt.Errorf("keeping the running binary for a rollback: %w", err)
 	}
-	if err = os.Rename(tmp.Name(), u.Binary); err != nil {
+	if err = replaceBinary(tmp.Name(), u.Binary); err != nil {
 		finish(true)
 		unrecord()
 		return err
@@ -321,8 +321,14 @@ func syncDir(dir string) {
 	}
 }
 
-// PrevPath is where the binary an update replaced is kept.
-func PrevPath(binary string) string { return binary + ".prev" }
+// PrevPath is where the binary an update replaced is kept: outpost-host.prev, or
+// outpost-host.prev.exe on Windows, which runs a program by its extension.
+func PrevPath(binary string) string {
+	if exeSuffix != "" && strings.HasSuffix(strings.ToLower(binary), exeSuffix) {
+		return binary[:len(binary)-len(exeSuffix)] + ".prev" + exeSuffix
+	}
+	return binary + ".prev"
+}
 
 func pendingOf(s *State) *Pending {
 	if s == nil {
@@ -349,7 +355,7 @@ func keepPrevious(binary string) (finish func(restore bool), err error) {
 	dir, prev := filepath.Dir(binary), PrevPath(binary)
 	saved := ""
 	if _, err := os.Stat(prev); err == nil {
-		if saved, err = tempName(dir, ".outpost-host.prev-*"); err != nil {
+		if saved, err = tempName(dir, ".outpost-host.prev-*"+exeSuffix); err != nil {
 			return nil, err
 		}
 		if err := os.Link(prev, saved); err != nil {
@@ -366,7 +372,7 @@ func keepPrevious(binary string) (finish func(restore bool), err error) {
 			_ = os.Remove(saved)
 		}
 	}
-	name, err := tempName(dir, ".outpost-host.prev-*")
+	name, err := tempName(dir, ".outpost-host.prev-*"+exeSuffix)
 	if err != nil {
 		finish(false)
 		return nil, err
@@ -553,12 +559,12 @@ func lockFile(dir, name string) (unlock func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Lock(f); err != nil {
 		f.Close()
 		return nil, err
 	}
 	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = filelock.Unlock(f)
 		f.Close()
 	}, nil
 }

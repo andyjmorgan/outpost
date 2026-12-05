@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -35,6 +36,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/process"
+	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/update"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -49,7 +51,7 @@ const usage = `outpost-host: the Outpost host agent
 
 Usage:
   outpost-host enrol      sign this machine in (device code) and register it
-  outpost-host install    run the agent as a user service (systemd --user / launchd)
+  outpost-host install    run the agent as a user service (systemd --user / launchd / Task Scheduler)
   outpost-host run        run the agent in the foreground
   outpost-host config     set local options on the running host (--wire-log=true or --wire-log=false)
   outpost-host browsers   list the browsers this machine trusts; "browsers forget <id>" ends one
@@ -60,7 +62,8 @@ Usage:
   outpost-host uninstall  remove the service only
   outpost-host version
 
-Environment: OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR (default ~/.config/outpost-host),
+Environment: OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR (default ~/.config/outpost-host,
+or %LOCALAPPDATA%\outpost-host on Windows),
 OUTPOST_UPDATE=off (no automatic updates), OUTPOST_UPDATE_SOURCE (server or github),
 OUTPOST_WIRE_LOG=1 (keep session wire logs on this machine).
 Run "outpost-host <command> -h" for a command's flags.
@@ -336,6 +339,40 @@ func cmdConfig(args []string) error {
 	return nil
 }
 
+// envFlags collects repeated --env NAME=VALUE.
+type envFlags []string
+
+func (e *envFlags) String() string { return strings.Join(*e, " ") }
+
+func (e *envFlags) Set(v string) error {
+	if name, _, ok := strings.Cut(v, "="); !ok || name == "" {
+		return fmt.Errorf("%q is not NAME=VALUE", v)
+	}
+	*e = append(*e, v)
+	return nil
+}
+
+// flagSet reports whether name was given on the command line.
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
+// logTo sends the log, and the report of a crash, to the end of path.
+func logTo(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	log.SetOutput(f)
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	return nil
+}
+
 func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	controlPlane := fs.String("control-plane", "", "control plane URL (default: the enrolment's)")
@@ -346,7 +383,26 @@ func cmdRun(args []string) error {
 	noUpdate := fs.Bool("no-update", false, "do not update this agent automatically (also OUTPOST_UPDATE=off)")
 	wireLog := fs.Bool("wire-log", os.Getenv("OUTPOST_WIRE_LOG") == "1", "save raw session CLI messages in the local state directory (also OUTPOST_WIRE_LOG=1)")
 	terminalIdle := fs.Duration("terminal-idle", process.DefaultTerminalIdle, "close a terminal after this long without input or output (0: never)")
+	// What a service manager that cannot set the environment or catch the output (Windows' Task
+	// Scheduler) passes instead.
+	var setEnv envFlags
+	fs.Var(&setEnv, "env", "set NAME=VALUE in the agent's environment before anything else (repeatable)")
+	logFile := fs.String("log-file", "", "append the log to this file instead of standard error")
 	_ = fs.Parse(args)
+	for _, kv := range setEnv {
+		name, value, _ := strings.Cut(kv, "=")
+		_ = os.Setenv(name, value)
+	}
+	if !flagSet(fs, "wire-log") {
+		*wireLog = os.Getenv("OUTPOST_WIRE_LOG") == "1"
+	}
+	if *logFile != "" {
+		if err := logTo(*logFile); err != nil {
+			return err
+		}
+	}
+	// A restart on Windows is a new process: let the old one go first.
+	awaitPredecessor()
 	idle := *terminalIdle
 	if idle <= 0 {
 		idle = -1 // never
@@ -673,15 +729,6 @@ func cmdMCP(args []string) error {
 	return localmcp.Bridge(path, os.Stdin, os.Stdout)
 }
 
-// restartInto replaces this process with the binary now at bin (a new version, or the previous
-// one put back). The service manager sees one process that never stopped. If that fails, the
-// error makes the process exit non-zero, so the service manager starts the binary itself.
-func restartInto(bin string) error {
-	log.Printf("restarting into the binary at %s", bin)
-	err := syscall.Exec(bin, os.Args, os.Environ())
-	return fmt.Errorf("restarting into %s: %w", bin, err)
-}
-
 // deviceTokens is the source of this machine's host access tokens, from its enrolment.
 func deviceTokens(dir string, dev *config.Device) (*enrol.TokenSource, error) {
 	store, err := config.OpenStore(dir, dev.CredentialStore, dev.DeviceID)
@@ -893,7 +940,7 @@ func restartAllowed(dir string, noRestart, force bool) error {
 // runningAgent is what the running agent says about itself, or nil when none is running.
 func runningAgent(dir string) *config.Status {
 	st, err := config.LoadStatus(dir)
-	if err != nil || st.PID <= 0 || syscall.Kill(st.PID, 0) != nil {
+	if err != nil || !procgroup.Alive(st.PID) {
 		return nil
 	}
 	return st
@@ -1003,7 +1050,7 @@ func cmdStatus(_ []string) error {
 	}
 	fmt.Println("service:", install.ServiceState(hostenv.Host().Home, install.Exec))
 	if s, err := config.LoadStatus(dir); err == nil {
-		alive := syscall.Kill(s.PID, 0) == nil
+		alive := procgroup.Alive(s.PID)
 		line := fmt.Sprintf("daemon: %s since %s (pid %d", s.State, s.Since.Format(time.RFC3339), s.PID)
 		if !alive {
 			line += ", not running"

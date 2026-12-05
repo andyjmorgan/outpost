@@ -7,7 +7,7 @@ what the change touched and runs only the checks for that:
 
 | The change touches | Runs |
 | --- | --- |
-| Go code, `go.mod`, the wire contract | gofmt, `go vet`, `go test ./...`; the web build and the browser tests in Chromium |
+| Go code, `go.mod`, the wire contract | gofmt, `go vet`, `go test ./...`; the agent's build (amd64 and arm64), `go vet` and `go test ./internal/host/...` on Windows; the web build and the browser tests in Chromium |
 | the web client (`web/`) | the web typecheck, build and unit tests; the browser tests |
 | what goes into the server image (Go code other than `outpost-web`'s, `Dockerfile`) | a build of the server image, which is then run and checked |
 | what goes into the web image (`web/`, `outpost-web`, `Dockerfile.web`) | a build of the web image, which is then run and checked |
@@ -26,6 +26,7 @@ publishes nothing. Versions skip the numbers of commits that made no release. To
 A release carries:
 
 - `outpost-host-{linux,darwin}-{amd64,arm64}`: the agent
+- `outpost-host-windows-{amd64,arm64}.exe`: the agent for Windows
 - `outpost-linux-amd64`: the server
 - `SHA256SUMS`: a SHA-256 of each of the above
 - `SHA256SUMS.sig`: the release key's signature over `SHA256SUMS` and the version (see below)
@@ -34,9 +35,10 @@ The server image is built from the `Dockerfile` with `--build-arg VERSION=v0.1.N
 published that release. Use the latest release (`gh release view --json tagName --jq .tagName`):
 when the newest commits on `main` changed only the web client, `v0.1.$(git rev-list --count
 HEAD)` names a release that was never made. The build compiles the server and stamps it with the version. It does
-not compile agents: it downloads the release's four `outpost-host-*` binaries, `SHA256SUMS` and
-`SHA256SUMS.sig` from GitHub, checks the signature and the checksums, and puts them in
-`/downloads` with a `VERSION` file. The build fails if the release doesn't exist (yet), or isn't
+not compile agents: it downloads `SHA256SUMS` and `SHA256SUMS.sig` from GitHub and checks the
+signature, then downloads the release's four Linux and macOS `outpost-host-*` binaries and the
+two Windows ones when `SHA256SUMS` lists them (releases from before Windows have none), checks
+their checksums, and puts them in `/downloads` with a `VERSION` file. The build fails if the release doesn't exist (yet), or isn't
 signed. The server serves those files under `/download/`, so an agent following the server gets
 exactly the bytes CI built and signed.
 
@@ -209,9 +211,13 @@ and then every four hours, give or take 20%. When there is, it
 3. downloads the binary for its platform to a temporary file beside itself,
 4. checks its SHA-256 against the signed `SHA256SUMS`, and that it starts and reports the
    expected version,
-5. keeps the running binary as `outpost-host.prev` and renames the new one over it,
+5. keeps the running binary as `outpost-host.prev` and renames the new one over it (on Windows,
+   which won't rename over a running program, `outpost-host.prev.exe`; the running one is first
+   renamed aside, and removed once nothing runs it),
 6. checks again that nothing is waiting on you or running (something may have started during
-   the download), and restarts into the new binary, in place, under the same service.
+   the download), and restarts into the new binary, in place, under the same service. Windows
+   can't replace a running process, so there the agent starts the new binary under the same
+   scheduled task and exits; the new one waits for the old one to be gone.
 
 A session waiting on you (an approval, a question, a plan to review, a form to fill in) holds
 the restart back for as long as it waits. The decision is yours, and the agent that asked goes

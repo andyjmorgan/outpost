@@ -1,3 +1,7 @@
+//go:build unix
+
+// They make symbolic links, which Windows allows only with extra privileges.
+
 package files
 
 import (

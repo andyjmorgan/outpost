@@ -1,6 +1,8 @@
-// Package config is the agent's local state under ~/.config/outpost-host (OUTPOST_CONFIG_DIR overrides):
-// device.json (the enrolment, no secrets), the refresh token (OS keychain, or credentials.json
-// 0600), and status.json (what the running daemon is doing, for `outpost-host status`).
+// Package config is the agent's local state under ~/.config/outpost-host, or
+// %LOCALAPPDATA%\outpost-host on Windows (OUTPOST_CONFIG_DIR overrides): device.json (the
+// enrolment, no secrets), the refresh token (OS keychain, Windows Credential Manager, or
+// credentials.json 0600), and status.json (what the running daemon is doing, for
+// `outpost-host status`).
 package config
 
 import (
@@ -35,6 +37,15 @@ const (
 func Dir() (string, error) {
 	if d := os.Getenv("OUTPOST_CONFIG_DIR"); d != "" {
 		return d, nil
+	}
+	if runtime.GOOS == "windows" {
+		// %LOCALAPPDATA%, not the roaming %APPDATA%: the state is this machine's (its device id,
+		// its key, its sessions) and must not follow the user to another computer.
+		base, err := os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(base, "outpost-host"), nil
 	}
 	base := os.Getenv("XDG_CONFIG_HOME")
 	if base == "" {

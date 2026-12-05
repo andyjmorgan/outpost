@@ -27,7 +27,8 @@ env:
 
 jobs:
   # Which parts the change touches. A change to this workflow runs everything.
-  #   go:           any Go code, the module, or the wire contract it is generated from
+  #   go:           any Go code, the module, or the wire contract it is generated from (also
+  #                 the agent's build and tests on Windows)
   #   web:          the web client, or the generated wire types it compiles against
   #   server:       what goes into the server image and the agents: Go code other than
   #                 outpost-web's, the module, the wire contract, Dockerfile
@@ -98,6 +99,26 @@ jobs:
       - name: Install what the tests drive
         run: sudo apt-get update -q && sudo apt-get install -y -q tmux
       - run: go test ./...
+
+  # The agent on Windows: it builds there for both architectures, and its packages' tests pass.
+  # Tests that need a Unix system are left out by build tags or skip with the reason.
+  go-windows:
+    name: Go on Windows (agent build, test)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./cmd/outpost-host
+      - name: go build ./cmd/outpost-host (arm64)
+        env:
+          GOARCH: arm64
+        run: go build -o outpost-host-arm64.exe ./cmd/outpost-host
+      - run: go vet ./cmd/outpost-host ./internal/host/...
+      - run: go test ./internal/host/...
 
   # Also for a Go-only change: the browser tests need the build.
   web:
@@ -265,12 +286,13 @@ jobs:
 
   release:
     name: Release
-    needs: [changes, go, web, browser]
+    needs: [changes, go, go-windows, web, browser]
     # Only when the server or the agents changed; their checks must have run and passed.
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.changes.outputs.server == 'true' &&
-      needs.go.result == 'success' && needs.web.result == 'success' && needs.browser.result == 'success'
+      needs.go.result == 'success' && needs.go-windows.result == 'success' &&
+      needs.web.result == 'success' && needs.browser.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -308,8 +330,9 @@ jobs:
         run: |
           mkdir dist
           flags="-s -w -X main.version=${VERSION}"
-          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-            GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "$flags" -o "dist/outpost-host-${t%/*}-${t#*/}" ./cmd/outpost-host
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            ext=; [ "${t%/*}" = windows ] && ext=.exe
+            GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "$flags" -o "dist/outpost-host-${t%/*}-${t#*/}$ext" ./cmd/outpost-host
           done
           GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$flags" -o dist/outpost-linux-amd64 ./cmd/outpost
           test "$(dist/outpost-host-linux-amd64 version | cut -d' ' -f2)" = "$VERSION"
