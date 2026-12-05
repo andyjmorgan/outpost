@@ -63,7 +63,7 @@ private struct SessionRowMenu: ViewModifier {
                 }
                 if commands.canFavorite {
                     Button(commands.favorite ? "Remove favourite" : "Favourite",
-                           systemImage: commands.favorite ? "star.slash" : "star") { commands.toggleFavorite() }
+                           systemImage: commands.favorite ? "star.fill" : "star") { commands.toggleFavorite() }
                 }
                 if commands.canManage {
                     Section {

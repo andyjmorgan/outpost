@@ -219,7 +219,7 @@ struct AgentRowView: View {
         .swipeActions(swipes, swiping: $swiping)
         .contextMenu {
             if let onFavorite {
-                Button(favorite ? "Remove favourite" : "Favourite", systemImage: favorite ? "star.slash" : "star", action: onFavorite)
+                Button(favorite ? "Remove favourite" : "Favourite", systemImage: favorite ? "star.fill" : "star", action: onFavorite)
             }
             if item.canEdit {
                 Button("Edit", systemImage: "pencil", action: onEdit).disabled(locked)
@@ -241,7 +241,7 @@ extension AgentRowView {
         var actions: [SwipeAction] = []
         if let onFavorite {
             actions.append(SwipeAction(id: "favorite", title: favorite ? "Unfavourite" : "Favourite",
-                                       icon: .symbol(favorite ? "star.slash" : "star"), tint: { $0.warning }, perform: onFavorite))
+                                       icon: .symbol(favorite ? "star.fill" : "star"), tint: { $0.foreground }, perform: onFavorite))
         }
         if item.canEdit, !locked { actions.append(SwipeAction(id: "edit", title: "Edit", icon: .symbol("pencil"), tint: { $0.accent }, perform: onEdit)) }
         return actions
