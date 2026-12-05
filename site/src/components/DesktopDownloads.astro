@@ -5,37 +5,25 @@ import Terminal from '@lucide/astro/icons/terminal';
 import Download from '@lucide/astro/icons/download';
 import BadgeCheck from '@lucide/astro/icons/badge-check';
 import Info from '@lucide/astro/icons/info';
+import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
 import { platforms, version, releaseUrl, releasesUrl, checksumsUrl } from '../data/desktop-release.json';
 
 const presentation = {
-  macOS: {
-    Icon: Laptop,
-    description: 'One app for Intel and Apple silicon.',
-    primaryLabel: 'Download DMG',
-    primaryAsset: 'Universal DMG',
-    primaryHint: 'Universal installer',
-    note: 'Signed and notarized',
-    signed: true,
-  },
-  Windows: {
-    Icon: Monitor,
-    description: 'Install for your Windows user account.',
-    primaryLabel: 'Download x64 installer',
-    primaryAsset: 'Intel / AMD installer',
-    primaryHint: 'Intel and AMD PCs',
-    note: 'Unsigned installer',
-    signed: false,
-  },
-  Linux: {
-    Icon: Terminal,
-    description: 'Choose a package for your distribution.',
-    primaryLabel: 'Download DEB',
-    primaryAsset: 'DEB amd64',
-    primaryHint: 'Intel and AMD · amd64',
-    note: 'Unsigned packages',
-    signed: false,
-  },
+  macOS: { Icon: Laptop, primaryAsset: 'Universal DMG', note: 'Signed and notarized', signed: true },
+  Windows: { Icon: Monitor, primaryAsset: 'Intel / AMD installer', note: 'Unsigned installer', signed: false },
+  Linux: { Icon: Terminal, primaryAsset: 'DEB amd64', note: 'Unsigned packages', signed: false },
+};
+const packageNames: Record<string, string> = {
+  'Universal DMG': 'DMG · Intel + Apple silicon',
+  'Universal ZIP': 'ZIP · Intel + Apple silicon',
+  'Intel / AMD installer': 'Intel / AMD (x64)',
+  'Arm64 installer': 'Windows on Arm (Arm64)',
+  'DEB amd64': 'DEB · Intel / AMD (amd64)',
+  'DEB Arm64': 'DEB · Arm64',
+  'RPM amd64': 'RPM · Intel / AMD (amd64)',
+  'RPM Arm64': 'RPM · Arm64',
+  'AppImage x86_64': 'AppImage · Intel / AMD (x86_64)',
 };
 ---
 <section id="download-desktop" class="desktop-downloads wrap" aria-labelledby="download-title">
@@ -50,28 +38,34 @@ const presentation = {
   </div>
   <div class="desktop-platforms">
     {platforms.map(({ name, downloads }) => {
-      const { Icon, description, primaryLabel, primaryAsset, primaryHint, note, signed } = presentation[name as keyof typeof presentation];
+      const { Icon, primaryAsset, note, signed } = presentation[name as keyof typeof presentation];
       const primary = downloads.find(({ label }) => label === primaryAsset);
       if (!primary) throw new Error(`Missing primary desktop download for ${name}: ${primaryAsset}`);
-      const alternatives = downloads.filter((download) => download !== primary);
-      return <article class="platform-card" aria-label={`${name} downloads`}>
+      return <article class="platform-card" data-desktop-platform={name} aria-label={`${name} downloads`}>
         <div class="platform-heading">
           <span class="platform-icon"><Icon size={28} stroke-width={1.5} aria-hidden="true" /></span>
           <h3>{name}</h3>
         </div>
-        <p class="platform-description">{description}</p>
-        <div class="platform-primary">
-          <a class="button primary platform-download" href={primary.url} aria-label={`${name}: ${primaryLabel}, ${primaryHint}`}>
-            <Download size={18} aria-hidden="true" />{primaryLabel}
+        <div class="platform-controls">
+          <div class="platform-package">
+            <label class="sr-only" for={`package-${name}`}>{name} package</label>
+            <select id={`package-${name}`} data-package-select disabled>
+              {downloads.map(({ label, url }) => <option value={url} selected={url === primary.url}>{packageNames[label] ?? label}</option>)}
+            </select>
+            <ChevronDown size={16} aria-hidden="true" />
+          </div>
+          <a class="button primary platform-download" data-package-download href={primary.url} aria-label={`Download ${name}: ${packageNames[primary.label] ?? primary.label}`}>
+            <Download size={18} aria-hidden="true" />Download
           </a>
-          <span>{primaryHint}</span>
-        </div>
-        <div class="platform-alternatives" aria-label={`Other ${name} downloads`}>
-          {alternatives.map(({ label, url }) => <a href={url}>{label}<ArrowUpRight size={13} aria-hidden="true" /></a>)}
         </div>
         <p class:list={['platform-signing', { verified: signed }]}>
           {signed ? <BadgeCheck size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}{note}
         </p>
+        <noscript>
+          <ul class="platform-fallback">
+            {downloads.map(({ label, url }) => <li><a href={url}>{packageNames[label] ?? label}</a></li>)}
+          </ul>
+        </noscript>
       </article>;
     })}
   </div>
@@ -84,3 +78,18 @@ const presentation = {
     </nav>
   </div>
 </section>
+
+<script>
+  for (const card of document.querySelectorAll<HTMLElement>('[data-desktop-platform]')) {
+    const select = card.querySelector<HTMLSelectElement>('[data-package-select]');
+    const download = card.querySelector<HTMLAnchorElement>('[data-package-download]');
+    if (!select || !download) continue;
+    const updateDownload = () => {
+      download.href = select.value;
+      download.setAttribute('aria-label', `Download ${card.dataset.desktopPlatform}: ${select.selectedOptions[0].textContent}`);
+    };
+    select.addEventListener('change', updateDownload);
+    updateDownload();
+    select.disabled = false;
+  }
+</script>
