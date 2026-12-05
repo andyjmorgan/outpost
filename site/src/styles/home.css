@@ -8,7 +8,7 @@
 .desktop-downloads { padding-block: clamp(40px, 5vw, 76px) }
 .download-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 28px }
 .download-heading h2 { font-size: clamp(30px, 3vw, 44px); font-weight: 500; letter-spacing: -.04em; line-height: 1.15 }
-.download-heading p { margin-top: 10px; color: var(--muted); font-size: 17px; max-width: 52ch }
+.download-heading p { margin-top: 10px; color: var(--muted); font-size: 17px; max-width: 52ch; text-wrap: balance }
 .desktop-version { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 20px; padding: 7px 12px; font-size: 13px; color: var(--muted) }
 .desktop-version:hover { color: var(--ink); background: var(--soft) }
 .desktop-platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px }
