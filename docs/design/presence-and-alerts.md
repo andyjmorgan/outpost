@@ -41,7 +41,7 @@ notification for anything: `web/src` and `desktop/` contain no notification code
 
 | State | Meaning | Who can report it |
 | --- | --- | --- |
-| `active` | The window is visible and focused, and has had input in the last 2 minutes | web, desktop, later iOS |
+| `active` | The window is visible and focused, and has had input in the last 3 minutes | web, desktop, later iOS |
 | `nearby` | Not active, but this computer is unlocked, had keyboard or mouse input (any app) in the last 60 seconds, and the app may show OS notifications | desktop app only |
 | `away` | Anything else. Also what an absent or expired lease means | everyone |
 
@@ -77,7 +77,7 @@ semantics don't change.
 
 | Number | Value | Reason |
 | --- | --- | --- |
-| Idle threshold (`active`) | 2 min of no input | Long enough to read a diff without touching anything. Under this design it is no longer a window in which alerts are lost, only the longest a phone alert can be delayed after someone walks away (see rule 5), so it doesn't need to be tight |
+| Idle threshold (`active`) | 3 min of no input (Andrew) | Long enough to read a diff without touching anything. Under this design it is no longer a window in which alerts are lost, only the longest a phone alert can be delayed after someone walks away (see rule 5), so it doesn't need to be tight |
 | `nearby` threshold | 60 s of no OS input | A native banner shows for a few seconds; it should only be relied on when someone was at the keyboard moments ago |
 | Renew / lease | 15 s / 45 s | Two renewals can be lost. A crashed, sleeping or offline client stops counting within 45 s. Same shape as the host's 15 s ping |
 | Wait for `seen` | 10 s | A working active client confirms in under a second. Ten covers a slow reconnect |
@@ -121,19 +121,27 @@ calls `ExecJS` to dispatch a DOM event when any of them changes. In the desktop 
 
 ### Alert types
 
-| Alert | Source today | Needs an answer |
-| --- | --- | --- |
-| `approval`, `question` | `host.lifecycle`, from a session's pending request (`lifecycle.go:82`) | yes |
-| `operator` | `host.notifyOperator`, from the `notify_operator` tool | only when it carries a request id |
-| `failed`, `completed` | `host.lifecycle`, from a session's status | no |
+Every alert is one of two types. Only the first type interrupts.
 
-Per-phone kind preferences stay as they are (`completed` is opt-in).
+| Type | Alerts | Source today | Leaves the log when |
+| --- | --- | --- | --- |
+| **Steer**: needs a decision | `approval`, `question`, `operator` with `kind: steer` | `host.lifecycle`, from a session's pending request (`lifecycle.go:82`); `host.notifyOperator` | it is answered (host reports `cleared`) |
+| **Notification**: for information | `failed`, `completed`, `operator` with `kind: info` | `host.lifecycle`, from a session's status; `host.notifyOperator` | it is seen |
+
+The log is what exists today: the attention badge on sessions in the sidebar and Activity. No
+separate bell or inbox is added. Per-phone kind preferences stay as they are (`completed` is
+opt-in) and apply to notifications only; steer alerts always reach the phone when they fall
+through.
 
 ### The rule
 
 The relay keys each alert by machine, session, and request id (or kind when there is none).
 A second alert with the same key inside the window is dropped, which removes today's double
 push when an agent calls `notify_operator` while its question is already pending.
+
+Rules 2, 3 and 5 apply to steer alerts only. A notification is shown in any `active` client
+and never pushed while one exists; with no `active` client it follows rule 1 (subject to the
+phone's kind preferences), and it gets no native banner, hold or re-push.
 
 1. **Nobody there.** No client of the account has a live `active` or `nearby` lease: push to
    every registered phone now. This is today's path and the default for every failure.
@@ -148,8 +156,9 @@ push when an agent calls `notify_operator` while its question is already pending
    dropped.
 5. **Seen, then left.** A seen `approval` or `question` is kept, not forgotten. When the
    account's last `active` lease ends and the host has not reported it cleared, it is pushed
-   to the phone. `failed`, `completed` and an `operator` alert without a request are done once
-   seen.
+   to the phone. It is also pushed if it is still unanswered 15 minutes after it was seen,
+   even while someone stays active (Andrew), and at most once by this rule. Notifications are
+   done once seen.
 6. **In doubt, push.** A store error, a lost `seen`, a relay that is shutting down with alerts
    held: push. A duplicate is better than a miss.
 
@@ -161,8 +170,8 @@ swallow one.
 
 | Where the person is | Outpost shows | Phone |
 | --- | --- | --- |
-| In the app, window focused (web or desktop) | Toast and badge in the app. No OS notification | Not pushed, unless they leave it unanswered |
-| At the computer, desktop app in the tray or behind another window | Native notification with the session's title; click opens it. Tray icon shows a dot | After 20 s unless opened |
+| In the app, window focused (web or desktop) | Toast and badge in the app. No OS notification | Steer: not pushed unless left unanswered (rule 5). Notification: never |
+| At the computer, desktop app in the tray or behind another window | Steer: native notification with the session's title; click opens it. Notification: log only. Tray icon shows a dot | Steer: after 20 s unless opened. Notification: at once, per kind preferences |
 | Away from the computer, desktop app in the tray | Tray dot only. No native notification, so nothing is duplicated on return | At once |
 | Browser tab in the background | Tab title badge only | At once |
 | iOS app on screen | In the app, as today | Not pushed, as today |
@@ -182,8 +191,13 @@ reach the owner's clients, and the relay cannot write into their channels. So th
 it to them itself, as a new notification on each of the owner's channels:
 
 ```
-operator.notice { "id", "sessionId", "message"?, "requestId"?, "at" }
+operator.notice { "id", "sessionId", "kind", "message"?, "requestId"?, "at" }
 ```
+
+`kind` is `steer` or `info`, set by the agent through a new optional `notify_operator`
+argument. It defaults to `steer`, so an older agent or a caller that leaves it out is never
+quietly downgraded. An agent blocked on the owner sends `steer`; a finished rollout or a
+status report sends `info`. `host.notifyOperator` carries the same field to the relay.
 
 Clients show it by the same rule as any alert (in-app when active, native when nearby). The
 relay treats `host.notifyOperator` as an `operator` alert through rules 1 to 6 instead of
@@ -223,7 +237,7 @@ No new method lets a host say anything about presence.
 | Client crashes, tab is killed, laptop sleeps | No renewals; lease gone in at most 45 s. An alert in that time is held 10 s, gets no `seen`, and is pushed |
 | Client loses the relay but not the machine (local channel) | Lease lapses; phone is pushed even though the person may see it locally. Duplicate, not a miss |
 | Client is active but its channel to the alerting machine is broken | It cannot render the alert, sends no `seen`; pushed after 10 s |
-| Person sees the toast and walks away | Rule 5: pushed when the lease ends, at most 2 min 45 s later |
+| Person sees the toast and walks away | Rule 5: pushed when the lease ends, at most 3 min 45 s later |
 | Person is active in one session for an hour while another waits | They were shown the toast and the badge stays. Not pushed until they leave. This is the one case where the phone stays quiet for long, and it is the case where the person is in the app |
 | `seen` reaches a different relay process than the one holding the alert | Sent on as a cross-process event. If that is lost, pushed |
 | Relay process stops gracefully | It pushes what it holds first |
@@ -299,20 +313,16 @@ All three moved to clients reporting straight to the relay. Where they differed:
 | Numbers | Renew 10 s, lease 25 s; idle 2 min | Renew 20 s, lease 45 s; idle 3 min (and for `desktop_ready`) | 15 s / 45 s; 2 min, `nearby` 60 s | 15 s / 45 s, matching the host ping. Idle is Andrew's call |
 | Two desktops `nearby` | Pick one deterministically | Only one can have input | — | Each shows the banner; the first click sends `seen`. Two screens at one person's desks is harmless, and picking one can pick the wrong one |
 
-## Decisions for Andrew
+## Decided (Andrew, 2026-12-05)
 
-- **Idle threshold for `active`.** 2 min (draft, Codex) or 3 min (Gemini). *Recommend 2 min.*
-  Under this design it only bounds how late a seen-but-unanswered alert reaches the phone.
-- **Phase 2 duplicates.** Between phases 2 and 5 a native banner and the phone both fire.
-  Accept that, or hold native notifications until phase 5 ships. *Recommend accept*: it's
-  the safe direction, and phase 2 is where the per-OS unknowns get tested.
-- **Native notifications on by default** when `nearby`, with an off switch in Preferences,
-  versus opt-in. *Recommend on by default.*
-- **Seen but unanswered while you're still in the app** (rule 5): stays quiet until you
-  leave, or also pushes after a fixed time (say 15 min). *Recommend quiet until you leave.*
-- **Presence privacy.** The relay holds a 45 s, unlogged state per client, and the desktop
-  app reads OS-wide idle time locally. *Recommend accept as written*; the alternative is
-  no `nearby`, so no native banners in the tray.
-- **Relay crash with alerts held.** Accept the loss (draft) or add a host replay of pending
-  requests on reconnect in phase 4 (Codex). *Recommend accept now, revisit if relay HA
-  makes crashes routine.*
+- **Two alert types.** Steer alerts (needs a decision) interrupt and escalate; notifications
+  only go to the existing log, or the phone when no app is active. `notify_operator` gains
+  `kind: steer | info`, default `steer`. No separate bell. Tunable later.
+- **Idle threshold for `active`: 3 min.**
+- **Seen but unanswered steer alert while still in the app: pushed after 15 min**, once.
+- **Native notifications** are for steer alerts only, when `nearby`, with an off switch in
+  Preferences.
+- **Accepted as written:** phase 2 duplicates (banner and phone) until phase 5; the 45 s
+  unlogged presence state and locally read OS idle time; a relay crash may lose held alerts
+  until relay HA makes that worth fixing.
+- **Not built yet.** Design only until Andrew says go.
