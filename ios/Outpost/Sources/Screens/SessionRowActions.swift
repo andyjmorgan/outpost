@@ -15,6 +15,17 @@ struct SessionRowCommands {
 
     var canManage: Bool { row.session.agent == nil && !row.stale }
 
+    var idle: Bool { row.session.status == "idle" }
+
+    private var favoriteId: String { FavoriteAgents.id(hostId: row.hostId, sessionId: row.session.id) }
+    var canFavorite: Bool { row.session.agent != nil }
+    var favorite: Bool { app.favorites.contains(favoriteId) }
+
+    func toggleFavorite() {
+        guard !app.favorites.toggle(favoriteId) else { return }
+        app.toasts.show(OPToast(id: "favorites-full", kind: .error, title: "Three favourites at most. Remove one first."))
+    }
+
     var canStop: Bool {
         !row.stale && row.session.archivedAt == nil && ["running", "starting", "waiting"].contains(row.session.status)
     }
@@ -47,11 +58,19 @@ private struct SessionRowMenu: ViewModifier {
         content
             .contextMenu {
                 Button("Open", systemImage: "arrow.up.forward.app", action: open)
+                if commands.canStop {
+                    Button("Stop", systemImage: "stop.circle") { commands.stop() }
+                }
+                if commands.canFavorite {
+                    Button(commands.favorite ? "Remove favourite" : "Favourite",
+                           systemImage: commands.favorite ? "star.slash" : "star") { commands.toggleFavorite() }
+                }
                 if commands.canManage {
                     Section {
-                        if commands.canArchive {
-                            Button(commands.archived ? "Reopen" : "Mark complete",
-                                   systemImage: commands.archived ? "arrow.counterclockwise" : "checkmark.circle") { commands.archive() }
+                        if commands.canArchive, commands.archived {
+                            Button("Reopen", systemImage: "arrow.counterclockwise") { commands.archive() }
+                        } else if commands.canArchive, commands.idle {
+                            Button("Mark complete", systemImage: "checkmark.circle") { commands.archive() }
                         }
                         Button("Rename", systemImage: "pencil") {
                             newTitle = commands.row.title

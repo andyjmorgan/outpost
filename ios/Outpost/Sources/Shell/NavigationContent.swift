@@ -52,7 +52,10 @@ struct NavigationContent: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
-                    if !rail, !favorites.isEmpty {
+                    if rail, !favorites.isEmpty {
+                        VStack(spacing: 1) { ForEach(favorites) { sessionRow($0) } }
+                        Rectangle().fill(c.border).frame(width: 24, height: 1).padding(.vertical, 4)
+                    } else if !favorites.isEmpty {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(favorites) { row in
                                 FavoriteAgentTile(row: row) {
@@ -74,7 +77,7 @@ struct NavigationContent: View {
 
             VStack(alignment: rail ? .center : .leading, spacing: 4) {
                 destinationRow(.agents, badge: app.badge(agents: true))
-                if rail || !agentsCollapsed { agentList }
+                if !agentsCollapsed { agentList }
             }
             .padding(.vertical, 8)
             .padding(.horizontal, rail ? 8 : 16)
@@ -87,7 +90,16 @@ struct NavigationContent: View {
 
             if let accounts = app.usage.accounts, !accounts.isEmpty {
                 Group {
-                    if rail {
+                    if rail, usageCollapsed {
+                        Button { navigation.usageOpen = true } label: {
+                            OPIcon.gauge.view(size: OPSize.icon).foregroundStyle(c.mutedForeground)
+                                .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .accessibilityLabel("Usage")
+                    } else if rail {
                         UsageRailItem(accounts: accounts) { navigation.usageOpen = true }
                             .padding(.horizontal, 4)
                     } else {
@@ -115,14 +127,16 @@ struct NavigationContent: View {
     }
 
     @ViewBuilder private var agentList: some View {
-        if agents.count > Self.pinnedAgents {
+        let favored = Set(favorites.map(\.id))
+        let rows = agents.filter { !favored.contains($0.id) }
+        if rows.count > Self.pinnedAgents {
             ScrollView {
-                VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+                VStack(spacing: 1) { ForEach(rows) { sessionRow($0) } }
             }
             .frame(height: CGFloat(Self.pinnedAgents) * ((rail ? OPSize.hitTarget : 30) + 1))
             .scrollIndicators(.automatic)
         } else {
-            VStack(spacing: 1) { ForEach(agents) { sessionRow($0) } }
+            VStack(spacing: 1) { ForEach(rows) { sessionRow($0) } }
         }
     }
 
@@ -490,8 +504,18 @@ private struct SidebarTerminals: View {
                             .accessibilityValue(collapsed ? "Hidden" : "Shown")
                             .accessibilityAddTraits(.isHeader)
                         }
-                        if rail || !collapsed {
+                        if !collapsed {
                             ForEach(rows) { row in self.row(hostId: row.hostId, machine: row.machine) }
+                        } else if rail {
+                            Button { withAnimation(OPMotion.menuIn) { collapsed = false } } label: {
+                                OPIcon.squareTerminal.view(size: OPSize.icon).foregroundStyle(c.mutedForeground)
+                                    .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .hoverEffect(.highlight)
+                            .help("Terminals")
+                            .accessibilityLabel("Show terminals")
                         }
                     }
                     .padding(.vertical, 8)
