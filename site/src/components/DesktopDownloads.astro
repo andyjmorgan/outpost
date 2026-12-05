@@ -1,16 +1,86 @@
 ---
+import Laptop from '@lucide/astro/icons/laptop';
+import Monitor from '@lucide/astro/icons/monitor';
+import Terminal from '@lucide/astro/icons/terminal';
+import Download from '@lucide/astro/icons/download';
+import BadgeCheck from '@lucide/astro/icons/badge-check';
+import Info from '@lucide/astro/icons/info';
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
 import { platforms, version, releaseUrl, releasesUrl, checksumsUrl } from '../data/desktop-release.json';
+
+const presentation = {
+  macOS: {
+    Icon: Laptop,
+    description: 'One app for Intel and Apple silicon.',
+    primaryLabel: 'Download DMG',
+    primaryAsset: 'Universal DMG',
+    primaryHint: 'Universal installer',
+    note: 'Signed and notarized',
+    signed: true,
+  },
+  Windows: {
+    Icon: Monitor,
+    description: 'Install for your Windows user account.',
+    primaryLabel: 'Download x64 installer',
+    primaryAsset: 'Intel / AMD installer',
+    primaryHint: 'Intel and AMD PCs',
+    note: 'Unsigned installer',
+    signed: false,
+  },
+  Linux: {
+    Icon: Terminal,
+    description: 'Choose a package for your distribution.',
+    primaryLabel: 'Download DEB',
+    primaryAsset: 'DEB amd64',
+    primaryHint: 'Intel and AMD · amd64',
+    note: 'Unsigned packages',
+    signed: false,
+  },
+};
 ---
 <section id="download-desktop" class="desktop-downloads wrap" aria-labelledby="download-title">
-  <h2 id="download-title">Download the desktop app</h2>
-  <p>Use Outpost {version} to follow sessions and control your machines from a desktop window.</p>
-  <p class="download-note">First time here? <a href="/docs/">Set up a host</a> on the computer where your coding agents will run. The desktop app connects to that host.</p>
-  <dl class="desktop-platforms">
-    {platforms.map(({ name, downloads }) => <div>
-      <dt>{name}</dt>
-      <dd>{downloads.map(({ label, url }) => <a href={url}>{label}</a>)}</dd>
-    </div>)}
-  </dl>
-  <p class="download-note">macOS packages are signed and notarized. Windows and Linux packages are unsigned. See the <a href="/docs/desktop/">installation guide</a> for your operating system.</p>
-  <p class="download-links"><a href={releaseUrl}>Release notes</a><a href={checksumsUrl}>Checksums (SHA256SUMS)</a><a href={releasesUrl}>All desktop releases</a></p>
+  <div class="download-heading">
+    <div>
+      <h2 id="download-title">Outpost on your desktop</h2>
+      <p>Your machines, sessions and agents in one native window.</p>
+    </div>
+    <a class="desktop-version" href={releaseUrl} aria-label={`Release notes for Outpost ${version}`}>
+      {version}<ArrowUpRight size={14} aria-hidden="true" />
+    </a>
+  </div>
+  <div class="desktop-platforms">
+    {platforms.map(({ name, downloads }) => {
+      const { Icon, description, primaryLabel, primaryAsset, primaryHint, note, signed } = presentation[name as keyof typeof presentation];
+      const primary = downloads.find(({ label }) => label === primaryAsset);
+      if (!primary) throw new Error(`Missing primary desktop download for ${name}: ${primaryAsset}`);
+      const alternatives = downloads.filter((download) => download !== primary);
+      return <article class="platform-card" aria-label={`${name} downloads`}>
+        <div class="platform-heading">
+          <span class="platform-icon"><Icon size={28} stroke-width={1.5} aria-hidden="true" /></span>
+          <h3>{name}</h3>
+        </div>
+        <p class="platform-description">{description}</p>
+        <div class="platform-primary">
+          <a class="button primary platform-download" href={primary.url} aria-label={`${name}: ${primaryLabel}, ${primaryHint}`}>
+            <Download size={18} aria-hidden="true" />{primaryLabel}
+          </a>
+          <span>{primaryHint}</span>
+        </div>
+        <div class="platform-alternatives" aria-label={`Other ${name} downloads`}>
+          {alternatives.map(({ label, url }) => <a href={url}>{label}<ArrowUpRight size={13} aria-hidden="true" /></a>)}
+        </div>
+        <p class:list={['platform-signing', { verified: signed }]}>
+          {signed ? <BadgeCheck size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}{note}
+        </p>
+      </article>;
+    })}
+  </div>
+  <div class="download-footer">
+    <p>New to Outpost? <a href="/docs/">Set up a host</a>, then connect with the app.<br /><a href="/docs/desktop/">Installation guide</a></p>
+    <nav class="download-links" aria-label="Desktop release information">
+      <a href={releaseUrl}>Release notes</a>
+      <a href={checksumsUrl}>Checksums</a>
+      <a href={releasesUrl}>All desktop releases</a>
+    </nav>
+  </div>
 </section>

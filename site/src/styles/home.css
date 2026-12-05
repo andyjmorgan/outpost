@@ -4,16 +4,44 @@
 .lede { max-width: 620px; margin: 17px auto 0; text-wrap: pretty; color: var(--muted); font-size: clamp(16px,1.3vw,19px); line-height: 1.5 }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 21px auto 0 }
 .landing .button { border-radius: 10px }
-.desktop-downloads { padding-block: clamp(32px, 4vw, 64px) }
-.desktop-downloads h2 { font-size: clamp(30px, 3vw, 44px); font-weight: 500; letter-spacing: -.04em; line-height: 1.15 }
-.desktop-downloads > p { margin-top: 14px; max-width: 76ch; color: var(--muted) }
-.desktop-platforms { margin-block: 24px; border-top: 1px solid var(--line) }
-.desktop-platforms > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 20px; padding-block: 16px; border-bottom: 1px solid var(--line) }
-.desktop-platforms dt { font-weight: 500 }
-.desktop-platforms dd, .download-links { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0 }
-.desktop-downloads a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
-.desktop-downloads .download-note { font-size: 14px; line-height: 1.6 }
-@media (max-width: 500px) { .desktop-platforms > div { grid-template-columns: 1fr; gap: 8px } }
+/* Desktop downloads: one platform per card, with a clear primary package. */
+.desktop-downloads { padding-block: clamp(40px, 5vw, 76px) }
+.download-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 28px }
+.download-heading h2 { font-size: clamp(30px, 3vw, 44px); font-weight: 500; letter-spacing: -.04em; line-height: 1.15 }
+.download-heading p { margin-top: 10px; color: var(--muted); font-size: 17px; max-width: 52ch }
+.desktop-version { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 20px; padding: 7px 12px; font-size: 13px; color: var(--muted) }
+.desktop-version:hover { color: var(--ink); background: var(--soft) }
+.desktop-platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px }
+.platform-card { display: flex; flex-direction: column; min-width: 0; padding: clamp(20px, 2.2vw, 30px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 3px 8px var(--shadow) }
+.platform-heading { display: flex; align-items: center; gap: 14px }
+.platform-icon { display: grid; place-items: center; width: 52px; height: 52px; flex-shrink: 0; background: var(--soft); border-radius: 13px; color: var(--ink) }
+.platform-heading h3 { font-size: 28px; font-weight: 500; letter-spacing: -.035em; line-height: 1.15 }
+.platform-description { margin-top: 17px; color: var(--muted); font-size: 15px; line-height: 1.5; min-height: 3em }
+.platform-primary { display: grid; gap: 9px; margin-top: 22px; text-align: center }
+.platform-download { width: 100%; padding-inline: 12px }
+.platform-primary > span { color: var(--muted); font-size: 12px; line-height: 1.5 }
+.platform-alternatives { display: flex; align-content: flex-start; flex-wrap: wrap; gap: 8px; margin-top: 18px; margin-bottom: 24px }
+.platform-alternatives a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 10px; min-height: 38px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); font-size: 13px; line-height: 1.3 }
+.platform-alternatives a:hover { color: var(--ink); background: var(--soft) }
+.platform-signing { display: flex; align-items: center; gap: 7px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px }
+.platform-signing.verified { color: var(--positive) }
+.platform-signing svg { flex-shrink: 0 }
+.download-footer { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-top: 24px; color: var(--muted); font-size: 14px; line-height: 1.7 }
+.download-footer a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
+.download-links { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: flex-end }
+@media (max-width: 900px) {
+  .download-heading, .desktop-platforms, .download-footer { max-width: 540px; margin-inline: auto }
+  .desktop-platforms { grid-template-columns: minmax(0, 1fr) }
+  .platform-card { padding: 24px }
+  .platform-description { min-height: 0 }
+  .download-footer { flex-direction: column }
+  .download-links { justify-content: flex-start }
+}
+@media (max-width: 500px) {
+  .download-heading { align-items: flex-start; flex-direction: column; gap: 14px }
+  .download-heading p { font-size: 16px }
+  .platform-card { padding: 22px }
+}
 .workflow { background: var(--band) }
 .workflow-grid, .security-grid { display: grid; grid-template-columns: .85fr 1.15fr; align-items: center; gap: clamp(40px, 7vw, 112px); padding-block: clamp(60px, 6.4vw, 96px) }
 .workflow h2, .features h2, .security h2, .docs-cta h2 { font-size: clamp(36px, 3.5vw, 56px); letter-spacing: -.055em; font-weight: 500; line-height: 1.08 }
