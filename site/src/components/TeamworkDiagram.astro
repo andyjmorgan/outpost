@@ -7,68 +7,103 @@ import codex from '../../../web/public/harness/openai-ink.svg?url';
 import gemini from '../../../web/public/harness/gemini.svg?url';
 import '../styles/teamwork.css';
 
-const workers = [
-  { role: 'Builder', provider: 'Codex', machine: 'Linux workstation', task: 'Implement the change', result: 'Commit and tests returned', mark: codex },
-  { role: 'Reviewer', provider: 'Claude Code', machine: 'Mac mini', task: 'Check the proposed approach', result: 'Review findings returned', mark: claude },
-  { role: 'Writer', provider: 'Gemini', machine: 'Windows PC', task: 'Draft the user guide', result: 'Draft and questions returned', mark: gemini },
+const seats = [
+  { provider: 'Claude Code', role: 'Chair', host: 'Host A', mark: claude, copy: [
+    ['A chair for the discussion', 'Writes its own proposal, too'],
+    ['Starts two separate agents', 'Sends the same design brief'],
+    ['“Let clients report presence.”', '“Keep the phone as a fallback.”'],
+    ['“What if the connection fails?”', '“Could the protocol be simpler?”'],
+    ['A recommendation with trade-offs', 'Open decisions come back to you'],
+  ] },
+  { provider: 'Codex', role: 'Design seat', host: 'Host A', mark: codex, copy: [
+    ['A separate conversation', 'Its own first proposal'],
+    ['Receives the brief', 'Does not see the other proposals'],
+    ['“Add a new message channel.”', '“Track offers and acknowledgments.”'],
+    ['“HTTP check-ins are enough.”', 'Revises the transport design'],
+    ['A simpler protocol', 'With unresolved risks recorded'],
+  ] },
+  { provider: 'Gemini', role: 'Design seat', host: 'Host B', mark: gemini, copy: [
+    ['An agent on another machine', 'Its own first proposal'],
+    ['Receives the brief', 'Does not see the other proposals'],
+    ['“Suppress pushes while active.”', '“Use presence to route alerts.”'],
+    ['“Wait for proof it was seen.”', 'Revises the phone fallback'],
+    ['A safer alert fallback', 'With unresolved risks recorded'],
+  ] },
 ];
 const stages = [
-  { label: 'Plan together', detail: 'Give your expert the goal. Agree on the approach and what each specialist owns.' },
-  { label: 'Send the work', detail: 'Your expert sends each agent a brief, a project and a clear completion condition.' },
-  { label: 'Work in parallel', detail: 'Different providers work on different machines. Each agent has its own conversation and files.' },
-  { label: 'Bring it together', detail: 'Your expert reads the results, follows up on findings and brings the next decision back to you.' },
+  { label: 'Set the problem', duration: 3500, detail: 'Ask your expert for a design. It organizes the discussion and keeps the final decisions with you.' },
+  { label: 'Form the team', duration: 4000, detail: 'Your expert starts a chair. The chair starts Codex and Gemini in separate sessions on hosts with those tools installed.' },
+  { label: 'Think separately', duration: 6500, detail: 'Claude, Codex and Gemini each develop a first proposal before seeing the others. Separate conversations keep those first answers independent.' },
+  { label: 'Challenge ideas', duration: 7500, detail: 'The chair reads the proposals and sends questions back. Codex simplifies its protocol; Gemini changes how it would handle missed alerts.' },
+  { label: 'You decide', duration: 5000, detail: 'The team returns a draft design, the disagreements and the decisions that need you. You choose what happens next.' },
 ];
 ---
-<figure class="teamwork" data-teamwork data-phase="3" data-playing="false" aria-labelledby="teamwork-caption">
-  <div class="teamwork-bar"><span>One brief. A team on your machines.</span><button type="button" class="motion-control" data-motion hidden><Pause class="pause-icon" size={14} aria-hidden="true" /><Play class="play-icon" size={14} aria-hidden="true" /><RotateCcw class="replay-icon" size={14} aria-hidden="true" /><span>Pause animation</span></button></div>
+<figure class="teamwork" data-teamwork data-phase="4" data-playing="false" aria-labelledby="teamwork-caption">
+  <div class="teamwork-bar"><span>A design table across providers and machines</span><button type="button" class="motion-control" data-motion hidden><Pause class="pause-icon" size={14} aria-hidden="true" /><Play class="play-icon" size={14} aria-hidden="true" /><RotateCcw class="replay-icon" size={14} aria-hidden="true" /><span>Pause animation</span></button></div>
   {['wide', 'phone'].map(layout => {
     const mobile = layout === 'phone';
     const width = mobile ? 360 : 1080;
-    const height = mobile ? 660 : 432;
-    const brief = mobile ? { x: 16, y: 16, w: 328, h: 76 } : { x: 28, y: 162, w: 234, h: 108 };
-    const planner = mobile ? { x: 16, y: 132, w: 328, h: 100 } : { x: 336, y: 150, w: 270, h: 132 };
-    const paths = mobile
-      ? ['M180 92V132', 'M32 232V300Q32 318 50 318H64', 'M32 232V422Q32 440 50 440H64', 'M32 232V544Q32 562 50 562H64']
-      : ['M262 216H336', 'M606 216H634Q658 216 658 192V100Q658 80 680 80H718', 'M606 216H718', 'M606 216H634Q658 216 658 240V332Q658 352 680 352H718'];
+    const height = mobile ? 858 : 550;
+    const positions = mobile
+      ? [{x: 48, y: 202, w: 296}, {x: 48, y: 382, w: 296}, {x: 48, y: 562, w: 296}]
+      : [{x: 466, y: 24, w: 566}, {x: 384, y: 296, w: 320}, {x: 744, y: 296, w: 320}];
+    const routes = mobile ? [
+      {kind:'launch-route', d:'M180 154V174Q180 184 190 184H196V202'},
+      {kind:'discussion-route codex-route', d:'M48 274H34Q22 274 22 286V442Q22 454 34 454H48'},
+      {kind:'discussion-route gemini-route', d:'M48 274H34Q10 274 10 298V622Q10 634 34 634H48'},
+      {kind:'result-route', d:'M344 274H352V758Q352 770 340 770H330'},
+    ] : [
+      {kind:'launch-route', d:'M284 260H330Q350 260 350 240V116Q350 96 370 96H466'},
+      {kind:'discussion-route codex-route', d:'M600 168V204Q600 224 580 224H564Q544 224 544 244V296'},
+      {kind:'discussion-route gemini-route', d:'M900 168V296'},
+      {kind:'result-route', d:'M466 96H316Q302 96 302 110V466Q302 480 288 480H284'},
+    ];
     return <svg class={'teamwork-map '+layout} viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={`team-title-${layout} team-desc-${layout}`}>
-      <title id={`team-title-${layout}`}>Plan with an expert, work across machines, collect the results</title>
-      <desc id={`team-desc-${layout}`}>An example team: you brief a Claude Code planning agent. It sends work to a Codex builder on Linux, a Claude Code reviewer on a Mac and a Gemini writer on Windows. The agents return their results for the planner to review with you.</desc>
-      <g fill="none" class="team-routes">
-        {paths.map((d, i) => <g class={i === 0 ? 'brief-route' : 'worker-route'}><path class="route-track" d={d} /><path class="route-signal" pathLength="100" d={d} /></g>)}
+      <title id={`team-title-${layout}`}>Independent proposals, a shared discussion, your decision</title>
+      <desc id={`team-desc-${layout}`}>Based on a real Outpost design session. Your expert forms a design table. A Claude Code chair and Codex on Host A, plus Gemini on Host B, write separate first proposals. The chair shares questions and findings. Codex simplifies its design and Gemini revises its alert fallback. A draft recommendation and open decisions return to you. These notification changes are a design example, not shipped features.</desc>
+      <g fill="none" class="team-routes">{routes.map(({kind,d}) => <g class={kind}><path class="route-track" d={d} /><path class="route-signal" pathLength="100" d={d} /><path class="reply-signal" pathLength="100" d={d} /></g>)}</g>
+      <g class="team-node brief-node" transform={`translate(${mobile ? 16 : 24} ${mobile ? 16 : 24})`}>
+        <rect width={mobile ? 328 : 260} height={mobile ? 138 : 112} rx="14" />
+        <text x="18" y="29" class="node-title">You set the problem</text>
+        <text x="18" y="56" class="node-copy">“Help us design better alerts.”</text>
+        {mobile ? <><path d="M18 76H310" class="node-divider" /><text x="18" y="102" class="node-title">Your expert forms the team</text><text x="18" y="124" class="node-detail">Starts a chair and follows the results</text></> : <text x="18" y="85" class="node-detail">From Outpost, ChatGPT or Claude</text>}
       </g>
-      <g class="team-node brief-node" transform={`translate(${brief.x} ${brief.y})`}>
-        <rect width={brief.w} height={brief.h} rx="14" />
-        <text x="20" y={mobile ? 29 : 32} class="node-title">You set the direction</text>
-        <text x="20" y={mobile ? 54 : 60} class="node-detail">“Let’s ship this feature.”</text>
-        {!mobile && <text x="20" y="84" class="node-small">From your app or assistant</text>}
+      {!mobile && <>
+        <path class="brief-connector" d="M154 136V204" />
+        <g class="team-node coordinator-node" transform="translate(24 204)">
+          <rect width="260" height="112" rx="14" />
+          <text x="18" y="33" class="node-title">Your dedicated expert</text>
+          <text x="18" y="61" class="node-copy">Forms a design table</text>
+          <text x="18" y="88" class="node-detail">Starts a chair and follows the results</text>
+        </g>
+      </>}
+      {seats.map((seat, i) => {const pos=positions[i];return <g class={'team-node seat-node seat-'+i} transform={`translate(${pos.x} ${pos.y})`}>
+        <rect width={pos.w} height="144" rx="14" />
+        <image href={seat.mark} x="18" y="18" width="21" height="21" class:list={['provider-mark', { monochrome: seat.provider === 'Codex' }]} />
+        <text x="49" y="34" class="node-title">{seat.provider}<tspan class="node-provider"> · {seat.role}</tspan></text>
+        <text x="18" y="60" class="node-detail">{seat.host} · Separate session</text>
+        <path class="node-divider" d={`M18 75H${pos.w-18}`} />
+        {seat.copy.map((lines, phase) => <g class={'seat-copy for-phase-'+phase}><text x="18" y="102" class="node-copy">{lines[0]}</text><text x="18" y="125" class="node-detail">{lines[1]}</text></g>)}
+        <path class="work-progress" d={`M18 138H${pos.w-18}`} pathLength="100" />
+      </g>})}
+      <g class="discussion-label" transform={`translate(${mobile ? 58 : 558} ${mobile ? 365 : 257})`}>
+        <text class="isolation-label">First proposals stay separate</text>
+        <text class="exchange-label">Questions out. Revised answers back.</text>
       </g>
-      <g class="team-node planner-node" transform={`translate(${planner.x} ${planner.y})`}>
-        <rect width={planner.w} height={planner.h} rx="14" />
-        <image href={claude} x="20" y="19" width="21" height="21" class="provider-mark" />
-        <text x="51" y="35" class="node-title">Your planning expert</text>
-        <text x="20" y="62" class="node-detail">Claude Code · Your host</text>
-        <text x="20" y={mobile ? 84 : 93} class="node-small">Plans, delegates and follows up</text>
-        {!mobile && <text x="20" y="115" class="node-small">A dedicated agent with a standing job</text>}
+      <g class="team-node decision-node" transform={`translate(${mobile ? 16 : 24} ${mobile ? 750 : 424})`}>
+        <rect width={mobile ? 314 : 260} height="96" rx="14" />
+        <text x="18" y="30" class="node-title">You choose what comes next</text>
+        <text x="18" y="56" class="node-copy">Draft design and trade-offs</text>
+        <text x="18" y="79" class="node-detail">Open decisions stay with you</text>
       </g>
-      {workers.map((worker, i) => <g class={'team-node worker-node worker-'+i} transform={`translate(${mobile ? 64 : 718} ${mobile ? 270 + i * 122 : 28 + i * 136})`}>
-        <rect width={mobile ? 280 : 334} height="104" rx="14" />
-        <image href={worker.mark} x="18" y="17" width="20" height="20" class:list={['provider-mark', { monochrome: worker.provider === 'Codex' }]} />
-        <text x="48" y="33" class="node-title">{worker.role}<tspan class="node-provider"> · {worker.provider}</tspan></text>
-        <text x="18" y="56" class="node-detail">{worker.machine}</text>
-        <text x="18" y="83" class="node-task">{worker.task}</text>
-        <text x="18" y="83" class="node-result">{worker.result}</text>
-        <path class="work-progress" d={`M18 97H${mobile ? 262 : 316}`} pathLength="100" />
-        <circle class="work-indicator" cx={mobile ? 259 : 312} cy="51" r="4" />
-      </g>)}
-      <text x={mobile ? 64 : 718} y={mobile ? 643 : 420} class="example-label">Example agents, providers and machines</text>
     </svg>;
   })}
-  <div class="team-stages" data-stage-controls hidden aria-label="Explore the teamwork example">
-    {stages.map((stage, i) => <button type="button" data-stage={i} aria-pressed={i === 3 ? 'true' : 'false'}><span aria-hidden="true">{i + 1}</span>{stage.label}</button>)}
+  <div class="team-stages" data-stage-controls hidden aria-label="Explore the design table">
+    {stages.map((stage, i) => <button type="button" data-stage={i} data-description={stage.detail} data-duration={stage.duration} aria-pressed={i === 4 ? 'true' : 'false'}><span aria-hidden="true">{i + 1}</span>{stage.label}</button>)}
   </div>
   <figcaption id="teamwork-caption">
-    <p data-stage-detail>Plan with a dedicated expert. Send work to agents across providers and machines, then bring their results back together.</p>
-    <a href="/docs/teamwork/">Build your agent team</a>
+    <div><p data-stage-detail>Separate agents develop their own proposals, challenge the differences and return a design for your decision.</p><small>Simplified from a real design session. The alert changes shown are proposals.</small></div>
+    <a href="/docs/teamwork/#run-a-design-table">Run a design table</a>
   </figcaption>
 </figure>
 
@@ -78,39 +113,34 @@ const stages = [
     const control = root.querySelector<HTMLButtonElement>('[data-motion]')!;
     const detail = root.querySelector<HTMLElement>('[data-stage-detail]')!;
     const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-stage]'));
-    const descriptions = [
-      'Give your expert the goal. Agree on the approach and what each specialist owns.',
-      'Your expert sends each agent a brief, a project and a clear completion condition.',
-      'Different providers work on different machines. Each agent has its own conversation and files.',
-      'Your expert reads the results, follows up on findings and brings the next decision back to you.',
-    ];
+    const last = buttons.length - 1;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let phase = 3;
+    let phase = last;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let playing = false;
     let started = false;
     const render = (next: number) => {
       phase = next;
       root.dataset.phase = String(phase);
-      detail.textContent = descriptions[phase];
+      detail.textContent = buttons[phase].dataset.description!;
       buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === phase)));
     };
     const stop = () => {
       clearTimeout(timer);
       playing = false;
       root.dataset.playing = 'false';
-      control.querySelector('span')!.textContent = phase === 3 ? 'Replay animation' : 'Resume animation';
-      control.dataset.state = phase === 3 ? 'replay' : 'paused';
+      control.querySelector('span')!.textContent = phase === last ? 'Replay animation' : 'Resume animation';
+      control.dataset.state = phase === last ? 'replay' : 'paused';
     };
     const advance = () => {
       timer = setTimeout(() => {
-        if (phase === 3) { stop(); return; }
+        if (phase === last) { stop(); return; }
         render(phase + 1);
         advance();
-      }, 4000);
+      }, Number(buttons[phase].dataset.duration));
     };
     const play = () => {
-      if (phase === 3) render(0);
+      if (phase === last) render(0);
       playing = true;
       root.dataset.playing = 'true';
       control.querySelector('span')!.textContent = 'Pause animation';
@@ -122,12 +152,12 @@ const stages = [
     stop();
     control.addEventListener('click', () => { started = true; playing ? stop() : play(); });
     buttons.forEach((button, i) => button.addEventListener('click', () => { started = true; render(i); stop(); }));
-    reduced.addEventListener('change', () => { if (reduced.matches) { render(3); stop(); } });
+    reduced.addEventListener('change', () => { if (reduced.matches) { render(last); stop(); } });
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) { if (playing) stop(); return; }
       if (!started) { started = true; if (!reduced.matches) { render(0); play(); } }
-    }, { threshold: 0.35 });
+    }, { threshold: 0.25 });
     observer.observe(root);
   }
 </script>

@@ -10,6 +10,36 @@ Start with an expert you can plan with. Give it a goal, agree on the approach an
 
 Your team can mix Claude Code, Codex and Gemini. An agent's provider does not have to match the provider of the agent it talks to. Each runs on the host you choose, with that machine's projects, coding tools and signed-in accounts.
 
+## Run a design table
+
+Give your expert a problem that benefits from several perspectives. It can start a chairing agent, which asks other agents for independent proposals before comparing their answers.
+
+> Form a design table with Claude Code, Codex and Gemini. Check which machines have each tool installed. Have each agent write a first proposal without seeing the others. Then challenge the differences and return a recommendation, unresolved disagreements and decisions for me. Produce a draft design only.
+
+The chair can use fresh sessions or [dedicated agents](/docs/agents/) with standing jobs. For independent first proposals, give each the same problem and relevant evidence, and hold back the other agents' answers. Once those proposals are ready, the chair reads them and sends targeted questions and findings back to each participant.
+
+This creates a team across providers and machines: an agent swarm formed through assignments and messages. Each session has its own conversation. Sharing context is an explicit handoff; the agents do not gain shared memory or automatically reach agreement.
+
+### A design discussion that changed the answer
+
+In a real Outpost session, a coordinating agent organized a design table for presence and notification routing. A Claude chair and Codex worked on one host. Gemini ran on another host where its CLI was installed. All three developed separate initial proposals.
+
+The discussion changed two of those proposals.
+
+Codex proposed a new account message channel. The chair asked whether a simpler protocol could do the job. Codex revised its proposal to HTTP presence check-ins and an acknowledgement.
+
+Gemini proposed suppressing phone alerts while a user was active. The chair challenged that with broken connections and muted desktop notifications. Gemini revised its proposal: hold the alert briefly, then send it to the phone unless the app confirmed it was seen.
+
+The chair returned a draft design with trade-offs, remaining disagreements and decisions for the owner. The [design-table record in PR #219](https://github.com/andyjmorgan/outpost/pull/219) documents that discussion. These alert changes were proposals, not shipped behavior.
+
+When the lead could no longer authenticate on its host, the coordinator saved the draft to a branch. It started a replacement lead on another machine and passed it the draft and outstanding work. That recovery used an explicit handoff, rather than moving a running session or assuming shared context.
+
+### Give the team a clear stopping point
+
+Ask for the recommendation and the evidence behind it. Keep unresolved disagreements visible. Several providers can still share a mistaken assumption, so agreement alone does not establish that a design works.
+
+Check the proposal against the project and its requirements. Decide whether to proceed, then assign implementation and review as separate tasks with their own completion conditions.
+
 ## Set up the machines and agents
 
 The [Outpost host](/docs/) is the background service that runs agents on a computer. Install it wherever work will happen. The [desktop app](/docs/desktop/), browser and iOS app are ways to control those hosts. Installing the desktop app alone does not set up a host.
