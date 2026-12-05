@@ -213,6 +213,10 @@ public actor RelayAPI {
         _ = try await request("DELETE", "api/v1/devices/\(id)")
     }
 
+    public func deleteAccount() async throws {
+        _ = try await request("DELETE", "api/v1/account", timeout: 30)
+    }
+
     private func request(_ method: String, _ path: String, timeout: TimeInterval = 15, body: Data? = nil,
                          headers: [String: String] = [:]) async throws -> Data {
         let (route, query) = path.split(separator: "?", maxSplits: 1).map(String.init).splitQuery
