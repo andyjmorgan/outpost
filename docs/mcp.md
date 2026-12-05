@@ -87,7 +87,8 @@ Steering answer one or send a message.
 | `agent_delete { machine, session, confirm?, revision? }` | Without `confirm`, deletes nothing and shows the agent (name, job, harness), its schedule and pending wakes, and its `revision`. With `confirm` set to the agent’s exact name and that `revision`, deletes it as the web app’s Delete does: profile, permanent chat, AGENT.md, schedule and pending wakes. Other sessions and worktrees are untouched. A wrong name, or an agent changed since (409), deletes nothing. Through `outpost-local`, only this machine’s agents: deletion is never reachable machine to machine. |
 | `session_start { machine, agent, prompt, folder?, github?, name?, permissions?, plan?, branch?, from?, model?, effort? }` | Starts a session (`session.start`). `permissions` defaults to `ask`. `full-access` needs **Allow full access**. Choose a folder or a GitHub repository as described below. |
 
-`session_start` requires `machine`, `agent` (`claude` or `codex`) and a nonempty `prompt`.
+`session_start` requires `machine`, `agent` (`claude`, `codex` or `antigravity`) and a nonempty `prompt`.
+Gemini uses `antigravity` and requires explicit `permissions: "full-access"` with the corresponding access grant.
 Choose exactly one source:
 
 - `folder`: an absolute path on the machine. Omit `branch` to use that folder directly. With
@@ -247,7 +248,7 @@ other caller is refused and logged (`outpost-local: refused a caller`). Calls on
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
 Outpost supplies the local server alongside the harness's own MCP configuration. Sessions pick
 up changes to the machine switch on their next idle turn. To create a named Gemini agent in the
-web app, choose **Agents → Create agent → Gemini** and select **Full access**.
+web app, choose **Agents → Add → Gemini** and select **Full access**.
 
 A named agent can call `notify_operator {"message":"Nightly backup finished. All checks passed."}`
 over stdio. The optional message is a single line of up to 200 Unicode code points. Choose

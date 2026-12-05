@@ -14,6 +14,12 @@ Some tools finish at a `localhost` or `127.0.0.1` address. On your phone, that a
 
 ## Answer a tool request
 
-An MCP tool can pause to ask you for information. MCP calls this an *elicitation*. For example, a deployment tool might ask for an environment, a replica count and a region. Fill in the request beside the conversation and select **Submit**. The tool receives your choices and can resume its work.
+An MCP tool can pause to ask you for information. MCP calls this an elicitation. For example, a deployment tool might ask for an environment, a replica count and a region. Fill in the request beside the conversation and select **Submit**. The tool receives your choices and can resume its work.
 
 A tool can also ask you to visit a URL. Review the destination, open it and finish the step on the provider’s site. Back in the session, choose **I’m done, continue** to tell the tool you finished. Opening the link alone leaves the request pending. Use **Decline** or **Cancel** when offered if you want to stop there.
+
+Codex can ask a question while continuing other work. You can still answer that question after its current turn finishes.
+
+## Read a blocked step
+
+A step marked **Blocked** was refused by a rule, hook or automatic approval reviewer. Expand the step to read the reason. This differs from a request you chose to deny. A command step may show a short description; expand it to inspect the full command and result.

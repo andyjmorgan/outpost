@@ -22,6 +22,8 @@ Ask the agent to take a screenshot of a page it can open, or to plot test result
 
 Outpost reads the file from the connected machine and displays it beside the reply. Tap or click the image to inspect it at a larger size. Relative paths start in the session folder. Absolute paths and paths starting with `~/` also work. A web image URL appears as a link.
 
+When a supported image-generation tool returns an image, it replaces the waiting step with the result. Select it to enlarge it and inspect any revised prompt. A failed generation stays visible as a step with its error.
+
 ## Fork from a reply
 
 Suppose an agent has diagnosed a failing test and you want to explore two fixes. Select **Fork from here** beside an eligible reply, give the new session a name and confirm **Fork**. Send the second assignment there. The **Forked from** link takes you back to the original conversation.
