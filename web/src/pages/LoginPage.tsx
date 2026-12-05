@@ -3,6 +3,7 @@ import { Button } from '../ui/components/button'
 import { Logo } from '../components/Logo'
 import { login } from '../auth'
 import { isDesktop } from '../desktop'
+import { cn } from '../lib'
 
 // Each provider button sends its Keycloak identity-provider hint.
 
@@ -17,10 +18,13 @@ function MicrosoftIcon({ className }: { className?: string }) {
   )
 }
 
+// Apple's rules for its button: only its own logo artwork (the logo-only file from Apple Design
+// Resources), black on white in every theme, at the button's full size because the padding around
+// the logo is part of the file. The square the file draws is the button, so the view box is that.
 function AppleIcon({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+    <svg className={className} viewBox="6 6 44 44" aria-hidden="true">
+      <path fill="#000" d="M28.2226562,20.3846154 C29.0546875,20.3846154 30.0976562,19.8048315 30.71875,19.0317864 C31.28125,18.3312142 31.6914062,17.352829 31.6914062,16.3744437 C31.6914062,16.2415766 31.6796875,16.1087095 31.65625,16 C30.7304687,16.0362365 29.6171875,16.640178 28.9492187,17.4494596 C28.421875,18.06548 27.9414062,19.0317864 27.9414062,20.0222505 C27.9414062,20.1671964 27.9648438,20.3121424 27.9765625,20.3604577 C28.0351562,20.3725366 28.1289062,20.3846154 28.2226562,20.3846154 Z M25.2929688,35 C26.4296875,35 26.9335938,34.214876 28.3515625,34.214876 C29.7929688,34.214876 30.109375,34.9758423 31.375,34.9758423 C32.6171875,34.9758423 33.4492188,33.792117 34.234375,32.6325493 C35.1132812,31.3038779 35.4765625,29.9993643 35.5,29.9389701 C35.4179688,29.9148125 33.0390625,28.9122695 33.0390625,26.0979021 C33.0390625,23.6579784 34.9140625,22.5588048 35.0195312,22.474253 C33.7773438,20.6382708 31.890625,20.5899555 31.375,20.5899555 C29.9804688,20.5899555 28.84375,21.4596313 28.1289062,21.4596313 C27.3554688,21.4596313 26.3359375,20.6382708 25.1289062,20.6382708 C22.8320312,20.6382708 20.5,22.5950413 20.5,26.2911634 C20.5,28.5861411 21.3671875,31.013986 22.4335938,32.5842339 C23.3476562,33.9129053 24.1445312,35 25.2929688,35 Z" />
     </svg>
   )
 }
@@ -48,7 +52,7 @@ const providers = [
   { id: 'google', name: 'Google', icon: GoogleIcon },
   { id: 'github', name: 'GitHub', icon: GitHubIcon },
   { id: 'microsoft', name: 'Microsoft', icon: MicrosoftIcon },
-  { id: 'apple', name: 'Apple', icon: AppleIcon },
+  { id: 'apple', name: 'Apple', icon: AppleIcon, buttonClassName: 'overflow-hidden bg-white hover:bg-white hover:opacity-85', iconClassName: '!size-12' },
 ]
 
 export function LoginPage() {
@@ -76,12 +80,12 @@ export function LoginPage() {
               <Button
                 key={provider.id}
                 variant="outline"
-                className="size-12 px-0"
+                className={cn('size-12 px-0', provider.buttonClassName)}
                 title={`Sign in with ${provider.name}`}
                 aria-label={`Sign in with ${provider.name}`}
                 onClick={() => start(provider.id)}
               >
-                <provider.icon className="!size-6" />
+                <provider.icon className={provider.iconClassName ?? '!size-6'} />
               </Button>
             ))}
           </div>

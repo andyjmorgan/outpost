@@ -70,6 +70,7 @@ struct LoginScreen: View {
                         Button { Task { await auth.signIn(with: provider) } } label: {
                             provider.glyph.foregroundStyle(c.foreground)
                                 .frame(width: 48, height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: OPRadius.md))
                                 .contentShape(Rectangle())
                                 .overlay(RoundedRectangle(cornerRadius: OPRadius.md).strokeBorder(c.border, lineWidth: 1))
                         }
@@ -112,6 +113,9 @@ extension Auth.Provider {
         case .microsoft: "ProviderMicrosoft"
         case .apple: "ProviderApple"
         }
-        return Image(asset).resizable().scaledToFit().frame(width: 24, height: 24)
+        // Apple's rules for its button: its own artwork, black on white in every theme, filling the
+        // button because the padding around the logo is part of the file. The others are bare marks.
+        let side: CGFloat = self == .apple ? 48 : 24
+        return Image(asset).resizable().scaledToFit().frame(width: side, height: side)
     }
 }
