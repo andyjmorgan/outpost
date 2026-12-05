@@ -223,6 +223,7 @@ private struct NeedsYouStrip: ViewModifier {
                     .padding(.horizontal, regular ? 20 : 12)
                     .frame(maxWidth: .infinity, minHeight: 32)
                     .background(c.warning.opacity(0.10))
+                    .background(c.background)
                     .overlay(alignment: .bottom) { Rectangle().fill(c.warning.opacity(0.20)).frame(height: 1) }
                     .contentShape(Rectangle())
                 }

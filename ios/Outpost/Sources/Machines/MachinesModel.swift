@@ -9,6 +9,7 @@ extension AppModel {
     func machineName(_ hostId: String, relay: RelayHost? = nil, hostname: String? = nil) -> String {
         if let name = machineNames[hostId] { return name }
         if let name = relay?.displayName, !name.isEmpty { return name }
+        if let name = activity.displayNames[hostId] { return name }
         if let hostname, !hostname.isEmpty { return hostname }
         if let name = activity.hosts.first(where: { $0.hostId == hostId })?.machine { return name }
         if let name = relay?.name, !name.isEmpty { return name }

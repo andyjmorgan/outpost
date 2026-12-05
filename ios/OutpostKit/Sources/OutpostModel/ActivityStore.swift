@@ -60,7 +60,8 @@ public final class ActivityStore {
     @ObservationIgnored private let backend: ActivityBackend
     @ObservationIgnored private var byHost: [String: [ActivityRow]] = [:]
     @ObservationIgnored private var hostInfo: [String: ActivityHost] = [:]
-    @ObservationIgnored private var displayNames: [String: String] = [:]
+    /// The owner's name for each machine on the server, when it has one.
+    public private(set) var displayNames: [String: String] = [:]
     @ObservationIgnored private var watches: [String: Watch] = [:]
     @ObservationIgnored private var failed: Set<String> = []
     @ObservationIgnored private var poll: Task<Void, Never>?
