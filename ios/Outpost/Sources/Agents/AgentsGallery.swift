@@ -144,9 +144,10 @@ private struct AgentsGalleryCase: View {
                         OPAgentIcon(name: "Navi", url: nil, side: 12)
                         OPAgentIcon(name: "Navi", url: nil, side: 16)
                     }
-                    OPListCard {
+                    OPPlainList(inset: 72) {
                         ForEach(Fixtures.statuses) { AgentRowView(item: $0) }
                     }
+                    .padding(.horizontal, -16)
                 }
                 .padding(16)
             }
