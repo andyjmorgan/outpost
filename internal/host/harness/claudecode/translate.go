@@ -591,7 +591,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 						end.ExitCode = &code
 					}
 				}
-				if file != "" && agent == nil {
+				if agent == nil {
 					if t.endedFiles == nil {
 						t.endedFiles = map[string]string{}
 					}
@@ -1603,12 +1603,13 @@ func (t *Translator) OutputFiles() map[string]string {
 	return files
 }
 
-// EndedFile is the output file of a command that has ended, once: the runtime reads the last
-// of its output before passing the end on.
-func (t *Translator) EndedFile(id string) string {
-	file := t.endedFiles[id]
+// EndedFile is the output file of a command that has ended ("" when the CLI named none), once,
+// and whether id is such a command: the runtime reads the last of its output before passing
+// the end on.
+func (t *Translator) EndedFile(id string) (string, bool) {
+	file, ok := t.endedFiles[id]
 	delete(t.endedFiles, id)
-	return file
+	return file, ok
 }
 
 // taskStatus is a task's status in the CLI's words as an ended task's, or "" while it is not

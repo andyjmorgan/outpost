@@ -449,10 +449,10 @@ func (rt *runtime) read(stdout io.Reader) {
 				if e.Kind == session.EventTaskEnded {
 					// The last of what it printed goes before the word that it ended.
 					rt.mu.Lock()
-					file := rt.tr.EndedFile(e.TaskEnd.ID)
+					file, command := rt.tr.EndedFile(e.TaskEnd.ID)
 					rt.mu.Unlock()
-					if out := rt.readOutput(e.TaskEnd.ID, file, true); out != nil {
-						rt.out.Send(*out)
+					if command {
+						rt.sendOutput(e.TaskEnd.ID, file, true)
 					}
 				}
 				rt.out.Send(e)
@@ -663,19 +663,11 @@ func (rt *runtime) followOutput() {
 			continue
 		}
 		lines := map[string]string{}
-		var outs []session.AdapterEvent
 		for id, path := range files {
 			lines[id] = lastLine(path)
-			if out := rt.readOutput(id, path, false); out != nil {
-				outs = append(outs, *out)
-			}
+			rt.sendOutput(id, path, false)
 		}
 		rt.mu.Lock()
-		if !rt.exited {
-			for _, out := range outs {
-				rt.out.Send(out)
-			}
-		}
 		changed := false
 		for id, line := range lines {
 			if rt.tr.SetOutput(id, line) {
@@ -689,41 +681,60 @@ func (rt *runtime) followOutput() {
 	}
 }
 
-// readOutput is what a command has printed to its file since the last read, at most
-// TaskOutputKeep of it, or nil when there is nothing new. final is the read after it ended,
-// after which the file is not followed.
-func (rt *runtime) readOutput(id, path string, final bool) *session.AdapterEvent {
+// sendOutput passes on what a command has printed to its file since the last time, at most
+// TaskOutputKeep of it. Reading and sending are one step under outMu, so two reads (a tick and
+// the read after the command ended) never send out of order, and nothing a tick read is still
+// to be sent when the end goes out. final is that last read, after which the file is not read
+// again. A read that fails is tried again next tick; a last read that fails, or a command with
+// no file to read, says its output is not all there rather than leaving it looking complete.
+func (rt *runtime) sendOutput(id, path string, final bool) {
 	rt.outMu.Lock()
 	defer rt.outMu.Unlock()
 	if rt.outputAt == nil {
 		rt.outputAt, rt.outputDone = map[string]int64{}, map[string]bool{}
 	}
-	if path == "" || rt.outputDone[id] {
-		return nil
+	if rt.outputDone[id] {
+		return
 	}
-	text, next, skipped := readFrom(path, rt.outputAt[id], session.TaskOutputKeep)
-	rt.outputAt[id] = next
+	var out *session.TaskOutput
+	if path != "" {
+		if text, next, skipped, err := readFrom(path, rt.outputAt[id], session.TaskOutputKeep); err == nil {
+			rt.outputAt[id] = next
+			if text != "" || skipped {
+				out = &session.TaskOutput{ID: id, Text: text, Skipped: skipped}
+			}
+		} else if final {
+			out = &session.TaskOutput{ID: id, Skipped: true}
+		}
+	} else if final {
+		out = &session.TaskOutput{ID: id, Skipped: true}
+	}
 	if final {
 		delete(rt.outputAt, id)
 		rt.outputDone[id] = true
 	}
-	if text == "" && !skipped {
-		return nil
+	if out == nil {
+		return
 	}
-	return &session.AdapterEvent{Kind: session.EventTaskOutput, TaskOutput: &session.TaskOutput{ID: id, Text: text, Skipped: skipped}}
+	rt.mu.Lock()
+	exited := rt.exited
+	rt.mu.Unlock()
+	if !exited { // nothing goes out after the exit
+		rt.out.Send(session.AdapterEvent{Kind: session.EventTaskOutput, TaskOutput: out})
+	}
 }
 
 // readFrom reads a file from offset to its end, keeping at most limit bytes of the end, and
 // says where it ended and whether anything was left out (or the file started again).
-func readFrom(path string, offset, limit int64) (string, int64, bool) {
+func readFrom(path string, offset, limit int64) (string, int64, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", offset, false
+		return "", offset, false, err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return "", offset, false
+		return "", offset, false, err
 	}
 	size, skipped := st.Size(), false
 	if size < offset {
@@ -733,11 +744,14 @@ func readFrom(path string, offset, limit int64) (string, int64, bool) {
 		offset, skipped = size-limit, true
 	}
 	if size == offset {
-		return "", offset, skipped
+		return "", offset, skipped, nil
 	}
 	buf := make([]byte, size-offset)
-	n, _ := f.ReadAt(buf, offset)
-	return string(buf[:n]), offset + int64(n), skipped
+	n, err := f.ReadAt(buf, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", offset, false, err
+	}
+	return string(buf[:n]), offset + int64(n), skipped, nil
 }
 
 var ansiRE = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07`)
