@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BackgroundTask, Item } from '../outpost/sessions'
-import { elapsed, endedOnOlderHost, outputLines, taskView, type TaskView } from './backgroundTasks'
-import { TaskDetails, TaskList } from './BackgroundTasks'
+import { elapsed, endedOnOlderHost, outputLines, taskStatus, taskView, type TaskStatus, type TaskView } from './backgroundTasks'
+import { TaskDetails, TaskList, TaskStatusLabel } from './BackgroundTasks'
 
 const command: BackgroundTask = { id: 'b1', kind: 'command', title: 'Build image', startedAt: '2026-12-06T10:00:00Z', output: 'step 9/9' }
 const card = (status: Item['status'], exitCode?: number): Item => ({
@@ -11,6 +11,15 @@ const card = (status: Item['status'], exitCode?: number): Item => ({
 })
 
 describe('what a task says it is', () => {
+  it('reads a status it doesn’t know as an unknown outcome, never as running or done', () => {
+    expect(['running', 'completed', 'failed', 'stopped', 'unknown', 'paused', undefined, null, ''].map(taskStatus)).toEqual([
+      'running', 'completed', 'failed', 'stopped', 'unknown', 'unknown', 'running', 'running', 'running',
+    ])
+    const t = taskView({ ...command, status: 'paused' as BackgroundTask['status'], exitCode: 0 }, 'codex')
+    expect(t.status).toBe('unknown')
+    expect(renderToStaticMarkup(<TaskStatusLabel status={'paused' as TaskStatus} />)).toContain('Outcome unknown')
+  })
+
   it('reads an older host’s task as running and stoppable, as that host offered', () => {
     const t = taskView(command, 'claude')
     expect([t.status, t.canStop, t.exitCode, t.command]).toEqual(['running', true, undefined, undefined])

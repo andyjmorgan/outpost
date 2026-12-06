@@ -26,13 +26,23 @@ export type TaskView = {
 
 export type TaskOutput = { text: string; truncated: boolean }
 
+const STATUSES: readonly string[] = ['running', 'completed', 'failed', 'stopped', 'unknown']
+
+/**
+ * A status as the panel knows it. Older hosts send none (they list only running tasks); one
+ * the client doesn't know, from a newer host, claims nothing it can't back: outcome unknown.
+ */
+export function taskStatus(status: string | null | undefined): TaskStatus {
+  if (status == null || status === '') return 'running'
+  return STATUSES.includes(status) ? (status as TaskStatus) : 'unknown'
+}
+
 export function taskView(task: BackgroundTask, harness: Harness): TaskView {
   return {
     id: task.id,
     title: task.title || task.command || 'Background task',
     harness,
-    // Older hosts list only running tasks, and send no status.
-    status: task.status ?? 'running',
+    status: taskStatus(task.status),
     command: task.command || undefined,
     cwd: task.cwd || undefined,
     startedAt: task.startedAt,

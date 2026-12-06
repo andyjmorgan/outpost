@@ -33,7 +33,7 @@ function ProviderMark({ harness }: { harness: TaskView['harness'] }) {
 }
 
 export function TaskStatusLabel({ status }: { status: TaskStatus }) {
-  const state = STATUS[status]
+  const state = STATUS[status] ?? STATUS.unknown
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-xs', state.color)}>
       {status === 'completed' ? <Check className="size-3.5" /> : status === 'failed' ? <CircleAlert className="size-3.5" /> : <span className={cn('size-1.5 rounded-full', state.dot)} />}
@@ -59,9 +59,9 @@ export type StopResult = void | boolean | Promise<boolean | void>
 type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
 
 /**
- * A task's kept output: asked for again every two seconds while it runs, and again whenever its
- * status changes, so output that arrives with a late final result (after the task first looked
- * gone) is shown too.
+ * A task's kept output, asked for as long as its details are open: every two seconds while it
+ * runs, every five once it has ended (a harness can say a command ended before the last of its
+ * output is in), and at once whenever its status or exit code changes.
  */
 function useTaskOutput(task: TaskView, load?: (id: string) => Promise<TaskOutput>): Loaded {
   const [out, setOut] = useState<Loaded>({ text: '', truncated: false, state: 'loading' })
@@ -75,14 +75,14 @@ function useTaskOutput(task: TaskView, load?: (id: string) => Promise<TaskOutput
         (r) => live && setOut({ text: r.text, truncated: r.truncated, state: 'ready' }),
         () => live && setOut((o) => (o.state === 'ready' ? o : { text: '', truncated: false, state: 'error' })),
       ).finally(() => {
-        if (live && running) timer = setTimeout(tick, 2000)
+        if (live) timer = setTimeout(tick, running ? 2000 : 5000)
       })
     void tick()
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [task.id, task.status, running, load])
+  }, [task.id, task.status, task.exitCode, running, load])
   // A host that keeps no output has only the latest line, which is never all of it.
   if (!load) return { text: task.latest ?? '', truncated: true, state: 'latest' }
   return out
@@ -116,9 +116,11 @@ export function TaskDetails({
   const [copied, setCopied] = useState(false)
   const [stopping, setStopping] = useState(false)
   const log = useRef<HTMLDivElement>(null)
+  // Kept output is bounded, so new lines can arrive as old ones drop off and the count stays
+  // the same: follow the text itself. Scrolling up (or the toggle) pauses until asked again.
   useEffect(() => {
     if (following && log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [following, lines.length])
+  }, [following, out.text])
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(false), 2000)
@@ -181,8 +183,17 @@ export function TaskDetails({
               className="shrink-0 text-danger hover:text-danger"
               onClick={() => {
                 setStopping(true)
-                // A refused or failed request leaves the task running: let it be tried again.
-                void Promise.resolve(onStop(task.id)).then((ok) => ok === false && setStopping(false))
+                // A refused or failed request leaves the task running: say so (the session page
+                // toasts its own refusals and gives back false) and let it be tried again.
+                const ask = async () => {
+                  try {
+                    return await onStop(task.id)
+                  } catch {
+                    toast.error(`Could not stop ${task.title}.`)
+                    return false
+                  }
+                }
+                void ask().then((ok) => ok === false && setStopping(false))
               }}
               aria-label={`Stop ${task.title}`}
             >
