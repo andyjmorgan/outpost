@@ -113,6 +113,7 @@ type Finished struct {
 type Write struct {
 	schedule      *scheduleChange
 	ConsumeWake   string
+	ClearWakes    string
 	Draft         *worktreeDraft
 	ClearDraft    string
 	Receipt       *Receipt
@@ -189,6 +190,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 	}
 	if w.ConsumeWake != "" {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_pending_wakes WHERE token=?", w.ConsumeWake); err != nil {
+			return nil, err
+		}
+	}
+	if w.ClearWakes != "" {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_pending_wakes WHERE session_id=?", w.ClearWakes); err != nil {
 			return nil, err
 		}
 	}

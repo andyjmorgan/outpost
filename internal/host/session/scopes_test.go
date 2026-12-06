@@ -17,7 +17,7 @@ import (
 
 // The scope names a command checks are the ones keys carry.
 func TestCommandScopesAreThePeerScopes(t *testing.T) {
-	if ScopeTerminal != peer.ScopeTerminal || ScopeFiles != peer.ScopeFiles {
+	if ScopeSteer != peer.ScopeSteer || ScopeTerminal != peer.ScopeTerminal || ScopeFiles != peer.ScopeFiles {
 		t.Fatal("the session service names scopes differently from the keys")
 	}
 }

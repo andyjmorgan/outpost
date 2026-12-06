@@ -292,6 +292,22 @@ notify") when no phone is registered and nobody is using Outpost. Phones need
 installation on the host owner's account receives explicit notes. The installation's `kinds`
 filter applies to automatic session alerts only.
 
+### Self-wakes for ordinary sessions
+
+Ordinary coding sessions can also schedule, list and cancel their own one-off wakes over
+`outpost-local` by omitting both `machine` and `session`:
+
+- `agent_wake { at, message? }` adds a wake for the socket-attributed local session.
+- `agent_wake { cancel: true, id? }` cancels one or all of its pending wakes.
+- `agent_schedule { action: "get" }` lists its pending wakes (`schedule` is `null`).
+
+Partial targets (only `machine` or only `session`), unattributed callers, targeting another
+ordinary session, sibling or public MCP targeting ordinary sessions, worktree drafts, archived
+sessions, and recurring `agent_schedule` edits (`set` or `cancel`) on ordinary sessions are
+refused. The public MCP service keeps `machine` and `session` required on `agent_wake` and
+`agent_schedule`. Archiving or deleting an ordinary session clears its pending wakes and withdraws
+their cloud timers; ordinary wakes wait behind parked human questions until answered or dismissed.
+
 Calls about the account's other machines go machine to machine: an encrypted channel (Noise IK,
 bound to both device ids) through the relay, which checks both machines are proven and the
 account's (CHECK 1); the target checks every call against the caller's level (CHECK 2). A

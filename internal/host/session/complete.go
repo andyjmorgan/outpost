@@ -36,6 +36,7 @@ func (s *Service) planComplete(ctx context.Context, sess *Session, w *Write) err
 	}
 	sess.Status, sess.ActiveTurnID, sess.PendingRequest = StatusIdle, nil, nil
 	sess.BackgroundTasks = []BackgroundTask{}
+	w.ClearWakes = sess.ID
 	w.Changes = append(w.Changes, touch(sess))
 	return nil
 }

@@ -142,6 +142,18 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		_, err := s.commit(ctx, Write{Changes: []any{touch(sess)}})
 		return err
 	}
+	var withdrawTokens []string
+	defer func() {
+		if s.ChangeWake != nil {
+			for _, token := range withdrawTokens {
+				_ = s.ChangeWake(ctx, token, nil)
+			}
+		}
+	}()
+	if sess.ArchivedAt != nil {
+		s.wakeMu.Lock()
+		defer s.wakeMu.Unlock()
+	}
 	l := s.session(sess.ID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -157,10 +169,16 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 	if err != nil {
 		return err
 	}
+	var pendingWakes []string
+	if sess.ArchivedAt != nil {
+		if pendingWakes, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sess.ID); err != nil {
+			return err
+		}
+	}
 	// An idle session can still have something open: a sub-agent its process was keeping in the
 	// background, which went with the process, or messages queued with nothing running.
 	if sess.ActiveTurnID == nil && len(pending) == 0 && len(sess.BackgroundTasks) == 0 && !isActive(sess) &&
-		len(open) == 0 && len(queued) == 0 && len(effects) == 0 {
+		len(open) == 0 && len(queued) == 0 && len(effects) == 0 && len(pendingWakes) == 0 {
 		return nil
 	}
 	if err := l.load(ctx, s.store, sess.ID); err != nil {
@@ -169,12 +187,15 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 	var w Write
 	if sess.ArchivedAt != nil {
 		// Older hosts archived without stopping work. A completed session must never resend
-		// a pending prompt or pick up queued work when this host starts.
+		// a pending prompt, pick up queued work, or keep pending wakes when this host starts.
 		if err := s.planComplete(ctx, sess, &w); err != nil {
 			return err
 		}
-		_, err := s.commit(ctx, w)
-		return err
+		if _, err := s.commit(ctx, w); err != nil {
+			return err
+		}
+		withdrawTokens = pendingWakes
+		return nil
 	}
 	now := time.Now().UTC()
 

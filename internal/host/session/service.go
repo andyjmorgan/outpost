@@ -325,6 +325,19 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	if cmd.SessionID == "" {
 		return 0, errf("invalid", "%s needs a session", cmd.Op)
 	}
+	var withdrawTokens []string
+	defer func() {
+		if s.ChangeWake != nil {
+			for _, token := range withdrawTokens {
+				_ = s.ChangeWake(ctx, token, nil)
+			}
+		}
+	}()
+	// Maintain wakeMu -> session lock order whenever archive or delete clears pending wakes.
+	if cmd.Op == "session.archive" || cmd.Op == "session.delete" {
+		s.wakeMu.Lock()
+		defer s.wakeMu.Unlock()
+	}
 	l := s.session(cmd.SessionID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -353,6 +366,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 	}
 	var after []func()
+	var pendingWakeTokens []string
 	if sess.Agent != nil {
 		switch cmd.Op {
 		case "session.rename", "session.archive", "session.delete":
@@ -391,7 +405,12 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	case "turn.interrupt":
 		if sess.ActiveTurnID == nil && sess.Status == StatusWaiting {
 			// Stopping a session that waits with no turn puts down what it waits on.
-			err = s.dismissParked(ctx, sess, &w)
+			if err = s.dismissParked(ctx, sess, &w); err == nil {
+				var next func()
+				if next, err = s.startQueuedOrdinaryWake(ctx, sess, &w); next != nil {
+					after = append(after, next)
+				}
+			}
 			break
 		}
 		if sess.ActiveTurnID == nil || l.rt == nil {
@@ -507,10 +526,13 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			sess.ArchivedAt = nil
 		} else {
 			sess.ArchivedAt = ptr(time.Now().UTC())
-			err = s.planComplete(ctx, sess, &w)
+			if pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sess.ID); err == nil {
+				err = s.planComplete(ctx, sess, &w)
+			}
 		}
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.delete":
+		pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sess.ID)
 		w.Changes = append(w.Changes, Removed{SessionID: sess.ID})
 	default:
 		return 0, errf("invalid", "unknown command %q", cmd.Op)
@@ -529,8 +551,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		return 0, err
 	}
 	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
-		// Release the runtime only after the record commits. A failed completion or delete
-		// leaves the process attached and its queued instructions intact.
+		// Release the runtime and withdraw cloud timers only after the record commits. A
+		// failed completion or delete leaves the process, wakes and queued instructions intact.
+		withdrawTokens = pendingWakeTokens
 		l.generation.Add(1)
 		if rt := l.rt; rt != nil {
 			l.retiring, l.rt = rt.Done(), nil
@@ -770,22 +793,52 @@ func isActive(sess *Session) bool {
 	return sess.Status == StatusStarting || sess.Status == StatusRunning || (sess.Status == StatusWaiting && sess.ActiveTurnID != nil)
 }
 
-// A message from the composer answers open parent questions that take a message.
-// A reply from a particular card has already resolved just that request.
-func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, in TurnInput) error {
-	if sess.PendingRequest == nil || in.replyTo != "" {
-		return nil
+// hasParkedParentQuestion reports whether a parent-level question awaiting a message is open.
+func (s *Service) hasParkedParentQuestion(ctx context.Context, sess *Session, w *Write) (bool, error) {
+	if sess.PendingRequest == nil {
+		return false, nil
 	}
 	pending, err := s.pendingAfter(ctx, sess.ID, w)
 	if err != nil {
-		return err
+		return false, err
+	}
+	for _, r := range pending {
+		if r.Answer != AnswerMessage {
+			continue
+		}
+		item, err := s.store.Item(ctx, r.ItemID)
+		if err != nil {
+			return false, err
+		}
+		if item == nil || item.ParentItemID == nil {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// A message from the composer answers open parent questions that take a message.
+// A reply from a particular card has already resolved just that request.
+// It returns whether a human message answered at least one parked parent question.
+func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, in TurnInput) (bool, error) {
+	if sess.PendingRequest == nil || in.replyTo != "" {
+		return false, nil
+	}
+	if sess.Agent == nil && in.Scheduled {
+		// Ordinary scheduled turns never answer or cancel a parked human question.
+		return false, nil
+	}
+	pending, err := s.pendingAfter(ctx, sess.ID, w)
+	if err != nil {
+		return false, err
 	}
 	now := time.Now().UTC()
+	answered := false
 	sess.PendingRequest = nil
 	for _, r := range pending {
 		item, err := s.store.Item(ctx, r.ItemID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if r.Answer != AnswerMessage || (item != nil && item.ParentItemID != nil) {
 			if sess.PendingRequest == nil {
@@ -798,6 +851,8 @@ func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, in 
 		r.Resolution = &Resolution{Decision: "accept", Feedback: in.Text, By: "user", At: now}
 		if in.Scheduled {
 			r.Status, r.Answer, r.Resolution, status = RequestCancelled, AnswerNone, &Resolution{By: "host", At: now}, ItemInterrupted
+		} else {
+			answered = true
 		}
 		w.Changes = append(w.Changes, r)
 		if item != nil && item.EndedAt == nil {
@@ -805,7 +860,7 @@ func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, in 
 			w.Changes = append(w.Changes, item)
 		}
 	}
-	return nil
+	return answered, nil
 }
 
 // pendingAfter excludes requests already closed by the current write (for
@@ -842,7 +897,9 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	} else if dup != nil {
 		return nil, errf("conflict", "that message id is already in use")
 	}
-	sess.ArchivedAt = nil
+	if !in.Scheduled {
+		sess.ArchivedAt = nil
+	}
 	trigger := "user"
 	if in.Scheduled {
 		trigger = "scheduled"
@@ -857,14 +914,16 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 			StartedAt: now, EndedAt: &now, Body: body(b)}
 	}
 	if isActive(sess) {
-		adapter := s.adapter(sess.Harness, sess.Profile)
-		if adapter == nil {
-			return nil, errf("unavailable", "%s subscription profile %q is unavailable", sess.Harness, sess.Profile)
+		steer := false
+		if !in.Scheduled {
+			adapter := s.adapter(sess.Harness, sess.Profile)
+			if adapter == nil {
+				return nil, errf("unavailable", "%s subscription profile %q is unavailable", sess.Harness, sess.Profile)
+			}
+			steer = delivery == "steer" || delivery != "queue" && !adapter.Capabilities().QueueFirst
 		}
-		caps := adapter.Capabilities()
-		steer := delivery == "steer" || delivery != "queue" && !caps.QueueFirst
 		if steer && s.canSteer(l, sess) && !commandTurn(l.rt, in) {
-			if err := s.answerParked(ctx, sess, w, in); err != nil {
+			if _, err := s.answerParked(ctx, sess, w, in); err != nil {
 				return nil, err
 			}
 			w.Changes = append(w.Changes, message(*sess.ActiveTurnID, "steer"), touch(sess))
@@ -876,14 +935,45 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 		w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
 		return nil, nil
 	}
-	if err := s.answerParked(ctx, sess, w, in); err != nil {
+	if sess.Agent == nil && in.Scheduled {
+		parked, err := s.hasParkedParentQuestion(ctx, sess, w)
+		if err != nil {
+			return nil, err
+		}
+		if parked {
+			// Ordinary scheduled wakes wait behind a parked human question without answering or cancelling it.
+			l.turnOrd++
+			turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnQueued, Trigger: trigger, StartedAt: now}
+			w.Changes = append(w.Changes, turn, message(turn.ID, "queued"), touch(sess))
+			return nil, nil
+		}
+	}
+	answered, err := s.answerParked(ctx, sess, w, in)
+	if err != nil {
 		return nil, err
+	}
+	humanAnswer := !in.Scheduled && (answered || in.replyTo != "")
+	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
+	if err != nil {
+		return nil, err
+	}
+	if sess.Agent == nil && humanAnswer && len(queued) > 0 && queued[0].Trigger == "scheduled" {
+		// An ordinary session's queued wake was held behind the parked question; the human's
+		// answer runs first, and queued turns follow it in order.
+		l.turnOrd++
+		ord := queued[0].Ordinal
+		for _, q := range queued {
+			q.Ordinal++
+			w.Changes = append(w.Changes, q)
+		}
+		turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: ord, Status: TurnStarting, Trigger: trigger, StartedAt: now}
+		sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
+		w.Changes = append(w.Changes, turn, message(turn.ID, "start"), touch(sess))
+		return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
 	}
 	// Nothing is running, but messages are still waiting (left behind by a restart): this one
 	// goes behind them and the oldest goes now, so nothing is overtaken.
-	if queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued); err != nil {
-		return nil, err
-	} else if len(queued) > 0 {
+	if len(queued) > 0 {
 		next, err := s.startQueued(ctx, sess, w)
 		if err != nil {
 			return nil, err
@@ -990,8 +1080,17 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 		return nil, errf("conflict", "this message has nothing left to send")
 	}
 	now := time.Now().UTC()
+	if sess.Agent == nil && in.Scheduled {
+		parked, err := s.hasParkedParentQuestion(ctx, sess, w)
+		if err != nil {
+			return nil, err
+		}
+		if parked {
+			return nil, errf("conflict", "answer or dismiss the pending question before sending a scheduled wake")
+		}
+	}
 	if s.canSteer(l, sess) && !commandTurn(l.rt, in) {
-		if err := s.answerParked(ctx, sess, w, in); err != nil {
+		if _, err := s.answerParked(ctx, sess, w, in); err != nil {
 			return nil, err
 		}
 		// It joins the running turn where it lands now, after what that turn has said so far.
@@ -1003,7 +1102,7 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 	if isActive(sess) || sess.ActiveTurnID != nil {
 		return nil, errf("conflict", "the running turn cannot take a message right now; this one goes when it ends")
 	}
-	if err := s.answerParked(ctx, sess, w, in); err != nil {
+	if _, err := s.answerParked(ctx, sess, w, in); err != nil {
 		return nil, err
 	}
 	turn.Status, turn.StartedAt = TurnStarting, now
@@ -1172,6 +1271,17 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 	if adapter == nil {
 		return nil, errf("unavailable", "%s subscription profile %q is unavailable on this machine", sess.Harness, sess.Profile)
 	}
+	if sess.Agent == nil && forTurn != "" && s.Folder != nil {
+		turn, err := s.store.Turn(ctx, forTurn)
+		if err != nil {
+			return nil, err
+		}
+		if turn != nil && turn.Trigger == "scheduled" {
+			if _, err := s.Folder(sess.Cwd); err != nil {
+				return nil, err
+			}
+		}
+	}
 	effort := ""
 	if sess.Effort != nil {
 		effort = *sess.Effort
@@ -1330,7 +1440,15 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 			parts = append(parts, a.Feedback)
 		}
 		if len(parts) == 0 {
-			// Dismissed with nothing to say: there is no message to send.
+			// Dismissed with nothing to say: there is no message to send, so an ordinary
+			// session's wake waiting behind this parked question may start now.
+			next, err := s.startQueuedOrdinaryWake(ctx, sess, w)
+			if err != nil {
+				return nil, err
+			}
+			if next != nil {
+				return []func(){next}, nil
+			}
 			return nil, nil
 		}
 		in := TurnInput{MessageID: newID("itm"), Text: strings.Join(parts, "\n"), replyTo: req.ID}
@@ -1717,6 +1835,11 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if err := s.afterRequest(ctx, sess, &w); err != nil {
 			return err
 		}
+		if f, err := s.startQueuedOrdinaryWake(ctx, sess, &w); err != nil {
+			return err
+		} else if f != nil {
+			after = append(after, f)
+		}
 
 	case EventTasks:
 		tasks := ev.Tasks
@@ -1901,6 +2024,20 @@ func (s *Service) closeItems(ctx context.Context, sess *Session, w *Write, statu
 	return nil
 }
 
+// startQueuedOrdinaryWake unblocks an ordinary session whose head queued turn is a
+// scheduled wake that was held behind a parked human question. Named sessions and ordinary
+// user-only queues keep their existing dismiss/close behaviour.
+func (s *Service) startQueuedOrdinaryWake(ctx context.Context, sess *Session, w *Write) (func(), error) {
+	if sess.Agent != nil || sess.ActiveTurnID != nil || sess.Status != StatusIdle {
+		return nil, nil
+	}
+	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
+	if err != nil || len(queued) == 0 || queued[0].Trigger != "scheduled" {
+		return nil, err
+	}
+	return s.startQueued(ctx, sess, w)
+}
+
 // startQueued promotes the oldest queued turn, if there is one. A queued turn with nothing to
 // send (its message is missing) is failed, never handed over empty, and the next one is tried.
 func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (func(), error) {
@@ -1920,7 +2057,16 @@ func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (fun
 			w.Changes = append(w.Changes, turn)
 			continue
 		}
-		if err := s.answerParked(ctx, sess, w, in); err != nil {
+		if sess.Agent == nil && in.Scheduled {
+			parked, err := s.hasParkedParentQuestion(ctx, sess, w)
+			if err != nil {
+				return nil, err
+			}
+			if parked {
+				return nil, nil
+			}
+		}
+		if _, err := s.answerParked(ctx, sess, w, in); err != nil {
 			return nil, err
 		}
 		turn.Status, turn.StartedAt = TurnStarting, now
