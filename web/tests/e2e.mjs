@@ -2196,10 +2196,21 @@ for (const engine of engines) {
     await tasksPane.getByRole('button', { name: 'Inspect npm run dev' }).click()
     const devDetail = tasksPane.getByTestId('task-detail')
     ok('a running command shows its latest output and how long it has run', /\d+m \d+s[\s\S]*VITE ready/.test(await devDetail.innerText()))
-    await devDetail.getByRole('button', { name: 'Stop npm run dev' }).click()
+    const stopDev = devDetail.getByRole('button', { name: 'Stop npm run dev' })
+    await stopDev.click()
     ok('a background task is stopped from its details', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
-    ok('only the task asked is being stopped', await devDetail.getByRole('button', { name: 'Stop npm run dev' }).isDisabled()
-      && (await devDetail.getByRole('button', { name: 'Stop npm run dev' }).innerText()).includes('Stopping'))
+    // The request was taken but the task still runs (here it never stops): Stop is offered
+    // again, and the task is not called stopped until the machine says so.
+    await page.waitForFunction(() => {
+      const b = document.querySelector('[data-testid="background-tasks"] [aria-label="Stop npm run dev"]')
+      return b && !b.disabled && b.textContent.trim() === 'Stop'
+    })
+    ok('a stop that was taken but left the task running can be tried again', await devDetail.getByText('Running', { exact: true }).isVisible()
+      && await devDetail.getByText('Stopped', { exact: true }).count() === 0)
+    const asked = await page.getByTestId('gallery-answer').innerText()
+    await stopDev.click()
+    const again = await page.getByTestId('gallery-answer').innerText()
+    ok('trying again asks again', again.includes('stop: bg1') && again !== asked, `${asked} → ${again}`)
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     // A task that ends stays under Recent, saying how; a task takes you to its card.
     await page.getByRole('button', { name: 'Fail the build' }).click()

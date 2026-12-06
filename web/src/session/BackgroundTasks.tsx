@@ -53,7 +53,7 @@ function useNow(on: boolean) {
   return now
 }
 
-/** What asking to stop gives back: false when the request was refused or failed. */
+/** What asking to stop gives back; it settles when the request is taken or refused. */
 export type StopResult = void | boolean | Promise<boolean | void>
 
 type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
@@ -127,12 +127,6 @@ export function TaskDetails({
     return () => clearTimeout(timer)
   }, [copied])
   useEffect(() => setStopping(false), [task.status])
-  // A stop the harness turns down is only logged on the machine: after a while, offer it again.
-  useEffect(() => {
-    if (!stopping) return
-    const timer = setTimeout(() => setStopping(false), 15_000)
-    return () => clearTimeout(timer)
-  }, [stopping])
   const plain = lines.join('\n')
   const copy = async () => {
     try {
@@ -183,17 +177,19 @@ export function TaskDetails({
               className="shrink-0 text-danger hover:text-danger"
               onClick={() => {
                 setStopping(true)
-                // A refused or failed request leaves the task running: say so (the session page
-                // toasts its own refusals and gives back false) and let it be tried again.
+                // The request settling means it was taken (or refused), not that the task has
+                // stopped: that is its status, from the machine. A task still running after is
+                // offered again. The session page toasts its own refusals.
                 const ask = async () => {
                   try {
-                    return await onStop(task.id)
+                    await onStop(task.id)
                   } catch {
                     toast.error(`Could not stop ${task.title}.`)
-                    return false
+                  } finally {
+                    setStopping(false)
                   }
                 }
-                void ask().then((ok) => ok === false && setStopping(false))
+                void ask()
               }}
               aria-label={`Stop ${task.title}`}
             >

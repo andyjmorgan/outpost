@@ -473,6 +473,7 @@ function Section({ title, note, children }: { title: string; note: string; child
 export function GalleryPage() {
   const [selected,setSelected] = useState<AgentSelection | null>(null)
   const [last, setLast] = useState('')
+  const [stops, setStops] = useState(0)
   const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
   const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, onCommit: (sha) => setLast(`commit: ${sha}`) }))
   return (
@@ -543,7 +544,12 @@ export function GalleryPage() {
         </Section>
 
         <Section title="Beside the conversation" note="The floating control: how many sub-agents are working and how many tasks run in the background. Each half opens the panel on its own tab; a task's row takes you to its card.">
-          <Beside onStop={(id) => setLast(`stop: ${id}`)} />
+          <Beside
+            onStop={(id) => {
+              setStops((n) => n + 1)
+              setLast(`stop: ${id} (${stops + 1})`)
+            }}
+          />
         </Section>
 
         <Section title="Quiet mode" note="A run of steps folded into one line (work), finished and still going. Open it for the steps.">
