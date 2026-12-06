@@ -9,7 +9,8 @@ import (
 // The desktop app's browser profile is found on each system where its window keeps it, under
 // the home directory and wherever the environment moves the per-user directories.
 func TestDesktopDataDirsPerSystem(t *testing.T) {
-	root := string(filepath.Separator)
+	// An absolute path on this system: on Windows that takes a drive.
+	root := filepath.VolumeName(t.TempDir()) + string(filepath.Separator)
 	home := filepath.Join(root, "home", "me")
 	moved := filepath.Join(root, "data", "me")
 	has := func(goos string, dirs []string, want ...string) {

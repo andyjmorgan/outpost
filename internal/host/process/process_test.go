@@ -109,6 +109,16 @@ func TestTheChildInheritsNoDescriptors(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("reads /proc/self/fd")
 	}
+	// What this test process was itself started with stays open in its children (a CI runner
+	// leaves pipes of its own), and is not the agent's to close.
+	given := map[string]string{}
+	if entries, err := os.ReadDir("/proc/self/fd"); err == nil {
+		for _, e := range entries {
+			if tgt, err := os.Readlink("/proc/self/fd/" + e.Name()); err == nil {
+				given[e.Name()] = tgt
+			}
+		}
+	}
 	secret, err := os.Create(filepath.Join(t.TempDir(), "host-private-key"))
 	must(t, err)
 	defer secret.Close()
@@ -168,8 +178,8 @@ func TestTheChildInheritsNoDescriptors(t *testing.T) {
 		// Its standard streams are the only pipes it holds (whatever else is open, its own
 		// runtime opened).
 		pipes := 0
-		for _, tgt := range fds {
-			if strings.HasPrefix(tgt, "pipe:") {
+		for fd, tgt := range fds {
+			if strings.HasPrefix(tgt, "pipe:") && (fd == "0" || fd == "1" || fd == "2" || given[fd] != tgt) {
 				pipes++
 			}
 		}

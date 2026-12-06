@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -99,7 +100,8 @@ func TestTheShimIsTheAgentsExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := os.Stat(copied)
-	if data, _ := os.ReadFile(copied); err != nil || string(data) != "version two" || st.Mode().Perm()&0o100 == 0 || !isCopy(want, st) {
+	runs := st != nil && (runtime.GOOS == "windows" || st.Mode().Perm()&0o100 != 0) // Windows keeps no such bit
+	if data, _ := os.ReadFile(copied); err != nil || string(data) != "version two" || !runs || !isCopy(want, st) {
 		t.Fatalf("the copy: %q, %v, %v", data, st, err)
 	}
 	if err := os.WriteFile(binary, []byte("version three"), 0o755); err != nil {

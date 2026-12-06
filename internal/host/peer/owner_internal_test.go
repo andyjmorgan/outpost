@@ -3,6 +3,7 @@ package peer
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
@@ -46,7 +47,7 @@ func TestTrustedKeysDoNotCarryOverToAnotherAccount(t *testing.T) {
 		if dropped, err := s.BindOwner("alice"); err != nil || dropped != 0 || len(s.List()) != 0 {
 			t.Fatalf("back to the first account: dropped %d, %v, %d keys", dropped, err, len(s.List()))
 		}
-		if dir != "" {
+		if dir != "" && runtime.GOOS != "windows" { // Windows keeps no permission bits
 			if st, err := os.Stat(filepath.Join(dir, "peers.json")); err != nil || st.Mode().Perm() != 0o600 {
 				t.Fatalf("peers.json: %v, %v", st, err)
 			}
