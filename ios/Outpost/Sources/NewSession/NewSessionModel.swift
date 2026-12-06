@@ -176,6 +176,12 @@ final class NewSessionModel {
             if folder.isEmpty {
                 let last = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey)?[hostId] as? String
                 folder = last.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? result.host?.home ?? "/"
+                let defaults = UserDefaults.standard
+                if defaults.dictionary(forKey: Self.lastOriginKey)?[hostId] as? String == Origin.github.rawValue,
+                   let repo = defaults.dictionary(forKey: Self.lastRepoKey)?[hostId] as? String, !repo.isEmpty {
+                    origin = .github
+                    githubRepo = repo
+                }
             }
             connected = true
             watch?.cancel()
@@ -594,9 +600,20 @@ final class NewSessionModel {
     }
 
     private static let lastFolderKey = "outpost.lastFolder"
+    private static let lastOriginKey = "outpost.lastOrigin"
+    private static let lastRepoKey = "outpost.lastRepo"
 
     private func remember(_ start: Start) {
-        if !start.folder.isEmpty {
+        let defaults = UserDefaults.standard
+        var origins = defaults.dictionary(forKey: Self.lastOriginKey) ?? [:]
+        origins[start.hostId] = (fromGitHub ? Origin.github : Origin.folder).rawValue
+        defaults.set(origins, forKey: Self.lastOriginKey)
+        if fromGitHub {
+            var repos = defaults.dictionary(forKey: Self.lastRepoKey) ?? [:]
+            repos[start.hostId] = githubRepo
+            defaults.set(repos, forKey: Self.lastRepoKey)
+        }
+        if !fromGitHub, !start.folder.isEmpty {
             var folders = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey) ?? [:]
             folders[start.hostId] = start.folder
             UserDefaults.standard.set(folders, forKey: Self.lastFolderKey)
