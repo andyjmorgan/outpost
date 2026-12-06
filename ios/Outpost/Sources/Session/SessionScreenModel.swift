@@ -63,10 +63,26 @@ final class SessionScreenModel {
     @ObservationIgnored private static var drafts: [String: String] = {
         (UserDefaults.standard.dictionary(forKey: "outpost.drafts") as? [String: String]) ?? [:]
     }() {
-        didSet { UserDefaults.standard.set(drafts, forKey: "outpost.drafts") }
+        didSet { saveDrafts() }
     }
 
-    static func forgetDrafts() { drafts = [:] }
+    @ObservationIgnored private static var pendingSave: Task<Void, Never>?
+
+    /// Written once typing pauses: rewriting every session's draft on each keystroke made typing lag.
+    private static func saveDrafts() {
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            UserDefaults.standard.set(drafts, forKey: "outpost.drafts")
+        }
+    }
+
+    static func forgetDrafts() {
+        drafts = [:]
+        pendingSave?.cancel()
+        UserDefaults.standard.set(drafts, forKey: "outpost.drafts")
+    }
 
     private var key: String { "\(hostId)\n\(sessionId)" }
 
@@ -200,14 +216,15 @@ final class SessionScreenModel {
             : (UUID().uuidString.lowercased(), SessionCommands.mint("msg"))
         sending = true
         defer { sending = false }
+        draft = ""
         do {
             _ = try await commands.send(text, messageId: ids.1, images: images,
                                         delivery: followUp == "queue" ? .queue : .steer, commandId: ids.0)
             failedSend = nil
-            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
             attachments.removeAll { a in sent.contains { $0.id == a.id } }
         } catch {
             failedSend = (key, ids.0, ids.1)
+            if draft.isEmpty { draft = text }
             self.error = Self.describe(error)
         }
     }
