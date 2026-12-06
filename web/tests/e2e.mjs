@@ -12,6 +12,7 @@ import { createServer } from 'node:net'
 import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
 import { startFront } from './front.mjs'
+import { checkActivityFilters } from './activity-filters.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -196,6 +197,7 @@ for (const engine of engines) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name, options = {}) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`), ...options }))
   try {
+    if (!checkoutTest) await checkActivityFilters(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
