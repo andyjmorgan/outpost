@@ -11,11 +11,16 @@ struct NewSessionSheet: View {
     @State private var path = NavigationPath()
     @State private var promptFocused = false
     @State private var dictation = Dictation()
-    @State private var keyboardUp = false
+    @State private var scrollFrame = CGRect.zero
+    @State private var keyboardTop: CGFloat?
+
+    private var keyboardOverlap: CGFloat {
+        guard let keyboardTop else { return 0 }
+        return max(0, scrollFrame.maxY - keyboardTop)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
-            GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -24,30 +29,26 @@ struct NewSessionSheet: View {
                         }
                         rows.disabled(model.locked)
                         promptBlock.disabled(model.locked).padding(.top, 16)
-                            .frame(maxHeight: .infinity, alignment: .top)
                         if let error = model.linkError { callout(error, danger: true).padding(.top, 12) }
                         if let error = model.startError {
                             callout(error, danger: true).padding(.top, 12).id("startError")
                         }
                     }
                     .padding(16)
-                    .frame(minHeight: keyboardUp ? nil : geo.size.height, alignment: .top)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                // The sheet's scroll view doesn't move out of the keyboard's way by itself here.
+                .contentMargins(.bottom, keyboardOverlap, for: .scrollContent)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollFrame = $0 }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                    keyboardTop = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardTop = nil }
                 .onChange(of: model.startError) { _, error in
                     if error != nil { withAnimation { proxy.scrollTo("startError") } }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-                .onChange(of: promptFocused) { _, focused in
-                    guard focused else { return }
-                    Task {
-                        // After the keyboard has taken its room.
-                        try? await Task.sleep(for: .milliseconds(350))
-                        withAnimation { proxy.scrollTo("promptBar", anchor: .bottom) }
-                    }
-                }
-            }
+                .onChange(of: promptFocused) { _, focused in if focused { reveal(proxy) } }
+                .onChange(of: model.fromGitHub) { if promptFocused { reveal(proxy) } }
             }
             .background(c.background)
             .navigationTitle("New session")
@@ -109,6 +110,14 @@ struct NewSessionSheet: View {
                     .accessibilityLabel("Create")
                     .keyboardShortcut(.return, modifiers: .command)
             }
+        }
+    }
+
+    private func reveal(_ proxy: ScrollViewProxy) {
+        Task {
+            // After the keyboard, or the rows that just appeared, have taken their room.
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation { proxy.scrollTo("prompt", anchor: .bottom) }
         }
     }
 
@@ -504,6 +513,7 @@ struct NewSessionSheet: View {
                                 for (data, type) in images { Task { await model.attach(data, type: type) } }
                             } : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(minHeight: 140)
                 HStack(spacing: 4) {
                     Menu {
                         ForEach(ImageSource.available) { s in
@@ -532,12 +542,13 @@ struct NewSessionSheet: View {
                         .disabled(model.busy)
                 }
                 .padding(.horizontal, -4)
-                .id("promptBar")
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(minHeight: 140, maxHeight: .infinity, alignment: .top)
+            .frame(minHeight: 200, alignment: .top)
             .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
             .opBorder(promptFocused ? c.accent : c.border, radius: OPRadius.md)
+            .padding(.bottom, 8)
+            .id("prompt")
             .contentShape(Rectangle())
             .onTapGesture { promptFocused = true }
             if model.imageFailed {
