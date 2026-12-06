@@ -1,7 +1,7 @@
 import { chatPath } from '../outpost/sessions'
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronRight, MessageSquare, Server } from "lucide-react";
+import { ChevronRight, MessageSquare, Server, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { ListCard, ListEmpty, ListRows } from "../components/ListCard";
 import { Callout } from "../components/Callout";
@@ -12,6 +12,8 @@ import { command, refusal } from "../outpost/sessions";
 import { NewSessionButton } from "./NewSessionDialog";
 import { SessionRow } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";
+import { ActivityFilters } from './ActivityFilters';
+import { emptyActivityFilter, filterActivity, hasActivityFilter } from '../session/activityFilters';
 
 
 // Sessions are what you come here for; machines are where they happen to run. This page asks
@@ -20,7 +22,9 @@ import { useActivity, type ActivityRow } from "../session/activity";
 type Row = ActivityRow;
 
 export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
-  const { rows, machines, loaded } = useActivity();
+  const { rows, machines, hosts, loaded } = useActivity();
+  const [filters, setFilters] = useState(emptyActivityFilter);
+  const filteredRows = useMemo(() => filterActivity(rows, filters), [rows, filters]);
   // Which groups are folded. Complete starts folded; the rest start open.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
@@ -30,7 +34,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const groups = useMemo(() => {
     if (!loaded) return null;
     // Named agents have their own page; Activity is for plain sessions only.
-    const all = rows.filter((r) => !r.session.agent);
+    const all = filteredRows;
     const live = (r: Row) => !r.session.archivedAt;
     const active = (r: Row) =>
       r.session.status === "running" ||
@@ -41,7 +45,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       { id: "idle", label: "Idle", rows: all.filter((r) => live(r) && !active(r)) },
       { id: "complete", label: "Complete", rows: all.filter((r) => !live(r)) },
     ];
-  }, [rows, loaded]);
+  }, [filteredRows, loaded]);
   const total = groups?.reduce((n, g) => n + g.rows.length, 0) ?? 0;
   const noMachines = machines?.total === 0;
   return (
@@ -50,6 +54,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         title="Activity"
         actions={<NewSessionButton onClick={onNewSession} />}
       />
+      <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} disabled={!loaded} />
       {machines && machines.total > 0 && machines.online === 0 && (
         <Callout tone="warning">
           Your machines are offline.{" "}
@@ -74,7 +79,14 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       )}
       {groups !== null && total === 0 && (
         <ListCard data-sessions-empty>
-          {noMachines ? (
+          {hasActivityFilter(filters) ? (
+            <ListEmpty
+              icon={SlidersHorizontal}
+              title="No matching sessions"
+              hint="Choose another machine or repository, or clear your filters."
+              action={<Button variant="outline" size="sm" onClick={() => setFilters(emptyActivityFilter())}>Clear filters</Button>}
+            />
+          ) : noMachines ? (
             <ListEmpty
               icon={Server}
               title="Add a machine to get started"
