@@ -23,6 +23,7 @@ We handle the following account and service information:
 | Your devices | A public key for each browser or phone you use, so your machines can recognise it | The app or dashboard, when you first connect to a machine |
 | Notification details | A random installation ID and the Apple push token for each iPhone or iPad that has notifications turned on | The iOS app, if you allow notifications |
 | Notification messages | Fixed session alerts, or the short status message an agent explicitly sends | Your host, when it requests a notification |
+| Notification routing | A random client ID, app type, temporary active or away status, and confirmation that an app displayed a request, with machine, session and request IDs | Your app or browser |
 | Settings | Your choices in Preferences, such as appearance, default permissions and quiet mode | You |
 | GitHub connection | Your GitHub username and the access token GitHub gives us | GitHub, only if you connect it |
 | Agent schedules | When a scheduled agent on one of your machines should next start | Your machines |
@@ -43,6 +44,8 @@ The coding CLI on your host also sends requests to its model provider under your
 
 Automatic session notifications use fixed wording, such as "A session has a question for you", and a session ID. An agent can also send an explicit status notification with a short message. Our server and Apple receive that message for delivery to your lock screen. Keep private information out of notification messages.
 
+To decide whether to alert your phone, the app or browser reports temporary activity and confirms when it displays a request. The relay receives those reports, not the conversation or your keyboard and mouse events. Activity reports keep no history. Desktop notification text comes from the encrypted session connection and is passed to your computer’s notification service.
+
 We do not use advertising IDs, and we do not use your data to train AI models.
 
 ## How we use it
@@ -53,7 +56,7 @@ We use your data only to run Outpost for you.
 | --- | --- | --- |
 | Signing you in and keeping your account | Account details | Providing the service you asked for (contract) |
 | Connecting you to your machines and showing which are online | Your machines, your devices | Contract |
-| Sending session and agent notifications | Notification details and messages | Contract, and your consent to notifications on your device |
+| Sending session and agent notifications | Notification details, messages and routing reports | Contract, and your consent to notifications on your device |
 | Returning session information to an external agent you connect | Session information allowed by your MCP settings | Contract, when you enable hosted MCP access |
 | Remembering your settings across devices | Settings | Contract |
 | Listing your repositories and branches when you start a session | GitHub connection | Contract, and only once you connect GitHub |

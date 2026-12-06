@@ -30,7 +30,7 @@ Codex proposed a new account message channel. The chair asked whether a simpler 
 
 Gemini proposed suppressing phone alerts while a user was active. The chair challenged that with broken connections and muted desktop notifications. Gemini revised its proposal: hold the alert briefly, then send it to the phone unless the app confirmed it was seen.
 
-The chair returned a draft design with trade-offs, remaining disagreements and decisions for the owner. The [design-table record in PR #219](https://github.com/andyjmorgan/outpost/pull/219) documents that discussion. These alert changes were proposals, not shipped behavior.
+The chair returned a draft design with trade-offs, remaining disagreements and decisions for the owner. The [design-table record in PR #219](https://github.com/andyjmorgan/outpost/pull/219) documents that discussion. The animation shows the proposals at that point. For the behavior implemented since, see [current notification routing](/docs/notifications/).
 
 When the lead could no longer authenticate on its host, the coordinator saved the draft to a branch. It started a replacement lead on another machine and passed it the draft and outstanding work. That recovery used an explicit handoff, rather than moving a running session or assuming shared context.
 
