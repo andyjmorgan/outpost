@@ -167,7 +167,9 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		Description: "Stop what a session is doing now, as the Stop button does. Needs steer access. The session stays, with everything done so far; nothing is undone."}, s.sessionStop)
 	tool(s, srv, place, &mcp.Tool{Name: "session_complete", Title: "Mark a session complete", Annotations: acts(false),
 		Description: "Mark a coding session complete, as the Complete button does, or reopen it with reopen: true. Needs steer access. " +
-			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set; nothing in it is lost. " +
+			"Completion stops active and background work, cancels queued instructions, and closes the agent process; history and files are kept. " +
+			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set. " +
+			"Reopening starts no process until the next message resumes the conversation. " +
 			"A named agent's permanent chat cannot be completed."}, s.sessionComplete)
 	return srv
 }

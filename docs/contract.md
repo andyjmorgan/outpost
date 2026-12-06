@@ -393,6 +393,12 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'task.stop'       { taskId }
 ```
 
+`session.archive` marks a session complete and closes its harness process after saving the
+archive. Active and queued turns become interrupted, pending requests are cancelled, and
+background work stops. History and files remain. Reopening only clears `archivedAt`; the next
+message resumes the saved conversation in a fresh process. Sending a message also reopens the
+session. Inspecting a completed session returns stored details without starting a process.
+
 A host advertising `session.worktreeDraft` accepts `worktree.background: true` by saving the
 session and its first prompt before starting Git. Follow the session's optional `preparation`
 in the normal watch or subscription. It carries the branch, source, attempt, phase, start and
@@ -499,7 +505,8 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
 `session.inspect { sessionId, ifRunning? }` asks the session's agent what it is running with, for a
 person to look at. It starts the agent's process if it is not running and sends the model nothing.
 With `ifRunning: true` it starts nothing: a session with no process is answered from the record
-alone, with `dormant: true`. Hosts that honour `ifRunning` list `session.inspect.ifRunning` in their
+alone, with `dormant: true`. Completed sessions always return stored details without starting a
+process. Hosts that honour `ifRunning` list `session.inspect.ifRunning` in their
 capabilities. A caller without the `steer` scope is always answered as if it had sent
 `ifRunning: true`: starting a session's CLI in its folder is steering it, and a `view` key
 (another of the owner's machines at View, say) could otherwise start one for every stored
