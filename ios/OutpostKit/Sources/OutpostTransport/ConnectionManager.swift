@@ -60,6 +60,7 @@ public actor ConnectionManager {
     static let quietWaits: [Duration] = [.milliseconds(300), .milliseconds(900)]
 
     private let relay: RelayClient
+    private let mux: (any MuxDialer)?
     private let identity: Identity
     private let pins: PinStore
     private let identityToken: @Sendable () async throws -> String
@@ -116,6 +117,15 @@ public actor ConnectionManager {
                 identityToken: @escaping @Sendable () async throws -> String,
                 open: @escaping @Sendable (OpenRequest) async throws -> HostConnection,
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.init(relay: relay, identity: identity, pins: pins, identityToken: identityToken, open: open, mux: nil, sleep: sleep)
+    }
+
+    init(relay: RelayClient, identity: Identity, pins: PinStore,
+         identityToken: @escaping @Sendable () async throws -> String,
+         open: @escaping @Sendable (OpenRequest) async throws -> HostConnection,
+         mux: (any MuxDialer)?,
+         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.mux = mux
         self.relay = relay
         self.identity = identity
         self.pins = pins
@@ -128,10 +138,11 @@ public actor ConnectionManager {
     /// The live app wiring: real sockets to `server`.
     public static func live(server: URL, relay: RelayAPI, identity: Identity, pins: PinStore,
                             identityToken: @escaping @Sendable () async throws -> String) -> ConnectionManager {
-        ConnectionManager(relay: relay, identity: identity, pins: pins, identityToken: identityToken) { request in
+        let mux = RelayMuxPool(server: server, ticket: { try await relay.ticketV2() }, features: { try await relay.features() })
+        return ConnectionManager(relay: relay, identity: identity, pins: pins, identityToken: identityToken, open: { request in
             try await HostChannel.open(server: server, hostId: request.hostId, hostKey: request.hostKey,
                                        identity: identity, pattern: request.pattern, ticket: request.ticket)
-        }
+        }, mux: mux)
     }
 
     // MARK: Connecting
@@ -220,6 +231,14 @@ public actor ConnectionManager {
     }
 
     private func openWithTicket(_ hostId: String, _ hostKey: Data, _ pattern: NoisePattern) async throws -> HostConnection {
+        if let mux, let socket = await mux.channel(for: hostId) {
+            do {
+                return try await HostChannel.open(socket: socket, hostId: hostId, hostKey: hostKey, identity: identity, pattern: pattern)
+            } catch {
+                socket.close()
+                throw error
+            }
+        }
         for attempt in 0..<2 {
             let ticket = try await fetchTicket()
             do {
@@ -438,6 +457,7 @@ public actor ConnectionManager {
 
     /// The app came to the foreground or the network came back.
     public func wake() async {
+        await mux?.check()
         if relayDown { _ = try? await fetchHosts() }
         for hostId in recoveries.keys { recover(hostId, now: true) }
         for hostId in gaveUp.keys { recover(hostId) }

@@ -51,12 +51,12 @@ struct NavigationContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
+            if !favorites.isEmpty {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
-                    if rail, !favorites.isEmpty {
+                    if rail {
                         VStack(spacing: 1) { ForEach(favorites) { sessionRow($0) } }
                         Rectangle().fill(c.border).frame(width: 24, height: 1).padding(.vertical, 4)
-                    } else if !favorites.isEmpty {
+                    } else {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(favorites) { row in
                                 FavoriteAgentTile(row: row, active: litSession == row.id) {
@@ -73,11 +73,19 @@ struct NavigationContent: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                     }
-                    destinationRow(.activity, badge: app.badge(agents: false))
-                    VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
                 }
-                .padding(.vertical, 8)
+                .padding(.top, 8)
                 .padding(.horizontal, rail ? 8 : 16)
+                .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+            }
+            destinationRow(.activity, badge: app.badge(agents: false))
+                .padding(.top, 8)
+                .padding(.horizontal, rail ? 8 : 16)
+                .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+            ScrollView {
+                VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
+                    .padding(.bottom, 8)
+                    .padding(.horizontal, rail ? 8 : 16)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
             .accessibilityLabel("Main")
