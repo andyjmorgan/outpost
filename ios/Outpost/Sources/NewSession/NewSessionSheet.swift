@@ -10,6 +10,7 @@ struct NewSessionSheet: View {
     @State private var source: ImageSource?
     @State private var path = NavigationPath()
     @State private var promptFocused = false
+    @State private var dictation = Dictation()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -101,6 +102,7 @@ struct NewSessionSheet: View {
     }
 
     private func create() {
+        dictation.stop()
         Task {
             if let created = await model.create() {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -484,37 +486,41 @@ struct NewSessionSheet: View {
                 .scrollIndicators(.hidden)
                 .accessibilityLabel("Attached images")
             }
-            HStack(alignment: .top, spacing: 8) {
+            VStack(spacing: 4) {
                 PromptField(text: $model.prompt, focused: $promptFocused, placeholder: "First prompt", font: .footnote,
                             lines: nil, submit: .onCommandReturn { if model.canCreate { create() } },
                             onImages: model.canAttach ? { images in
                                 for (data, type) in images { Task { await model.attach(data, type: type) } }
                             } : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                VStack(spacing: 12) {
+                HStack(spacing: 4) {
                     Menu {
                         ForEach(ImageSource.available) { s in
                             Button { source = s } label: { Label(s.label, systemImage: s.symbol) }
                         }
                     } label: {
-                        Image(systemName: "photo.badge.plus").font(.system(size: 13)).foregroundStyle(c.mutedForeground)
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle().inset(by: -10))
+                        OPIcon.plus.view(size: 14).foregroundStyle(c.mutedForeground)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle().inset(by: -8))
                     }
                     .disabled(!model.canAttach)
                     .opacity(model.canAttach ? 1 : 0.5)
-                    .accessibilityLabel("Attach an image")
+                    .accessibilityLabel("Add an attachment")
+                    Spacer(minLength: 0)
                     if promptFocused {
                         Button { promptFocused = false } label: {
                             Image(systemName: "keyboard.chevron.compact.down").font(.system(size: 13))
                                 .foregroundStyle(c.mutedForeground)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle().inset(by: -10))
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle().inset(by: -8))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Hide keyboard")
                     }
+                    DictationButton(text: $model.prompt, dictation: dictation)
+                        .disabled(model.busy)
                 }
+                .padding(.horizontal, -4)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(minHeight: 96, maxHeight: .infinity, alignment: .top)

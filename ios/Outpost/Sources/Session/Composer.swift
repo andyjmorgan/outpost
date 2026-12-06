@@ -18,6 +18,7 @@ struct ComposerBar: View {
     @State private var commands: [ComposerCommand] = []
     @State private var selected = 0
     @State private var status = "Loading commands…"
+    @State private var dictation = Dictation()
     @Environment(\.op) private var c
     @Environment(\.layoutIsRegular) private var regular
 
@@ -215,7 +216,13 @@ struct ComposerBar: View {
             .accessibilityLabel("Stop")
             .padding(.trailing, 4)
         }
+        micButton
         sendButton
+    }
+
+    private var micButton: some View {
+        DictationButton(text: Bindable(model).draft, dictation: dictation)
+            .disabled(!model.canSteer || model.session == nil)
     }
 
     private var sendButton: some View {
@@ -253,6 +260,7 @@ struct ComposerBar: View {
 
     private func send() {
         guard model.canSend else { return }
+        dictation.stop()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         onSend()
         Task { await model.send() }

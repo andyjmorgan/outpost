@@ -4,6 +4,10 @@
 <dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Outpost listens while you dictate a message.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Outpost turns what you say into the message you are writing.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to attach to a message.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
