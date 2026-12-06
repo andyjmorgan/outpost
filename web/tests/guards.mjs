@@ -228,26 +228,47 @@ for (engine of engines) {
       photo.set(exif, 6)
       photo.set(jpeg.subarray(2), 6 + exif.length)
       const png = await bytesOf('image/png')
+      let sentBytes
       const send = async (bytes, type, name) => {
         let written
         const conn = { call: async (_m, p) => ((written = p), { path: p.path }) }
         await upload(conn, '/home/u', 'ses_1', new File([bytes], name, { type }))
         const out = Uint8Array.from(atob(written.data), (c) => c.charCodeAt(0))
+        sentBytes = out
         return { path: written.path, text: new TextDecoder('latin1').decode(out), same: out.length === bytes.length && out.every((b, i) => b === bytes[i]), head: [...out.subarray(0, 3)] }
       }
+      // A WebP that is clear on its left half, and one of noise, which no PNG holds in little.
+      g.clearRect(0, 0, 24, 48)
       const webp = await bytesOf('image/webp')
+      const alphaOf = async (bytes) => {
+        const bitmap = await createImageBitmap(new Blob([bytes]))
+        const c = document.createElement('canvas')
+        c.width = c.height = 48
+        const x = c.getContext('2d')
+        x.drawImage(bitmap, 0, 0)
+        return [x.getImageData(6, 24, 1, 1).data[3], x.getImageData(40, 24, 1, 1).data[3]]
+      }
+      canvas.width = canvas.height = 1100
+      const noise = g.createImageData(1100, 1100)
+      for (let i = 0; i < noise.data.length; i++) noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256
+      g.putImageData(noise, 0, 0)
+      const busy = new Uint8Array(await (await new Promise((res) => canvas.toBlob(res, 'image/webp', 0.2))).arrayBuffer())
+      const clear = webp[0] === 0x52 ? await send(webp, 'image/webp', 'logo.webp') : null
+      const clearAlpha = clear && (await alphaOf(sentBytes))
       return {
+        clear: clear && { ...clear, alpha: clearAlpha },
+        busy: busy[0] === 0x52 && busy.length <= 1_500_000 ? { ...(await send(busy, 'image/webp', 'noise.webp')), text: undefined, was: busy.length } : null,
         photoHadExif: new TextDecoder('latin1').decode(photo).includes('GPSLatitude'),
         photo: await send(photo, 'image/jpeg', 'photo.jpg'),
         png: await send(png, 'image/png', 'shot.png'),
         gif: await send(new Uint8Array([71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0, 0, 0, 59]), 'image/gif', 'anim.gif'),
-        // Not every browser can make a WebP to send; one that cannot hands back a PNG.
-        webp: webp[0] === 0x52 ? await send(webp, 'image/webp', 'photo.webp') : null,
       }
     })
     ok('a small photo is drawn again, and its EXIF and location stay behind', r.photoHadExif && !/Exif|GPSLatitude|Phone/.test(r.photo.text) && r.photo.head.join() === '255,216,255' && r.photo.path.endsWith('.jpg'), JSON.stringify({ ...r.photo, text: undefined }))
     ok('a PNG and a GIF go as the files they are', r.png.same && r.png.path.endsWith('.png') && r.gif.same && r.gif.path.endsWith('.gif'))
-    if (r.webp) ok('a WebP is drawn again too', !r.webp.same && r.webp.head.join() === '255,216,255' && r.webp.path.endsWith('.jpg'))
+    // Not every browser can make a WebP to send; one that cannot hands back a PNG, and is skipped.
+    if (r.clear) ok('a WebP is drawn again too, and what was clear in it stays clear', !r.clear.same && r.clear.head.join() === '137,80,78' && r.clear.path.endsWith('.png') && r.clear.alpha[0] === 0 && r.clear.alpha[1] === 255, JSON.stringify({ ...r.clear, text: undefined }))
+    if (r.busy) ok('one that would be too big as a PNG goes as a large image does', r.busy.head.join() === '255,216,255' && r.busy.path.endsWith('.jpg'), JSON.stringify(r.busy))
     await context.close()
   }
 
@@ -722,6 +743,48 @@ for (engine of engines) {
       ok('machines: terminal from before is shown as Steer, and nobody is asked again', (await page3.getByRole('button', { name: 'Access for attic: Steer' }).count()) === 1 && !security.includes('Terminal') && !(await page3.getByTestId('machines-waiting').innerText()).includes('attic'), security)
       ok('machines: and is sent as steer, never terminal, to a machine that takes it from the record', JSON.stringify(w3.vouched()) === JSON.stringify(['barn <- attic:steer:a7 studio:view:51']), JSON.stringify(w3.vouched()))
       await third.close()
+    }
+
+    // ---- between machines, on a server without machine levels: confirmed from the MCP section ----
+    {
+      const machines = {
+        studio: { name: 'studio', key: '51'.repeat(32), mcp: state('off'), machines: [] },
+        laptop: { name: 'laptop', key: '1a'.repeat(32), mcp: state('off'), machines: [] },
+      }
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+      const w = await world(context, { prefs: {}, machines })
+      const page = await context.newPage()
+      await page.goto(base + '/preferences')
+      const waiting = page.getByTestId('machines-waiting')
+      await waiting.getByRole('button', { name: 'Apply' }).waitFor()
+      await settle(page)
+      ok('no levels: machines wait to be confirmed to each other all the same', w.vouched().length === 0 && (await waiting.innerText()).replace(/\s+/g, ' ').startsWith('Between machines · studio: View · laptop: View'), await waiting.innerText())
+      ok('no levels: there is no Device security, and no level to pick', (await page.locator('#device-security').count()) === 0 && (await page.getByRole('button', { name: /^Access for/ }).count()) === 0)
+      ok('no levels: the line fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
+      if (shots && engine === engines[0]) {
+        for (const [size, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
+          await page.setViewportSize(viewport)
+          await waiting.scrollIntoViewIfNeeded()
+          await page.waitForTimeout(350)
+          await page.screenshot({ path: join(shots, `5-machines-waiting-no-levels-${size}-dark.png`) })
+        }
+        await page.setViewportSize({ width: 390, height: 844 })
+      }
+      await waiting.getByRole('button', { name: 'Apply' }).click()
+      await waiting.waitFor({ state: 'hidden' })
+      await settle(page)
+      ok('no levels: one press confirms them at view, with no dialog', JSON.stringify(w.vouched()) === JSON.stringify(['laptop <- studio:view:51', 'studio <- laptop:view:1a']) && (await page.getByRole('dialog').count()) === 0, JSON.stringify(w.vouched()))
+      // A server that reports steer for one, with levels off: that still asks first.
+      machines.barn = { name: 'barn', key: '0b'.repeat(32), level: 'steer', mcp: state('off'), machines: [] }
+      w.sent.length = 0
+      await page.reload()
+      await waiting.getByRole('button', { name: 'Apply' }).waitFor()
+      await settle(page)
+      await waiting.getByRole('button', { name: 'Apply' }).click()
+      const confirm = page.getByRole('dialog', { name: 'Apply machine access?' })
+      await confirm.waitFor()
+      ok('no levels: steer asks first there too', (await confirm.innerText()).includes('barn: Steer') && !w.vouched().some((l) => l.includes('barn:')), JSON.stringify(w.vouched()))
+      await context.close()
     }
 
     // ---- sharing outlines: on only where someone turned it on in this browser ----

@@ -13,7 +13,7 @@ import { useFeature } from '../features'
 import { freshPreferences, getPreferences, savePreferences, usePreferences } from '../preferences'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
-import { DeviceSecurity } from './MachineAccess'
+import { DeviceSecurity, MachinesWaiting } from './MachineAccess'
 
 // Outpost MCP, on Preferences: one setting for the account. MCP clients the person signs in to
 // Outpost with (claude.ai, Claude Code, Codex, named agents) share one key; this says whether it
@@ -197,6 +197,8 @@ export function McpAccess() {
               })}
             </div>
             <p className="text-xs text-muted-foreground">Applies to all your machines, including ones you add later. A machine that is offline now takes it the next time you open this page.</p>
+            {/* Without machine levels there is no Device security: machines are confirmed to each other here. */}
+            <MachinesWaiting hosts={hosts} label={label} />
           </>
         )}
       </FormSection>

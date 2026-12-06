@@ -84,28 +84,24 @@ export function LevelControl({ row, label, onChanged }: { row: RelayHost; label:
 }
 
 /**
- * Device security, on Preferences: each machine's level, and whether the machines have been told.
+ * Whether the machines have been told of each other, and the one line that says which are
+ * waiting to be.
  *
- * The level is kept by the server, which the machines do not take it from: each machine trusts
- * another only as a browser vouched for it (outpost/machines.ts). Opening this only takes
+ * A machine's level is kept by the server, which the machines do not take it from: each machine
+ * trusts another only as a browser vouched for it (outpost/machines.ts). Reading this only takes
  * access away by itself. A machine nobody chose a level for in this browser, or one that would
- * be given more than it holds, waits, with one Apply for all of them. Choosing a level here is
- * a person saying so, and goes to every machine that can be reached.
+ * be given more than it holds, waits, with one Apply for all of them.
+ *
+ * sync brings every machine in line, with the levels a person has just chosen here (said).
+ * waiting is the line, or nothing; lead goes before it where nothing around says what it is.
  */
-export function DeviceSecurity({ hosts, loadError, label, onLevel }: {
-  hosts: RelayHost[] | null
-  loadError: string
-  label: (h: RelayHost) => string
-  onLevel: (hostId: string, level: Level) => void
-}) {
+function useMachineTrust(hosts: RelayHost[] | null, label: (h: RelayHost) => string, lead = '') {
   // What each machine that could be asked holds; null from an Outpost before it kept a list.
   const [trust, setTrust] = useState<{ pins: PinnedHost[]; held: Record<string, TrustedMachine[] | null> }>()
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState<Vouched[] | null>(null)
   const version = useRef(0)
 
-  // Brings every machine that can be reached in line, and reads what each holds. said: the
-  // levels a person has just chosen here, by machine.
   const sync = useCallback(async (said: Record<string, Level> = {}) => {
     const v = ++version.current
     const list = (await listRelayHosts()).map((h) => (said[h.hostId] ? { ...h, level: said[h.hostId] } : h))
@@ -143,9 +139,9 @@ export function DeviceSecurity({ hosts, loadError, label, onLevel }: {
       if (has) for (const w of settle(others(id, hosts, trust.pins).want, has, confirmed).waiting) found.set(w.deviceId, w)
     }
   }
-  const waiting = (hosts ?? []).flatMap((h) => found.get(h.hostId) ?? [])
+  const list = (hosts ?? []).flatMap((h) => found.get(h.hostId) ?? [])
   const name = (deviceId: string) => label(hosts?.find((h) => h.hostId === deviceId) ?? { hostId: deviceId, online: false })
-  const say = (list: Vouched[]) => list.map((w) => `${name(w.deviceId)}: ${levels[w.level]}`).join(' · ')
+  const say = (of: Vouched[]) => of.map((w) => `${name(w.deviceId)}: ${levels[w.level]}`).join(' · ')
   const apply = async (chosen: Vouched[]) => {
     setBusy(true)
     try {
@@ -156,6 +152,54 @@ export function DeviceSecurity({ hosts, loadError, label, onLevel }: {
       setBusy(false)
     }
   }
+
+  const waiting = (
+    <>
+      {list.length > 0 && (
+        <div data-testid="machines-waiting" className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1">{lead && `${lead} · `}{say(list)}</span>
+          <Button size="sm" variant="outline" className="shrink-0" disabled={busy} onClick={() => (list.some((w) => w.level !== 'view') ? setAsking(list) : void apply(list))}>
+            Apply
+          </Button>
+        </div>
+      )}
+      <ConfirmDialog
+        open={!!asking}
+        title="Apply machine access?"
+        description={asking ? say(asking) : undefined}
+        confirmLabel="Apply"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          const a = asking
+          setAsking(null)
+          if (a) void apply(a)
+        }}
+      />
+    </>
+  )
+  return { sync, waiting }
+}
+
+/**
+ * The machines waiting to be told of each other, where there is no Device security to hold
+ * them: a server without machine levels. Each is at the level the server reports, as there.
+ */
+export function MachinesWaiting({ hosts, label }: { hosts: RelayHost[] | null; label: (h: RelayHost) => string }) {
+  return useMachineTrust(hosts, label, 'Between machines').waiting
+}
+
+/**
+ * Device security, on Preferences: each machine's level, and whether the machines have been
+ * told. Choosing a level here is a person saying so, and goes to every machine that can be
+ * reached.
+ */
+export function DeviceSecurity({ hosts, loadError, label, onLevel }: {
+  hosts: RelayHost[] | null
+  loadError: string
+  label: (h: RelayHost) => string
+  onLevel: (hostId: string, level: Level) => void
+}) {
+  const { sync, waiting } = useMachineTrust(hosts, label)
 
   return (
     <FormSection id="device-security" title="Device security">
@@ -178,27 +222,8 @@ export function DeviceSecurity({ hosts, loadError, label, onLevel }: {
           </div>
         ))}
       </div>
-      {waiting.length > 0 && (
-        <div data-testid="machines-waiting" className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1">{say(waiting)}</span>
-          <Button size="sm" variant="outline" className="shrink-0" disabled={busy} onClick={() => (waiting.some((w) => w.level !== 'view') ? setAsking(waiting) : void apply(waiting))}>
-            Apply
-          </Button>
-        </div>
-      )}
+      {waiting}
       <p className="text-xs text-muted-foreground">What each machine's agents can do on your other machines.</p>
-      <ConfirmDialog
-        open={!!asking}
-        title="Apply machine access?"
-        description={asking ? say(asking) : undefined}
-        confirmLabel="Apply"
-        onCancel={() => setAsking(null)}
-        onConfirm={() => {
-          const a = asking
-          setAsking(null)
-          if (a) void apply(a)
-        }}
-      />
     </FormSection>
   )
 }
