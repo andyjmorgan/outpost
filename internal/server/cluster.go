@@ -91,10 +91,11 @@ func (s *Server) housekeeping(ctx context.Context) {
 		}
 	}()
 	defer func() { <-beating }()
-	beat, check, present := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(presentEvery)
+	beat, check, present, kept := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(presentEvery), time.NewTicker(keptEvery)
 	defer beat.Stop()
 	defer check.Stop()
 	defer present.Stop()
+	defer kept.Stop()
 	var vouched []string
 	var vouchedAt time.Time
 	for {
@@ -105,6 +106,10 @@ func (s *Server) housekeeping(ctx context.Context) {
 			s.mesh.sweep(ctx, beatEvery)
 		case <-check.C:
 			s.recheck(ctx, checkEvery)
+		case <-kept.C:
+			c, cancel := context.WithTimeout(ctx, 15*time.Second)
+			s.pushDue(c)
+			cancel()
 		case <-present.C:
 			owners := s.appOwners()
 			if equalStrings(owners, vouched) && (len(owners) == 0 || time.Since(vouchedAt) < presentFor/3) {

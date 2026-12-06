@@ -67,6 +67,7 @@ func (m *MemoryStore) DeleteAccount(_ context.Context, owner string, until time.
 		delete(owners, owner)
 	}
 	delete(m.leases, owner)
+	maps.DeleteFunc(m.kept, func(k KeptAlert, _ time.Time) bool { return k.Owner == owner })
 	m.publish(Event{Kind: EventAccountGone, Owner: owner})
 	return nil
 }
@@ -131,7 +132,7 @@ func (p *PostgresStore) DeleteAccount(ctx context.Context, owner string, until t
 				return err
 			}
 		}
-		for _, table := range []string{"github_accounts", "push_installations", "preferences", "shapes", "directory", "relay_tickets", "relay_presence", "relay_leases", "agent_wakes"} {
+		for _, table := range []string{"github_accounts", "push_installations", "preferences", "shapes", "directory", "relay_tickets", "relay_presence", "relay_leases", "relay_kept_alerts", "agent_wakes"} {
 			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE owner = $1", owner); err != nil {
 				return err
 			}

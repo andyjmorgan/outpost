@@ -153,6 +153,7 @@ type MemoryStore struct {
 	tickets map[string]memTicket
 	present map[string]map[string]time.Time // pod, owner, until
 	leases  map[string]map[string]memLease  // owner, client
+	kept    map[KeptAlert]time.Time         // seen alerts not yet answered, and when they were seen
 	subs    []chan Event
 }
 

@@ -149,12 +149,12 @@ func (s *Server) routePush(host *hostConn, alert pushAlert) pushRoute {
 	if present {
 		return pushNo
 	}
-	active, allSeen, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
+	active, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
 	switch {
-	case err != nil || !active:
+	case err != nil || !active.Held:
 		return pushNow
 	// A client in use that does not say what it shows is taken at its word, as a socket is.
-	case steer(alert) && allSeen:
+	case steer(alert) && active.Seen:
 		return pushHold
 	}
 	return pushNo
@@ -167,8 +167,19 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	var p wire.HostLifecycleParams
 	dec := json.NewDecoder(bytes.NewReader(msg.Params))
 	dec.DisallowUnknownFields()
-	if len(msg.Params) > 512 || dec.Decode(&p) != nil || p.V != 1 || p.Seq <= h.lastPushSeq ||
-		alertText[p.Attention] == "" || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) {
+	if len(msg.Params) > 512 || dec.Decode(&p) != nil || p.V != 1 {
+		return
+	}
+	// A request that needs nobody any more. It shares the number of the change that ended it,
+	// which may be the next request's, so it is not ordered by it; taking an alert back twice
+	// does nothing.
+	if p.Attention == wire.AttentionCleared {
+		if p.SessionID != nil && p.RequestID != nil && wire.IsOpaqueSessionID(*p.SessionID) && wire.IsOpaqueRequestID(*p.RequestID) {
+			s.cleared(h.owner, h.id, *p.SessionID, *p.RequestID)
+		}
+		return
+	}
+	if p.Seq <= h.lastPushSeq || alertText[p.Attention] == "" || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) {
 		return
 	}
 	if p.RequestID != nil && (p.SessionID == nil || !wire.IsOpaqueRequestID(*p.RequestID) ||
@@ -187,9 +198,12 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	case pushNo:
 		return
 	case pushHold:
-		if s.hold(h.owner, alert) {
+		if s.hold(h.owner, alert, h.clears()) {
 			return
 		}
+	}
+	if s.repeated(h.owner, alert) {
+		return
 	}
 	select {
 	case h.push <- alert:
@@ -198,6 +212,13 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	}
 }
 
+// notifyOperator takes an alert a session's agent raised itself (the notify_operator tool).
+//
+// The machine sends the same notice to the owner's clients over their own channels
+// (operator.notice). While a client that shows notices is in use, the phone is left alone: a
+// steer alert waits to be seen there, as a request does, and an info alert is left to the app.
+// Otherwise the phone is alerted. The call fails only when there is neither a phone nor an app
+// to show it.
 func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	if !msg.IsRequest() {
 		return
@@ -208,7 +229,8 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		dec.DisallowUnknownFields()
 		if len(msg.Params) > 4096 || dec.Decode(&p) != nil || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) ||
 			(p.Message != nil && p.SessionID == nil) || (p.RequestID != nil &&
-			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) {
+			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) ||
+			(p.Kind != nil && *p.Kind != wire.NoticeKindSteer && *p.Kind != wire.NoticeKindInfo) {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid operator notification")))
 			return
 		}
@@ -217,10 +239,14 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 			return
 		}
 	}
-	if !s.LocalMCP || !s.applePushOn() {
+	if !s.LocalMCP {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "operator notifications are disabled on this relay")))
 		return
 	}
+	// Left out, it is steer: an older agent is never quietly made less urgent. Such an agent
+	// tells no app about the note either, so no app can be counted on to show it.
+	info := p.Kind != nil && *p.Kind == wire.NoticeKindInfo
+	told := p.Kind != nil
 	alert := pushAlert{text: wire.Val(p.Message, "Your Outpost agent needs your attention."), sessionID: p.SessionID, requestID: p.RequestID}
 	if p.SessionID != nil {
 		alert.hostID = h.id
@@ -229,21 +255,52 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "host connection is no longer current")))
 		return
 	}
+	done := func() {
+		res, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
+		h.reply(res)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	ok, err := s.Devices.hasPush(ctx, h.owner, s.APNS.topic)
-	if err != nil {
-		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not load push registrations")))
+	phones := false
+	if s.applePushOn() {
+		var err error
+		if phones, err = s.Devices.hasPush(ctx, h.owner, s.APNS.topic); err != nil {
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not load push registrations")))
+			return
+		}
+	}
+	// Whether someone is using an app that shows the notice. When the store cannot say, nobody is.
+	active, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceActive)
+	shown := told && err == nil && active.Held && active.Notices
+	switch {
+	case shown && info:
+		done()
+		return
+	case shown && !phones:
+		done()
+		return
+	case shown && active.Seen && s.hold(h.owner, alert, false):
+		done()
 		return
 	}
-	if !ok {
-		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "no Outpost device registered for push notifications")))
+	if !phones {
+		// At the computer but not in Outpost: the desktop app shows a system notification.
+		if nearby, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceNearby); told && !info && err == nil && nearby.Held && nearby.Notices {
+			done()
+			return
+		}
+		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "nobody to notify: no Outpost device is registered for push notifications, and nobody is using Outpost")))
+		return
+	}
+	// An agent that pings about the request it is already waiting on: the request's own alert
+	// went out a moment ago.
+	if s.repeated(h.owner, alert) {
+		done()
 		return
 	}
 	select {
 	case h.push <- alert:
-		res, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
-		h.reply(res)
+		done()
 	default:
 		h.reply(wire.NewError(msg.ID, wire.Errorf(429, "push queue is full")))
 	}

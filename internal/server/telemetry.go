@@ -144,4 +144,7 @@ type relayStats struct {
 	// alertsHeld are the alerts that waited for an app to say the person saw them, by how
 	// that ended (alerts.go).
 	alertsHeld [heldOutcomes]atomic.Int64
+	// alertsKept are the requests the person was shown and that were kept until answered, by
+	// how that ended.
+	alertsKept [keptOutcomes]atomic.Int64
 }

@@ -5,6 +5,7 @@ export interface HostPingParams {
 }
 
 export interface HostNotifyOperatorParams {
+    kind?: NoticeKind;
     /**
      * Explicit lock-screen text.
      */
@@ -19,8 +20,41 @@ export interface HostNotifyOperatorParams {
     sessionId?: string;
 }
 
+/**
+ * How much an operator notice should interrupt. steer: the agent needs the owner to decide
+ * or act. info: for information only. Left out of host.notifyOperator it is steer; a relay
+ * from before kinds refuses the field, and the agent then sends again without it.
+ */
+export type NoticeKind = "steer" | "info";
+
+export interface OperatorNoticeParams {
+    at: string;
+    /**
+     * uuid the agent minted for this notice
+     */
+    id:   string;
+    kind: NoticeKind;
+    /**
+     * The agent's own words. Absent for the generic alert.
+     */
+    message?: string;
+    /**
+     * The session's pending request, when the notice is about one.
+     */
+    requestId?: string;
+    /**
+     * The session whose agent sent it, when the caller is one.
+     */
+    sessionId?: string;
+}
+
 export interface HostLifecycleParams {
-    at:        string;
+    at: string;
+    /**
+     * What the session needs, or cleared: the pending request named by requestId was answered
+     * or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+     * in host.hello.
+     */
     attention: Attention;
     /**
      * Opaque Outpost request ID of the pending approval or question.
@@ -31,7 +65,12 @@ export interface HostLifecycleParams {
     v:          number;
 }
 
-export type Attention = "approval" | "question" | "failed" | "completed";
+/**
+ * What the session needs, or cleared: the pending request named by requestId was answered
+ * or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+ * in host.hello.
+ */
+export type Attention = "approval" | "question" | "failed" | "completed" | "cleared";
 
 export interface HostPingResult {
     at: string;
@@ -2481,6 +2520,7 @@ export interface HostMethods {
     "host.key": { params: HostKeyParams; result: void };
     "host.lifecycle": { params: HostLifecycleParams; result: void };
     "host.notifyOperator": { params: HostNotifyOperatorParams | undefined; result: EmptyResult };
+    "operator.notice": { params: OperatorNoticeParams; result: void };
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };

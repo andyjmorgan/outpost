@@ -264,9 +264,21 @@ func TestNotifyOperatorMessageUsesCallingSession(t *testing.T) {
 			t.Fatalf("notify_operator: %+v %v", res, err)
 		}
 		p := <-sent
-		if wire.Val(p.SessionID, "") != id || wire.Val(p.Message, "") != args["message"] {
+		// A caller that names no kind needs the user: it is never quietly made less urgent.
+		if wire.Val(p.SessionID, "") != id || wire.Val(p.Message, "") != args["message"] || wire.Val(p.Kind, "") != wire.NoticeKindSteer {
 			t.Fatalf("unexpected notification: %+v", p)
 		}
+	}
+	for _, kind := range []wire.NoticeKind{wire.NoticeKindInfo, wire.NoticeKindSteer} {
+		if res, err := cs.CallTool(t.Context(), params(map[string]string{"message": "Nightly job finished.", "kind": string(kind)})); err != nil || res.IsError {
+			t.Fatalf("notify_operator: %+v %v", res, err)
+		}
+		if p := <-sent; wire.Val(p.Kind, "") != kind {
+			t.Fatalf("kind %s arrived as %+v", kind, p)
+		}
+	}
+	if res, err := cs.CallTool(t.Context(), params(map[string]string{"kind": "loud"})); err == nil && !res.IsError {
+		t.Fatal("an unknown kind was accepted")
 	}
 	for _, args := range []map[string]string{{"sessionId": id}, {"hostId": "other"}, {"message": msg + "!"}, {"message": " "}, {"message": "a\nb"}} {
 		if res, err := cs.CallTool(t.Context(), params(args)); err == nil && !res.IsError {

@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -235,6 +236,18 @@ type safeHello struct {
 	Arch         string `json:"arch"`
 	AgentVersion string `json:"agentVersion"`
 	Protocol     int64  `json:"protocol"`
+	// Capabilities are what the agent says it can do. The relay acts on clearedCapability.
+	Capabilities []string `json:"capabilities"`
+}
+
+// clearedCapability is listed by an agent that reports when a pending request is answered or
+// goes away (host.lifecycle with attention "cleared").
+const clearedCapability = "host.lifecycle.cleared"
+
+// clears reports whether the machine's agent says when a request needs nobody any more.
+func (h *hostConn) clears() bool {
+	hello := h.hello.Load()
+	return hello != nil && slices.Contains(hello.Capabilities, clearedCapability)
 }
 
 // clientWire is where a client's frames are written: its websocket, or the mesh stream to the

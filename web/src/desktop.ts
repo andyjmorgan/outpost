@@ -239,3 +239,12 @@ export async function allowDesktopNotices(): Promise<boolean> {
     return false
   }
 }
+
+/** Tells the app how many sessions are waiting on the person, for the dot on its tray icon. */
+export async function setDesktopAttention(waiting: number): Promise<void> {
+  await fetch('/desktop/attention', {
+    method: 'POST',
+    headers: { ...HEADER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ waiting }),
+  }).catch(() => {})
+}

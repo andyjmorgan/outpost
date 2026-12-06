@@ -188,6 +188,7 @@ func TestAPNSTransportUsesHTTP2(t *testing.T) {
 }
 
 func TestLifecyclePushFromHostSocket(t *testing.T) {
+	tune(t, &holdFor, 200*time.Millisecond)
 	a, _ := testAPNS(t)
 	sent := make(chan string, 8)
 	a.client.Transport = appleTransport(func(r *http.Request) (*http.Response, error) {
@@ -280,7 +281,19 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("missing linked operator push")
 	}
+	// An agent that pings about the request it is waiting on, a moment after the request's own
+	// alert went out: once is enough.
 	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":10,"method":"host.notifyOperator","params":{"sessionId":%q,"requestId":%q}}`, id, requestID))
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
+		t.Fatalf("generic ping for a pending request: %s %v", b, err)
+	}
+	select {
+	case got := <-sent:
+		t.Fatalf("the phone was alerted twice about one request: %s", got)
+	case <-time.After(holdFor + 100*time.Millisecond):
+	}
+	// Later, it is a reminder, and goes out.
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":11,"method":"host.notifyOperator","params":{"sessionId":%q,"requestId":%q,"kind":"steer"}}`, id, requestID))
 	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
 		t.Fatalf("generic ping for a pending request: %s %v", b, err)
 	}
@@ -349,13 +362,13 @@ func TestHostWatchesOnlyWithRegisteredInstallation(t *testing.T) {
 		t.Fatal(code)
 	}
 	expect(false)
-	if err := c.NotifyOperator(ctx, wire.HostNotifyOperatorParams{}); err == nil || !strings.Contains(err.Error(), "no Outpost device registered") {
+	if err := c.NotifyOperator(ctx, wire.HostNotifyOperatorParams{}); err == nil || !strings.Contains(err.Error(), "nobody to notify") {
 		t.Fatalf("notify_operator after unregister: %v", err)
 	}
 }
 
 func TestNotifyOperatorWithPushDisabled(t *testing.T) {
-	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, LocalMCP: true}
+	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	ws, _ := (&harness{t, srv}).host("", "dev-machine")

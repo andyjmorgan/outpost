@@ -524,7 +524,7 @@
     },
     {
       "name": "host.lifecycle",
-      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.",
+      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine. cleared takes an alert back: it shares the seq of the change that caused it and is not ordered by it.",
       "x-direction": "agent",
       "x-notification": true,
       "x-transport": "socket",
@@ -533,13 +533,21 @@
     },
     {
       "name": "host.notifyOperator",
-      "summary": "Queue an Apple push for the enrolled host's operator. An attributed caller may supply a short lock-screen message. Success means queued.",
+      "summary": "Alert the enrolled host's operator. An attributed caller may supply a short lock-screen message. kind steer (the default) is for an agent that is blocked on the owner; info is a status report. The relay leaves the phone alone while a client of the account that shows notices is in use: a steer alert then waits to be seen, as a request does, and an info alert is left to the app. Success means a phone was queued, or a client of the account is there to show it; 404 when there is neither.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": false, "schema": { "$ref": "#/components/schemas/HostNotifyOperatorParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "operator.notice",
+      "summary": "A session's agent called notify_operator: the notice, for the owner's own clients to show. A client in use shows it in the app; the desktop app shows a steer notice as a system notification when the person is at the computer but not in Outpost. Sent only to the owner's own clients, never to a delegated key. The relay is told of the same notice by host.notifyOperator and alerts the phone when no client shows it.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/OperatorNoticeParams" } }]
     },
     {
       "name": "host.wake.ready",
@@ -1051,8 +1059,27 @@
         "properties": {
           "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Explicit lock-screen text." },
           "sessionId": { "type": "string", "description": "Opaque session ID attributed by the host." },
-          "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." }
+          "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." },
+          "kind": { "$ref": "#/components/schemas/NoticeKind" }
         },
+        "additionalProperties": false
+      },
+      "NoticeKind": {
+        "type": "string",
+        "enum": ["steer", "info"],
+        "description": "How much an operator notice should interrupt. steer: the agent needs the owner to decide or act. info: for information only. Left out of host.notifyOperator it is steer; a relay from before kinds refuses the field, and the agent then sends again without it."
+      },
+      "OperatorNoticeParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "uuid the agent minted for this notice" },
+          "sessionId": { "type": "string", "description": "The session whose agent sent it, when the caller is one." },
+          "kind": { "$ref": "#/components/schemas/NoticeKind" },
+          "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The agent's own words. Absent for the generic alert." },
+          "requestId": { "type": "string", "description": "The session's pending request, when the notice is about one." },
+          "at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "kind", "at"],
         "additionalProperties": false
       },
       "HostLifecycleParams": {
@@ -1063,7 +1090,7 @@
           "requestId": { "type": "string", "description": "Opaque Outpost request ID of the pending approval or question." },
           "seq": { "type": "integer", "minimum": 1 },
           "at": { "type": "string", "format": "date-time" },
-          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed"] }
+          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed", "cleared"], "description": "What the session needs, or cleared: the pending request named by requestId was answered or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared in host.hello." }
         },
         "required": ["v", "seq", "at", "attention"],
         "additionalProperties": false

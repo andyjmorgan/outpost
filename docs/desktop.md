@@ -115,6 +115,12 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
   it brings the window forward at that session, and it is taken back once the request is
   answered. **Notify me on this computer** in Preferences turns it off; the switch belongs to
   the computer, not the account. See [Notifications](#notifications).
+- **A dot on the tray icon** while a session is waiting on you, with the count in the icon's
+  tooltip. The page says how many (`POST /desktop/attention {"waiting": n}`, 0 to 9999) and
+  the shell draws the dot onto its own icon (`desktop/tray.go`): amber on Windows and Linux,
+  part of the template on macOS so it takes the menu bar's colour. The session on screen
+  counts too, since the window may be behind another or in the tray. In a browser the same
+  count is in the tab's title, `(2) Outpost`.
 
 Your phone and other browsers reach the computer's sessions through its host agent, as they do
 for any machine, whether or not the desktop app is open.
@@ -169,6 +175,9 @@ notification service: the notification centre on macOS, toasts on Windows,
   unlocked, and the keyboard or mouse was used in the last 60 seconds. A session that
   finished or failed raises none. In the app you get the toast, and away from the computer
   the phone has it.
+- **A note from an agent** (`notify_operator`) raises one the same way when it is one that
+  needs you (`steer`). A note that only informs (`info`) raises none. A click opens the
+  session that sent it.
 - **The phone is alerted as before.** Showing a notification holds nothing back yet.
 - **What it says** comes from the page, which knows the session over its encrypted channel.
   The title never passes the relay.
@@ -298,6 +307,5 @@ no internet at all. The agent's side does, once it knows a key.
   [Windows quickstart](https://agentoutpost.app/docs/#add-a-windows-machine).
 - **Updates.** Updates are manual: install the newer package. The plan is to check the same
   Ed25519 release signatures the agent uses ([releases.md](releases.md#signed-releases)).
-- **A dot on the tray icon** while a session is waiting.
 - **Holding the phone back** while a notification is showing on this computer. Today both
   alert.

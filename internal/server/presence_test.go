@@ -42,11 +42,11 @@ func checkLeaseStore(t *testing.T, store DeviceStore) {
 	owner, other := "lease-"+randomHex(5), "lease-"+randomHex(5)
 	held := func(o, state string) bool {
 		t.Helper()
-		ok, _, err := store.LeaseHeld(ctx, o, state)
+		l, err := store.LeaseHeld(ctx, o, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ok
+		return l.Held
 	}
 	set := func(client, kind, state string, ttl time.Duration) {
 		t.Helper()
@@ -80,11 +80,14 @@ func checkLeaseStore(t *testing.T, store DeviceStore) {
 	// Whether every client in a state says what it shows: one that does not is enough.
 	allSeen := func(state string) bool {
 		t.Helper()
-		_, all, err := store.LeaseHeld(ctx, owner, state)
+		l, err := store.LeaseHeld(ctx, owner, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return all
+		if l.Notices {
+			t.Fatal("no client here shows notices")
+		}
+		return l.Seen
 	}
 	if allSeen(PresenceActive) || allSeen(PresenceNearby) {
 		t.Fatal("a client that does not say what it shows, or none at all, counted as saying")
@@ -133,11 +136,11 @@ func TestPresenceEndpoint(t *testing.T) {
 	}
 	held := func(owner, state string) bool {
 		t.Helper()
-		ok, _, err := store.LeaseHeld(t.Context(), owner, state)
+		l, err := store.LeaseHeld(t.Context(), owner, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ok
+		return l.Held
 	}
 	// A machine's token, or none, cannot say a person is here.
 	for _, token := range []string{"", "host:alice"} {
@@ -343,9 +346,9 @@ type flakyLeases struct {
 	broken atomic.Bool
 }
 
-func (f *flakyLeases) LeaseHeld(ctx context.Context, owner, state string) (bool, bool, error) {
+func (f *flakyLeases) LeaseHeld(ctx context.Context, owner, state string) (Leased, error) {
 	if f.broken.Load() {
-		return false, false, errors.New("the store is unreachable")
+		return Leased{}, errors.New("the store is unreachable")
 	}
 	return f.MemoryStore.LeaseHeld(ctx, owner, state)
 }
@@ -353,8 +356,8 @@ func (f *flakyLeases) LeaseHeld(ctx context.Context, owner, state string) (bool,
 // brokenLeases is a store that cannot answer about leases.
 type brokenLeases struct{ *MemoryStore }
 
-func (brokenLeases) LeaseHeld(context.Context, string, string) (bool, bool, error) {
-	return false, false, errors.New("the store is unreachable")
+func (brokenLeases) LeaseHeld(context.Context, string, string) (Leased, error) {
+	return Leased{}, errors.New("the store is unreachable")
 }
 
 func TestPushWhenTheStoreCannotSay(t *testing.T) {

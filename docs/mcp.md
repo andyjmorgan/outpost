@@ -267,17 +267,29 @@ Outpost supplies the local server alongside the harness's own MCP configuration.
 up changes to the machine switch on their next idle turn. To create a named Gemini agent in the
 web app, choose **Agents → Add → Gemini** and select **Full access**.
 
-A named agent can call `notify_operator {"message":"Nightly backup finished. All checks passed."}`
-over stdio. The optional message is a single line of up to 200 Unicode code points. Choose
-text suitable for a lock screen. The relay and Apple receive exactly that text. Omit it for
-“Your Outpost agent needs your attention.” The host identifies the calling session and the
-relay adds the enrolled machine ID, so tapping opens the sending conversation. A generic
-ping while that session is waiting also links directly to the pending request.
+An agent can call `notify_operator {"kind":"info","message":"Nightly backup finished. All checks passed."}`
+over stdio.
 
-The relay needs `OUTPOST_FEATURE_APNS=true` and a registered iOS installation. Each registered
-installation on the host owner's account receives explicit alerts even with a browser open.
-The installation's `kinds` filter applies to automatic session alerts. The tool returns when
-the relay queues the push and reports an error if no device is registered.
+- `kind` is `steer` (the default: the agent needs the person) or `info` (something to know).
+- The optional `message` is a single line of up to 200 Unicode code points. Choose text
+  suitable for a lock screen: the relay and Apple receive exactly that text. Omit it for
+  “Your Outpost agent needs your attention.”
+- The host identifies the calling session and the relay adds the enrolled machine ID, so
+  opening the note opens the sending conversation. A generic ping while that session is
+  waiting also links directly to the pending request.
+
+Where the note shows depends on where the person is: a toast in an Outpost app they are
+using, a system notification from the desktop app when they are at the computer but not in
+Outpost (`steer` only), and otherwise the phone. A `steer` note shown in an app goes to the
+phone too unless the app reports it was seen within 10 seconds; an `info` note shown in an
+app goes nowhere else. The full rules are in
+[the contract](contract.md#notes-from-an-agent).
+
+The tool returns once the note has somewhere to go, and reports an error ("nobody to
+notify") when no phone is registered and nobody is using Outpost. Phones need
+`OUTPOST_FEATURE_APNS=true` on the relay and a registered iOS installation; each registered
+installation on the host owner's account receives explicit notes. The installation's `kinds`
+filter applies to automatic session alerts only.
 
 Calls about the account's other machines go machine to machine: an encrypted channel (Noise IK,
 bound to both device ids) through the relay, which checks both machines are proven and the
