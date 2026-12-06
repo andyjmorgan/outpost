@@ -108,8 +108,10 @@ export function applyMcp(hostId: string, conn: HostConnection, want: McpSetting,
   const run = async () => {
     const has = await readMcp(conn)
     if (!has) return null
-    if (when && !when(has)) return has
-    // Off is always sent, so it is ordered after any change another browser has under way.
+    // A newer off is sent to a machine that is off too: one that is still turning it on for
+    // another browser says off until it has, and this is ordered after that.
+    const offAgain = !want.enabled && !has.enabled && (has.revision ?? 0) < (want.revision ?? 0)
+    if (when && !when(has) && !offAgain) return has
     // A machine with no MCP service has nothing to turn on.
     if (want.enabled && !has.configured) return has
     // A machine drops a setting older than the last it took. One that takes access away is
