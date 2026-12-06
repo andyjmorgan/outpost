@@ -19,8 +19,11 @@ if sys.argv[1:2] != ['app-server']:
     sys.exit(2)
 
 log = open(os.environ['FAKE_CODEX_LOG'], 'a')
+import threading
+out_lock = threading.Lock()
 def out(o):
-    print(json.dumps(o), flush=True)
+    with out_lock:  # a timer may write too
+        print(json.dumps(o), flush=True)
 def note(method, params=None, **more):
     out({'method': method, 'params': params or more})
 
@@ -29,6 +32,7 @@ work = bool(work_home) and os.environ.get('CODEX_HOME') == work_home
 workspace = 'work-seat' if work else 'workspace'
 child_turn = None
 terminals = []
+serving = None  # a background server whose terminal is polled through its life
 goal = None
 skill_reads = 0
 id_prefix = ''
@@ -83,9 +87,41 @@ for line in sys.stdin:
         note('turn/completed', threadId=thread, turn={'id':key,'status':'completed'})
     elif method == 'thread/backgroundTerminals/list':
         out({'id':m['id'], 'result':{'data':terminals, 'nextCursor':None}})
+        if serving and any(t['itemId'] == serving['item'] for t in terminals):
+            # Each poll moves the server on, so what the poller reads and what the reader
+            # reads cross: the list answer goes out before these.
+            serving['polls'] += 1
+            srv, st = serving['item'], serving['turn']
+            command = {'type':'commandExecution','id':srv,'command':'npm run serve'}
+            if serving['polls'] == 2:
+                # The terminal is handed back to the agent with what it printed so far, some of
+                # which never streamed.
+                note('item/completed', threadId=thread, turnId=st, item={**command, 'status':'completed', 'aggregatedOutput':'booting\nready\n', 'exitCode':None})
+                note('item/commandExecution/outputDelta', threadId=thread, turnId=st, itemId=srv, delta='request 1\n')
+            elif serving['polls'] == 3 and not serving['stop']:
+                note('item/commandExecution/outputDelta', threadId=thread, turnId=st, itemId=srv, delta='request 2\n')
+                terminals = [t for t in terminals if t['itemId'] != srv]
+                note('item/completed', threadId=thread, turnId=st, item={**command, 'status':'failed', 'aggregatedOutput':'booting\nready\nrequest 1\nrequest 2\n', 'exitCode':1})
+                note('turn/completed', threadId=thread, turn={'id':st, 'status':'completed', 'error':None})
+                serving, turn = None, None
+    elif method == 'thread/backgroundTerminals/terminate' and serving and serving['refuse'] and m['params']['processId'] == serving['process']:
+        out({'id':m['id'], 'result':{'terminated':False}})
     elif method == 'thread/backgroundTerminals/terminate':
         terminals = [t for t in terminals if t['processId'] != m['params']['processId']]
         out({'id':m['id'], 'result':{}})
+        if m['params']['processId'] == 'test-terminal':
+            # The command's last word comes a while after the stop was acknowledged, with the
+            # last of its output and no exit code: the task stays stopped, its output grows.
+            last = threading.Timer(3, note, args=('item/completed',), kwargs={'threadId':thread, 'item':{'type':'commandExecution','id':'test-process','command':'go test ./...','status':'completed',
+                'aggregatedOutput':'--- PASS: TestBackgroundTasks (0.41s)\nsignal: terminated\n','exitCode':None}})
+            last.daemon = True
+            last.start()
+        if serving and serving['stop'] and m['params']['processId'] == serving['process']:
+            # Acknowledged first; the command's own last word comes after.
+            srv, st = serving['item'], serving['turn']
+            note('item/completed', threadId=thread, turnId=st, item={'type':'commandExecution','id':srv,'command':'npm run serve','status':'failed', 'aggregatedOutput':'booting\nready\nrequest 1\nterminated\n', 'exitCode':143})
+            note('turn/completed', threadId=thread, turn={'id':st, 'status':'completed', 'error':None})
+            serving, turn = None, None
     elif method in ('turn/start','turn/steer','turn/interrupt') and m['params'].get('threadId') == 'child-counts':
         args = m['params']
         if args.get('input') and args['input'][0]['text'] == 'Try this child message.':
@@ -187,6 +223,14 @@ for line in sys.stdin:
             note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed'})
             turn = None
             continue
+        if text in ('Serve in the background', 'Serve and stop', 'Serve and refuse a stop'):
+            srv = 'srv-' + key
+            serving = {'item':srv, 'process':'proc-' + key, 'turn':turn, 'polls':0, 'stop':text == 'Serve and stop', 'refuse':text == 'Serve and refuse a stop'}
+            terminals = [{'command':'npm run serve', 'itemId':srv, 'processId':serving['process'], 'cwd':os.getcwd()}]
+            note('item/started', threadId=thread, turnId=turn, item={'type':'commandExecution','id':srv,'command':'npm run serve','status':'inProgress'})
+            # Printed before the first poll lists the terminal.
+            note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId=srv, delta='booting\n')
+            continue
         if text in ('ask asynchronously', 'ask and keep working'):
             title = 'What would you most like to try first with Agent Outpost?'
             options = ['Hand a coding task to an agent on another machine', 'Review an agent’s work from my phone', 'Schedule an agent to run a daily code review']
@@ -211,6 +255,7 @@ for line in sys.stdin:
         if text == 'Review the agent cards':
             terminals = [{'command':'go test ./...', 'itemId':'test-process', 'processId':'test-terminal', 'cwd':os.getcwd()}]
             note('item/started', threadId=thread, turnId=turn, item={'type':'commandExecution','id':'test-process','command':'go test ./...','status':'inProgress'})
+            note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId='test-process', delta='--- PASS: TestBackgroundTasks (0.41s)\n')
             for child, title in [('child-history','check_completed_cards'),('child-counts','trace_tool_counts')]:
                 def event(method, **params):
                     note(method, threadId=child, **params)

@@ -183,6 +183,14 @@ func (s *Service) Register(r *rpc.Router) {
 		return d.wire(), nil
 	}), false)
 
+	r.Handle(wire.MethodSessionTaskOutput, rpc.Typed(func(c *rpc.Call, p *wire.SessionTaskOutputParams) (any, error) {
+		out, err := s.TaskOutput(c.Ctx, p.SessionID, p.TaskID)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return wire.SessionTaskOutput{Text: out.Text, Truncated: out.Truncated, Status: wire.BackgroundTaskStatus(out.Status)}, nil
+	}), false)
+
 	r.Handle(wire.MethodSessionMcpSignIn, rpc.Typed(func(c *rpc.Call, p *wire.SessionMCPServerParams) (any, error) {
 		in, err := s.SignInMCP(c.Ctx, p.SessionID, p.Server)
 		if err != nil {

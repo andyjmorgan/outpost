@@ -772,6 +772,16 @@
       "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "session.taskOutput",
+      "summary": "What is kept of a background command's output, running or among the session's recentTasks. Not sent as it arrives: a client that shows it asks again while the task runs.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionTaskOutputParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionTaskOutput" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }]
+    },
+    {
       "name": "session.debug",
       "summary": "The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.",
       "x-direction": "plane",
@@ -2583,9 +2593,38 @@
           "agentType": { "type": "string" },
           "tools": { "type": "integer" },
           "lastTool": { "type": "string" },
-          "output": { "type": "string", "description": "A command's latest line of output." }
+          "output": { "type": "string", "description": "A command's latest line of output." },
+          "command": { "type": "string", "description": "The command line a background command runs, when the harness says (at most 2 KiB)." },
+          "cwd": { "type": "string", "description": "Where it runs, when the harness says. Absent is not the session's folder: it is not known." },
+          "status": { "$ref": "#/components/schemas/BackgroundTaskStatus", "description": "Absent from older hosts, whose listed tasks are all running." },
+          "endedAt": { "type": "string", "format": "date-time", "description": "Only with the harness's word that it ended: the harness's time when it gives one, otherwise when the host received the word. Never set for unknown." },
+          "exitCode": { "type": "integer", "description": "Only when the harness reported one." },
+          "canStop": { "type": "boolean", "description": "task.stop can stop this task alone. Absent from older hosts, which offered task.stop for every task." }
         },
         "required": ["id", "kind", "title"]
+      },
+      "BackgroundTaskStatus": {
+        "type": "string",
+        "enum": ["running", "completed", "failed", "stopped", "unknown"],
+        "description": "running while the harness lists it. completed, failed or stopped only on the harness's own word; unknown when it stopped listing the task without one (or its process went away), which is never taken as success."
+      },
+      "SessionTaskOutputParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "taskId": { "type": "string" }
+        },
+        "required": ["sessionId", "taskId"]
+      },
+      "SessionTaskOutput": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "text": { "type": "string", "description": "What is kept of what the command printed, as printed (terminal escapes included): its last 128 KiB, from a line start, within 1 MiB for the session's tasks together (one let go of answers empty and truncated)." },
+          "truncated": { "type": "boolean", "description": "Earlier output is not kept, or was not seen: text is not all the command printed." },
+          "status": { "$ref": "#/components/schemas/BackgroundTaskStatus" }
+        },
+        "required": ["text", "truncated", "status"]
       },
       "SessionForkedFrom": {
         "type": "object",
@@ -2625,7 +2664,8 @@
           "status": { "$ref": "#/components/schemas/SessionStatus", "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
           "activeTurnId": { "type": ["string", "null"] },
           "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "$ref": "#/components/schemas/RequestKind" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
-          "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "null or empty when there are none." },
+          "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "What is running in the background now. null or empty when there are none." },
+          "recentTasks": { "type": "array", "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "Background commands that have ended, newest first, at most 12 and about 16 KiB of text together, with their status. Their output stays readable with session.taskOutput while they are listed here." },
           "lastError": { "oneOf": [{ "$ref": "#/components/schemas/SessionFailure" }, { "type": "null" }] },
           "contextUsage": { "oneOf": [{ "type": "object", "properties": { "used": { "type": "integer" }, "window": { "type": "integer" } }, "required": ["used", "window"] }, { "type": "null" }] },
           "external": { "type": "boolean", "description": "Other clients can drive it (Codex's shared daemon)." },

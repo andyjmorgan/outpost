@@ -20,6 +20,8 @@ import recordedCodex from '../session/recorded-codex.json'
 import generatedImage from './gallery-generated-image.png'
 import { SESSION_STATUS } from './SessionPage'
 import { NamedAgentsGallery } from './NamedAgentsGallery'
+import { Link } from 'react-router-dom'
+import { BackgroundTasksGallery } from './BackgroundTasksGallery'
 
 // Every reply here shows the fork button, so it is seen beside copy; in a session it is only
 // offered where the agent can branch.
@@ -432,6 +434,7 @@ function Beside({ onStop }: { onStop: (id: string) => void }) {
     <div className="space-y-2">
       <div className="relative h-11 rounded-lg border border-dashed border-border">
         <Agents
+          harness="claude"
           work={work}
           canSteer
           onStop={(id) => {
@@ -470,12 +473,17 @@ function Section({ title, note, children }: { title: string; note: string; child
 export function GalleryPage() {
   const [selected,setSelected] = useState<AgentSelection | null>(null)
   const [last, setLast] = useState('')
+  const [stops, setStops] = useState(0)
   const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
   const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, onCommit: (sha) => setLast(`commit: ${sha}`) }))
   return (
     <AgentNavigation.Provider value={{open:setSelected,selected:selected?.item.id}}>
       <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
       <div className="space-y-10 pb-16">
+        <Section title="Background task details" note="Command details for Claude Code and Codex, with a Gemini compatibility example. All data is simulated.">
+          <Link to="/gallery/background-tasks" className="inline-block text-xs text-accent hover:underline">Open focused preview</Link>
+          <BackgroundTasksGallery />
+        </Section>
         <Section title="Named agents" note="Try a permanent chat, edit an agent, or change its wake schedule. Changes last until you leave the gallery.">
           <NamedAgentsGallery />
         </Section>
@@ -536,7 +544,12 @@ export function GalleryPage() {
         </Section>
 
         <Section title="Beside the conversation" note="The floating control: how many sub-agents are working and how many tasks run in the background. Each half opens the panel on its own tab; a task's row takes you to its card.">
-          <Beside onStop={(id) => setLast(`stop: ${id}`)} />
+          <Beside
+            onStop={(id) => {
+              setStops((n) => n + 1)
+              setLast(`stop: ${id} (${stops + 1})`)
+            }}
+          />
         </Section>
 
         <Section title="Quiet mode" note="A run of steps folded into one line (work), finished and still going. Open it for the steps.">

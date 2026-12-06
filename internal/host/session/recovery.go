@@ -330,7 +330,8 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		item.Status, item.EndedAt = ItemInterrupted, &now
 		w.Changes = append(w.Changes, item)
 	}
-	sess.PendingRequest, sess.BackgroundTasks = keep, []BackgroundTask{}
+	sess.PendingRequest = keep
+	sess.retireAll()
 	if resend == nil {
 		// Waiting, with no turn, while a question is left to answer: the session still needs
 		// the person, and says so.

@@ -362,8 +362,20 @@ type runtime struct {
 	exited  bool // the reader has seen the process end; no answer will come to a new call
 	// stopAsked: a stop came while turn/start was still unanswered, so there was no turn id to
 	// stop yet. StartTurn sends it as soon as the id is known.
-	stopAsked      bool
-	terminals      []session.BackgroundTask
+	stopAsked bool
+	terminals []session.BackgroundTask
+	// What is known of each background terminal beyond the list: its process by item id, those
+	// asked to stop, those whose end was passed on, and how far into each one's output (by
+	// process and item) has been.
+	terminalOf     map[string]string
+	stopping       map[string]bool // asked to stop, no answer yet
+	stopped        map[string]bool // stopped, as Codex said
+	held           map[string]session.AdapterEvent
+	unlisted       map[string]session.AdapterEvent
+	unlistedOrder  []string
+	ended          map[string]endedTerminal
+	outputAt       map[string]int
+	outputDone     map[string]bool
 	checkTerminals chan struct{}
 }
 
@@ -409,6 +421,7 @@ func (rt *runtime) read(stdout io.Reader) {
 			}
 			for _, e := range res.Events {
 				rt.out.Send(e)
+				rt.terminalEnded(e)
 				if (e.Item != nil && e.Item.ParentKey == "" && e.Item.Type == "command") || e.Kind == session.EventTurnEnded {
 					rt.refreshTerminals()
 				}

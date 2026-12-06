@@ -128,11 +128,32 @@ type BackgroundTask struct {
 	LastTool  string `json:"lastTool,omitempty"`
 	// A command's latest line of output.
 	Output string `json:"output,omitempty"`
+	// What a background command runs and where, when the harness says.
+	Command string `json:"command,omitempty"`
+	Cwd     string `json:"cwd,omitempty"`
+	// Status is running while the harness lists the task. A task that ends is moved to the
+	// session's RecentTasks as completed, failed or stopped when the harness said so, and as
+	// unknown when it only stopped listing it: leaving the list is not evidence of success.
+	Status string `json:"status,omitempty"`
+	// When it ended and its exit code, only when the harness reported them.
+	EndedAt  *time.Time `json:"endedAt,omitempty"`
+	ExitCode *int       `json:"exitCode,omitempty"`
+	// CanStop: the harness can stop this one task (task.stop) without touching the others.
+	CanStop bool `json:"canStop"`
 
 	// For the adapter and the service: the started item's key, and the file a command writes to.
 	Key        string `json:"-"`
 	OutputFile string `json:"-"`
 }
+
+// Task statuses. Only TaskRunning is ever in a session's BackgroundTasks.
+const (
+	TaskRunning   = "running"
+	TaskCompleted = "completed"
+	TaskFailed    = "failed"
+	TaskStopped   = "stopped"
+	TaskUnknown   = "unknown"
+)
 
 // AgentProfile is the small, listable part of a named agent. Its permanent chat
 // ID is its identity. The private document is stored separately from watch events.
@@ -175,13 +196,17 @@ type Session struct {
 	ActiveTurnID    *string                   `json:"activeTurnId"`
 	PendingRequest  *PendingRef               `json:"pendingRequest"`
 	BackgroundTasks []BackgroundTask          `json:"backgroundTasks"`
-	LastError       *Failure                  `json:"lastError"`
-	ContextUsage    *ContextUsage             `json:"contextUsage"`
-	External        bool                      `json:"external"`
-	CreatedAt       time.Time                 `json:"createdAt"`
-	UpdatedAt       time.Time                 `json:"updatedAt"`
-	ArchivedAt      *time.Time                `json:"archivedAt"`
-	ReloadedAt      *time.Time                `json:"reloadedAt,omitempty"`
+	// RecentTasks are background commands that have ended, newest first, kept (with their
+	// retained output, session.taskOutput) so they can still be looked at. At most
+	// recentTaskLimit.
+	RecentTasks  []BackgroundTask `json:"recentTasks,omitempty"`
+	LastError    *Failure         `json:"lastError"`
+	ContextUsage *ContextUsage    `json:"contextUsage"`
+	External     bool             `json:"external"`
+	CreatedAt    time.Time        `json:"createdAt"`
+	UpdatedAt    time.Time        `json:"updatedAt"`
+	ArchivedAt   *time.Time       `json:"archivedAt"`
+	ReloadedAt   *time.Time       `json:"reloadedAt,omitempty"`
 	// ForkedFrom is set on a session that was branched off another one.
 	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
 }

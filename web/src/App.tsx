@@ -9,6 +9,7 @@ import { MachinesPage } from './pages/MachinesPage'
 import { MachinePage } from './pages/MachinePage'
 import { SessionRoute } from './pages/SessionPage'
 import { GalleryPage } from './pages/GalleryPage'
+import { BackgroundTasksPreviewPage } from './pages/BackgroundTasksGallery'
 import { PreferencesPage } from './pages/PreferencesPage'
 
 export function App() {
@@ -28,6 +29,7 @@ export function App() {
         <Route path="/usage" element={<Navigate to="/activity" replace />} />
         <Route path="/terminals/:hostId" element={<TerminalPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
+        <Route path="/gallery/background-tasks" element={<BackgroundTasksPreviewPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
         {/* The MCP service once sent approval links here; MCP access is now a Preferences setting. */}
         <Route path="/grant" element={<Navigate to="/preferences" replace />} />

@@ -1407,11 +1407,41 @@ for (const engine of engines) {
     await shot('subagents-web-list', { animations: 'disabled' })
     await jobsTab.click()
     const jobsPane = side.getByRole('tabpanel', { name: 'Background jobs', exact: true })
-    await jobsPane.getByText('go test ./...', { exact: true }).waitFor()
+    await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).waitFor()
     ok('the selected jobs tab stays icon-only and titles its own panel',
       (await jobsTab.innerText()).trim() === '1' && await jobsPane.getByRole('heading', { name: 'Background jobs' }).isVisible()
       && await jobsPane.getByRole('button', { name: openChild }).count() === 0)
     if (shots) await side.screenshot({ path: join(shots, `${engine}-background-jobs.png`) })
+    // Details ask for output only while they can be seen. data-fetches counts the answers.
+    const errorsBefore = errors.length
+    await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).click()
+    // By CSS, not role: the tab's panel is still found while it is hidden.
+    const sideDetail = side.locator('[role="tabpanel"][aria-label="Background jobs"] [data-testid="task-detail"]')
+    await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    const fetches = async () => Number(await sideDetail.getAttribute('data-fetches'))
+    const shownFrom = await fetches()
+    await page.waitForTimeout(2600)
+    ok('shown details of a running task ask for its output', (await fetches()) > shownFrom)
+    await side.getByRole('tab', { name: 'Details' }).click()
+    await page.waitForTimeout(300)
+    const hiddenFrom = await fetches()
+    await page.waitForTimeout(5500)
+    ok('details on a hidden tab ask for nothing', (await fetches()) === hiddenFrom && !(await sideDetail.isVisible()))
+    await jobsTab.click()
+    await page.waitForFunction((n) => Number(document.querySelector('[role="tabpanel"][aria-label="Background jobs"] [data-testid="task-detail"]')?.getAttribute('data-fetches')) > n, hiddenFrom, { timeout: 3000 })
+    await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    ok('details shown again ask at once and still show their output', true)
+    const sideBack = sideDetail.getByRole('button', { name: 'All tasks' })
+    if (await sideBack.isVisible()) {
+      // Too narrow for both: back on the list, the first task's details stay drawn but hidden.
+      await sideBack.click()
+      await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).waitFor()
+      const drawnFrom = await fetches()
+      await page.waitForTimeout(5500)
+      ok('details drawn but hidden behind the list ask for nothing', (await fetches()) === drawnFrom && !(await sideDetail.isVisible()))
+    }
+    const newErrors = errors.slice(errorsBefore).filter((e) => !/Failed to load resource/.test(e))
+    ok('hiding and showing task details raises no page errors', newErrors.length === 0, newErrors.join(' | '))
     // The overlapping animated icons are part of the card's navigation target.
     const toolChip = await mainCard.locator('[data-tool]').first().boundingBox()
     await page.mouse.click(toolChip.x + toolChip.width / 2, toolChip.y + toolChip.height / 2)
@@ -1469,8 +1499,36 @@ for (const engine of engines) {
       .getByTestId('agents-pill')
       .getByRole('button', { name: /background task running/ })
       .click()
-    await page.getByRole('button', { name: 'Stop go test ./...' }).click()
-    await page.getByRole('dialog').getByTestId('task-ended').getByText('go test ./...').waitFor()
+    // On a phone a task's details open full screen over the list; stopping one says so there,
+    // and going back keeps it under Recent.
+    await page.getByRole('button', { name: 'Inspect go test ./...' }).click()
+    const terminalDetail = page.getByTestId('task-detail')
+    await terminalDetail.getByRole('button', { name: 'Stop go test ./...' }).click()
+    await terminalDetail.getByText('Stopped', { exact: true }).waitFor()
+    ok('a stopped background terminal says it was stopped, with no exit code it never had',
+      await terminalDetail.getByText(/^Exit /).count() === 0 && await terminalDetail.getByRole('button', { name: 'Stop go test ./...' }).count() === 0)
+    await terminalDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    // The last of its output arrives after it is already Stopped, with nothing else changing:
+    // the open details still show it.
+    await terminalDetail.getByTestId('task-log').getByText('signal: terminated').waitFor({ timeout: 15000 })
+    ok('output kept after a task already ended still shows in its open details',
+      await terminalDetail.getByText('Stopped', { exact: true }).isVisible() && await terminalDetail.getByText(/^Exit /).count() === 0)
+    await terminalDetail.getByRole('button', { name: 'All tasks' }).click()
+    const tasksNav = page.getByRole('navigation', { name: 'Background tasks' })
+    await tasksNav.getByText('Recent', { exact: false }).waitFor()
+    ok('a stopped task stays under Recent', await tasksNav.getByRole('button', { name: 'Inspect go test ./...' }).isVisible())
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    // A finished task and the output the machine kept outlast a reload: they are the session's,
+    // not the page's.
+    await page.reload()
+    await page.getByTestId('agents-pill').getByRole('button', { name: /background tasks? running/ }).click()
+    await page.getByRole('tab', { name: /Background tasks/ }).click()
+    await page.getByRole('navigation', { name: 'Background tasks' }).getByRole('button', { name: 'Inspect go test ./...' }).click()
+    const reloaded = page.getByTestId('task-detail')
+    await reloaded.getByTestId('task-log').getByText('signal: terminated').waitFor()
+    ok('after a reload a stopped task still says so, with the output that was kept',
+      await reloaded.getByText('Stopped', { exact: true }).isVisible() && await reloaded.getByText(/^Exit /).count() === 0)
+    await reloaded.getByRole('button', { name: 'All tasks' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await quiet(false)
     await page.setViewportSize({ width: 1280, height: 800 })
@@ -1984,6 +2042,37 @@ for (const engine of engines) {
     await shot('5f-rail')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
 
+    // A Codex task named by a long script (its title is its command, 512 bytes of it) from a
+    // deep folder, on the smallest phone: the details still leave the output and its controls
+    // on screen, and nothing runs off the side.
+    {
+      const before = page.viewportSize()
+      await page.setViewportSize({ width: 320, height: 568 })
+      await page.goto(base + '/gallery/background-tasks')
+      await page.getByRole('button', { name: /^Inspect set -euo pipefail/ }).click()
+      const detail = page.getByRole('dialog').getByTestId('task-detail')
+      await detail.getByTestId('task-log').getByText('shard 2/6').waitFor()
+      const fits = await page.evaluate(() => {
+        const inView = (prefix) => {
+          const b = [...document.querySelectorAll('[role="dialog"] button')].find((el) => el.getAttribute('aria-label')?.startsWith(prefix))
+          const r = b?.getBoundingClientRect()
+          return !!r && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && r.height > 0
+        }
+        const log = document.querySelector('[role="dialog"] [data-testid="task-log"]').getBoundingClientRect()
+        const meta = document.querySelector('[role="dialog"] [data-testid="task-meta"]')
+        return {
+          copy: inView('Copy output'), download: inView('Download output'), stop: inView('Stop '),
+          log: log.height >= 90 && log.bottom <= innerHeight,
+          metaScrolls: meta.scrollHeight > meta.clientHeight,
+          noSideways: document.documentElement.scrollWidth <= innerWidth && document.querySelector('[role="dialog"]').scrollWidth <= innerWidth,
+        }
+      })
+      ok('a long script title and deep folder leave the output and its controls on a 320×568 phone',
+        fits.copy && fits.download && fits.stop && fits.log && fits.metaScrolls && fits.noSideways, JSON.stringify(fits))
+      await shot('background-task-long-command-320', { animations: 'disabled' })
+      await page.keyboard.press('Escape')
+      await page.setViewportSize(before)
+    }
     // The gallery: a control for every shape, and none of them the fallback.
     await page.goto(base + '/gallery')
     {
@@ -2168,19 +2257,40 @@ for (const engine of engines) {
     await page.getByTestId('subagent-canvas').getByRole('button', { name: 'Close' }).click()
     await page.getByRole('tab', { name: /Background tasks/ }).click()
     ok('only commands appear under background tasks', await page.getByRole('tab', { name: /Background tasks 2/ }).isVisible() && await agentsPanel.getByRole('listitem').count() === 2 && await agentsPanel.getByText('Trace agent updates').count() === 0)
-    await page.getByRole('button', { name: 'Stop npm run dev' }).click()
-    ok('a background task is stopped from its tab', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
+    // The gallery has a background tasks section of its own; these are the floating control's.
+    const tasksPane = page.getByRole('dialog').getByTestId('background-tasks')
+    await tasksPane.getByRole('button', { name: 'Inspect npm run dev' }).click()
+    const devDetail = tasksPane.getByTestId('task-detail')
+    ok('a running command shows its latest output and how long it has run', /\d+m \d+s[\s\S]*VITE ready/.test(await devDetail.innerText()))
+    const stopDev = devDetail.getByRole('button', { name: 'Stop npm run dev' })
+    await stopDev.click()
+    ok('a background task is stopped from its details', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
+    // The request was taken but the task still runs (here it never stops): Stop is offered
+    // again, and the task is not called stopped until the machine says so.
+    await page.waitForFunction(() => {
+      const b = document.querySelector('[data-testid="background-tasks"] [aria-label="Stop npm run dev"]')
+      return b && !b.disabled && b.textContent.trim() === 'Stop'
+    })
+    ok('a stop that was taken but left the task running can be tried again', await devDetail.getByText('Running', { exact: true }).isVisible()
+      && await devDetail.getByText('Stopped', { exact: true }).count() === 0)
+    const asked = await page.getByTestId('gallery-answer').innerText()
+    await stopDev.click()
+    const again = await page.getByTestId('gallery-answer').innerText()
+    ok('trying again asks again', again.includes('stop: bg1') && again !== asked, `${asked} → ${again}`)
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
-    // Each task says what it is doing; one that ends stays a minute saying how, and a row takes you to its card.
+    // A task that ends stays under Recent, saying how; a task takes you to its card.
     await page.getByRole('button', { name: 'Fail the build' }).click()
     await pill.getByRole('button', { name: /failed$/ }).waitFor()
     ok('a failed background task shows on the floating control', (await pill.innerText()).includes('failed'))
     await pill.getByRole('button', { name: /failed$/ }).click()
     await page.getByRole('tab', { name: /Background tasks/ }).click()
-    const ended = page.getByTestId('task-ended')
-    ok('a task that ended stays, saying how', (await ended.count()) === 1 && /Failed[\s\S]*no space left on device/.test(await ended.innerText()))
-    ok('a running command shows its latest output and how long it has run', /VITE ready[\s\S]*\d+m \d+s/.test(await page.getByRole('tabpanel').innerText()))
-    await page.getByRole('button', { name: 'Show npm run dev in the conversation' }).click()
+    await tasksPane.getByRole('button', { name: 'Inspect docker build -t outpost .' }).click()
+    ok('a task that ended stays, saying how', /Failed[\s\S]*no space left on device/.test(await tasksPane.getByTestId('task-detail').innerText()))
+    // On a pane too narrow for both, the details replace the list until you go back.
+    const allTasks = tasksPane.getByRole('button', { name: 'All tasks' })
+    if (await allTasks.isVisible()) await allTasks.click()
+    await tasksPane.getByRole('button', { name: 'Inspect npm run dev' }).click()
+    await tasksPane.getByTestId('task-detail').getByRole('button', { name: 'Show in conversation' }).click()
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
     await page.waitForFunction(() => {
       const el = [...document.querySelectorAll('[data-item-id]')].find((e) => e.textContent?.includes('Start the dev server'))
