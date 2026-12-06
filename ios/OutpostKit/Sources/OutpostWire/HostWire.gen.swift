@@ -5721,7 +5721,7 @@ public struct Command: Codable, Hashable, Sendable {
     public var sessionId: String?
     /// session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images? } and subagent.stop { itemId } target a Codex child card belonging to this session. A send steers its active turn or starts another in the same child. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
@@ -6151,6 +6151,17 @@ public struct SessionBackgroundTask: Codable, Hashable, Sendable {
     public var lastTool: String?
     /// A command's latest line of output.
     public var output: String?
+    /// The command line a background command runs, when the harness says (at most 2 KiB).
+    public var command: String?
+    /// Where it runs, when the harness says. Absent is not the session's folder: it is not known.
+    public var cwd: String?
+    public var status: BackgroundTaskStatus?
+    /// Only with the harness's word that it ended: the harness's time when it gives one, otherwise when the host received the word. Never set for unknown.
+    public var endedAt: String?
+    /// Only when the harness reported one.
+    public var exitCode: Int?
+    /// task.stop can stop this task alone. Absent from older hosts, which offered task.stop for every task.
+    public var canStop: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -6162,9 +6173,15 @@ public struct SessionBackgroundTask: Codable, Hashable, Sendable {
         case tools
         case lastTool
         case output
+        case command
+        case cwd
+        case status
+        case endedAt
+        case exitCode
+        case canStop
     }
 
-    public init(id: String, kind: String, title: String, itemId: String? = nil, startedAt: String? = nil, agentType: String? = nil, tools: Int? = nil, lastTool: String? = nil, output: String? = nil) {
+    public init(id: String, kind: String, title: String, itemId: String? = nil, startedAt: String? = nil, agentType: String? = nil, tools: Int? = nil, lastTool: String? = nil, output: String? = nil, command: String? = nil, cwd: String? = nil, status: BackgroundTaskStatus? = nil, endedAt: String? = nil, exitCode: Int? = nil, canStop: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -6174,6 +6191,12 @@ public struct SessionBackgroundTask: Codable, Hashable, Sendable {
         self.tools = tools
         self.lastTool = lastTool
         self.output = output
+        self.command = command
+        self.cwd = cwd
+        self.status = status
+        self.endedAt = endedAt
+        self.exitCode = exitCode
+        self.canStop = canStop
     }
 
     public init(from decoder: Decoder) throws {
@@ -6187,6 +6210,12 @@ public struct SessionBackgroundTask: Codable, Hashable, Sendable {
         self.tools = try c.decodeIfPresent(Int.self, forKey: .tools)
         self.lastTool = try c.decodeIfPresent(String.self, forKey: .lastTool)
         self.output = try c.decodeIfPresent(String.self, forKey: .output)
+        self.command = try c.decodeIfPresent(String.self, forKey: .command)
+        self.cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
+        self.status = try c.decodeIfPresent(BackgroundTaskStatus.self, forKey: .status)
+        self.endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt)
+        self.exitCode = try c.decodeIfPresent(Int.self, forKey: .exitCode)
+        self.canStop = try c.decodeIfPresent(Bool.self, forKey: .canStop)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -6200,6 +6229,114 @@ public struct SessionBackgroundTask: Codable, Hashable, Sendable {
         try c.encodeIfPresent(tools, forKey: .tools)
         try c.encodeIfPresent(lastTool, forKey: .lastTool)
         try c.encodeIfPresent(output, forKey: .output)
+        try c.encodeIfPresent(command, forKey: .command)
+        try c.encodeIfPresent(cwd, forKey: .cwd)
+        try c.encodeIfPresent(status, forKey: .status)
+        try c.encodeIfPresent(endedAt, forKey: .endedAt)
+        try c.encodeIfPresent(exitCode, forKey: .exitCode)
+        try c.encodeIfPresent(canStop, forKey: .canStop)
+    }
+}
+
+/// running while the harness lists it. completed, failed or stopped only on the harness's own word; unknown when it stopped listing the task without one (or its process went away), which is never taken as success.
+public enum BackgroundTaskStatus: Codable, Hashable, Sendable {
+    case running
+    case completed
+    case failed
+    case stopped
+    case unknown
+    case unrecognized(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "running": self = .running
+        case "completed": self = .completed
+        case "failed": self = .failed
+        case "stopped": self = .stopped
+        case "unknown": self = .unknown
+        default: self = .unrecognized(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .running: "running"
+        case .completed: "completed"
+        case .failed: "failed"
+        case .stopped: "stopped"
+        case .unknown: "unknown"
+        case .unrecognized(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct SessionTaskOutputParams: Codable, Hashable, Sendable {
+    public var sessionId: String
+    public var taskId: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId
+        case taskId
+    }
+
+    public init(sessionId: String, taskId: String) {
+        self.sessionId = sessionId
+        self.taskId = taskId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.taskId = try c.decode(String.self, forKey: .taskId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(taskId, forKey: .taskId)
+    }
+}
+
+public struct SessionTaskOutput: Codable, Hashable, Sendable {
+    /// What is kept of what the command printed, as printed (terminal escapes included): its last 128 KiB, from a line start, within 1 MiB for the session's tasks together (one let go of answers empty and truncated).
+    public var text: String
+    /// Earlier output is not kept, or was not seen: text is not all the command printed.
+    public var truncated: Bool
+    public var status: BackgroundTaskStatus
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case truncated
+        case status
+    }
+
+    public init(text: String, truncated: Bool, status: BackgroundTaskStatus) {
+        self.text = text
+        self.truncated = truncated
+        self.status = status
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.text = try c.decode(String.self, forKey: .text)
+        self.truncated = try c.decode(Bool.self, forKey: .truncated)
+        self.status = try c.decode(BackgroundTaskStatus.self, forKey: .status)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(text, forKey: .text)
+        try c.encode(truncated, forKey: .truncated)
+        try c.encode(status, forKey: .status)
     }
 }
 
@@ -6339,8 +6476,10 @@ public struct Session: Codable, Hashable, Sendable {
     public var status: SessionStatus
     public var activeTurnId: String?
     public var pendingRequest: SessionPendingRequest?
-    /// null or empty when there are none.
+    /// What is running in the background now. null or empty when there are none.
     public var backgroundTasks: [SessionBackgroundTask]
+    /// Background commands that have ended, newest first, at most 12 and about 16 KiB of text together, with their status. Their output stays readable with session.taskOutput while they are listed here.
+    public var recentTasks: [SessionBackgroundTask]?
     public var lastError: SessionFailure?
     public var contextUsage: SessionContextUsage?
     /// Other clients can drive it (Codex's shared daemon).
@@ -6373,6 +6512,7 @@ public struct Session: Codable, Hashable, Sendable {
         case activeTurnId
         case pendingRequest
         case backgroundTasks
+        case recentTasks
         case lastError
         case contextUsage
         case external
@@ -6383,7 +6523,7 @@ public struct Session: Codable, Hashable, Sendable {
         case forkedFrom
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], recentTasks: [SessionBackgroundTask]? = nil, lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
@@ -6404,6 +6544,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.activeTurnId = activeTurnId
         self.pendingRequest = pendingRequest
         self.backgroundTasks = backgroundTasks
+        self.recentTasks = recentTasks
         self.lastError = lastError
         self.contextUsage = contextUsage
         self.external = external
@@ -6436,6 +6577,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.activeTurnId = try c.decodeIfPresent(String.self, forKey: .activeTurnId)
         self.pendingRequest = try c.decodeIfPresent(SessionPendingRequest.self, forKey: .pendingRequest)
         self.backgroundTasks = try c.decodeLossyArray(SessionBackgroundTask.self, forKey: .backgroundTasks) ?? []
+        self.recentTasks = try c.decodeLossyArray(SessionBackgroundTask.self, forKey: .recentTasks)
         self.lastError = try c.decodeIfPresent(SessionFailure.self, forKey: .lastError)
         self.contextUsage = try c.decodeIfPresent(SessionContextUsage.self, forKey: .contextUsage)
         self.external = try c.decode(Bool.self, forKey: .external)
@@ -6468,6 +6610,7 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encodeIfPresent(activeTurnId, forKey: .activeTurnId)
         try c.encodeIfPresent(pendingRequest, forKey: .pendingRequest)
         try c.encode(backgroundTasks, forKey: .backgroundTasks)
+        try c.encodeIfPresent(recentTasks, forKey: .recentTasks)
         try c.encodeIfPresent(lastError, forKey: .lastError)
         try c.encodeIfPresent(contextUsage, forKey: .contextUsage)
         try c.encode(external, forKey: .external)

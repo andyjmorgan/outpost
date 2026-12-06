@@ -45,6 +45,7 @@ public struct Conversation: Equatable, Sendable {
             if item.type == "assistant_message", (item.body["text"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 continue
             }
+            if item.type == "link", item.body["source"]?.stringValue == "mcp" { continue }
             if let parent = item.parentItemId, loaded.contains(parent) {
                 children[parent, default: []].append(item)
                 continue

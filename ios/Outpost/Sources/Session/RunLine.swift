@@ -31,6 +31,10 @@ struct RunLine: View {
                                 Text(summary.title).fontWeight(.medium).monospacedDigit()
                                     .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
                                 Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
+                                ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items),
+                                          limit: 5, chip: 20)
+                                OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
+                                    .rotationEffect(.degrees(expanded ? 90 : 0))
                             }
                             .frame(minHeight: 18)
                             if model.workPhrases {
@@ -41,10 +45,6 @@ struct RunLine: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items),
-                                  limit: 5, chip: 28)
-                        OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
                     .opFont(.footnote)
                     .padding(.vertical, 4)

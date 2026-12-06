@@ -186,10 +186,10 @@ public actor ConnectionManager {
         do { pin = try await pins.pin(for: hostId) } catch { throw ChannelClosed(.error("this device's keys can't be read yet")) }
         guard let listed = hosts.first(where: { $0.hostId == hostId }) else { throw ChannelClosed(.known(.notYours)) }
         names[hostId] = listed.name ?? pin?.name
-        showReconnectingIfRecovering(hostId)
         guard let keyHex = listed.hostKey, listed.online, let hostKey = listed.dialableKey else {
             throw ChannelClosed(.known(.hostOffline))
         }
+        showReconnectingIfRecovering(hostId)
         if let pin, pin.hostKey != keyHex { throw ChannelClosed(.known(.hostKeyChanged)) }
         if pin != nil {
             do {
@@ -315,6 +315,13 @@ public actor ConnectionManager {
                 recover(hostId, now: true)
                 return
             }
+            if reason == .known(.hostOffline) {
+                recoveries[hostId] = nil
+                pendingFirstToast.remove(hostId)
+                toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
+                watchUntilOnline(hostId)
+                return
+            }
             if reason.isFinal {
                 recoveries[hostId] = nil
                 toastContinuation.yield(.show(Toast(id: Self.toastId(hostId), kind: .error,
@@ -323,7 +330,7 @@ public actor ConnectionManager {
             }
             if state.attempt >= Self.attempts {
                 recoveries[hostId] = nil
-                giveUp(hostId, lastReason: reason)
+                giveUp(hostId)
                 return
             }
             let wait = Self.waits[state.attempt - 1]
@@ -362,11 +369,17 @@ public actor ConnectionManager {
                                             title: "Reconnecting to \(name(hostId))…")))
     }
 
-    private func giveUp(_ hostId: String, lastReason: CloseReason) {
+    private func giveUp(_ hostId: String) {
         toastContinuation.yield(.show(Toast(
             id: Self.toastId(hostId), kind: .error, title: "Could not reconnect to \(name(hostId))",
-            trailing: lastReason == .known(.hostOffline) ? "Offline" : nil, action: .retry(hostId: hostId)
+            action: .retry(hostId: hostId)
         )))
+        watchUntilOnline(hostId)
+    }
+
+    /// Laptops sleep: a machine the relay lists as offline is not dialled again until the relay lists it online.
+    private func watchUntilOnline(_ hostId: String) {
+        gaveUp[hostId]?.cancel()
         gaveUp[hostId] = Task {
             while !Task.isCancelled {
                 try? await self.sleep(Self.gaveUpWatch)

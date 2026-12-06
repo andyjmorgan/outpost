@@ -31,7 +31,9 @@ struct GitHubRepoPicker: View {
         }
         .refreshable { await load() }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) { filterBar }
+        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter repositories")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
         .background(c.background)
         .navigationTitle("Choose a repository")
         .navigationBarTitleDisplayMode(.inline)
@@ -52,20 +54,6 @@ struct GitHubRepoPicker: View {
         let words = filter.lowercased().split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return repos }
         return repos.filter { repo in words.allSatisfy { repo.fullName.lowercased().contains($0) } }
-    }
-
-    private var filterBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12)).foregroundStyle(c.faintForeground)
-            TextField("", text: $filter, prompt: Text("Filter").foregroundStyle(c.faintForeground))
-                .opFont(.monoSmall).foregroundStyle(c.foreground)
-                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
-                .submitLabel(.done)
-                .accessibilityLabel("Filter repositories")
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(c.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
     }
 
     private func row(_ repo: GitHubRepo) -> some View {

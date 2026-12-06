@@ -28,6 +28,13 @@ struct ConversationBlocksTests {
         #expect(c.blocks[1].items.map(\.id) == ["r", "c", "t"])
     }
 
+    @Test func mcpSignInLinksStayOutOfTheConversation() {
+        var mcp = item("l", "link", text: "Sign in")
+        mcp.body = .object(["source": "mcp", "url": "https://example.com"])
+        let c = Conversation(items: [item("c1", "command"), mcp, item("c2", "command"), item("other", "link")], requests: [:])
+        #expect(c.blocks.map(\.id) == ["work-c1", "other"])
+    }
+
     @Test func aRunNeverSpansTurns() {
         let c = Conversation(items: [item("c1", "command", turn: "t1"), item("c2", "command", turn: "t2")], requests: [:])
         #expect(c.blocks.map(\.id) == ["work-c1", "work-c2"])
