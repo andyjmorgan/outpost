@@ -232,6 +232,17 @@ struct ActivityStoreTests {
         #expect(Timestamp.parse("2026-12-01T20:54:09.587116918Z")! < Timestamp.parse("2026-12-01T20:54:09.6Z")!)
     }
 
+    @Test func timestampsReadWithoutAFormatterAgreeWithOne() throws {
+        for text in ["2026-12-01T20:54:09Z", "2026-12-01T20:54:09.587Z", "2026-02-28T23:59:59.5+01:00",
+                     "2024-02-29T00:00:00-05:30", "1999-12-31T23:59:59.001Z"] {
+            let fast = try #require(Timestamp.fast(text)), formatted = try #require(Timestamp.formatted(text))
+            #expect(abs(fast.timeIntervalSince(formatted)) < 0.0005, "\(text)")
+        }
+        #expect(Timestamp.fast("2026-12-01 20:54:09Z") == nil)
+        #expect(Timestamp.fast("2026-13-01T20:54:09Z") == nil)
+        #expect(Timestamp.parse("x") == nil)
+    }
+
     @Test func titleFallsBackToBranchThenFolderThenUntitled() {
         #expect(session("1", status: "idle", updated: "x", title: "", cwd: "/a/b").displayTitle == "b")
         #expect(session("1", status: "idle", updated: "x", cwd: "/a/b", preparing: true).displayTitle == "feature/x")
