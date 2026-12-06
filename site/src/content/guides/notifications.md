@@ -53,6 +53,6 @@ The agent can include up to 200 characters. Without a message, the alert says �
 
 ## What notification routing shares
 
-The relay receives a temporary active or away status and confirmation that a particular request was displayed. It sees machine, session and request identifiers for that confirmation, not the encrypted conversation. Keyboard and mouse events stay on your computer.
+The relay receives a temporary active or away status and confirmation that a particular request was displayed. These reports include machine, session and request identifiers, but no conversation text. The relay cannot decrypt session traffic. Keyboard and mouse events stay on your computer.
 
 Desktop notification text comes from the app’s encrypted session connection and is passed to your operating system’s notification service. Phone notifications use a separate path: the relay and Apple receive their wording, including any message from `notify_operator`. See [encryption boundaries](/docs/security/#notification-messages) and the [privacy policy](/privacy/).

@@ -44,7 +44,7 @@ Agents inside Outpost use `outpost-local` without signing in to the external ser
 
 ## Notification messages
 
-To route alerts, the relay receives temporary app activity and confirmation that a request was displayed, including machine, session and request identifiers. It does not receive keyboard or mouse events, or the encrypted conversation. See [notification routing](/docs/notifications/).
+To route alerts, the relay receives temporary app activity and confirmation that a request was displayed, including machine, session and request identifiers. These reports contain no conversation text or keyboard and mouse events. The relay forwards encrypted session traffic but cannot decrypt it. See [notification routing](/docs/notifications/).
 
 Desktop notification text is passed from the app to your operating system’s notification service. It comes from the encrypted session connection and does not pass through the relay as readable text.
 

@@ -44,7 +44,7 @@ The coding CLI on your host also sends requests to its model provider under your
 
 Automatic session notifications use fixed wording, such as "A session has a question for you", and a session ID. An agent can also send an explicit status notification with a short message. Our server and Apple receive that message for delivery to your lock screen. Keep private information out of notification messages.
 
-To decide whether to alert your phone, the app or browser reports temporary activity and confirms when it displays a request. The relay receives those reports, not the conversation or your keyboard and mouse events. Activity reports keep no history. Desktop notification text comes from the encrypted session connection and is passed to your computer’s notification service.
+To decide whether to alert your phone, the app or browser reports temporary activity and confirms when it displays a request. These reports contain no conversation text or keyboard and mouse events. The relay still forwards encrypted session traffic without the keys to read it. Activity reports keep no history. Desktop notification text comes from the encrypted session connection and is passed to your computer’s notification service.
 
 We do not use advertising IDs, and we do not use your data to train AI models.
 
