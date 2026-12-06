@@ -46,6 +46,12 @@ public enum MCPPolicy {
         }
     }
 
+    /// A newer off for a machine that says off too. One still turning MCP on for another device says off until it
+    /// has, so this goes out and is ordered after that.
+    public static func offAgain(want: MCPLevel, revision: Int, has: McpState) -> Bool {
+        !want.enabled && !has.enabled && has.revision < revision
+    }
+
     /// On a machine that has just trusted this device: only what needs nobody's say.
     public static func onTrust(want: MCPLevel, has: McpState, confirmed: MCPLevel?) -> Bool {
         decide(want: want, has: MCPLevel(has), confirmed: confirmed) == .apply

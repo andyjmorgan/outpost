@@ -138,13 +138,15 @@ final class MCPAccess {
         await sync(Plan(level: level, revision: preferences.mcpRevision))
     }
 
-    /// The setting as it stands, on the machines waiting for it: a person says so here.
-    func applyWaiting() async {
+    /// The level a person saw and tapped Apply for, on the machines waiting for it. If the setting has become more
+    /// since the tap, only what they saw goes out; if it has become less, that does.
+    func applyWaiting(_ seen: MCPLevel) async {
         version += 1
         busy = true
         defer { busy = false }
-        confirm(setting)
-        await sync(Plan(level: setting, revision: preferences.mcpRevision))
+        let level = setting.rank <= seen.rank ? setting : seen
+        confirm(level)
+        await sync(Plan(level: level, revision: preferences.mcpRevision))
     }
 
     private func confirm(_ level: MCPLevel) {
@@ -230,7 +232,8 @@ final class MCPAccess {
     /// the machine, which fetches the key again, so a rotated secret is picked up.
     nonisolated static func apply(_ plan: Plan?, on conn: HostConnection) async throws -> McpState? {
         let has = try await conn.call(HostMethods.grantsList).mcp
-        guard let plan, plan.send(has), !(plan.level.enabled && !has.configured) else { return has }
+        guard let plan, !(plan.level.enabled && !has.configured),
+              plan.send(has) || MCPPolicy.offAgain(want: plan.level, revision: plan.revision, has: has) else { return has }
         return try await conn.call(HostMethods.mcpSet, MCPPolicy.message(plan.level, revision: plan.revision, has: has))
     }
 }

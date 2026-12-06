@@ -200,7 +200,7 @@ private struct MCPSection: View {
                         .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(2)
                     Spacer(minLength: 8)
                     Button("Apply") {
-                        if setting.steer { asking = .apply } else { Task { await mcp.applyWaiting() } }
+                        if setting.steer { asking = .apply } else { Task { await mcp.applyWaiting(setting) } }
                     }
                     .opStyle(.accentOutline, size: .small)
                     .disabled(mcp.busy)
@@ -212,7 +212,7 @@ private struct MCPSection: View {
             Button("Allow", role: .destructive) {
                 let a = asking
                 asking = nil
-                if a == .apply { Task { await mcp.applyWaiting() } } else { change(enabled: true, steer: true) }
+                if a == .apply { Task { await mcp.applyWaiting(MCPLevel(enabled: true, steer: true)) } } else { change(enabled: true, steer: true) }
             }
             Button("Cancel", role: .cancel) { asking = nil }
         } message: {

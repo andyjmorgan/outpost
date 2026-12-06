@@ -34,6 +34,13 @@ struct MCPPolicyTests {
         #expect(!MCPPolicy.onTrust(want: Self.view, has: Self.state(Self.view), confirmed: Self.steer))
     }
 
+    @Test func aNewerOffGoesToAMachineThatSaysOffAndNotOneThatTookIt() {
+        #expect(MCPPolicy.offAgain(want: Self.off, revision: 4, has: Self.state(Self.off, revision: 3)))
+        #expect(!MCPPolicy.offAgain(want: Self.off, revision: 3, has: Self.state(Self.off, revision: 3)))
+        #expect(!MCPPolicy.offAgain(want: Self.view, revision: 4, has: Self.state(Self.off, revision: 3)))
+        #expect(!MCPPolicy.offAgain(want: Self.off, revision: 4, has: Self.state(Self.steer, revision: 3)))
+    }
+
     @Test func aNarrowingCarriesTheMachinesRevisionAndFullAccessFollowsSteer() {
         let off = MCPPolicy.message(Self.off, revision: 1, has: Self.state(Self.steer, revision: 9))
         #expect(off == McpSetting(enabled: false, steer: false, fullAccess: false, revision: 9))
