@@ -20,6 +20,16 @@ type AgentScheduleInput struct {
 	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
 }
 
+// deviceAgentScheduleInput is agent_schedule on outpost-local, where action get may omit both
+// machine and session to list the socket-attributed calling session's pending wakes.
+type deviceAgentScheduleInput struct {
+	Machine  string    `json:"machine,omitempty" jsonschema:"home machine ID or name; for action get, omit both machine and session to list this session's pending wakes"`
+	Session  string    `json:"session,omitempty" jsonschema:"permanent named-agent session ID; for action get, omit both machine and session to list this session's pending wakes"`
+	Action   string    `json:"action" jsonschema:"get to read the schedule and pending wakes; set to save a named agent's schedule; cancel to remove a named agent's schedule"`
+	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. For a one-off run use agent_wake."`
+	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
+}
+
 // Schedule is a named agent's recurring assignment.
 type Schedule struct {
 	Kind  string `json:"kind"`
@@ -49,6 +59,36 @@ type AgentScheduleResult struct {
 	ScheduleState
 	Access string `json:"access,omitempty"`
 	Error  string `json:"error,omitempty"`
+}
+
+func (s *Tools) deviceAgentSchedule(ctx context.Context, req *mcp.CallToolRequest, in deviceAgentScheduleInput) (*mcp.CallToolResult, AgentScheduleResult, error) {
+	if in.Action != "get" && in.Action != "set" && in.Action != "cancel" {
+		return nil, AgentScheduleResult{}, errors.New("choose get, set with a schedule, or cancel")
+	}
+	if in.Action == "get" {
+		if (in.Machine == "") != (in.Session == "") {
+			return nil, AgentScheduleResult{}, errors.New("pass both machine and session, or omit both to list this session's wakes")
+		}
+		if in.Machine == "" && in.Session == "" {
+			if s.LocalTarget == nil {
+				return nil, AgentScheduleResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
+			}
+			machine, session, ok := s.LocalTarget()
+			if !ok || machine == "" || session == "" {
+				return nil, AgentScheduleResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
+			}
+			in.Machine, in.Session = machine, session
+		}
+	} else if in.Machine == "" || in.Session == "" {
+		return nil, AgentScheduleResult{}, errors.New("pass a home machine and permanent session for recurring schedules")
+	}
+	return s.agentSchedule(ctx, req, AgentScheduleInput{
+		Machine:  in.Machine,
+		Session:  in.Session,
+		Action:   in.Action,
+		Schedule: in.Schedule,
+		Revision: in.Revision,
+	})
 }
 
 func (s *Tools) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in AgentScheduleInput) (*mcp.CallToolResult, AgentScheduleResult, error) {

@@ -17,9 +17,8 @@ const InspectIfRunningCapability = "session.inspect.ifRunning"
 // SubagentControlCapability advertises commands addressed to a stored child card.
 const SubagentControlCapability = "session.subagent.control"
 
-// The scopes (peer.ScopeTerminal and peer.ScopeFiles) a command's arguments can need beyond
-// the steer scope that reaches it, and that scope (peer.ScopeSteer), which a view call needs
-// before it may start a session's process.
+// The scopes (peer.ScopeSteer, peer.ScopeTerminal and peer.ScopeFiles) handlers check on
+// callers beyond method routing, including ScopeSteer before a view call may start a process.
 const (
 	ScopeSteer    = "steer"
 	ScopeTerminal = "terminal"

@@ -188,6 +188,47 @@ func TestMachinesReachEachOtherAtTheirLevel(t *testing.T) {
 	forbidden(t, "the reverse direction", sendCommand(p.ctx, back, "r-1", "session.start", startArgs(p.a, "ses_r", session.ModeAsk)))
 }
 
+// A sibling machine at steer level cannot list, add or cancel wakes on another machine's
+// ordinary coding session, while named agents remain reachable.
+func TestSiblingCannotTargetOrdinarySessionWakes(t *testing.T) {
+	p := startPair(t, true)
+	p.b.a.Sessions2.ChangeWake = func(context.Context, string, *time.Time) error { return nil }
+	p.setLevel("box-a", "steer", p.b)
+	c := p.dial(p.a, p.b)
+	must(t, sendCommand(p.ctx, c, "ord-1", "session.start", startArgs(p.b, "ses_ord", session.ModeAsk)))
+
+	at := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	for name, call := range map[string]func() error{
+		"getSchedule": func() error {
+			return c.Call(p.ctx, wire.MethodAgentsGetSchedule, wire.SessionIDParams{SessionID: "ses_ord"}, nil)
+		},
+		"setWake add": func() error {
+			return c.Call(p.ctx, wire.MethodAgentsSetWake, wire.AgentsSetWakeParams{SessionID: "ses_ord", At: &at}, nil)
+		},
+		"setWake cancel": func() error {
+			return c.Call(p.ctx, wire.MethodAgentsSetWake, wire.AgentsSetWakeParams{SessionID: "ses_ord", Cancel: wire.Ptr(true)}, nil)
+		},
+	} {
+		err := call()
+		var we *wire.Error
+		if !errors.As(err, &we) || we.Code != wire.CodeNotFound {
+			t.Fatalf("sibling %s on ordinary session: want 404, got %v", name, err)
+		}
+	}
+
+	// Named agents on box-b remain reachable to box-a at steer level.
+	if _, err := p.b.a.Sessions2.SaveAgent(p.ctx, "agent_sib_test", p.b.home, session.AgentSettings{Name: "Navi", Job: "Watch", Harness: "claude"}, "instructions"); err != nil {
+		t.Fatal(err)
+	}
+	var added wire.AgentsSetWakeResult
+	must(t, c.Call(p.ctx, wire.MethodAgentsSetWake, wire.AgentsSetWakeParams{SessionID: "agent_sib_test", At: &at}, &added))
+	var st wire.AgentScheduleState
+	must(t, c.Call(p.ctx, wire.MethodAgentsGetSchedule, wire.SessionIDParams{SessionID: "agent_sib_test"}, &st))
+	if len(st.Wakes) != 1 || st.Wakes[0].ID != wire.Val(added.ID, "") {
+		t.Fatalf("named agent wakes on sibling: %+v", st.Wakes)
+	}
+}
+
 // The local caller (a named agent on this machine through outpost-local) may start a
 // full-access session on its own machine, whatever any level says.
 func TestALocalFullAccessStartIsAllowed(t *testing.T) {

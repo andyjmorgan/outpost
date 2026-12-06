@@ -193,9 +193,9 @@ const (
 	MethodAgentsDelete = "agents.delete"
 	// MethodAgentsSetFavorite: Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.
 	MethodAgentsSetFavorite = "agents.setFavorite"
-	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
+	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session or, for an attributed outpost-local caller targeting itself, to an open non-draft ordinary session; or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key for named agents.
 	MethodAgentsSetWake = "agents.setWake"
-	// MethodAgentsGetSchedule: A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.
+	// MethodAgentsGetSchedule: A named agent's recurring assignment and its pending wakes, or an attributed outpost-local caller's own open non-draft ordinary session pending wakes (with schedule null). Reachable by the Outpost MCP key for named agents.
 	MethodAgentsGetSchedule = "agents.getSchedule"
 	// MethodAgentsSetSchedule: Set or cancel a named agent's recurring assignment (daily or interval; a one-off run is a wake). revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
 	MethodAgentsSetSchedule = "agents.setSchedule"

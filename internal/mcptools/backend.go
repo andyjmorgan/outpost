@@ -75,6 +75,9 @@ type Tools struct {
 	b Backend
 	// NotifyOperator queues a push through this machine's authenticated relay connection.
 	NotifyOperator func(ctx context.Context, message *string, kind string) error
+	// LocalTarget returns this machine's ID and the calling session's ID when outpost-local
+	// attributed the caller to a tracked session process on this machine.
+	LocalTarget func() (machine, session string, ok bool)
 	// WebURL is the web app's origin, for links to chats.
 	WebURL string
 	// Version is the serving program's version.

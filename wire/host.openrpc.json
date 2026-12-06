@@ -907,23 +907,23 @@
     },
     {
       "name": "agents.setWake",
-      "summary": "Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.",
+      "summary": "Add a wake (at, with an optional message) to a named agent's session or, for an attributed outpost-local caller targeting itself, to an open non-draft ordinary session; or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key for named agents.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentsSetWakeParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentsSetWakeResult" } },
-      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/Unavailable" }, { "$ref": "#/components/errors/AgentError" }]
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/Unavailable" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
       "name": "agents.getSchedule",
-      "summary": "A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.",
+      "summary": "A named agent's recurring assignment and its pending wakes, or an attributed outpost-local caller's own open non-draft ordinary session pending wakes (with schedule null). Reachable by the Outpost MCP key for named agents.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionIdParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentScheduleState" } },
-      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
       "name": "agents.setSchedule",

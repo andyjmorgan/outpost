@@ -212,13 +212,19 @@ func (nopClose) Close() error { return nil }
 
 // Bind the return address to the process which opened this stdio connection.
 func (s *Server) tools(who string) *mcptools.Tools {
-	t := mcptools.New(backend{s}, s.WebURL, s.Version, mcptools.LocalName)
+	sessionID, attributed := strings.CutPrefix(who, SessionHint)
+	if !attributed {
+		sessionID = ""
+	}
+	t := mcptools.New(backend{s: s, sessionID: sessionID}, s.WebURL, s.Version, mcptools.LocalName)
+	if sessionID != "" && s.DeviceID != "" {
+		t.LocalTarget = func() (string, string, bool) { return s.DeviceID, sessionID, true }
+	}
 	if s.NotifyOperator != nil {
-		id, attributed := strings.CutPrefix(who, SessionHint)
 		t.NotifyOperator = func(ctx context.Context, message *string, kind string) error {
 			p := wire.HostNotifyOperatorParams{Message: message, Kind: wire.Ptr(wire.NoticeKind(kind))}
-			if attributed && wire.IsOpaqueSessionID(id) {
-				p.SessionID = &id
+			if attributed && wire.IsOpaqueSessionID(sessionID) {
+				p.SessionID = &sessionID
 			} else if message != nil {
 				return errors.New("cannot link this notification to an identified Outpost session")
 			}
@@ -229,7 +235,10 @@ func (s *Server) tools(who string) *mcptools.Tools {
 }
 
 // backend serves the tools on this machine.
-type backend struct{ s *Server }
+type backend struct {
+	s         *Server
+	sessionID string
+}
 
 // local is the one caller: a session on this machine.
 type local struct{}
@@ -267,7 +276,7 @@ func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error
 
 func (b backend) Dial(ctx context.Context, _ mcptools.Caller, h mcptools.Host) (mcptools.Conn, string, error) {
 	if h.ID == b.s.DeviceID {
-		return b.s.Dial(), mcptools.AccessGranted, nil
+		return b.s.dialFor(b.sessionID), mcptools.AccessGranted, nil
 	}
 	if b.s.Dialer == nil {
 		return nil, mcptools.AccessError, peer.ErrSiblingOff
@@ -317,9 +326,11 @@ func (b backend) GitHubGet(ctx context.Context, _ mcptools.Caller, path string, 
 
 // Dial opens a line to this machine's own methods as the local caller: a pair of endpoints
 // joined in memory, as a browser's channel would join them over the relay.
-func (s *Server) Dial() mcptools.Conn {
+func (s *Server) Dial() mcptools.Conn { return s.dialFor("") }
+
+func (s *Server) dialFor(sessionID string) mcptools.Conn {
 	ctx, cancel := context.WithCancel(context.Background())
-	caller := rpc.LocalCaller(s.DeviceID, Scopes)
+	caller := rpc.LocalSessionCaller(s.DeviceID, sessionID, Scopes)
 	// host.info is the channel's own answer, not a routed method: answer it here as a
 	// browser's channel would.
 	info := wire.HostInfoResult{HostID: s.DeviceID, ClientID: caller.ClientID, Scopes: caller.Scopes}

@@ -270,6 +270,20 @@ web app, choose **Agents → Add → Gemini** and select **Full access**.
 An agent can call `notify_operator {"kind":"info","message":"Nightly backup finished. All checks passed."}`
 over stdio.
 
+Ordinary coding sessions can also schedule, list and cancel their own one-off wakes over
+`outpost-local` by omitting both `machine` and `session`:
+
+- `agent_wake { at, message? }` adds a wake for the socket-attributed local session.
+- `agent_wake { cancel: true, id? }` cancels one or all of its pending wakes.
+- `agent_schedule { action: "get" }` lists its pending wakes (`schedule` is `null`).
+
+Partial targets (only `machine` or only `session`), unattributed callers, targeting another
+ordinary session, sibling or public MCP targeting ordinary sessions, worktree drafts, archived
+sessions, and recurring `agent_schedule` edits (`set` or `cancel`) on ordinary sessions are
+refused. The public MCP service keeps `machine` and `session` required on `agent_wake` and
+`agent_schedule`. Archiving or deleting an ordinary session clears its pending wakes and withdraws
+their cloud timers; ordinary wakes wait behind parked human questions until answered or dismissed.
+
 - `kind` is `steer` (the default: the agent needs the person) or `info` (something to know).
 - The optional `message` is a single line of up to 200 Unicode code points. Choose text
   suitable for a lock screen: the relay and Apple receive exactly that text. Omit it for

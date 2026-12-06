@@ -27,6 +27,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
@@ -498,5 +499,206 @@ func TestCodexOutsideFullAccessIsAskedAboutEveryToolThatActs(t *testing.T) {
 		if !served[name] {
 			t.Errorf("%s is approved for Codex and is not a tool here", name)
 		}
+	}
+}
+
+type noopAdapter struct{}
+
+func (noopAdapter) Harness() string                    { return "fake" }
+func (noopAdapter) Capabilities() session.Capabilities { return session.Capabilities{} }
+func (noopAdapter) Open(context.Context, session.Session) (session.Runtime, error) {
+	return nil, errors.New("unused")
+}
+
+// An ordinary coding session connected over outpost-local can add, list and cancel its own
+// wakes by omitting machine and session, while partial targets, other ordinary sessions,
+// unattributed callers and recurring schedule edits are refused.
+func TestOrdinarySessionSelfWakesOverLocalSocket(t *testing.T) {
+	store, err := session.Open(filepath.Join(t.TempDir(), "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	svc := session.New(store, noopAdapter{})
+	var tmu sync.Mutex
+	timers := map[string]time.Time{}
+	svc.ChangeWake = func(_ context.Context, token string, at *time.Time) error {
+		tmu.Lock()
+		defer tmu.Unlock()
+		if at == nil {
+			delete(timers, token)
+		} else {
+			timers[token] = *at
+		}
+		return nil
+	}
+	router := rpc.NewRouter()
+	svc.Register(router)
+	ctx := t.Context()
+
+	startOrdinary := func(id string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"sessionId": id, "harness": "fake", "cwd": "/work", "mode": session.ModeAsk})
+		if _, err := svc.Execute(ctx, session.Command{ID: "start-" + id, Op: "session.start", Args: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const selfID = "ses_ordinary_a"
+	const otherID = "ses_ordinary_b"
+	const namedID = "agent_navi"
+	startOrdinary(selfID)
+	startOrdinary(otherID)
+	if _, err := svc.SaveAgent(ctx, namedID, "/work", session.AgentSettings{Name: "Navi", Job: "Watch", Harness: "fake"}, "instructions"); err != nil {
+		t.Fatal(err)
+	}
+
+	sp := &openurl.Service{}
+	sp.Bind(sp.Mint(localmcp.SessionHint+selfID), os.Getpid())
+	_, path := listen(t, &localmcp.Server{Router: router, DeviceID: "box1", Spawns: sp})
+	cs := connect(t, path)
+
+	callOK := func(c *mcp.ClientSession, name string, args any, out any) {
+		t.Helper()
+		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError {
+			raw, _ := json.Marshal(res)
+			t.Fatalf("%s(%v): %v %s", name, args, err, raw)
+		}
+		if out != nil {
+			raw, _ := json.Marshal(res.StructuredContent)
+			if err := json.Unmarshal(raw, out); err != nil {
+				t.Fatalf("%s unmarshal: %v", name, err)
+			}
+		}
+	}
+	callErr := func(c *mcp.ClientSession, name string, args any) string {
+		t.Helper()
+		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			return err.Error()
+		}
+		if !res.IsError {
+			raw, _ := json.Marshal(res)
+			t.Fatalf("%s(%v) unexpectedly succeeded: %s", name, args, raw)
+		}
+		if len(res.Content) > 0 {
+			if tc, ok := res.Content[0].(*mcp.TextContent); ok {
+				return tc.Text
+			}
+		}
+		return "error"
+	}
+
+	at1 := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	at2 := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+
+	// Add two self-wakes with both machine and session omitted.
+	var w1, w2 mcptools.AgentWakeResult
+	callOK(cs, "agent_wake", map[string]any{"at": at1, "message": "check build"}, &w1)
+	callOK(cs, "agent_wake", map[string]any{"at": at2, "message": "check deploy"}, &w2)
+	if w1.ID == "" || w2.ID == "" || w1.ID == w2.ID {
+		t.Fatalf("unexpected wake ids: %+v %+v", w1, w2)
+	}
+
+	// List self-wakes with both machine and session omitted.
+	var listed mcptools.AgentScheduleResult
+	callOK(cs, "agent_schedule", map[string]any{"action": "get"}, &listed)
+	if listed.Schedule != nil || listed.Revision != "" || len(listed.Wakes) != 2 || listed.Wakes[0].ID != w1.ID || listed.Wakes[0].Message != "check build" || listed.Wakes[1].ID != w2.ID {
+		t.Fatalf("self list: %+v", listed)
+	}
+
+	// Cancel one by ID, then cancel remaining, with both target fields omitted.
+	var cancelled mcptools.AgentWakeResult
+	callOK(cs, "agent_wake", map[string]any{"cancel": true, "id": w1.ID}, &cancelled)
+	if cancelled.Cancelled == nil || *cancelled.Cancelled != 1 {
+		t.Fatalf("cancel one: %+v", cancelled)
+	}
+	callOK(cs, "agent_wake", map[string]any{"cancel": true}, &cancelled)
+	if cancelled.Cancelled == nil || *cancelled.Cancelled != 1 {
+		t.Fatalf("cancel all remaining: %+v", cancelled)
+	}
+
+	// Explicit self-target also works for add, list and cancel.
+	var wSelf mcptools.AgentWakeResult
+	callOK(cs, "agent_wake", map[string]any{"machine": "box1", "session": selfID, "at": at1, "message": "explicit self"}, &wSelf)
+	callOK(cs, "agent_schedule", map[string]any{"machine": "box1", "session": selfID, "action": "get"}, &listed)
+	if len(listed.Wakes) != 1 || listed.Wakes[0].ID != wSelf.ID {
+		t.Fatalf("explicit self list: %+v", listed)
+	}
+	callOK(cs, "agent_wake", map[string]any{"machine": "box1", "session": selfID, "cancel": true}, &cancelled)
+
+	// Explicit named agent target still works for wakes and recurring schedules.
+	var wNamed mcptools.AgentWakeResult
+	callOK(cs, "agent_wake", map[string]any{"machine": "box1", "session": namedID, "at": at1, "message": "named wake"}, &wNamed)
+	var namedSched mcptools.AgentScheduleResult
+	callOK(cs, "agent_schedule", map[string]any{"machine": "box1", "session": namedID, "action": "set", "schedule": map[string]any{"kind": "daily", "time": "09:00", "zone": "UTC"}}, &namedSched)
+	if namedSched.Schedule == nil || len(namedSched.Wakes) != 1 {
+		t.Fatalf("named schedule: %+v", namedSched)
+	}
+
+	// Partial targets must be refused on agent_wake and agent_schedule get.
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"agent_wake", map[string]any{"machine": "box1", "at": at1}},
+		{"agent_wake", map[string]any{"session": selfID, "at": at1}},
+		{"agent_wake", map[string]any{"machine": "box1", "cancel": true}},
+		{"agent_wake", map[string]any{"session": selfID, "cancel": true}},
+		{"agent_schedule", map[string]any{"machine": "box1", "action": "get"}},
+		{"agent_schedule", map[string]any{"session": selfID, "action": "get"}},
+	} {
+		msg := callErr(cs, tc.tool, tc.args)
+		if !strings.Contains(msg, "omit both") {
+			t.Fatalf("partial %s(%v): %q", tc.tool, tc.args, msg)
+		}
+	}
+
+	// Recurring edits on ordinary sessions (omitted or explicit) must be refused.
+	daily := map[string]any{"kind": "daily", "time": "09:00", "zone": "UTC"}
+	for _, args := range []map[string]any{
+		{"action": "set", "schedule": daily},
+		{"action": "cancel"},
+		{"machine": "box1", "session": selfID, "action": "set", "schedule": daily},
+		{"machine": "box1", "session": selfID, "action": "cancel"},
+	} {
+		callErr(cs, "agent_schedule", args)
+	}
+
+	// Targeting another ordinary session must be refused by the host.
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"agent_wake", map[string]any{"machine": "box1", "session": otherID, "at": at1}},
+		{"agent_wake", map[string]any{"machine": "box1", "session": otherID, "cancel": true}},
+		{"agent_schedule", map[string]any{"machine": "box1", "session": otherID, "action": "get"}},
+	} {
+		msg := callErr(cs, tc.tool, tc.args)
+		if !strings.Contains(msg, "own wakes") {
+			t.Fatalf("wrong session %s: %q", tc.tool, msg)
+		}
+	}
+
+	// Unattributed local caller (Spawns == nil): self-target and explicit ordinary target refused;
+	// explicit named agent target still works.
+	_, unattrPath := listen(t, &localmcp.Server{Router: router, DeviceID: "box1"})
+	unattr := connect(t, unattrPath)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"agent_wake", map[string]any{"at": at1}},
+		{"agent_wake", map[string]any{"cancel": true}},
+		{"agent_schedule", map[string]any{"action": "get"}},
+		{"agent_wake", map[string]any{"machine": "box1", "session": selfID, "at": at1}},
+		{"agent_wake", map[string]any{"machine": "box1", "session": selfID, "cancel": true}},
+		{"agent_schedule", map[string]any{"machine": "box1", "session": selfID, "action": "get"}},
+	} {
+		callErr(unattr, tc.tool, tc.args)
+	}
+	callOK(unattr, "agent_schedule", map[string]any{"machine": "box1", "session": namedID, "action": "get"}, &namedSched)
+	if len(namedSched.Wakes) != 1 {
+		t.Fatalf("unattributed named target failed: %+v", namedSched)
 	}
 }
