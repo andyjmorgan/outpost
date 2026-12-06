@@ -36,6 +36,14 @@ struct NewSessionSheet: View {
                 .onChange(of: model.startError) { _, error in
                     if error != nil { withAnimation { proxy.scrollTo("startError") } }
                 }
+                .onChange(of: promptFocused) { _, focused in
+                    guard focused else { return }
+                    Task {
+                        // After the keyboard has taken its room.
+                        try? await Task.sleep(for: .milliseconds(350))
+                        withAnimation { proxy.scrollTo("promptBar", anchor: .bottom) }
+                    }
+                }
             }
             }
             .background(c.background)
@@ -521,6 +529,7 @@ struct NewSessionSheet: View {
                         .disabled(model.busy)
                 }
                 .padding(.horizontal, -4)
+                .id("promptBar")
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(minHeight: 96, maxHeight: .infinity, alignment: .top)
