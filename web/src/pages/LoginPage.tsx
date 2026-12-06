@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { Button } from '../ui/components/button'
 import { Logo } from '../components/Logo'
 import { login } from '../auth'
@@ -9,7 +9,8 @@ import { isDesktop } from '../desktop'
 // Every mark is the provider's own artwork, unaltered, from its brand kit, and the providers' rules
 // set the button: Apple's logo must be black on white or white on black, Google's "G" must be on
 // white inside a button edge, and GitHub's mark may only be black or white. So the buttons are
-// white with Google's grey edge in every theme, whatever the page around them.
+// white with Google's grey edge, and the page around them is light to match: sign-in has no dark
+// theme, whatever this browser chose for the app.
 //   Apple      developer.apple.com/design/resources ("Sign in with Apple" logo-only file)
 //   Google     developers.google.com/identity/branding-guidelines (icon-only button)
 //   GitHub     brand.github.com/foundations/logo (Invertocat)
@@ -74,6 +75,13 @@ export function LoginPage() {
       setFailed(true)
     })
   }
+  // Light while this page is up: the theme is a class on <html>, put back for the app behind it.
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    if (!root.classList.contains('dark')) return
+    root.classList.remove('dark')
+    return () => root.classList.add('dark')
+  }, [])
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <main className="flex flex-1 items-center justify-center p-4">
