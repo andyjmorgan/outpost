@@ -243,8 +243,10 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "operator notifications are disabled on this relay")))
 		return
 	}
-	// Left out, it is steer: an older agent is never quietly made less urgent.
+	// Left out, it is steer: an older agent is never quietly made less urgent. Such an agent
+	// tells no app about the note either, so no app can be counted on to show it.
 	info := p.Kind != nil && *p.Kind == wire.NoticeKindInfo
+	told := p.Kind != nil
 	alert := pushAlert{text: wire.Val(p.Message, "Your Outpost agent needs your attention."), sessionID: p.SessionID, requestID: p.RequestID}
 	if p.SessionID != nil {
 		alert.hostID = h.id
@@ -269,7 +271,7 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	}
 	// Whether someone is using an app that shows the notice. When the store cannot say, nobody is.
 	active, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceActive)
-	shown := err == nil && active.Held && active.Notices
+	shown := told && err == nil && active.Held && active.Notices
 	switch {
 	case shown && info:
 		done()
@@ -283,7 +285,7 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	}
 	if !phones {
 		// At the computer but not in Outpost: the desktop app shows a system notification.
-		if nearby, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceNearby); err == nil && nearby.Held && nearby.Notices && !info {
+		if nearby, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceNearby); told && !info && err == nil && nearby.Held && nearby.Notices {
 			done()
 			return
 		}

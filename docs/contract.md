@@ -877,7 +877,8 @@ encrypted channel, as an `operator.notice` notification (scope `view`):
 
 And to the relay, as the `host.notifyOperator` request it has always sent, now with `kind`.
 A relay from before kinds refuses the field, and the agent sends again without it. The relay
-reads `kind` left out as `steer`.
+reads `kind` left out as `steer` from an agent that tells no client, so that note goes to
+the phone whoever is in an app, as it always did.
 
 | The person is | `steer` | `info` |
 | --- | --- | --- |

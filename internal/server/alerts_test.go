@@ -744,12 +744,23 @@ func TestAnOperatorAlertWaitsToBeSeen(t *testing.T) {
 	}
 	r.seen("web:alice", alertSession, "")
 	r.quiet(2*holdFor, "seen in the app")
-	// Not seen: the phone gets the agent's own words. Left out, the kind is steer.
-	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?"}`, alertSession)); !accepted(got) {
+	// Not seen: the phone gets the agent's own words.
+	if got := r.operator(steer); !accepted(got) {
 		t.Fatal(got)
 	}
 	r.quiet(200*time.Millisecond, "while it waits to be seen")
 	if got := r.pushed("nobody saw it"); !strings.Contains(got, "Blocked: which branch?") || !strings.Contains(got, alertSession) {
+		t.Fatalf("pushed %s", got)
+	}
+	// An agent from before kinds tells no app, so nothing waits for one: the phone has it
+	// at once, as it always did.
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"From an older agent."}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 0 {
+		t.Fatal("a note no app was told of waited for an app")
+	}
+	if got := r.pushed("an older agent"); !strings.Contains(got, "From an older agent.") {
 		t.Fatalf("pushed %s", got)
 	}
 	// For information only: the app has it, and nothing waits or is sent.
@@ -811,9 +822,10 @@ func TestAnOperatorAlertWithoutAPhone(t *testing.T) {
 	}
 	r.ws, _ = r.h.host("host:alice", "machine")
 	t.Cleanup(func() { r.ws.CloseNow() })
-	steer := fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?"}`, alertSession)
+	steer := fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?","kind":"steer"}`, alertSession)
 	info := fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":"info"}`, alertSession)
-	for _, p := range []string{steer, info} {
+	older := fmt.Sprintf(`{"sessionId":%q,"message":"From an older agent."}`, alertSession)
+	for _, p := range []string{steer, info, older} {
 		if got := r.operator(p); !strings.Contains(got, `"code":404`) || !strings.Contains(got, "nobody to notify") {
 			t.Fatalf("nobody there: %s", got)
 		}
@@ -831,6 +843,10 @@ func TestAnOperatorAlertWithoutAPhone(t *testing.T) {
 	}
 	if r.holding() != 0 {
 		t.Fatal("held an alert with no phone to fall back to")
+	}
+	// An agent from before kinds told no app, so nobody was shown its note.
+	if got := r.operator(older); !strings.Contains(got, "nobody to notify") {
+		t.Fatalf("an older agent with someone in an app: %s", got)
 	}
 	// At the computer but not in Outpost: the desktop app shows a steer notice, and only that.
 	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(leaseClient, "desktop", "nearby")); code != 204 {
