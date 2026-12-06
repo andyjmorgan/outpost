@@ -72,6 +72,9 @@ type Translator struct {
 // conversation that started it, with what it does nested inside.
 type agent struct {
 	key, title, model, prompt, result, status string
+	// path is the agent's own address among its thread's agents ("/root/explore"): what a
+	// message to it is sent to.
+	path string
 	// background: the turn that started it has ended while it still works. The session service
 	// leaves such a card running when it settles that turn; the sub-agent's own turn ending is
 	// what finishes it.
@@ -93,6 +96,9 @@ func (a *agent) event() session.AdapterEvent {
 	}
 	if a.role != "" {
 		b["role"] = a.role
+	}
+	if a.path != "" {
+		b["agentPath"] = a.path
 	}
 	if a.direct != nil {
 		b["canAcceptDirectInput"] = *a.direct
@@ -1059,7 +1065,7 @@ func (t *Translator) item(parent, turnID string, raw json.RawMessage, completed 
 			t.agents[it.AgentThreadID] = ag
 		}
 		if it.AgentPath != "" {
-			ag.title = agentTitle(it.AgentPath)
+			ag.title, ag.path = agentTitle(it.AgentPath), it.AgentPath
 		}
 		ag.model = cmp.Or(it.Model, ag.model)
 		switch it.Kind {

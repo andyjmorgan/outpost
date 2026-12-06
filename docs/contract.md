@@ -187,8 +187,9 @@ Item { id, sessionId, turnId, parentItemId: string | null, ordinal, type,
        startedAt, endedAt, nativeId: string | null, body }
 
 type / body:
-      'user_message'   { text, images: string[], intent: 'start' | 'queued' | 'steer' | 'agent' }
-                                                  // images: paths on the machine; agent: a Codex sub-agent's prompt
+      'user_message'   { text, images: string[], intent: 'start' | 'queued' | 'steer' | 'agent' | 'mail', childItemId? }
+                                                  // images: paths on the machine; agent: a Codex sub-agent's prompt;
+                                                  // mail: left in a sub-agent's mailbox; childItemId: a request to pass text on to that card's agent
     | 'assistant_message' { text, streaming: boolean }
     | 'reasoning'      { text, streaming }
     | 'command'        { command, description, cwd?, exitCode: number | null, output, outputTruncated, background: boolean }
@@ -199,7 +200,7 @@ type / body:
     | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
                                                   // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }
-    | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, agentId?, role?, activity?, idleAt?, canAcceptDirectInput?, toolCount?, turnCount?, lastTool?, background? }
+    | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, agentId?, agentPath?, role?, activity?, idleAt?, canAcceptDirectInput?, toolCount?, turnCount?, lastTool?, background? }
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
@@ -219,7 +220,8 @@ best it can and never fails on it.
   itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
 - A `subagent` carries its delegated `model` when the harness reports it. Claude's `agentType`
   holds the role and its `childSessionId` is null. Codex also stores the model in `agentType` for
-  older clients. Its `childSessionId` identifies the native Codex thread.
+  older clients. Its `childSessionId` identifies the native Codex thread and `agentPath` (`/root/explore`) its
+  address among the thread's agents.
 - `conversation_reset`: Claude started a new conversation in the same session (`/clear`). It is
   a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
   native session id, reported by the `system/init` that follows, and the session's `nativeId`
@@ -235,7 +237,15 @@ best it can and never fails on it.
 
 Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates native tool item and turn IDs. Claude reports tool uses and identifies separate runs with `run_id`. Older data can omit either count. An explicit `activity: "idle"` on a running card identifies an idle child. A terminal item status takes precedence. The Claude native agent identity is `agentId`.
 
-Hosts advertising `session.subagent.control` accept `subagent.send { itemId, text, images? }` and `subagent.stop { itemId }` through the usual steer-scoped `command`. The item must belong to that Outpost session. A send targets the active Codex child turn or starts a turn on the same addressable child thread. A refused send leaves the draft available for retry. Claude task Stop uses `task.stop { taskId }`. The view-scoped `claude.sessions.agentHistory` reads one native session and agent by ID, with a `before` UUID for older pages.
+Hosts advertising `session.subagent.control` accept `subagent.send { itemId, text, images? }` and `subagent.stop { itemId }` through the usual steer-scoped `command`. The item must belong to that Outpost session, and the agent is named by its native identity (`childSessionId` with the card's own native id, `agentPath`, `agentId`), never its title. Older hosts advertise `session.subagent.control` too but take only direct sends to Codex children that accept direct input; a client offers nothing else unless the host also advertises `session.subagent.route`. Those hosts take `route?: 'direct' | 'mail' | 'parent'` on a send, and the client names the route it offered:
+
+- `direct` (the default): Codex children that accept direct input. A send steers the active child turn or starts a turn on the same child thread. Images go with it.
+- `mail`: a working Codex child that refuses direct input (a native multi-agent child). The text is left in its mailbox with `thread/inject_items`, addressed from its parent's path and saying the user wrote it. Success means Codex queued it, not that the agent read it: mail does not wake the agent, and nothing reports whether or when it takes it in. The host draws it in the child's conversation as a `user_message` with intent `mail`, labelled as queued.
+- `parent`: a Claude agent (by `agentId`), or a native Codex child that is idle or finished (mail does not wake one). The host sends this session an ordinary message asking the parent to pass the text on word for word with `SendMessage` or `followup_task`, steered into a running turn when it can be, queued otherwise. It carries `childItemId`. It costs a parent turn, and the parent saying it passed the message on is the only evidence it did; for Claude the agent's own transcript shows it arriving.
+
+Completed sessions must be reopened before sending to their agents. A parent relay is refused while the parent has its own parked question, so the relay cannot accidentally answer it. A message answer to a child's question uses its direct or mail route, with the durable attempt keyed by request identity: retrying under a new command id cannot send an uncertain answer twice. The request's resolution, successful attempt and command receipt commit together. If only the parent route is available, the question stays pending and the refusal points to **Send via parent** in the child's conversation.
+
+`mail` and `parent` are text only: images are refused (422, `data.reason: "text_only"`), never dropped. A send by another route than the agent's now is refused (409, `data.reason: "route_changed"`) and nothing is sent. A direct or mail send is recorded as an attempt under its command id before it is handed to the harness, and settled after it answers. A refusal settles it as failed, so the draft can be sent again under the same id. A send whose answer never came, one still being handed over when the host restarted, or one whose outcome could not be recorded may have arrived: it is settled as uncertain, with a warning notice in the child's conversation, and refused as 503 with `data.reason: "uncertain"`. Every retry of that id, by any route, is refused the same way and never sent or reported as sent; changing the message makes a new command. A Codex child that turns out to refuse direct input (an older card restored, or Codex refusing direct input to a multi-agent v2 sub-agent) is refused as `route_changed` with nothing taken, and its card is published again with `canAcceptDirectInput: false`. A client shows what became of a parent request from the status of the turn that carries it now, not from its `intent`, and never as the agent having it. Claude task Stop uses `task.stop { taskId }`. The view-scoped `claude.sessions.agentHistory` reads one native session and agent by ID, with a `before` UUID for older pages.
 
 `parentItemId` nests a sub-agent's items under its `subagent` item. An adapter that meets a native
 shape it cannot map draws it as `tool` or `unknown`, and records the shape (Fabric's unknown-shape

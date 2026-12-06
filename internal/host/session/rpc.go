@@ -17,6 +17,10 @@ const InspectIfRunningCapability = "session.inspect.ifRunning"
 // SubagentControlCapability advertises commands addressed to a stored child card.
 const SubagentControlCapability = "session.subagent.control"
 
+// SubagentRouteCapability advertises subagent.send's route: mail for a working native Codex
+// child, and a request to the parent for an agent no client can message itself.
+const SubagentRouteCapability = "session.subagent.route"
+
 // The scopes (peer.ScopeSteer, peer.ScopeTerminal and peer.ScopeFiles) handlers check on
 // callers beyond method routing, including ScopeSteer before a view call may start a process.
 const (

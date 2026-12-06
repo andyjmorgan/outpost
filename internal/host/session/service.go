@@ -420,29 +420,15 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		rt := l.rt
 		after = append(after, s.effect(&w, sess.ID, "turn.interrupt", func() error { return rt.Interrupt() }))
 	case "request.answer":
-		after, err = s.planAnswer(ctx, l, sess, &w, cmd.Args, may)
+		var child *childAnswer
+		after, child, err = s.planAnswer(ctx, l, sess, &w, cmd.Args, may)
+		if err == nil && child != nil {
+			// Delivered to the agent that asked, before anything is recorded; the answer is
+			// recorded with its outcome (subagent.go).
+			return s.answerChild(ctx, l, sess, w, child)
+		}
 	case "subagent.send", "subagent.stop":
-		var a struct {
-			ItemID string   `json:"itemId"`
-			Text   string   `json:"text"`
-			Images []string `json:"images"`
-		}
-		if json.Unmarshal(cmd.Args, &a) != nil || a.ItemID == "" || (cmd.Op == "subagent.send" && strings.TrimSpace(a.Text) == "" && len(a.Images) == 0) {
-			return 0, errf("invalid", "%s needs a child item and send needs text or an image", cmd.Op)
-		}
-		if err := s.attach(a.Images, may); err != nil {
-			return 0, err
-		}
-		item, err := s.store.Item(ctx, a.ItemID)
-		if err != nil {
-			return 0, err
-		}
-		if item == nil || item.SessionID != sess.ID || item.Type != "subagent" {
-			return 0, errf("not_found", "no such sub-agent in this session")
-		}
-		if err := s.childCommand(ctx, l, sess, item, cmd.Op, TurnInput{MessageID: cmd.ID, Text: a.Text, Images: a.Images}); err != nil {
-			return 0, err
-		}
+		return s.planChildCommand(ctx, l, sess, cmd, may, w)
 	case "task.stop":
 		var a struct {
 			TaskID string `json:"taskId"`
@@ -533,7 +519,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		} else {
 			sess.ArchivedAt = ptr(time.Now().UTC())
 			if pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sess.ID); err == nil {
-				err = s.planComplete(ctx, sess, &w)
+				err = s.planComplete(ctx, l, sess, &w)
 			}
 		}
 		w.Changes = append(w.Changes, touch(sess))
@@ -827,7 +813,7 @@ func (s *Service) hasParkedParentQuestion(ctx context.Context, sess *Session, w 
 // A reply from a particular card has already resolved just that request.
 // It returns whether a human message answered at least one parked parent question.
 func (s *Service) answerParked(ctx context.Context, sess *Session, w *Write, in TurnInput) (bool, error) {
-	if sess.PendingRequest == nil || in.replyTo != "" {
+	if sess.PendingRequest == nil || in.replyTo != "" || in.childRelay {
 		return false, nil
 	}
 	if sess.Agent == nil && in.Scheduled {
@@ -1358,31 +1344,9 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 	return rt, nil
 }
 
-func (s *Service) childCommand(ctx context.Context, l *live, sess *Session, item *Item, op string, in TurnInput) error {
-	if sess.Harness != "codex" {
-		return errf("unavailable", "this harness does not accept direct child commands")
-	}
-	rt := l.rt
-	if rt == nil && op == "subagent.send" {
-		var err error
-		rt, err = s.runtime(ctx, l, sess.ID, "")
-		if err != nil {
-			return err
-		}
-	}
-	child, ok := rt.(interface {
-		ChildCommand(*Item, string, TurnInput) error
-	})
-	if !ok {
-		return errf("conflict", "this child has no available process")
-	}
-	if err := child.ChildCommand(item, op, in); err != nil {
-		return errf("conflict", "%v", err)
-	}
-	return nil
-}
-
-func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Write, args json.RawMessage, may Allowed) ([]func(), error) {
+// planAnswer resolves a request in w. An answer for a sub-agent that asked is not sent from
+// here: it is returned, for answerChild to deliver and record together with w.
+func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Write, args json.RawMessage, may Allowed) ([]func(), *childAnswer, error) {
 	var a struct {
 		RequestID string              `json:"requestId"`
 		Decision  string              `json:"decision"`
@@ -1392,17 +1356,17 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	_ = json.Unmarshal(args, &a)
 	req, err := s.store.Request(ctx, a.RequestID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if req == nil || req.SessionID != sess.ID {
-		return nil, errf("not_found", "no such request")
+		return nil, nil, errf("not_found", "no such request")
 	}
 	if req.Status != RequestPending {
 		// First answer wins. The loser is told what was decided.
-		return nil, &Error{Code: "conflict", Message: "this request has already been " + req.Status, Resolution: req.Resolution}
+		return nil, nil, &Error{Code: "conflict", Message: "this request has already been " + req.Status, Resolution: req.Resolution}
 	}
 	if req.Answer == AnswerNone {
-		return nil, errf("conflict", "this request can no longer be answered")
+		return nil, nil, errf("conflict", "this request can no longer be answered")
 	}
 	if len(req.Options) > 0 && a.Decision != "" {
 		ok := false
@@ -1410,7 +1374,7 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 			ok = ok || o.Decision == a.Decision
 		}
 		if !ok {
-			return nil, errf("invalid", "%q is not one of this request's options", a.Decision)
+			return nil, nil, errf("invalid", "%q is not one of this request's options", a.Decision)
 		}
 	}
 	now := time.Now().UTC()
@@ -1424,7 +1388,7 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	w.Changes = append(w.Changes, req)
 	item, err := s.store.Item(ctx, req.ItemID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	} else if item != nil {
 		item.Status, item.EndedAt = ItemCompleted, &now
 		if a.Decision == "decline" || a.Decision == "cancel" {
@@ -1433,7 +1397,7 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		w.Changes = append(w.Changes, item)
 	}
 	if err := s.afterRequest(ctx, sess, w); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if req.Answer == AnswerMessage {
 		var parts []string
@@ -1450,33 +1414,34 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 			// session's wake waiting behind this parked question may start now.
 			next, err := s.startQueuedOrdinaryWake(ctx, sess, w)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if next != nil {
-				return []func(){next}, nil
+				return []func(){next}, nil, nil
 			}
-			return nil, nil
+			return nil, nil, nil
 		}
 		in := TurnInput{MessageID: newID("itm"), Text: strings.Join(parts, "\n"), replyTo: req.ID}
 		if item != nil && item.ParentItemID != nil {
 			parent, err := s.store.Item(ctx, *item.ParentItemID)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if parent == nil || parent.Type != "subagent" || parent.SessionID != sess.ID {
-				return nil, errf("conflict", "the child that asked is no longer available")
+				return nil, nil, errf("conflict", "the child that asked is no longer available")
 			}
-			return nil, s.childCommand(ctx, l, sess, parent, "subagent.send", in)
+			return nil, &childAnswer{requestID: req.ID, card: parent, in: in}, nil
 		}
-		return s.planSend(ctx, l, sess, w, in, "")
+		after, err := s.planSend(ctx, l, sess, w, in, "")
+		return after, nil, err
 	}
 	if l.rt == nil {
-		return nil, errf("conflict", "the process that asked is no longer running")
+		return nil, nil, errf("conflict", "the process that asked is no longer running")
 	}
 	rt, native := l.rt, req.NativeID
 	return []func(){s.effectFor(w, sess.ID, "request.answer", map[string]string{"requestId": req.ID}, func(string) error {
 		return rt.Answer(native, Answer{Decision: a.Decision, Answers: a.Answers, Feedback: a.Feedback})
-	})}, nil
+	})}, nil, nil
 }
 
 // Stopping between turns dismisses the questions waiting in the parent conversation.
@@ -2127,12 +2092,13 @@ func (s *Service) turnInput(ctx context.Context, turn *Turn) (TurnInput, error) 
 		return TurnInput{}, err
 	}
 	var b struct {
-		Text    string   `json:"text"`
-		Images  []string `json:"images"`
-		ReplyTo string   `json:"replyTo"`
+		Text        string   `json:"text"`
+		Images      []string `json:"images"`
+		ReplyTo     string   `json:"replyTo"`
+		ChildItemID string   `json:"childItemId"`
 	}
 	_ = json.Unmarshal(item.Body, &b)
-	return TurnInput{MessageID: item.ID, Text: b.Text, Images: b.Images, replyTo: b.ReplyTo, Scheduled: turn.Trigger == "scheduled"}, nil
+	return TurnInput{MessageID: item.ID, Text: b.Text, Images: b.Images, replyTo: b.ReplyTo, childRelay: b.ChildItemID != "", Scheduled: turn.Trigger == "scheduled"}, nil
 }
 
 func empty(in TurnInput) bool { return strings.TrimSpace(in.Text) == "" && len(in.Images) == 0 }

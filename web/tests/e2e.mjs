@@ -1532,7 +1532,99 @@ for (const engine of engines) {
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await quiet(false)
     await page.setViewportSize({ width: 1280, height: 800 })
-    await page.goto(debugSession)
+
+    {
+      // Agents no client can message directly: a working native Codex child gets mail, a finished
+      // one and Claude's agents are reached through their parent, and only as text.
+      const png = { mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }
+      const routed = page.getByTestId('subagent-canvas')
+      const openAgent = async (title) => {
+        const button = page.getByRole('main').getByRole('button', { name: 'Open ' + title })
+        await button.first().waitFor()
+        await button.first().click()
+        await routed.getByRole('heading', { name: title }).waitFor()
+      }
+      await page.goto(base + '/activity')
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('radio', { name: /Codex/, disabled: false }).click()
+      await pick('work')
+      await page.getByLabel('First prompt').fill('Native agent cards')
+      await page.getByRole('button', { name: 'Create' }).click()
+      await openAgent('Native helper')
+      const nativeUrl = page.url()
+      ok('a working native child takes text only', (await routed.getByRole('button', { name: 'Attach an image' }).count()) === 0 && (await routed.getByPlaceholder('Message Native helper…').isEnabled()))
+      await routed.getByRole('textbox').fill('Also check the flaky test.')
+      await routed.getByRole('button', { name: 'Send to Native helper' }).click()
+      const mailed = routed.locator('[data-shape="user_message"][data-intent="mail"]')
+      await mailed.waitFor()
+      ok('mail shows as queued for the agent, not as read', (await mailed.innerText()).includes('Queued for agent') && (await routed.getByRole('textbox').inputValue()) === '')
+      const subagentCodexCalls = () => readFileSync(join(home, 'codex.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      const inject = subagentCodexCalls().find((m) => m.method === 'thread/inject_items')?.params
+      ok('mail goes to the child by its path, from its parent, saying the user wrote it',
+        inject?.threadId === 'child-native' && inject.items[0].recipient === '/root/native_helper' && inject.items[0].author === '/root' &&
+        /^Message from the user, sent from Outpost[\s\S]*Also check the flaky test\.$/.test(inject.items[0].content[0].text), JSON.stringify(inject))
+
+      // A machine that predates routes offers none of them: only what it always took.
+      const older = await browser.newContext()
+      await older.addInitScript(() => {
+        const has = Array.prototype.includes
+        Array.prototype.includes = function (value, ...rest) {
+          return value === 'session.subagent.route' ? false : has.call(this, value, ...rest)
+        }
+      })
+      const olderPage = await older.newPage()
+      await olderPage.goto(nativeUrl)
+      const olderCanvas = olderPage.getByTestId('subagent-canvas')
+      await olderPage.getByRole('main').getByRole('button', { name: 'Open Native helper' }).first().click()
+      await olderCanvas.getByRole('heading', { name: 'Native helper' }).waitFor()
+      const olderBox = olderCanvas.getByRole('textbox')
+      await olderBox.and(olderPage.getByPlaceholder('Update this machine to message this agent')).waitFor()
+      ok('an older machine offers no mail or parent route', await olderBox.isDisabled() && (await olderCanvas.getByRole('button', { name: 'Attach an image' }).count()) === 0)
+      await older.close()
+
+      // An agent that never said it refuses direct input is offered it; Codex refusing turns the
+      // composer to the parent, with the draft and its image kept for the person to change.
+      await routed.getByRole('button', { name: 'Close' }).click()
+      await openAgent('Legacy helper')
+      await routed.locator('input[type=file]').setInputFiles({ name: 'legacy.png', ...png })
+      await routed.getByRole('img', { name: 'legacy.png' }).waitFor()
+      await routed.getByRole('textbox').fill('Use the cached fixtures.')
+      await routed.getByRole('button', { name: 'Send to Legacy helper' }).click()
+      await routed.getByRole('alert').waitFor()
+      await routed.getByPlaceholder('Send via parent…').waitFor()
+      ok('a route found changed keeps the draft and its image, and offers the parent as text only',
+        (await routed.getByRole('textbox').inputValue()) === 'Use the cached fixtures.' && await routed.getByRole('img', { name: 'legacy.png' }).isVisible() &&
+        await routed.getByText('Text only', { exact: true }).isVisible() && await routed.getByRole('button', { name: 'Send via parent' }).isDisabled() &&
+        (await routed.getByRole('button', { name: 'Attach an image' }).count()) === 0)
+      ok('nothing reached Codex but the refused direct send', !subagentCodexCalls().some((m) => m.params?.threadId === 'child-legacy' && m.method !== 'turn/start' && m.method !== 'thread/resume'))
+      await routed.getByRole('button', { name: 'Remove legacy.png' }).click()
+      await routed.getByRole('button', { name: 'Send via parent' }).click()
+      await routed.getByRole('status').filter({ hasText: 'Parent replied — check it passed this on' }).waitFor()
+      const asked = await page.getByRole('main').locator('[data-shape="user_message"]').filter({ hasText: 'Please pass my message below to' }).innerText()
+      ok('the parent is asked to follow up with the agent by its path, word for word',
+        asked.includes('“Legacy helper” (/root/legacy_helper) with followup_task') && asked.includes('Use the cached fixtures.'), asked)
+      await routed.getByRole('button', { name: 'Close' }).click()
+
+      // Claude takes no message for its agents from a client: the parent passes it on.
+      await page.goto(base + '/activity')
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
+      await pick('work')
+      await page.getByLabel('First prompt').fill('delegate')
+      await page.getByRole('button', { name: 'Create' }).click()
+      await openAgent('Survey the tests')
+      await routed.getByPlaceholder('Send via parent…').waitFor()
+      ok('a Claude agent is offered the parent, text only', (await routed.getByRole('button', { name: 'Attach an image' }).count()) === 0)
+      await routed.getByRole('textbox').fill('Include the e2e suite.')
+      await routed.getByRole('button', { name: 'Send via parent' }).click()
+      await routed.getByRole('status').filter({ hasText: 'Parent replied — check it passed this on' }).waitFor()
+      const claudeAsk = await page.getByRole('main').locator('[data-shape="user_message"]').filter({ hasText: 'Please pass my message below to' }).innerText()
+      ok('the Claude parent is asked to use SendMessage with the agent ID, and the text comes last',
+        claudeAsk.includes('“Survey the tests” (agent ID agentfake1) with SendMessage') && claudeAsk.includes('Include the e2e suite.') && (await routed.getByRole('textbox').inputValue()) === '', claudeAsk)
+      await routed.getByRole('button', { name: 'Close' }).click()
+      await page.goto(debugSession)
+
+    }
 
     // The session's sheet: what fills its context and which tool servers it has, asked of the
     // machine when the sheet opens. The context wheel opens it.

@@ -38,6 +38,7 @@ import { PinnedRequest } from '../session/PinnedRequest'
 import { cn, DESKTOP, tilde, useMedia } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
+import { childRoute, offeredRoute, relayStatus } from '../session/subagentRoute'
 
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
   idle: { tone: 'muted', label: 'Idle' },
@@ -463,6 +464,7 @@ function SessionPage() {
     selected?.back?.()
   }
   const childControls = !!machine?.capabilities?.includes('session.subagent.control')
+  const childRoutes = !!machine?.capabilities?.includes('session.subagent.route')
   let child: React.ReactNode = null
   if (selected) {
     const currentTask = work.background.find((t) => t.id === selected.task?.id) ?? work.linked.get(selected.item.id)
@@ -480,6 +482,12 @@ function SessionPage() {
     const steps = items.filter((i) => i.parentItemId === item.id)
     const waiting = steps.some((s) => s.type === 'request' && snap.requests.get(s.body?.requestId)?.status === 'pending')
     const selection = { item: waiting ? { ...item, status: 'waiting' as const } : item, steps, task: currentTask }
+    // Only a card the host stored can be sent to; a machine without routes takes direct sends only.
+    const { route: offered, update } = offeredRoute(items.some((i) => i.id === item.id) ? childRoute(item, session?.harness) : undefined, {
+      control: childControls,
+      routes: childRoutes,
+      steer: canSteer && !session?.archivedAt,
+    })
     child = (
       <SubagentCanvas
         key={item.id}
@@ -493,9 +501,14 @@ function SessionPage() {
         nativeId={machine?.capabilities?.includes('claude.sessions.agentHistory') ? session?.nativeId : undefined}
         requests={snap.requests}
         older={snap.hasMore ? () => void view.older() : undefined}
+        route={offered}
+        unavailable={session?.archivedAt ? 'Reopen this session to message its agents' : undefined}
+        update={update}
+        relay={relayStatus(items, snap.turns, item)}
         send={
-          item.body?.childSessionId && item.body?.canAcceptDirectInput !== false && childControls && canSteer
-            ? (text, id, images) => command(hostId, 'subagent.send', sessionId, { itemId: item.id, text, images }, id)
+          offered
+            ? (text, id, images) =>
+                command(hostId, 'subagent.send', sessionId, offered === 'direct' ? { itemId: item.id, text, images } : { itemId: item.id, text, route: offered }, id)
             : undefined
         }
       />
