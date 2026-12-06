@@ -17,7 +17,10 @@ import (
 
 // TestLiveHostBridge checks a running app against the host agent beside it:
 //
-//	OUTPOST_DESKTOP_LIVE=1 go test -run TestLiveHostBridge -v .
+//	OUTPOST_DESKTOP_LIVE=1 OUTPOST_DESKTOP_KEY=<the same 32 or more characters> go test -run TestLiveHostBridge -v .
+//
+// The app must have been started with the same OUTPOST_DESKTOP_KEY: the bridge asks for the
+// launch key, which otherwise only the app's window holds.
 //
 // It opens the window's path to the agent (/desktop/host) and makes the first handshake under a
 // throwaway key. The agent answering it proves the whole path, and that the key the app read
@@ -25,7 +28,7 @@ import (
 // presents no token), so nothing on the machine changes.
 func TestLiveHostBridge(t *testing.T) {
 	if os.Getenv("OUTPOST_DESKTOP_LIVE") == "" {
-		t.Skip("set OUTPOST_DESKTOP_LIVE=1 with the app and the host agent running")
+		t.Skip("set OUTPOST_DESKTOP_LIVE=1 and OUTPOST_DESKTOP_KEY with the app (started with the same key) and the host agent running")
 	}
 	self := readSelf()
 	if self.Host == nil || self.Host.HostKey == "" {
@@ -38,7 +41,7 @@ func TestLiveHostBridge(t *testing.T) {
 	origin := fmt.Sprintf("http://127.0.0.1:%d", loopbackPort)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	ws, _, err := dialBridge(ctx, origin, origin)
+	ws, _, err := dialBridge(ctx, origin, origin, os.Getenv("OUTPOST_DESKTOP_KEY"))
 	if err != nil {
 		t.Fatal(err)
 	}

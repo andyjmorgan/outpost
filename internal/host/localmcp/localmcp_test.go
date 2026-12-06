@@ -22,6 +22,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/codex"
 	"github.com/andyjmorgan/outpost/internal/host/localmcp"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
@@ -462,5 +463,40 @@ func TestTheDeviceServerReachesSiblingsWhoamiAndGitHub(t *testing.T) {
 	machines, _ = json.Marshal(call("machines_list", map[string]any{})["machines"])
 	if strings.Contains(string(machines), "studio") {
 		t.Fatalf("listed a sibling with the switch off: %s", machines)
+	}
+}
+
+// What a Codex session outside full access calls without being asked is exactly the tools this
+// server marks as only reading, and notify_operator. A tool that acts (starts, steers, answers
+// or stops a session, or changes a named agent) is never on that list, and a new tool is asked
+// about until it is placed on it.
+func TestCodexOutsideFullAccessIsAskedAboutEveryToolThatActs(t *testing.T) {
+	_, path := listen(t, &localmcp.Server{NotifyOperator: func(context.Context, wire.HostNotifyOperatorParams) error { return nil }})
+	tools, err := connect(t, path).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved := codex.AutoApproved()
+	served := map[string]bool{}
+	for _, tl := range tools.Tools {
+		served[tl.Name] = true
+		reads := tl.Annotations != nil && tl.Annotations.ReadOnlyHint
+		switch auto := slices.Contains(approved, tl.Name); {
+		case auto && !reads && tl.Name != "notify_operator":
+			t.Errorf("%s acts, and Codex would call it without asking", tl.Name)
+		case !auto && reads:
+			t.Errorf("%s only reads, and Codex would ask before it", tl.Name)
+		}
+	}
+	for _, name := range []string{"session_start", "session_send", "session_answer", "session_stop", "session_complete",
+		"agent_create", "agent_profile", "agent_schedule", "agent_wake", "agent_delete"} {
+		if !served[name] || slices.Contains(approved, name) {
+			t.Errorf("%s: served %v, approved unasked %v", name, served[name], slices.Contains(approved, name))
+		}
+	}
+	for _, name := range approved {
+		if !served[name] {
+			t.Errorf("%s is approved for Codex and is not a tool here", name)
+		}
 	}
 }

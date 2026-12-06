@@ -70,12 +70,8 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		return nil, AgentCreated{MachineID: h.ID, Access: early.Access, Error: early.Error}, err
 	}
 	defer c.Close()
-	// The agent starts in the person's saved Default permissions, as the web app's editor does,
-	// but only as far as this connection is allowed: full access still needs Allow full access.
+	// The agent starts in the person's saved Default permissions, as the web app's editor does.
 	mode, note := a.AgentMode(), ""
-	if a.DefaultMode == "full-access" && mode != "full-access" {
-		note = "started in Ask: Default permissions is Full access, but Outpost MCP may not start full-access sessions for this account"
-	}
 	// The MCP service handles the private prompt, then sends it over the encrypted channel.
 	// Machine selection is already complete and the host derives the permanent ID.
 	var created wire.Session
@@ -91,11 +87,11 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	}
 	err = create(mode)
 	if err != nil && mode != "ask" {
-		// Nothing was created. The machine has not taken Allow full access yet, or predates
-		// modes on agents.create: fall back to Ask, which needs neither.
+		// Nothing was created. The machine's Outpost is from when full access was a setting of
+		// its own, or predates modes on agents.create: fall back to Ask, which needs neither.
 		switch {
 		case needsTerminal(err):
-			note = "started in Ask: Default permissions is Full access, but " + h.Name + " has not taken the Allow full access setting"
+			note = "started in Ask: Default permissions is Full access, but Outpost on " + h.Name + " is out of date"
 			err = create("ask")
 		case refusesMode(err):
 			note = "started in Ask: update Outpost on " + h.Name + " to start agents in the Default permissions"

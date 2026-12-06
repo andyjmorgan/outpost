@@ -9,7 +9,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormSection } from '../components/FormField'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
-import { savePreferences, usePreferences, type Preferences } from '../preferences'
+import { confirmShapes, savePreferences, sharesShapes, usePreferences, type Preferences } from '../preferences'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
 import { GitHubConnect } from './GitHubConnect'
@@ -210,8 +210,11 @@ export function PreferencesPage() {
       <FormSection title="Help improve Outpost">
         <div className={CARD}>
           <Toggle
-            on={!!prefs.shapeTelemetry}
-            onChange={(on) => save({ shapeTelemetry: on })}
+            on={sharesShapes(prefs)}
+            onChange={(on) => {
+              confirmShapes(on)
+              void save({ shapeTelemetry: on })
+            }}
             title="Report messages Outpost cannot show"
             hint="Field names and types only, never what was said."
           />

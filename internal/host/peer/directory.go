@@ -67,6 +67,64 @@ type Directory struct {
 	mu    sync.Mutex
 	st    *directoryState
 	ready bool
+	// trusted is what a trusted browser vouched for (SetTrusted), by device id. The snapshot
+	// comes from the control plane in the clear, so by itself it opens nothing: a sibling
+	// counts only while it is here too, under the same key, and at no more than this level.
+	trusted map[string]Machine
+}
+
+// SetTrusted replaces the machines a trusted browser vouched for (Store.Machines) and returns
+// the ones whose key or level changed or that are gone, for whoever closes their channels.
+func (d *Directory) SetTrusted(list []Machine) (changed []string) {
+	next := make(map[string]Machine, len(list))
+	for _, m := range list {
+		next[m.DeviceID] = m
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for id, old := range d.trusted {
+		if now, ok := next[id]; !ok || now != old {
+			changed = append(changed, id)
+		}
+	}
+	d.trusted = next
+	return changed
+}
+
+// vouched is s as far as a browser vouched for it: nothing unless its key is the one the browser
+// gave, and at the lower of the two levels. d.mu is held.
+func (d *Directory) vouched(s Sibling) (Sibling, bool) {
+	m, ok := d.trusted[s.DeviceID]
+	if !ok || m.NoisePub != s.NoisePub || !knownLevel(m.Level) {
+		return Sibling{}, false
+	}
+	if levelRank(m.Level) < levelRank(s.Level) {
+		s.Level = m.Level
+	}
+	return s, true
+}
+
+// Named lists every machine the control plane's directory names, vouched for or not, for
+// showing: one a browser has yet to confirm is there to be told so, not to be reached.
+func (d *Directory) Named() []Sibling {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st == nil {
+		return nil
+	}
+	return slices.Clone(d.st.Siblings)
+}
+
+// Listed reports whether the control plane's directory names the machine at all, vouched for
+// or not: the difference between a machine that is not there and one a browser has yet to
+// confirm.
+func (d *Directory) Listed(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st == nil {
+		return false
+	}
+	return slices.ContainsFunc(d.st.Siblings, func(s Sibling) bool { return s.DeviceID == id })
 }
 
 // Load reads the cache kept on disk, if it is this account's and device's.
@@ -119,7 +177,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 			continue
 		}
 		seen[s.DeviceID] = true
-		st.Siblings = append(st.Siblings, Sibling{DeviceID: s.DeviceID, Name: s.Name, NoisePub: hex.EncodeToString(pub), Level: string(s.Level)})
+		st.Siblings = append(st.Siblings, Sibling{DeviceID: s.DeviceID, Name: s.Name, NoisePub: hex.EncodeToString(pub), Level: machineLevel(string(s.Level))})
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -143,7 +201,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 }
 
 func knownLevel(l string) bool {
-	return l == string(wire.MachineLevelView) || l == string(wire.MachineLevelSteer) || l == string(wire.MachineLevelTerminal)
+	return machineLevel(l) != ""
 }
 
 func (d *Directory) save(st *directoryState) error {
@@ -196,7 +254,8 @@ func (d *Directory) Ready() bool {
 	return d.ready
 }
 
-// Sibling returns the sibling whose proven key is pub, or nil.
+// Sibling returns the machine the control plane's directory lists under the key pub, or nil,
+// vouched for or not: it answers "is this a machine's key", not "may it come in".
 func (d *Directory) Sibling(pub []byte) *Sibling {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -212,14 +271,20 @@ func (d *Directory) Sibling(pub []byte) *Sibling {
 	return nil
 }
 
-// Siblings lists the cached siblings.
+// Siblings lists the siblings a browser vouched for, each at the level it may use.
 func (d *Directory) Siblings() []Sibling {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.st == nil {
 		return nil
 	}
-	return slices.Clone(d.st.Siblings)
+	out := make([]Sibling, 0, len(d.st.Siblings))
+	for _, s := range d.st.Siblings {
+		if v, ok := d.vouched(s); ok {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // Switches are the control plane's switches from the last snapshot (both off before one).
@@ -267,7 +332,8 @@ func Prove(static noise.DHKey, deviceID, owner string, p wire.HostProveParams) (
 	return &wire.HostProveResult{PublicKey: hex.EncodeToString(static.Public), MAC: hex.EncodeToString(mac)}, nil
 }
 
-// SiblingByID returns the sibling with device id, or nil.
+// SiblingByID returns the sibling with device id as far as a browser vouched for it (its level
+// the lower of the browser's and the directory's), or nil.
 func (d *Directory) SiblingByID(id string) *Sibling {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -276,8 +342,10 @@ func (d *Directory) SiblingByID(id string) *Sibling {
 	}
 	for _, s := range d.st.Siblings {
 		if s.DeviceID == id {
-			cp := s
-			return &cp
+			if v, ok := d.vouched(s); ok {
+				return &v
+			}
+			return nil
 		}
 	}
 	return nil
@@ -299,7 +367,7 @@ func CanWake(store *Store, dir *Directory) func(stored string) bool {
 				return false
 			}
 			s := dir.SiblingByID(c.ID)
-			return s != nil && (s.Level == string(wire.MachineLevelSteer) || s.Level == string(wire.MachineLevelTerminal))
+			return s != nil && levelRank(s.Level) >= 2
 		}
 		rec := store.Lookup(c.ID)
 		return rec != nil && rec.Has(ScopeSteer) && rec.Active(time.Now())

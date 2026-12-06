@@ -90,9 +90,9 @@ func TestMachinesProveTheirKeysAndLearnOfEachOther(t *testing.T) {
 	// An agent from before host.prove still connects, and is shown as needing an update.
 	machine(t, ctx, hs.URL, "old", false)
 	waitFor(t, "both new machines to see each other", func() bool {
-		return one.Ready() && two.Ready() && len(one.Siblings()) == 1 && len(two.Siblings()) == 1
+		return one.Ready() && two.Ready() && len(one.Named()) == 1 && len(two.Named()) == 1
 	})
-	if s := one.Siblings()[0]; s.DeviceID != "two" || s.Level != "view" {
+	if s := one.Named()[0]; s.DeviceID != "two" || s.Level != "view" {
 		t.Fatalf("one sees %+v", s)
 	}
 	if local, sib := one.Switches(); !local || sib {
@@ -111,7 +111,7 @@ func TestMachinesProveTheirKeysAndLearnOfEachOther(t *testing.T) {
 	if code := deleteDevice(t, hs.URL, "two"); code != 204 {
 		t.Fatalf("remove: %d", code)
 	}
-	waitFor(t, "the removal to reach one", func() bool { return len(one.Siblings()) == 0 })
+	waitFor(t, "the removal to reach one", func() bool { return len(one.Named()) == 0 })
 }
 
 func deleteDevice(t *testing.T, url, id string) int {

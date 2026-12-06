@@ -37,7 +37,7 @@ func localMCPRig(t *testing.T, home string, env func() []string) (context.Contex
 	}))
 	t.Cleanup(base.Close)
 	a := agent.New(agent.Options{Home: home, StateDir: state, Env: env, DeviceID: local.DeviceID,
-		Binary: bin, OpenURLDir: filepath.Join(state, "links"), StablePromptURL: base.URL,
+		Binary: bin, OpenURLDir: filepath.Join(state, "links"),
 		LocalMCP: func() []string { return local.Launch(bin) }, PublicMCP: func() bool { return false }})
 	t.Cleanup(func() { a.Shutdown(2 * time.Second) })
 	local.Router, local.Hello, local.Spawns = a.Router, a.Hello, a.OpenURL

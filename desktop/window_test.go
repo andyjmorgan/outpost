@@ -11,7 +11,50 @@ import (
 	"time"
 )
 
-var desktopHeader = map[string]string{"X-Outpost-Desktop": "1", "Content-Type": "application/json"}
+// desktopHeader is what the app's window sends: the header a page elsewhere cannot set, and the
+// launch key no other program has.
+var desktopHeader = map[string]string{"X-Outpost-Desktop": "1", "Content-Type": "application/json", "Cookie": keyCookie + "=" + testKey}
+
+// The window's state, the events and the notifications are for the app's own window. Another
+// program on the computer can send the header, but not the launch key.
+func TestTheWindowsPathsNeedTheLaunchKey(t *testing.T) {
+	s, sh, _ := newTest(t)
+	const note = `{"id":"a","title":"Hello","body":"","path":"/"}`
+	for name, headers := range map[string]map[string]string{
+		"no key":      {"X-Outpost-Desktop": "1", "Content-Type": "application/json"},
+		"another key": {"X-Outpost-Desktop": "1", "Content-Type": "application/json", "Cookie": keyCookie + "=" + strings.Repeat("0", len(testKey))},
+		"no header":   {"Content-Type": "application/json", "Cookie": keyCookie + "=" + testKey},
+		"another origin": {"X-Outpost-Desktop": "1", "Content-Type": "application/json", "Cookie": keyCookie + "=" + testKey,
+			"Origin": "https://evil.example"},
+	} {
+		for _, req := range []struct{ method, target, body string }{
+			{"GET", "/desktop/window", ""},
+			{"GET", "/desktop/events", ""},
+			{"POST", "/desktop/notifications", ""},
+			{"POST", "/desktop/notify", note},
+			{"DELETE", "/desktop/notify?id=a", ""},
+		} {
+			if w := do(s, req.method, req.target, strings.NewReader(req.body), headers); w.Code != 403 {
+				t.Errorf("%s %s with %s: %d", req.method, req.target, name, w.Code)
+			}
+		}
+	}
+	if sh.asked != 0 || len(sh.notices) != 0 || len(sh.withdrawn) != 0 {
+		t.Fatalf("reached the system: asked %d, shown %v, withdrawn %v", sh.asked, sh.notices, sh.withdrawn)
+	}
+	// The cookie the window gets at the start covers them: it is for everything under /desktop/.
+	enter := do(s, "GET", strings.TrimPrefix(s.entryURL(), testOrigin), nil, nil).Result().Cookies()
+	if len(enter) != 1 || enter[0].Path != "/desktop/" {
+		t.Fatalf("cookies %v", enter)
+	}
+	with := map[string]string{"X-Outpost-Desktop": "1", "Origin": testOrigin, "Cookie": enter[0].Name + "=" + enter[0].Value}
+	if w := do(s, "GET", "/desktop/window", nil, with); w.Code != 200 {
+		t.Fatalf("window with the cookie: %d", w.Code)
+	}
+	if w := do(s, "POST", "/desktop/notify", strings.NewReader(note), with); w.Code != 204 || len(sh.notices) != 1 {
+		t.Fatalf("notify with the cookie: %d %v", w.Code, sh.notices)
+	}
+}
 
 func TestWindowState(t *testing.T) {
 	s, sh, _ := newTest(t)

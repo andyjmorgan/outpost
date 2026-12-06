@@ -152,8 +152,15 @@ func (a *AgentReleases) Handler() http.Handler {
 		_ = json.NewEncoder(w).Encode(s.rel)
 	})
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
+		// The address goes into a script people pipe to a shell. A Host header may carry $( ) ;
+		// and quotes, so anything but a plain host name or address is refused, not quoted. And
+		// no cache keeps a copy: one made for another Host would send people to that server.
+		if !plainHost.MatchString(r.Host) {
+			http.Error(w, "unexpected Host header", http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-store")
 		w.Write([]byte(strings.ReplaceAll(installScript, "__SERVER__", publicOrigin(r))))
 	})
 	mux.HandleFunc("GET /download/{name}", func(w http.ResponseWriter, r *http.Request) {

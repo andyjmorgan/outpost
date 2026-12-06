@@ -5,46 +5,48 @@
 `agent_create`, `agent_profile`, `agent_delete`, `agent_wake`, `agent_schedule`, `session_answer`, `session_send`, `session_stop` and `session_complete` act, and need **Allow steering**.
 
 Access is one setting on the account, under **Preferences → Outpost MCP**: **Allow MCP** (off by default)
-and **Allow steering** (off means read-only), and under **Danger zone** a third, **Allow full access**
-(off by default; it needs steering, and turning steering or MCP off turns it off). It covers all the
-account's machines, including ones enrolled later. Nothing asks for approval: with MCP off every tool
-answers with a plain error saying so, and with steering off each acting tool answers that MCP is
-read-only.
+and **Allow steering** (off means read-only; turning it on asks to confirm). It covers all the
+account's machines, including ones enrolled later. Nothing asks for approval after that: with MCP
+off every tool answers with a plain error saying so, and with steering off each acting tool answers
+that MCP is read-only.
 
 | Level | Key scopes | The MCP client can |
 |---|---|---|
 | Allow MCP | `view` | List and read sessions (summaries), list folders and machines. |
-| + Allow steering | `view`, `steer` | Also read sessions in full, start sessions in `ask`, `accept-edits` or `auto`, send, answer, stop and complete them, and create, wake and schedule named agents. |
-| + Allow full access | `view`, `steer`, `terminal` | Also start sessions in `full-access`, which run commands and edit files without asking. |
+| + Allow steering | `view`, `steer`, `terminal` | Also read sessions in full, start sessions in any permission mode, send, answer, stop and complete them, and create, wake and schedule named agents. |
 
-### Full access
+### Steering is as much as a shell
 
-A session in full access runs any command the agent decides on, so a key that may start one has as
-much as a shell on the machine: anyone holding the account's MCP key, not only the MCP service's
-tools, can have a session run what they like. That is why it is a separate, opt-in grant, shown as a
-danger zone and confirmed when turned on.
+There are two levels and no third. A key that may steer can start a session and answer what it
+asks, or send a message to a session the owner left in full access, so it can already have a
+session run what it likes: anyone holding the account's MCP key, not only the MCP service's tools.
+A separate full-access setting on top of steering (which earlier versions had) drew a line that was
+not there, so steering carries it, and is the step Preferences asks to confirm.
 
-The machine checks it as the `terminal` scope: `session.start`, `session.configure` into full
-access, `session.fork` of a full-access session and a worktree's setup for one all need it. The MCP
-key gets `terminal` only with this setting on. It still reaches nothing else that `terminal` covers
-for a browser: on top of its scopes the host holds a delegated key to `GrantMethods`, so it cannot
-open a terminal, spawn a process or run a raw CLI (`terminal.open`, `process.*`, `claude.spawn`,
-`codex.attach`), and it still has no `files` or `admin`. The MCP service exposes no terminal tools,
-and of its tools only `session_start` can ask for full access; there is no tool that changes a
-session's mode.
+The machine checks full access as the `terminal` scope: `session.start` in full access,
+`session.configure` into it, `session.fork` of a full-access session and a worktree's setup for one
+all need it. The MCP key gets `terminal` with steering. It still reaches nothing else that
+`terminal` covers for a browser: on top of its scopes the host holds a delegated key to
+`GrantMethods`, so it cannot open a terminal, spawn a process or run a raw CLI (`terminal.open`,
+`process.*`, `claude.spawn`, `codex.attach`), and it still has no `files` or `admin`. The MCP
+service exposes no terminal tools.
 
-With the setting off, `session_start` with `permissions: "full-access"` answers that full access is
-not allowed and where to turn it on. With it on in Preferences but not yet on a machine (offline when
-it changed, or an Outpost from before it), the machine refuses and the tool says so; Preferences
-shows each machine that has not taken it. A machine from before the setting ignores the extra field
-in `mcp.set` and keeps granting `view` and `steer` only. A browser from before the setting leaves the field out; a machine then keeps the `terminal` scope the key holds (unless steering or MCP goes off) rather than take it away, and never grants it.
+A key granted steering by an earlier version holds no `terminal` scope on disk; a current machine
+reads it as holding it, so nothing has to be applied again. A machine whose Outpost is from before
+that grants `terminal` only when `mcp.set` carries `fullAccess`, so a browser always sends it equal
+to `steer`; until such a machine updates, `session_start` in full access answers that its Outpost is
+out of date. `mcp.set`'s answer and `grants.list` report `fullAccess` equal to `steer`, and the
+preference `mcpFullAccess` is accepted from an older app and not kept: it reads back as steering does.
 
 `folders_list` is where sessions have worked on each machine, newest first. The MCP key cannot browse
 a machine's files, so this is how a client finds a folder; any full path can still be given.
 
 For GitHub, connect the account under **Preferences → Integrations**, then use
 `github_repos_list { query? }` to find repositories and `github_branches_list { repo }` to find
-source branches. These read-only tools need **Allow MCP**, but no machine connection or steering.
+source branches. These read-only tools need **Allow MCP**, but no machine connection or steering. The Outpost
+server checks the setting too: its GitHub listings answer a client other than the Outpost app
+with `403` while **Allow MCP** is off, so a token issued to some other client cannot list
+repositories around this service.
 `query` is a case-insensitive substring of `owner/name`, at most 100 bytes. Without it, the tool
 returns up to 100 recently pushed repositories; with it, up to 50 matches. Discovery uses only
 repositories the connected account owns, collaborates on, or accesses through organization
@@ -85,7 +87,7 @@ Steering answer one or send a message.
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID, chat URL and permission mode. |
 | `agent_profile { machine, session, action, prompt?, name?, revision? }` | Read (`get`) a named agent’s profile (name, job, harness, icon, mode, plan, model), its exact standing prompt and its `revision`; replace the prompt (`set` with the complete new `prompt` and the `revision` that `get` returned); or rename it (`rename` with the new `name` and that `revision`). A stale revision is refused; get again and reapply the edit. A rename keeps the session ID, permanent chat, schedule and wakes. Only the prompt and name change; the rest of the profile stays as the owner set it. |
 | `agent_delete { machine, session, confirm?, revision? }` | Without `confirm`, deletes nothing and shows the agent (name, job, harness), its schedule and pending wakes, and its `revision`. With `confirm` set to the agent’s exact name and that `revision`, deletes it as the web app’s Delete does: profile, permanent chat, AGENT.md, schedule and pending wakes. Other sessions and worktrees are untouched. A wrong name, or an agent changed since (409), deletes nothing. Through `outpost-local`, only this machine’s agents: deletion is never reachable machine to machine. |
-| `session_start { machine, agent, prompt, folder?, github?, name?, permissions?, plan?, branch?, from?, model?, effort? }` | Starts a session (`session.start`). `permissions` defaults to `ask`. `full-access` needs **Allow full access**. Choose a folder or a GitHub repository as described below. |
+| `session_start { machine, agent, prompt, folder?, github?, name?, permissions?, plan?, branch?, from?, model?, effort? }` | Starts a session (`session.start`). `permissions` defaults to `ask`: nobody is watching a session started from here. Choose a folder or a GitHub repository as described below. |
 
 `session_start` requires `machine`, `agent` (`claude`, `codex` or `antigravity`) and a nonempty `prompt`.
 Gemini uses `antigravity` and requires explicit `permissions: "full-access"` with the corresponding access grant.
@@ -127,7 +129,7 @@ starts and the default Ask permission mode keep their behavior.
 
 A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://mcp.agentoutpost.app/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in, which gives it the account's one MCP key.
 
-To wake again, call `agent_wake` with the home machine ID, permanent session ID, an absolute time and a message saying what to do then, and end the turn. An agent may have up to 32 wakes pending; each is delivered as
+To wake again, call `agent_wake` with the home machine ID, permanent session ID, an absolute time and a message saying what to do then, and end the turn. An agent may have up to 32 wakes pending, and a machine 1024 across all its agents; each is delivered as
 
 ```
 <outpost-notification>
@@ -143,14 +145,16 @@ For a daily report, call `agent_schedule` with `action: "set"` and a schedule su
 
 A daily schedule follows the chosen local time. If that time disappears when clocks move forward, it runs on the next matching date. Repeated local times run once. After downtime, the machine queues one missed assignment and resumes at the next future occurrence. If the MCP key may no longer steer at delivery (MCP turned off or read-only), the schedule or wake is cleared.
 
-For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in the account's saved Default permissions (Preferences). Unset, it is Ask. Full access applies only when Allow full access is on and the machine has taken it; otherwise the agent starts in Ask and the result's `note` says why. The result's `permissions` is the mode the agent got; its scheduled runs and wakes use it. Use `session_send` to give the agent its first assignment.
+For `agent_create`, the harness is `claude` or `codex`. The standing prompt goes through the MCP service and over its encrypted connection to the home machine. The device builds the same AGENT.md as the web editor and starts the chat in the account's saved Default permissions (Preferences). Unset, it is Ask. A machine whose Outpost is out of date may refuse full access; the agent then starts in Ask and the result's `note` says why. The result's `permissions` is the mode the agent got; its scheduled runs and wakes use it. Use `session_send` to give the agent its first assignment.
 
 A named agent keeps its own standing prompt current with `agent_profile`: `get` it, edit the text, and `set` it with the revision it read. The stored profile is the source of truth; `<state>/agents/<id>/AGENT.md` is only its copy, and the next save overwrites a direct edit. The machine rebuilds AGENT.md from the shared Outpost prompt and the new standing prompt, as the web editor does. The change takes effect when a later turn can safely resume the harness: an agent that edits its own prompt keeps the old one for the rest of the current turn. `rename` changes only the name. Over MCP the tool cannot change an agent's job, icon, harness, permission mode, plan or model: the machine refuses those from a key without `admin` (403), and they stay in the web app's Agents editor. `agents.delete` from a key without `admin` must carry the revision it read.
 
 Each creation key belongs to one connection on one home machine and defaults to the agent's name. Repeating the same request returns the same chat. A different profile under that key returns a conflict. Supply a distinct `requestKey` to create a second agent with the same display name. Owners can edit profiles in the Agents menu.
 
 An answer given this way is recorded as given through the service (`resolution.by` is `delegate`,
-`via` its name), and reads that way in the session and in `session_read`. The tools are marked as
+`via` the name the machine lists the key under), and reads that way in the session and in
+`session_read`. The machine decides that from the key the answer arrived under, not from anything
+the answer says, so a key holder cannot pass an answer off as the person's. The tools are marked as
 acting, and `session_answer` as destructive, so a client asks its user before calling them; their
 descriptions tell the model to answer as the user said, not on its own judgement. Nothing in the
 service stops a model that ignores that: with steering allowed, the key is trusted to steer.
@@ -172,17 +176,19 @@ the same way on every machine:
 
 - **Only a trusted browser turns it on.** The Preferences setting is stored with the account, but
   storing it grants nothing. A browser the machine already trusts, holding `admin`, calls
-  `mcp.set` on each machine it can reach when the setting changes, and on a machine as soon as the
-  browser is trusted there (a newly enrolled one, say), with no prompt. Opening Preferences applies
-  it again to any online machine that differs, such as one that was offline at the time.
+  `mcp.set` on each machine it can reach when you change the setting there. What the stored
+  setting says is, by itself, only enough to take access away: every connection narrows a machine
+  that holds more, such as one that was offline at the time. A browser gives a machine more only
+  up to the level you chose in that browser (a newly enrolled machine takes it as the browser is
+  trusted there); past that, Preferences shows the machine with Apply.
 - **The machine fetches the key itself.** On `mcp.set` the machine asks its own configured MCP
   service (`OUTPOST_MCP_URL`, `https://mcp.agentoutpost.app/mcp` for the hosted service)
   for its owner's public key, over TLS (`GET /mcp/key?account=<sub>`). The browser never carries a
   key, and the relay and control plane never supply one, so neither can get a key of its own
   trusted. A server that lied about the stored setting could at most have a browser turn the
   account's own MCP key on or off; the setting and each machine's state show on Preferences.
-- **Narrow.** The key may carry `view`, `steer` with steering on, and `terminal` with full access
-  on (see Full access), never `files` or `admin`, and on top of its scopes the host checks each method against `GrantMethods`, including
+- **Narrow.** The key may carry `view`, and `steer` and `terminal` with steering on (see Steering
+  is as much as a shell), never `files` or `admin`, and on top of its scopes the host checks each method against `GrantMethods`, including
   `agents.create`, and `agents.readDefinition` and `agents.saveProfile` for an existing named agent's
   standing prompt, for steer access: no files, git, processes or metrics, and not a session's full
   history, which holds the login links a CLI opened and what its commands printed. The key cannot
@@ -194,7 +200,10 @@ the same way on every machine:
 - **Ordered.** The server gives the setting a new `mcpRevision` on each change (clients cannot
   set it), and `mcp.set` carries it: a machine refuses a revision older than the last it took, so
   a browser holding a stale setting cannot undo a newer one. Off is always sent, and a change of
-  scope goes ahead with the key already held when the key service cannot be reached.
+  scope goes ahead with the key already held when the key service cannot be reached. A browser
+  taking access away sends the higher of the setting's revision and the machine's own, so a
+  stale or rewound count cannot keep access on; Preferences flags a machine that still holds more
+  than the setting.
 - **The service checks the setting too.** Before each tool, the service reads the setting
   (`GET /api/v1/mcp-access`, read-only, with the person's own token) to answer plainly. Machines
   enforce it regardless.
@@ -221,8 +230,9 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 
 | Call | Does |
 |---|---|
-| `mcp.set { enabled, steer, fullAccess?, revision }` | Turn the owner's MCP key on (fetching it from the machine's MCP service), re-scope it, or forget it. `fullAccess` with `steer` adds `terminal`. Answers the machine's state. |
-| `grants.list` | The delegated keys, and `mcp { enabled, steer, fullAccess, revision, clientId, configured }`. A machine from before full access leaves `fullAccess` out. |
+| `mcp.set { enabled, steer, fullAccess?, revision }` | Turn the owner's MCP key on (fetching it from the machine's MCP service), re-scope it, or forget it. `steer` adds `terminal`; `fullAccess` is not read. Answers the machine's state. |
+| `grants.list` | The delegated keys, `mcp { enabled, steer, fullAccess, revision, clientId, configured }` and `machines`, the other machines confirmed to this one. `fullAccess` equals `steer`. |
+| `machines.set { machines: [{ deviceId, noisePub, level }] }` | Replace the list of other machines this one may act on and be acted on by: each one's device id, key (hex) and level. Answers the list. A machine with the capability `machines.set` takes it. |
 
 ## Configuration
 
@@ -246,6 +256,13 @@ Regular chats and named agents using Claude Code, Codex or Gemini reach Outpost 
 to a per-user socket (0600). Only processes under a session the agent started may connect; any
 other caller is refused and logged (`outpost-local: refused a caller`). Calls on the machine itself
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
+What the server allows is not what the calling session may do unasked: that follows the session's
+permission mode. A session in full access calls every tool without a prompt. In any other mode
+Claude Code asks through its permission prompt, and Codex is configured to ask before each tool
+that acts (`session_start`, `session_send`, `session_answer`, `session_stop`, `session_complete`
+and the `agent_*` tools) while the tools that read, and `notify_operator`, stay unasked; the same
+holds for the public `outpost` entry a named agent may also have. So a session started to ask
+first cannot start another in full access, or answer another session's request, by itself.
 Outpost supplies the local server alongside the harness's own MCP configuration. Sessions pick
 up changes to the machine switch on their next idle turn. To create a named Gemini agent in the
 web app, choose **Agents → Add → Gemini** and select **Full access**.
@@ -282,13 +299,30 @@ machine's level, set under Preferences → Device security, is what its agents m
 
 | Level | The machine's agents can, on your other machines |
 |---|---|
-| View (default) | List and read sessions, folders and status. |
-| Steer (danger zone) | Also start, send to, answer and stop sessions, including unsupervised full-access ones, and use the agent tools. What those sessions reach is reachable too. |
-| Terminal (danger zone) | Also open terminals, run processes and read and write files and git. |
+| View | List and read sessions, folders and status. |
+| Steer (danger zone) | Also start, send to, answer and stop sessions, including unsupervised full-access ones, use the agent tools, open terminals, run processes and read and write files and git. |
+
+There are two levels, as for the MCP key: a machine that may steer can start a full-access
+session, which is as much as a terminal. A level saved as Terminal before is shown as Steer. The
+relay still sends it to machines under its old name, because an agent from before the change
+gives a machine at Steer no terminals or files; a current agent reads both names as Steer.
+
+The relay only carries the list. A machine acts on what the list says about another only after
+a browser you are signed in on has confirmed that machine to it over the encrypted channel
+(`machines.set`): its device id, its key and its level. The machine then uses the lower of the
+two levels, and only while the relay's list names the same key. So the relay can lower a level
+or drop a machine, and cannot add one, raise a level or swap a key. A new machine has no access
+to the others, and they have none to it, until you confirm it in a browser under Preferences →
+Device security. A browser applies a lower level or a removal on its own, on every connection,
+and vouches only by the key it pinned itself. It adds a machine, raises a level or takes a new
+key only when you say so in that browser: by choosing a level there, or with Apply beside the
+machines that are waiting. A machine that holds nothing of another (one enrolled later, say)
+takes what you chose in that browser as it connects.
 
 Changing a level closes that machine's open channels; the next call is judged at the new level.
-Sessions it already started keep running. A machine whose key changes (a reinstall) goes back to
-View. The relay keeps no history of machine-to-machine calls or refusals.
+Sessions it already started keep running. A machine whose key changes (a reinstall) has no
+access until you confirm it again. The relay keeps no history of machine-to-machine calls or
+refusals.
 
 Two server switches turn this off for every machine in its next directory snapshot:
 `OUTPOST_LOCAL_MCP=off` (named agents go back to the public entry only) and

@@ -10,6 +10,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
 )
 
 // A session read through session.recent tells what was said and, as a line each, what was done.
@@ -98,7 +100,8 @@ func TestRecentTellsWhatWasSaidAndNothingPrivate(t *testing.T) {
 	}
 
 	// Once answered, the read says how.
-	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": got.Waiting.ID, "decision": "decline", "feedback": "not now", "via": "Claude (MCP)"}))
+	r.must(r.commandFrom(rpc.Caller{Scopes: steerOnly, Delegated: true, Name: "Claude (MCP)"},
+		Command{ID: "answer-1", SessionID: id, Op: "request.answer", Args: body(map[string]any{"requestId": got.Waiting.ID, "decision": "decline", "feedback": "not now"})}))
 	r.until(id, "the session to stop waiting", func(s *Session) bool { return s.PendingRequest == nil })
 	after, err := r.svc.Recent(r.ctx, id, 0, false)
 	if err != nil {

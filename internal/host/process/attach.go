@@ -235,7 +235,8 @@ func forward(ctx context.Context, rg *ring.Ring, ch *channel.Channel, from int64
 
 // end stops the attachment; with a reason its open channels fail with it.
 func (a *Attachment) end(reason string) {
-	a.cancel()
+	// The channels are failed before the attachment is cancelled: cancelled first, its own
+	// goroutines could close them quietly, and the connection would never hear the reason.
 	for _, ch := range a.chans {
 		if reason != "" {
 			ch.Fail(wire.CodeConflict, reason)
@@ -243,6 +244,7 @@ func (a *Attachment) end(reason string) {
 			ch.Close()
 		}
 	}
+	a.cancel()
 	a.p.attMu.Lock()
 	if a.p.att == a {
 		a.p.att = nil

@@ -17,6 +17,10 @@ import (
 // machine has not been sent its directory on this connection yet.
 var ErrSiblingOff = errors.New("reaching your other machines from this one is off")
 
+// deviceSecurity is where the owner confirms their machines and sets their levels
+// (mcptools.SiblingRefusal: a refusal naming it gets a link there).
+const deviceSecurity = "Preferences → Device security"
+
 // ErrSiblingOffline: the other machine is not connected.
 var ErrSiblingOffline = errors.New("offline")
 
@@ -248,6 +252,9 @@ func (t *Table) DialSibling(ctx context.Context, target string) (*SiblingConn, e
 	}
 	sib := d.SiblingByID(target)
 	if sib == nil {
+		if d.Listed(target) {
+			return nil, fmt.Errorf("%s has not been confirmed for this machine yet: open Outpost in a browser, under %s", target, deviceSecurity)
+		}
 		return nil, fmt.Errorf("%s is not one of your machines with Outpost connected", target)
 	}
 	pub, err := hex.DecodeString(sib.NoisePub)
@@ -337,7 +344,7 @@ func closeError(name, reason string) error {
 	case sc.ReasonTargetOffline, sc.ReasonHostGone:
 		return fmt.Errorf("%s is %w", name, ErrSiblingOffline)
 	case sc.ReasonUnknownSibling, sc.ReasonNotAllowed:
-		return fmt.Errorf("%s does not know this machine yet: both must be online with Outpost up to date", name)
+		return fmt.Errorf("%s does not know this machine yet: both must be online with Outpost up to date, and confirmed in a browser under %s", name, deviceSecurity)
 	}
 	return fmt.Errorf("%s closed the channel (%s)", name, reason)
 }

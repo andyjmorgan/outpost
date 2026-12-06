@@ -154,12 +154,12 @@ func TestPostgresSetsLevels(t *testing.T) {
 	if found, err := p.SetLevel(ctx, "bob", "box1", LevelSteer); err != nil || found {
 		t.Fatalf("another account: %v %v", found, err)
 	}
-	if found, err := p.SetLevel(ctx, "alice", "box1", LevelTerminal); err != nil || !found {
+	if found, err := p.SetLevel(ctx, "alice", "box1", LevelSteer); err != nil || !found {
 		t.Fatalf("set: %v %v", found, err)
 	}
 	d, _ := p.Get(ctx, "box1")
 	after, _, _ := p.Directory(ctx, "alice")
-	if d.Level != LevelTerminal || d.KeyChangedAt != nil || after != before+1 {
+	if d.Level != LevelSteer || d.KeyChangedAt != nil || after != before+1 {
 		t.Fatalf("after setting: %+v rev %d -> %d", d, before, after)
 	}
 	if _, err := p.SetLevel(ctx, "alice", "box1", "admin"); err == nil {

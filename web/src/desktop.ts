@@ -37,6 +37,8 @@ export interface DesktopSelf {
   version: string
   os: string
   arch: string
+  /** The Outpost server the app passes through to (an https origin). Absent from an older app. */
+  controlPlane?: string
   /** The host agent's enrolment on this computer. Absent when it is not enrolled. */
   host?: {
     deviceId: string
@@ -76,6 +78,21 @@ export function desktopSelf(): Promise<DesktopSelf | null> {
       self = null // try again next time
       return null
     }))
+}
+
+/**
+ * Where Outpost is served from, for a command run on another computer: this page's origin in a
+ * browser. In the desktop app the page's own address is the app's, on this computer only, so it
+ * is the server the app says it passes through to, or undefined when it does not say.
+ */
+export async function controlPlane(): Promise<string | undefined> {
+  if (!isDesktop) return location.origin
+  try {
+    const u = new URL((await desktopSelf())?.controlPlane ?? '')
+    return u.protocol === 'https:' ? u.origin : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** The machine this app runs on, by its device id, or undefined. */

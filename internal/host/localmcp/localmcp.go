@@ -239,7 +239,7 @@ func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return lo
 // Access: local traffic is always allowed, full-access sessions included, whatever the
 // outside-app MCP setting says.
 func (backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
-	return mcptools.Access{Enabled: true, Steer: true, FullAccess: true}, nil
+	return mcptools.Access{Enabled: true, Steer: true}, nil
 }
 
 func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {
@@ -253,10 +253,11 @@ func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error
 	}
 	hosts := []mcptools.Host{h}
 	// The account's other machines, reached machine to machine at the level each gives this
-	// one. Whether one is online shows when it is dialled.
+	// one. Whether one is online, and whether a browser has confirmed it, shows when it is
+	// dialled.
 	if d := b.s.Directory; d != nil && b.s.Dialer != nil {
 		if _, on := d.Switches(); on {
-			for _, sib := range d.Siblings() {
+			for _, sib := range d.Named() {
 				hosts = append(hosts, mcptools.Host{ID: sib.DeviceID, Name: sib.Name, Online: true})
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/flynn/noise"
 
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
@@ -18,20 +19,29 @@ import (
 type relayHost struct {
 	*fakeHost
 	frames chan []byte
+	// replies are the relay's answers to the machine's own requests, and its other messages
+	// that are neither host.prove nor a directory.
+	replies chan *wire.Message
 }
 
 // startRelayHost connects a proven machine whose binary frames are collected. It reads its own
 // socket (fakeHost's reader is replaced).
 func startRelayHost(t *testing.T, r *dirRig, owner, id string) *relayHost {
 	t.Helper()
-	key := newKey(t)
+	return startRelayHostWith(t, r, owner, id, newKey(t), answerGood)
+}
+
+// startRelayHostWith is startRelayHost for a machine with the key given, answering host.prove
+// as told. Only one that answers well is waited for until it is ready.
+func startRelayHostWith(t *testing.T, r *dirRig, owner, id string, key noise.DHKey, answer string) *relayHost {
+	t.Helper()
 	ws, _, err := dialHost(t, r.h.srv.URL, "host:"+owner, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ws.CloseNow() })
 	f := &fakeHost{ws: ws, snapshots: make(chan wire.DirectorySnapshotParams, 16), closed: make(chan error, 1)}
-	h := &relayHost{fakeHost: f, frames: make(chan []byte, 1024)}
+	h := &relayHost{fakeHost: f, frames: make(chan []byte, 1024), replies: make(chan *wire.Message, 1024)}
 	go func() {
 		for {
 			typ, data, err := ws.Read(context.Background())
@@ -56,15 +66,48 @@ func startRelayHost(t *testing.T, r *dirRig, owner, id string) *relayHost {
 				json.Unmarshal(msg.Params, &p)
 				f.snapshots <- p
 			case wire.MethodHostProve:
-				go f.prove(&msg, owner, id, key, answerGood)
+				go f.prove(&msg, owner, id, key, answer)
+			default:
+				select {
+				case h.replies <- &msg:
+				default:
+				}
 			}
 		}
 	}()
+	if answer != answerGood {
+		return h
+	}
 	f.snapshot(t)
 	if c := r.conn(id); c == nil || !ready(c) {
 		t.Fatalf("%s is not ready", id)
 	}
 	return h
+}
+
+// ask sends the relay one of the machine's own requests and returns its answer.
+func (h *relayHost) ask(t *testing.T, method, params string) *wire.Message {
+	t.Helper()
+	id := `"` + method + ":" + wire.NewUUID() + `"`
+	if err := h.ws.Write(context.Background(), websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":`+id+`,"method":"`+method+`","params":`+params+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	return h.reply(t, id)
+}
+
+// reply waits for the relay's answer to the request with this id (as JSON).
+func (h *relayHost) reply(t *testing.T, id string) *wire.Message {
+	t.Helper()
+	for {
+		select {
+		case msg := <-h.replies:
+			if string(msg.ID) == id {
+				return msg
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no answer to %s", id)
+		}
+	}
 }
 
 func (h *relayHost) sendFrame(ch uint32, kind byte, payload []byte) {
@@ -275,6 +318,62 @@ func TestLevelsAreSetOnlyFromTheConsole(t *testing.T) {
 	if code, _ := r.h.do("GET", "/api/v1/access-events", "app:alice", ""); code != 401 {
 		t.Fatalf("access events as an outside app: %d", code)
 	}
+}
+
+// There are two levels. A machine stored at the retired "terminal" is reported as steer, in the
+// listing and to the account's other machines, and an app that still asks for terminal has
+// steer saved.
+func TestTheRetiredTerminalLevelIsSteer(t *testing.T) {
+	r := siblingRig(t, true)
+	r.enrol("alice", "box1", "box2")
+	startHost(t, r.h.srv.URL, "alice", "box1", newKey(t), answerGood).snapshot(t)
+	f := startHost(t, r.h.srv.URL, "alice", "box2", newKey(t), answerGood)
+	// told waits for box2 to be told box1's level is want, and fails on any other level
+	// but the one it had before.
+	told := func(want, before wire.MachineLevel) {
+		t.Helper()
+		for {
+			snap := f.snapshot(t)
+			if len(snap.Siblings) != 1 {
+				continue
+			}
+			switch snap.Siblings[0].Level {
+			case want:
+				return
+			case before:
+			default:
+				t.Fatalf("box2 was told box1 is at %q", snap.Siblings[0].Level)
+			}
+		}
+	}
+	told(wire.MachineLevelView, wire.MachineLevelView)
+
+	// A row from when there were three levels: stored as it was, shown as steer, and sent to
+	// machines as it was, because an older agent gives steer less.
+	if found, err := r.store.SetLevel(context.Background(), "alice", "box1", LevelTerminal); err != nil || !found {
+		t.Fatalf("storing the retired level: %t %v", found, err)
+	}
+	r.s.directoryChanged("alice")
+	if d := r.device("box1"); d.Level != LevelTerminal {
+		t.Fatalf("the row was rewritten: %q", d.Level)
+	}
+	if l := r.list("alice")["box1"]; l.Level != LevelSteer {
+		t.Fatalf("a machine stored at terminal lists as %q", l.Level)
+	}
+	told(wire.MachineLevelTerminal, wire.MachineLevelView)
+
+	// Asked for by an older app: taken, and shown as steer.
+	if code, _ := r.h.do("PUT", "/api/v1/devices/box1/level", "web:alice", `{"level":"view"}`); code != 204 {
+		t.Fatalf("back to view: %d", code)
+	}
+	told(wire.MachineLevelView, wire.MachineLevelTerminal)
+	if code, _ := r.h.do("PUT", "/api/v1/devices/box1/level", "web:alice", `{"level":"terminal"}`); code != 204 {
+		t.Fatalf("an older app asking for terminal: %d", code)
+	}
+	if l := r.list("alice")["box1"]; l.Level != LevelSteer {
+		t.Fatalf("after asking for terminal the machine lists as %q", l.Level)
+	}
+	told(wire.MachineLevelTerminal, wire.MachineLevelView)
 }
 
 // Setting a level clears a key change the listing showed.

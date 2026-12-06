@@ -30,6 +30,12 @@ const (
 	unpairedTimeout  = 30 * time.Second
 	revokeSweep      = 2 * time.Second
 	inboundQueue     = 256
+	// maxPeers is how many client channels one relay socket may hold. The relay allows fewer,
+	// so only a relay that is not playing fair reaches it.
+	maxPeers = 512
+	// strangerMessage is the largest message taken from a key that is not trusted yet. All it
+	// may send is its owner's identity token.
+	strangerMessage = 64 << 10
 )
 
 // Table owns every client channel on the current relay socket. It implements conn.PeerFrames.
@@ -56,6 +62,8 @@ type Table struct {
 	mcpSeq     atomic.Uint64
 	mcpMu      sync.Mutex
 	mcpApplied uint64
+	// machines.set: one list is stored and applied at a time.
+	machinesMu sync.Mutex
 
 	mu     sync.Mutex
 	send   func([]byte) error
@@ -273,6 +281,11 @@ func (t *Table) HandleFrame(data []byte) {
 	}
 	p := t.peers[id]
 	if p == nil && kind == sc.KindOpen {
+		if len(t.peers) >= maxPeers {
+			t.mu.Unlock()
+			_ = t.write(id, sc.KindClose, []byte(sc.ReasonTooManyChannels))
+			return
+		}
 		ctx, cancel := context.WithCancel(t.ctx)
 		p = &Peer{t: t, id: id, in: make(chan frame, inboundQueue), kill: make(chan string, 1), ctx: ctx, cancel: cancel}
 		t.peers[id] = p
@@ -442,6 +455,10 @@ func (p *Peer) run(open []byte) string {
 		return "gone"
 	}
 	p.sess = sc.NewSession(false, cs1, cs2)
+	trusted := p.rec.Load() != nil
+	if !trusted {
+		p.sess.LimitReceive(strangerMessage, 1)
+	}
 	p.ep = rpc.NewEndpoint(p.ctx, t.Router, p.writeMessage)
 	p.ep.Logf = t.logf
 	p.ep.Local = p.local
@@ -466,6 +483,10 @@ func (p *Peer) run(open []byte) string {
 			return why
 		case f.kind != sc.KindTransport:
 			return sc.ReasonProtocolError
+		}
+		if !trusted && p.rec.Load() != nil {
+			trusted = true
+			p.sess.LimitReceive(0, 0)
 		}
 		raw, err := p.sess.Open(f.payload)
 		if err != nil {
@@ -525,7 +546,7 @@ func (p *Peer) local(msg *wire.Message) bool {
 		return true
 	}
 	switch msg.Method {
-	case wire.MethodGrantsList, wire.MethodMcpSet:
+	case wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet:
 		p.grants(msg)
 		return true
 	case wire.MethodAuthToken:
@@ -615,7 +636,13 @@ func (p *Peer) who() rpc.Caller {
 	if rec == nil {
 		return rpc.Caller{}
 	}
-	return rpc.Caller{ClientID: rec.ClientID, Scopes: slices.Clone(rec.Scopes), Delegated: rec.Grant != nil}
+	scopes := slices.Clone(rec.Scopes)
+	// A delegated key that may steer may also put a session in full access (see MCPSetting). One
+	// granted steering before that was so holds no terminal scope on disk; it is read as if it did.
+	if rec.Grant != nil && rec.Has(ScopeSteer) && !rec.Has(ScopeTerminal) {
+		scopes = append(scopes, ScopeTerminal)
+	}
+	return rpc.Caller{ClientID: rec.ClientID, Scopes: scopes, Delegated: rec.Grant != nil, Name: rec.Name}
 }
 
 func (p *Peer) allow(method string) error {

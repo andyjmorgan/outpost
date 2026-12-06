@@ -25,3 +25,7 @@ func signalGroup(pid int, sig syscall.Signal) error {
 	}
 	return nil
 }
+
+// groupLeft reports whether anything is left of the group pid led: what it started may outlive
+// it. (A zombie counts until it is reaped, which the wait on the leader does.)
+func groupLeft(pid int) bool { return syscall.Kill(-pid, 0) == nil }

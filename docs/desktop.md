@@ -27,20 +27,56 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
   `X-Outpost-Desktop` header. A page elsewhere can't set that header without a preflight the
   server never answers. Nothing behind the port carries a sign-in either: that lives in the
   window's storage.
+- **The launch key.** Those checks stop a web page, not a program: another account on the
+  computer can send any header with `curl`. So at each start the app makes a random key and
+  gives it to its window in the first address it loads, `/desktop/enter?key=…`. The server
+  answers with the key as a cookie that scripts can't read (`HttpOnly`, `SameSite=Strict`,
+  only for `/desktop/`) and sends the window on to `/`, so the key stays out of the address.
+  Every `/desktop/…` path refuses a request without that cookie, the window's state, its
+  events and the notifications included. The two exceptions are how a browser or the window
+  first arrives: `/desktop/callback` and `/desktop/enter`.
+- **The Outpost server's answers can't act as pages.** What `dash.agentoutpost.app` answers is
+  served from the app's origin, where the client keeps its keys. The client only reads those
+  answers with `fetch` and over sockets, so each one is passed on with
+  `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'none'` and
+  `X-Content-Type-Options: nosniff`: loaded as a page, it runs nothing. Cookies are dropped
+  both ways. A cookie belongs to `127.0.0.1` whatever the port, so the window would otherwise
+  send the server the cookies of other programs on the computer.
 - **Sign-in in the system browser.** Google and others refuse sign-in inside an embedded web view.
   The client creates the usual sign-in request (PKCE, with this browser's key as the nonce) and
-  asks the app to open it in the system browser. `/desktop/open` opens only the identity
-  provider's own addresses, as named by the server's `/api/v1/config`. The identity provider
-  returns the browser to `http://127.0.0.1:47615/desktop/callback`. The app hands that answer
-  to the window's `/auth/callback`, where the client finishes as usual, and tells the browser
-  tab to close. A forged callback fails, because the window refuses a state it didn't create.
-  Signing out also ends the identity provider's session in the system browser.
+  asks the app to open it in the system browser. The identity provider is built into the app
+  (`DefaultIssuer` in `internal/host/config`), like the server's address: `/desktop/open` opens
+  only `https` addresses on that host, and writes the address out afresh before the operating
+  system's opener gets it. The server still says where the sign-in page is (`/api/v1/config`,
+  which it reads from the identity provider), but the app answers that path itself and refuses
+  an answer that names another identity provider, a page on another host, or no sign-in at all
+  (only a [test build](#build-and-run) takes "no sign-in").
+  The identity provider returns the browser to `http://127.0.0.1:47615/desktop/callback`. The
+  app hands that answer to the window's `/auth/callback`, where the client finishes as usual,
+  and tells the browser tab to close. Any web page can send a browser to that address, so the
+  app remembers the `state` of each sign-in it opened, for 10 minutes, and moves the window
+  only for one of those, once. Anything else gets the same page and the window stays where it
+  is. Signing out also ends the identity provider's session in the system browser.
 - **Knowing itself.** `/desktop/self` reads the host agent's `device.json` and `status.json` (the
   state directory from `internal/host/config`). The client marks that machine **This machine**,
-  lists it first and picks it first for a new session.
+  lists it first and picks it first for a new session. It also says which server the app works
+  with (`controlPlane`), for commands to copy: the page's own address is the loopback one.
 - **Staying connected.** Closing the window hides it, and the app stays in the tray (on macOS, in
   the menu bar). **Quit Outpost** in the tray menu quits. Only one copy runs at a time; opening
   it again brings the window forward.
+- **Nothing for a page to call.** Wails answers a page's calls (open an address, show a dialog,
+  read the clipboard, move the window) at `/wails/runtime` on its own asset server, and in
+  v3.1.0 it answers any page in the window, whatever its origin. The app uses none of that:
+  the window, the tray, the single instance and the notification service are driven from Go,
+  and the page reaches the app only through `/desktop/…`. So the asset server answers 404 to
+  everything (`Assets.Middleware` in `desktop/main.go`). The window also denies every
+  permission a page can ask for (camera, microphone, location, the web view's own
+  notifications, reading the clipboard, and on Windows the rest of WebView2's list). Copy
+  buttons need none, and the app's [notifications](#notifications) are the system's, shown
+  from Go. Wails v3.1.0 has no hook to stop the window leaving the loopback address, so that
+  is not enforced.
+- **When it can't start.** If another program holds port 47615, the app says so in a dialog
+  and quits.
 
 - **Talking to the host on this computer.** The app reaches its own host agent directly, not
   through the relay. The agent listens on a socket only the user can open
@@ -58,9 +94,14 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
     opens (the agent isn't running, or is one from before it listened there), and never holds
     both, so no event arrives twice.
   - **No header on a socket.** A browser can't add `X-Outpost-Desktop` to a WebSocket, so
-    `/desktop/host` relies on the Host check and requires this origin's Origin.
-  - **Checking it.** With the app and the agent running:
-    `OUTPOST_DESKTOP_LIVE=1 go test -run TestLiveHostBridge -v .` in `desktop/`.
+    `/desktop/host` relies on the Host check, requires this origin's Origin, and requires the
+    launch key, which a socket carries as a cookie. Without the key, the port would open the
+    user's own socket to every other account on the computer.
+  - **Checking it.** The check runs outside the window, so it needs the launch key. Start the
+    app with `OUTPOST_DESKTOP_KEY` set to 32 or more random characters, which it then uses as
+    the key. With the agent running too:
+    `OUTPOST_DESKTOP_LIVE=1 OUTPOST_DESKTOP_KEY=<the same> go test -run TestLiveHostBridge -v .`
+    in `desktop/`.
 
 - **Telling the page about the window.** `GET /desktop/window` answers with what the app knows
   now: whether the window is showing and focused, how long since the keyboard or mouse was
@@ -176,6 +217,9 @@ Tests: `cd desktop && go test ./...`.
 
 To run the app against another server, such as `outpost --dev` on this computer, set it at
 build time: `go build -ldflags "-X main.controlPlane=http://127.0.0.1:8080" .`
+Only such a test build accepts a server that asks for no sign-in, as `outpost --dev` does. The
+identity provider is set the same way, for a server with a sign-in of its own (it must be
+`https`): `-X main.issuer=https://auth.example/realms/test`.
 
 To package, install the Wails CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`)
 and run `scripts/package.sh <darwin|linux|windows> <version>` in `desktop/`. Packages land in

@@ -9,6 +9,7 @@ import { LoginPage } from './pages/LoginPage'
 import { initAuth } from './auth'
 import { watchForUpdates } from './staleBuild'
 import { startPresence } from './outpost/presence'
+import { keepStorage } from './outpost/keystore'
 import { atComputer, startDesktopNotices } from './session/desktopNotice'
 
 watchForUpdates()
@@ -23,6 +24,7 @@ initAuth().then(
     if (signedIn) {
       startPresence(atComputer)
       startDesktopNotices()
+      keepStorage()
     }
     root.render(
       <StrictMode>

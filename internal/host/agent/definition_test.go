@@ -7,37 +7,33 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/andyjmorgan/outpost/internal/agentprompt"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
+// The shared part of a named agent's instructions is the one compiled into this build. The
+// machine asks nobody for it: a control plane that could supply it would be writing instructions
+// into every named agent.
+func TestDefinitionUsesTheCompiledPromptAndAsksNobody(t *testing.T) {
 	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.String() != "/api/v1/agents/stable-prompt" || r.ContentLength > 0 {
-			t.Errorf("unexpected template request: %s %s, length %d", r.Method, r.URL, r.ContentLength)
-		}
-		switch calls.Add(1) {
-		case 1:
-			json.NewEncoder(w).Encode(map[string]string{"prompt": "First base."})
-		case 2:
-			json.NewEncoder(w).Encode(map[string]string{"prompt": "Revised base."})
-		default:
-			http.Error(w, "unavailable", http.StatusServiceUnavailable)
-		}
-	}))
-	defer server.Close()
+	transport := http.DefaultTransport
+	http.DefaultTransport = roundTripper(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return nil, errors.New("a definition save reached the network: " + r.URL.String())
+	})
+	defer func() { http.DefaultTransport = transport }()
 	root := t.TempDir()
 	router := rpc.NewRouter()
-	registerDefinitions(router, root, server.URL+"/api/v1/agents/stable-prompt", root, nil)
+	registerDefinitions(router, root, root, nil)
 	save, _, _ := router.Lookup(wire.MethodAgentsSaveDefinition)
 	read, _, _ := router.Lookup(wire.MethodAgentsReadDefinition)
 	request := func(id, text string) *rpc.Call {
@@ -62,13 +58,13 @@ func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
 		return string(data)
 	}
 	saveText("Original job.")
-	if got := document(); got != "First base."+promptDivider+"Original job." {
+	if got := document(); got != agentprompt.Stable+promptDivider+"Original job." {
 		t.Fatalf("unexpected first document: %q", got)
 	}
 	// The user's own headings, leading/trailing whitespace and a long prompt round-trip.
 	private := "  Revised job.\n" + promptDivider + strings.Repeat("Follow up.\n", 12000)
 	saveText(private)
-	want := "Revised base." + promptDivider + private
+	want := agentprompt.Stable + promptDivider + private
 	if document() != want {
 		t.Fatal("edit did not fully replace the old definition")
 	}
@@ -82,10 +78,17 @@ func TestDefinitionUsesFreshServerPromptForEverySave(t *testing.T) {
 	if _, err := read(steer); err == nil || !strings.Contains(err.Error(), "no longer exists") {
 		t.Fatalf("a caller without admin read a standalone definition: %v", err)
 	}
-	if _, err := save(request("navi", "Unavailable update.")); err == nil || document() != want {
-		t.Fatal("a failed refresh must preserve the previous definition")
+	if _, err := save(request("../elsewhere", "Invalid id.")); err == nil || document() != want {
+		t.Fatal("invalid id reached the filesystem")
 	}
-	if _, err := save(request("../elsewhere", "Invalid id.")); err == nil || calls.Load() != 3 {
-		t.Fatal("invalid id reached the filesystem or network")
+	if calls.Load() != 0 {
+		t.Fatalf("saving a definition made %d network calls", calls.Load())
+	}
+	if strings.Contains(agentprompt.Stable, promptDivider) || strings.TrimSpace(agentprompt.Stable) == "" {
+		t.Fatal("the compiled prompt would not split from the standing prompt")
 	}
 }
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

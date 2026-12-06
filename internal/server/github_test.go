@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 func TestGitHubDiscoveryStaysWithinAccountRepositories(t *testing.T) {
@@ -226,28 +226,19 @@ func TestGitHubConnection(t *testing.T) {
 		t.Fatalf("guessed public repo branches: %d", code)
 	}
 
-	// Alice's machine gets the token over its control socket; Bob's does not get hers.
+	// Alice's machine gets the token over its control socket, once it has proved its key;
+	// Bob's does not get hers.
+	rig := &dirRig{t, s, s.Devices.(*MemoryStore), h}
 	ask := func(hostToken, device, params string) (string, int) {
-		if code, _ := h.do("POST", "/api/v1/devices/enrol", hostToken, `{"deviceId":"`+device+`"}`); code != 200 {
-			t.Fatalf("enrol: %d", code)
-		}
-		ws, _ := h.host(hostToken, device)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":1,"method":"github.token","params":`+params+`}`))
-		_, data, err := readHost(ctx, ws)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var msg struct {
-			Result struct{ Token string }
-			Error  *struct{ Code int }
-		}
-		json.Unmarshal(data, &msg)
+		owner := strings.TrimPrefix(hostToken, "host:")
+		rig.enrol(owner, device)
+		msg := startRelayHost(t, rig, owner, device).ask(t, wire.MethodGithubToken, params)
 		if msg.Error != nil {
 			return "", msg.Error.Code
 		}
-		return msg.Result.Token, 0
+		var res struct{ Token string }
+		json.Unmarshal(msg.Result, &res)
+		return res.Token, 0
 	}
 	if tok, code := ask("host:alice", "alice-box", `{"repo":"acme/widget"}`); tok != "gho_octo" {
 		t.Fatalf("alice's machine: %q %d", tok, code)

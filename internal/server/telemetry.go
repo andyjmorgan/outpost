@@ -6,7 +6,9 @@ import (
 	"sync/atomic"
 )
 
-// The ticket's type is a display hint. It has no bearing on authentication.
+// The ticket's type is what the account's own app says it is. It has no bearing on
+// authentication, but an app's open socket holds phone alerts back (hasApp), so a client that
+// is not the app is never asked: see ticket.client.
 // Keep only a fixed category, never the raw user agent.
 // A native app can also set the header on the WebSocket upgrade. Browsers
 // send their hint when requesting a ticket because WebSocket has no headers API.

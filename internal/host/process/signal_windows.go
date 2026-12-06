@@ -31,3 +31,6 @@ func signalGroup(pid int, sig syscall.Signal) error {
 	}
 	return wire.Errorf(wire.CodeBadParams, "signal %s is not supported on Windows: only HUP, INT, QUIT, TERM and KILL, which end the process", signalName(sig))
 }
+
+// groupLeft is always false: ending a process ends its whole job, so nothing outlives it.
+func groupLeft(int) bool { return false }

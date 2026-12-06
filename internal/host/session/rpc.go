@@ -18,8 +18,10 @@ const InspectIfRunningCapability = "session.inspect.ifRunning"
 const SubagentControlCapability = "session.subagent.control"
 
 // The scopes (peer.ScopeTerminal and peer.ScopeFiles) a command's arguments can need beyond
-// the steer scope that reaches it.
+// the steer scope that reaches it, and that scope (peer.ScopeSteer), which a view call needs
+// before it may start a session's process.
 const (
+	ScopeSteer    = "steer"
 	ScopeTerminal = "terminal"
 	ScopeFiles    = "files"
 )
@@ -171,8 +173,11 @@ func (s *Service) Register(r *rpc.Router) {
 
 	r.Handle(wire.MethodSessionInspect, rpc.Typed(func(c *rpc.Call, p *wire.SessionInspectParams) (any, error) {
 		// With ifRunning, start nothing to answer: a harness not running is reported from the
-		// store (Dormant).
-		d, err := s.InspectIf(c.Ctx, p.SessionID, wire.Val(p.IfRunning, false))
+		// store (Dormant). A caller who may only look is always answered that way: starting a
+		// session's CLI, in its folder, is steering it, and a view key (another of the owner's
+		// machines at View, say) could otherwise start one for every session on record.
+		ifRunning := wire.Val(p.IfRunning, false) || !c.Caller.Has(ScopeSteer)
+		d, err := s.InspectIf(c.Ctx, p.SessionID, ifRunning)
 		if err != nil {
 			return nil, WireError(err)
 		}
@@ -198,6 +203,16 @@ func (s *Service) Register(r *rpc.Router) {
 		// The command scope is steer, which covers talking to sessions. Running commands unasked
 		// and reading files by path are what the terminal and files scopes are for.
 		may := Allowed{FullAccess: c.Caller.Has(ScopeTerminal), Paths: c.Caller.Has(ScopeFiles)}
+		switch {
+		case c.Caller.Delegated:
+			if may.Delegate = clipTitle(c.Caller.Name); may.Delegate == "" {
+				may.Delegate = "a delegated key"
+			}
+		case c.Caller.Kind == rpc.CallerLocal, c.Caller.Kind == rpc.CallerSibling:
+			// A named agent, on this machine or another of the owner's, through the on-device
+			// MCP server (mcptools.LocalName).
+			may.Delegate = "outpost-local"
+		}
 		// A command outlives the connection that sent it: a dropped client retries with the
 		// same id and gets this result.
 		cmd := Command{ID: p.ID, SessionID: wire.Val(p.SessionID, ""), Op: p.Op, Args: p.Args}

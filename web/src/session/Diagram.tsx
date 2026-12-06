@@ -4,10 +4,10 @@
 // colour: the diagram is drawn in Outpost's own palette, read from the page's tokens.
 
 import { memo, useEffect, useState } from 'react'
-import DOMPurify from 'dompurify'
 import { usePalette, useTheme } from '../theme'
 import { CodeBlock } from './CodeBlock'
 import { isStaleBuildError, reload } from '../staleBuild'
+import { cleanSvg, refusal, SECURE } from './diagramGuard'
 
 // 'stale': Mermaid could not be fetched because Outpost was updated after this page loaded.
 type Result = { status: 'ready'; svg: string } | { status: 'error'; message: string; stale?: boolean }
@@ -101,11 +101,18 @@ function palette() {
 }
 
 async function render(source: string, theme: string, id: string) {
+  // Before Mermaid is given it: some of what a diagram can name is fetched while it is laid
+  // out, before there is anything to sanitise.
+  const refused = refusal(source)
+  if (refused) throw new Error(refused)
   const { default: mermaid } = await import('mermaid')
   if (initialised !== theme) {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      // What a diagram's own directives and frontmatter may not set: Mermaid's list, and the
+      // settings that are written into its stylesheet as CSS. Theme colours stay open.
+      secure: [...new Set([...(mermaid.mermaidAPI.defaultConfig.secure ?? []), ...SECURE])],
       theme: 'base',
       themeVariables: palette(),
       fontFamily: 'inherit',
@@ -117,11 +124,8 @@ async function render(source: string, theme: string, id: string) {
     })
     initialised = theme
   }
-  // Mermaid loads an image node's address while it lays the diagram out, before anything is
-  // sanitised, so a diagram could make the browser fetch a URL just by being shown.
-  if (/\bimg\s*:|<img\b/i.test(source)) throw new Error('Diagrams with images are not drawn.')
   const { svg } = await mermaid.render(id, source)
-  return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true, html: true }, FORBID_TAGS: ['script', 'iframe', 'object', 'embed'] })
+  return cleanSvg(svg)
 }
 
 const explain = (error: unknown) => {

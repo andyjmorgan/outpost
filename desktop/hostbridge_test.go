@@ -56,10 +56,15 @@ func bridgeTest(t *testing.T) (app *server, origin, socket string) {
 	return s, ts.URL, socket
 }
 
-func dialBridge(ctx context.Context, origin, from string) (*websocket.Conn, *http.Response, error) {
+// dialBridge opens the window's socket to the agent, from the origin `from` and with the
+// launch key `key`, each left out when empty.
+func dialBridge(ctx context.Context, origin, from, key string) (*websocket.Conn, *http.Response, error) {
 	h := http.Header{}
 	if from != "" {
 		h.Set("Origin", from)
+	}
+	if key != "" {
+		h.Set("Cookie", keyCookie+"="+key)
 	}
 	return websocket.Dial(ctx, "ws"+origin[len("http"):]+"/desktop/host", &websocket.DialOptions{HTTPHeader: h})
 }
@@ -72,13 +77,13 @@ func TestTheHostBridgePassesFramesBothWays(t *testing.T) {
 	defer cancel()
 
 	// Without a running agent there is nothing to reach.
-	if _, res, err := dialBridge(ctx, origin, origin); err == nil || res == nil || res.StatusCode != http.StatusServiceUnavailable {
+	if _, res, err := dialBridge(ctx, origin, origin, testKey); err == nil || res == nil || res.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("with no agent: %v %v", err, res)
 	}
 	// newTest's self has a host with no socket: give it one.
 	setSocket(app, socket)
 
-	ws, _, err := dialBridge(ctx, origin, origin)
+	ws, _, err := dialBridge(ctx, origin, origin, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,10 +113,42 @@ func TestTheHostBridgeNeedsThisOrigin(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, from := range []string{"https://evil.example", ""} {
-		if _, res, err := dialBridge(ctx, origin, from); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+		if _, res, err := dialBridge(ctx, origin, from, testKey); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
 			t.Errorf("origin %q: %v %v", from, err, res)
 		}
 	}
+}
+
+// Another program on the computer can claim any origin, and run as any account. The agent's
+// socket is the user's alone, so the bridge to it needs the launch key only the window holds.
+func TestTheHostBridgeNeedsTheLaunchKey(t *testing.T) {
+	app, origin, socket := bridgeTest(t)
+	setSocket(app, socket)
+	withSocket, reached := app.self, make(chan struct{}, 1)
+	app.self = func() desktopSelf {
+		select {
+		case reached <- struct{}{}:
+		default:
+		}
+		return withSocket()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, key := range []string{"", "0000", testKey + "0", testKey[:len(testKey)-1]} {
+		if _, res, err := dialBridge(ctx, origin, origin, key); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+			t.Errorf("key %q: %v %v", key, err, res)
+		}
+	}
+	select {
+	case <-reached:
+		t.Fatal("a socket without the launch key got as far as looking for the agent")
+	default:
+	}
+	ws, _, err := dialBridge(ctx, origin, origin, testKey)
+	if err != nil {
+		t.Fatalf("with the launch key: %v", err)
+	}
+	ws.CloseNow()
 }
 
 func setSocket(s *server, socket string) {

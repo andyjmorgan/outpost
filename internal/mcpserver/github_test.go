@@ -108,7 +108,8 @@ func TestGitHubDiscoveryThroughMCP(t *testing.T) {
 			t.Fatalf("upstream %d: %v %+v", code, err, res)
 		}
 		text, _ := json.Marshal(res.Content)
-		if strings.Contains(string(text), "private upstream detail") || code == 409 && !strings.Contains(string(text), "Preferences") {
+		if strings.Contains(string(text), "private upstream detail") || code == 409 && !strings.Contains(string(text), "Preferences") ||
+			code == 403 && !strings.Contains(string(text), "Allow MCP") {
 			t.Fatalf("upstream error: %s", text)
 		}
 	}

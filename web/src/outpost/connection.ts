@@ -22,6 +22,9 @@ const RECORD_HEADER = 5
 const MAX_MESSAGE = 32 << 20
 const MAX_PARTIAL = 16
 const STREAM_CHUNK = 64 * 1024
+// How long a socket may take to open and finish the handshake. One that never answers and never
+// closes (routine after a phone suspends the page) would otherwise be waited on for ever.
+export const OPEN_TIMEOUT_MS = 15000
 // The most bytes in flight on a stream past the machine's last stream.ack (wire.StreamWindow).
 const STREAM_WINDOW = 1024 * 1024
 
@@ -88,8 +91,11 @@ export interface Wire {
   close(): void
 }
 
-/** A socket that carries one channel. Resolves once it is open. */
-function socketWire(url: string): Promise<Wire> {
+/**
+ * A socket that carries one channel. Resolves once it is open. If `late` rejects first, the
+ * socket is closed and that is the answer: nothing it says afterwards changes it.
+ */
+function socketWire(url: string, late: Promise<never>): Promise<Wire> {
   const ws = new WebSocket(url)
   ws.binaryType = 'arraybuffer'
   // Frames are queued so none is lost between the handshake and the transport loop.
@@ -113,20 +119,34 @@ function socketWire(url: string): Promise<Wire> {
     close: () => ws.close(),
   }
   return new Promise<Wire>((resolve, reject) => {
+    let settled = false
     ws.onopen = () => {
+      if (settled) return
+      settled = true
       ws.onclose = () => {
         socketClosed = true
         wake?.()
       }
       resolve(wire)
     }
-    ws.onerror = () => reject(new ChannelClosed('host_offline'))
+    ws.onerror = () => {
+      settled = true
+      reject(new ChannelClosed('host_offline'))
+    }
     // Some browsers close a refused socket without an error event; without this the dial
     // would wait for ever.
     ws.onclose = () => {
+      settled = true
       socketClosed = true
       reject(new ChannelClosed('host_offline'))
     }
+    late.catch((e) => {
+      if (settled) return
+      settled = true
+      socketClosed = true
+      reject(e)
+      ws.close()
+    })
   })
 }
 
@@ -177,13 +197,34 @@ export class HostConnection {
     const started = performance.now()
     const clientId = await clientIdOf(o.identity.pub)
     const base = () => o.server ?? location.origin.replace(/^http/, 'ws')
-    const wire =
-      o.wire ??
-      (await socketWire(
-        o.local
-          ? `${base()}/desktop/host`
-          : `${base()}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket ?? '')}`,
-      ))
+    // A socket of its own has until the deadline to open and finish the handshake. Past it the
+    // socket is closed and whatever is being waited on is let go; every wait settles once, so a
+    // socket event that arrives late changes nothing. A channel of the shared socket is bounded
+    // where it was dialled (relay.ts: a machine that does not answer is closed as host_offline).
+    let timedOut = false
+    let giveUp = () => {}
+    const late = new Promise<never>((_, reject) => (giveUp = () => reject(new ChannelClosed('timeout'))))
+    late.catch(() => {})
+    const deadline = o.wire
+      ? undefined
+      : setTimeout(() => {
+          timedOut = true
+          giveUp()
+        }, OPEN_TIMEOUT_MS)
+    let wire: Wire
+    try {
+      wire =
+        o.wire ??
+        (await socketWire(
+          o.local
+            ? `${base()}/desktop/host`
+            : `${base()}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket ?? '')}`,
+          late,
+        ))
+    } catch (e) {
+      clearTimeout(deadline)
+      throw e
+    }
     const next = () => wire.next()
     const frame = (kind: number, payload: Uint8Array) => {
       const b = new Uint8Array(1 + payload.length)
@@ -193,9 +234,10 @@ export class HostConnection {
     }
     try {
       const hs = await initiate({ pattern: o.pattern, s: o.identity, rs: o.hostKey, prologue: prologue(o.pattern, o.hostId, clientId) })
+      if (timedOut) throw new ChannelClosed('timeout')
       frame(KIND_OPEN, enc.encode(JSON.stringify({ v: 1, clientId, pattern: o.pattern })))
       frame(KIND_HANDSHAKE, hs.message)
-      const reply = await next()
+      const reply = await Promise.race([next(), late])
       if (!reply) throw new ChannelClosed('socket_closed')
       if (reply[0] === KIND_CLOSE) throw new ChannelClosed(dec.decode(reply.subarray(1)))
       if (reply[0] !== KIND_HANDSHAKE) throw new ChannelClosed('protocol_error')
@@ -206,6 +248,7 @@ export class HostConnection {
         // The far end is not the host this browser pinned.
         throw new ChannelClosed('host_key_mismatch')
       }
+      if (timedOut) throw new ChannelClosed('timeout')
       const c = new HostConnection(wire, keys.tx, keys.rx)
       c.handshakeMs = performance.now() - started
       void c.pump(next)
@@ -213,6 +256,8 @@ export class HostConnection {
     } catch (e) {
       wire.close()
       throw e
+    } finally {
+      clearTimeout(deadline)
     }
   }
 

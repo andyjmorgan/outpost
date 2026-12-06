@@ -10,9 +10,10 @@ import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex, type Wire } from './connection'
 import { localHostKey } from '../desktop'
-import { loadIdentity, pinHost, pinnedHosts, unpinHost } from './keystore'
+import { loadIdentity, pinHost, pinnedHosts, unpinHost, type PinnedHost } from './keystore'
+import { applyMachines, confirmedMachines, levelOf, others, settle } from './machines'
 import { checkRelay, relayWire } from './relay'
-import { applyMcp, settingOf } from './mcp'
+import { applyMcp, confirmedMcp, decide, rank, settingOf } from './mcp'
 import { freshPreferences } from '../preferences'
 
 export interface RelayHost {
@@ -27,7 +28,7 @@ export interface RelayHost {
   os?: string
   arch?: string
   agentVersion?: string
-  /** What this machine's agents may do to your other machines. */
+  /** What this machine's agents may do to your other machines. Terminal, from an older server, is steer. */
   level?: MachineLevel
   /** Where the level stands: no proven key yet, an agent too old to prove one, a key that changed, or in effect. */
   access?: 'waiting' | 'update' | 'changed' | 'applied'
@@ -69,7 +70,8 @@ export async function setMachineLevel(hostId: string, level: MachineLevel): Prom
   const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}/level`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ level }),
+    // Steer holds what terminal did: terminal is never sent.
+    body: JSON.stringify({ level: levelOf(level) }),
   })
   if (!res.ok) throw new Error(`the server answered ${res.status}`)
 }
@@ -186,11 +188,11 @@ async function dial(hostId: string): Promise<HostConnection> {
   const localKey = await localHostKey(hostId)
   if (localKey) {
     try {
-      return await openChannel(hostId, localKey, identity, known, listed.name, () => Promise.resolve({ local: true }))
+      return await openChannel(hostId, localKey, identity, known, listed.name, () => Promise.resolve({ local: true }), { relay, pinned })
     } catch (e) {
-      // Only a socket that never opened falls back. A refusal from the agent is its answer,
-      // and the relay would only carry the same one.
-      if (!(e instanceof ChannelClosed) || e.reason !== 'host_offline') throw e
+      // Only a socket that never opened, or never answered, falls back. A refusal from the
+      // agent is its answer, and the relay would only carry the same one.
+      if (!(e instanceof ChannelClosed) || (e.reason !== 'host_offline' && e.reason !== 'timeout')) throw e
     }
   }
   if (!listed.online || !listed.hostKey) throw new ChannelClosed('host_offline')
@@ -199,7 +201,7 @@ async function dial(hostId: string): Promise<HostConnection> {
   return openChannel(hostId, listed.hostKey, identity, known, listed.name, async () => {
     const wire = await relayWire(hostId)
     return wire ? { wire } : { ticket: await ticket() }
-  })
+  }, { relay, pinned })
 }
 
 /**
@@ -213,6 +215,7 @@ async function openChannel(
   known: Awaited<ReturnType<typeof pinnedHosts>>[number] | undefined,
   name: string | undefined,
   path: () => Promise<{ ticket: string } | { local: true } | { wire: Wire }>,
+  account: { relay: RelayHost[]; pinned: PinnedHost[] },
 ): Promise<HostConnection> {
   // The key was pinned on first contact. A different one now is either a reinstalled agent or
   // something pretending to be this machine; either way a person decides, not this code.
@@ -221,7 +224,10 @@ async function openChannel(
 
   if (known) {
     try {
-      return await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ...(await path()) })
+      const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ...(await path()) })
+      settleMcp(hostId, conn, false)
+      settleMachines(hostId, conn, account)
+      return conn
     } catch (e) {
       // The machine no longer has this browser's key (it was forgotten there): introduce it again.
       if (!(e instanceof ChannelClosed) || e.reason !== 'unknown_client') throw e
@@ -236,10 +242,36 @@ async function openChannel(
     throw e instanceof RpcError ? new ChannelClosed('not_trusted') : e
   }
   await pinHost({ hostId, hostKey: hostKeyHex, name: name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
-  // This browser was just trusted here, so it carries the account's MCP setting over, with no
-  // prompt: the person already chose it in Preferences. Only once the setting has been read.
-  void freshPreferences().then((p) => p && applyMcp(hostId, conn, settingOf(p))).catch(() => {})
+  settleMcp(hostId, conn, true)
+  settleMachines(hostId, conn, account)
   return conn
+}
+
+/**
+ * After every connection, along either path, the machine is held to the account's MCP setting,
+ * with nothing waiting on it. A machine that holds more than the setting is narrowed to it: it
+ * was offline when MCP was turned down or off. A machine this browser was only just trusted on
+ * (a newly enrolled one, say) also takes a wider setting, when a person chose that level in this
+ * browser. What the server says the setting is never widens a machine by itself.
+ */
+function settleMcp(hostId: string, conn: HostConnection, trusted: boolean) {
+  void (async () => {
+    const p = await freshPreferences()
+    if (!p) return // only once the setting has been read
+    const want = settingOf(p)
+    await applyMcp(hostId, conn, want, (has) => (trusted ? decide(want, has, confirmedMcp()) === 'apply' : rank(want) < rank(has)))
+  })().catch(() => {})
+}
+
+/**
+ * After every connection, along either path, the machine is likewise held to the machines this
+ * browser vouches for (machines.ts): a level is lowered, a machine that left the account or
+ * whose key changed is dropped, and one it does not hold is added only as a person chose in
+ * this browser. What the server lists never gives a machine anything by itself.
+ */
+function settleMachines(hostId: string, conn: HostConnection, account: { relay: RelayHost[]; pinned: PinnedHost[] }) {
+  const { want, unpinned } = others(hostId, account.relay, account.pinned)
+  void applyMachines(hostId, conn, (has) => settle(want, has, confirmedMachines(), undefined, unpinned)).catch(() => {})
 }
 
 /** The relay closed this path and the machine is still online: connect again, and say nothing. */
@@ -527,6 +559,8 @@ export function explain(reason: string): string {
       return 'The machine went offline.'
     case 'relay_moved':
       return 'The connection is moving to another server. It will be back in a moment.'
+    case 'timeout':
+      return 'The machine did not answer in time.'
     case 'backpressure':
       return 'This connection fell too far behind and was closed.'
     default:

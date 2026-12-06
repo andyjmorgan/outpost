@@ -52,20 +52,17 @@ var GrantMethods = map[string]bool{
 const MCPName = "Outpost MCP"
 
 // MCPSetting is the account's Outpost MCP setting as one machine holds it: whether the owner's
-// MCP key may reach it, whether that key may steer (otherwise it only reads), and whether it may
-// also run sessions in full access.
+// MCP key may reach it, and whether that key may steer (otherwise it only reads).
+//
+// There are two levels and no third. A key that may steer can start a session and answer what
+// it asks, so it already has as much as a shell on the machine; a separate full-access setting
+// on top of steering drew a line that was not there. Steering therefore carries the terminal
+// scope, which is what starting or moving a session into full access is checked against. Of
+// what terminal covers, a delegated key still reaches only those checks: GrantMethods keeps it
+// from shells and processes.
 type MCPSetting struct {
 	Enabled bool `json:"enabled"`
 	Steer   bool `json:"steer"`
-	// FullAccess, with Steer, gives the key the terminal scope. Of what terminal covers, a
-	// delegated key reaches only the full-access checks on command (session.start, configure,
-	// fork and a worktree's setup): GrantMethods still keeps it from shells and processes. But a
-	// full-access session runs any command, so this is as much as a shell on the machine.
-	FullAccess bool `json:"fullAccess"`
-	// KeepFullAccess is a setting that left fullAccess out: a browser from before it. It keeps
-	// the terminal scope the key holds rather than take it away, so an old tab left open cannot
-	// undo full access the account still allows. Turning MCP or steering off still drops it.
-	KeepFullAccess bool `json:"-"`
 	// Revision is the setting's revision, which the server assigns on each change. A machine
 	// refuses one older than the last it took, so a browser holding a stale setting cannot undo a
 	// newer one another browser applied.
@@ -75,7 +72,10 @@ type MCPSetting struct {
 // MCPState is mcp.set's answer and part of grants.list's.
 type MCPState struct {
 	MCPSetting
-	ClientID string `json:"clientId,omitempty"`
+	// FullAccess says what Steer says. Browsers from when full access was a setting of its own
+	// read it, so it is always written.
+	FullAccess bool   `json:"fullAccess"`
+	ClientID   string `json:"clientId,omitempty"`
 	// Revision is the last setting revision the machine took.
 	Revision int64 `json:"revision"`
 	// Configured is false on a machine with no Outpost MCP service to fetch the key from.
@@ -101,14 +101,63 @@ func (t *Table) mcpState() MCPState {
 	out := MCPState{Configured: t.MCPURL != "", Revision: t.Store.mcpRevision()}
 	for _, r := range t.Store.List() {
 		if r.Grant != nil && r.Active(time.Now()) {
-			out.Enabled, out.Steer, out.FullAccess, out.ClientID = true, r.Has(ScopeSteer), r.Has(ScopeTerminal), r.ClientID
+			out.Enabled, out.Steer, out.FullAccess, out.ClientID = true, r.Has(ScopeSteer), r.Has(ScopeSteer), r.ClientID
 		}
 	}
 	return out
 }
 
-// grants answers grants.list and mcp.set. Only an owner's browser holding the admin scope may
-// call them: never a delegated key, so the MCP key cannot widen itself.
+// maxMachines bounds machines.set: far more machines than an account has.
+const maxMachines = 256
+
+// machines reads a machines.set: every entry a device id that is not this machine's, a 32-byte
+// key and a known level, each device once.
+func (t *Table) machines(in []wire.TrustedMachine) ([]Machine, error) {
+	if len(in) > maxMachines {
+		return nil, errors.New("too many machines")
+	}
+	out := make([]Machine, 0, len(in))
+	seen := map[string]bool{}
+	for _, m := range in {
+		pub, err := hex.DecodeString(m.NoisePub)
+		if err != nil || len(pub) != 32 || m.DeviceID == "" || len(m.DeviceID) > 128 || m.DeviceID == t.HostID || seen[m.DeviceID] || !knownLevel(string(m.Level)) {
+			return nil, fmt.Errorf("invalid machine %q", m.DeviceID)
+		}
+		seen[m.DeviceID] = true
+		out = append(out, Machine{DeviceID: m.DeviceID, NoisePub: hex.EncodeToString(pub), Level: machineLevel(string(m.Level))})
+	}
+	return out, nil
+}
+
+// setMachines takes the machines a browser vouches for: kept in the store, handed to the
+// directory, and the channels of every machine whose entry changed closed. One list at a time,
+// so what is kept and what the directory acts on are the same list.
+func (t *Table) setMachines(list []Machine, by string) error {
+	t.machinesMu.Lock()
+	defer t.machinesMu.Unlock()
+	if err := t.Store.SetMachines(list); err != nil {
+		return err
+	}
+	t.logf("trusted machines set to %d by %s", len(list), by)
+	if t.Directory != nil {
+		if changed := t.Directory.SetTrusted(list); len(changed) > 0 {
+			t.SiblingsChanged(changed)
+		}
+	}
+	return nil
+}
+
+func trustedMachines(list []Machine) []wire.TrustedMachine {
+	out := make([]wire.TrustedMachine, 0, len(list))
+	for _, m := range list {
+		out = append(out, wire.TrustedMachine{DeviceID: m.DeviceID, NoisePub: m.NoisePub, Level: wire.MachineLevel(m.Level)})
+	}
+	return out
+}
+
+// grants answers grants.list, mcp.set and machines.set. Only an owner's browser holding the
+// admin scope may call them: never a delegated key, so the MCP key cannot widen itself, and
+// never another machine.
 func (p *Peer) grants(msg *wire.Message) {
 	rec := p.rec.Load()
 	if rec == nil || rec.Grant != nil || !rec.Has(ScopeAdmin) {
@@ -124,15 +173,32 @@ func (p *Peer) grants(msg *wire.Message) {
 				out = append(out, r.wire())
 			}
 		}
-		p.ep.Answer(msg, wire.GrantsListResult{Grants: out, MCP: t.mcpState().wire()}, nil)
+		p.ep.Answer(msg, wire.GrantsListResult{Grants: out, MCP: t.mcpState().wire(), Machines: trustedMachines(t.Store.Machines())}, nil)
+	case wire.MethodMachinesSet:
+		var in wire.TrustedMachines
+		if json.Unmarshal(msg.Params, &in) != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "invalid machines"))
+			return
+		}
+		list, err := t.machines(in.Machines)
+		if err != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "%s", err.Error()))
+			return
+		}
+		if err := t.setMachines(list, rec.ClientID); err != nil {
+			p.ep.Answer(msg, nil, wire.Errorf(codeInternal, "%s", err.Error()))
+			return
+		}
+		p.ep.Answer(msg, wire.TrustedMachines{Machines: trustedMachines(list)}, nil)
 	case wire.MethodMcpSet:
 		var setting wire.MCPSetting
 		if json.Unmarshal(msg.Params, &setting) != nil {
 			p.ep.Answer(msg, nil, wire.Errorf(codeInvalidParams, "invalid MCP setting"))
 			return
 		}
-		in := MCPSetting{Enabled: setting.Enabled, Steer: setting.Steer, FullAccess: wire.Val(setting.FullAccess, false),
-			KeepFullAccess: setting.FullAccess == nil, Revision: wire.Val(setting.Revision, 0)}
+		// fullAccess, which browsers from before the two levels send, is not read: steering
+		// decides.
+		in := MCPSetting{Enabled: setting.Enabled, Steer: setting.Steer, Revision: wire.Val(setting.Revision, 0)}
 		// Fetching the key takes a network call: not on this channel's receive loop. The order
 		// is taken here, so of two changes the later one asked always wins.
 		seq := t.mcpSeq.Add(1)
@@ -193,12 +259,7 @@ func (t *Table) setMCP(ctx context.Context, seq uint64, in MCPSetting, by string
 		}
 		scopes := []string{ScopeView}
 		if in.Steer {
-			scopes = append(scopes, ScopeSteer)
-			// Full access only ever comes with steer: without it the key cannot start a session.
-			// Kept, never granted, when the setting leaves it out.
-			if cur := t.Store.mcpRecord(); in.FullAccess || (in.KeepFullAccess && cur != nil && cur.Has(ScopeTerminal)) {
-				scopes = append(scopes, ScopeTerminal)
-			}
+			scopes = append(scopes, ScopeSteer, ScopeTerminal)
 		}
 		var r *Record
 		if r, gone, err = t.Store.SetMCP(pub, MCPName, scopes, by, in.Revision); err != nil {

@@ -3,19 +3,16 @@ package agent
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/andyjmorgan/outpost/internal/agentprompt"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -37,36 +34,6 @@ func definitionPath(root, id string) (string, error) {
 		return "", wire.Errorf(wire.CodeBadParams, "invalid agent id")
 	}
 	return filepath.Join(root, "agents", id, "AGENT.md"), nil
-}
-
-func fetchStablePrompt(ctx context.Context, endpoint string) (string, error) {
-	if endpoint == "" {
-		return "", errors.New("the Outpost stable prompt endpoint is unavailable")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return "", err
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("fetch stable agent prompt: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("fetch stable agent prompt: %s", res.Status)
-	}
-	var body struct{ Prompt string }
-	const maxBaseBytes = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxBaseBytes+1))
-	if err != nil {
-		return "", err
-	}
-	if len(data) > maxBaseBytes || json.Unmarshal(data, &body) != nil || strings.TrimSpace(body.Prompt) == "" || strings.Contains(body.Prompt, promptDivider) {
-		return "", errors.New("Outpost returned an invalid stable agent prompt")
-	}
-	return body.Prompt, nil
 }
 
 // profileRequest is an agents.create, agents.saveProfile or agents.saveDefinition as the
@@ -164,9 +131,9 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 	return nil
 }
 
-func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *session.Service) {
-	// Serialize file publication with the corresponding database commit. Fetches
-	// run independently and edits carry the revision the user actually opened.
+func registerDefinitions(router *rpc.Router, root, home string, svc *session.Service) {
+	// Serialize file publication with the corresponding database commit. Edits carry the
+	// revision the user actually opened.
 	var mu sync.Mutex
 	save := func(c *rpc.Call, p *profileRequest, profile bool) (any, error) {
 		path, err := definitionPath(root, p.ID)
@@ -191,13 +158,11 @@ func registerDefinitions(router *rpc.Router, root, endpoint, home string, svc *s
 				}
 			}
 		}
-		base, err := fetchStablePrompt(c.Ctx, endpoint)
-		if err != nil {
-			return nil, err
-		}
 		mu.Lock()
 		defer mu.Unlock()
-		doc := base + promptDivider + p.Prompt
+		// The shared part is this build's own: never text the control plane sent, which would
+		// let the relay write instructions into every named agent.
+		doc := agentprompt.Stable + promptDivider + p.Prompt
 		if c.Method == wire.MethodAgentsCreate {
 			existing, saved, err := svc.ReadAgent(c.Ctx, p.ID)
 			if err != nil {

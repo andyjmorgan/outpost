@@ -64,9 +64,15 @@ export function LoginPage() {
   const returnTo = location.pathname === '/auth/callback' ? '/' : location.pathname + location.search + location.hash
   // The desktop app signs in in the system browser and this window waits.
   const [waiting, setWaiting] = useState(false)
+  // A sign-in is bound to this browser's key: when that cannot be read, it does not start.
+  const [failed, setFailed] = useState(false)
   const start = (idp: string) => {
+    setFailed(false)
     if (isDesktop) setWaiting(true)
-    void login(returnTo, idp).catch(() => setWaiting(false))
+    void login(returnTo, idp).catch(() => {
+      setWaiting(false)
+      setFailed(true)
+    })
   }
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -94,6 +100,7 @@ export function LoginPage() {
             ))}
           </div>
           {waiting && <p className="text-sm text-muted-foreground">Finish signing in in your browser. This window carries on when you're done.</p>}
+          {failed && <p role="alert" className="text-sm text-danger">Sign-in could not start. Reload and try again.</p>}
         </div>
       </main>
       <footer className="p-4 text-center text-sm text-muted-foreground">Built with questionable decisions and caffeine</footer>

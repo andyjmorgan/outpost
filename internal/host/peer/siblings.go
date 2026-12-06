@@ -6,11 +6,10 @@ import (
 )
 
 // What another of the owner's machines may do here (CHECK 2) is set by its level, one per
-// machine, in the console: view, steer or terminal. Each level is a fixed synthetic caller (so
-// handlers that decide by Caller.Scopes, such as full access on a session start, decide the
-// same way for it) and an allowlist of methods and session command kinds, each level holding
-// the one below. Anything not listed is refused, and TestEveryMethodAndCommandHasASiblingClass
-// fails until a new method or command kind is placed.
+// machine, in the console: view or steer. Each level is a fixed synthetic caller (so handlers
+// that decide by Caller.Scopes decide the same way for it) and an allowlist of methods and
+// session command kinds. Anything not listed is refused, and
+// TestEveryMethodAndCommandHasASiblingClass fails until a new method or command kind is placed.
 
 // SiblingView: list and read sessions, folders and status. Never login links
 // (session.subscribe, session.page), files, git or processes.
@@ -31,7 +30,8 @@ var SiblingSteer = set(
 	wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition,
 )
 
-// SiblingTerminal adds terminals, processes, files and git, and the rest a steer key may reach.
+// SiblingTerminal is the rest of what steer may reach: terminals, processes, files and git. It
+// was a third level once; steering already starts full-access sessions, which is as much.
 var SiblingTerminal = set(
 	wire.MethodSessionSubscribe, wire.MethodSessionPage, wire.MethodSessionMcpSignIn, wire.MethodSessionMcpReconnect,
 	wire.MethodClaudeSessionsUpdate, wire.MethodClaudeSessionsImport, wire.MethodClaudeSessionsRemove,
@@ -49,10 +49,10 @@ var SiblingTerminal = set(
 // settings (admin), and the control plane's socket methods.
 var SiblingNever = set(
 	wire.MethodToolsUpdate, wire.MethodAgentsDelete, wire.MethodAgentsSaveDefinition, wire.MethodAgentsSetFavorite, wire.MethodSessionDebug,
-	wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodAuthToken,
+	wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet, wire.MethodAuthToken,
 )
 
-// Session command kinds (wire.MethodCommand's op) by level. Command kinds need steer at least.
+// Session command kinds (wire.MethodCommand's op). All of them need steer.
 var (
 	SiblingSteerCommands = set(
 		"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
@@ -70,15 +70,25 @@ func set(items ...string) map[string]bool {
 	return m
 }
 
+// machineLevel is level as this machine keeps it: view or steer, or "" for one it does not
+// know. Terminal is the old name for what steer now is, still sent by an older relay or browser.
+func machineLevel(level string) string {
+	switch level {
+	case string(wire.MachineLevelView):
+		return string(wire.MachineLevelView)
+	case string(wire.MachineLevelSteer), string(wire.MachineLevelTerminal):
+		return string(wire.MachineLevelSteer)
+	}
+	return ""
+}
+
 // levelRank orders the levels.
 func levelRank(level string) int {
-	switch level {
+	switch machineLevel(level) {
 	case string(wire.MachineLevelView):
 		return 1
 	case string(wire.MachineLevelSteer):
 		return 2
-	case string(wire.MachineLevelTerminal):
-		return 3
 	}
 	return 0
 }
@@ -88,21 +98,16 @@ func SiblingMethodLevel(method string) string {
 	switch {
 	case SiblingView[method]:
 		return string(wire.MachineLevelView)
-	case SiblingSteer[method]:
+	case SiblingSteer[method], SiblingTerminal[method]:
 		return string(wire.MachineLevelSteer)
-	case SiblingTerminal[method]:
-		return string(wire.MachineLevelTerminal)
 	}
 	return ""
 }
 
 // SiblingCommandLevel is the lowest level that may send a session command of kind op.
 func SiblingCommandLevel(op string) string {
-	switch {
-	case SiblingSteerCommands[op]:
+	if SiblingSteerCommands[op] || SiblingTerminalCommands[op] {
 		return string(wire.MachineLevelSteer)
-	case SiblingTerminalCommands[op]:
-		return string(wire.MachineLevelTerminal)
 	}
 	return ""
 }
@@ -117,16 +122,14 @@ func SiblingAllows(level, method, op string) bool {
 }
 
 // SiblingCaller is the synthetic caller for a machine at level: handlers that look at
-// Caller.Scopes decide by it. Steer carries the terminal scope only so it may start and drive
-// full-access sessions (the allowlist keeps it from terminals and files); it never has files.
+// Caller.Scopes decide by it. Steering is as much as a shell, so it carries every scope but
+// admin.
 func SiblingCaller(device, level string) rpc.Caller {
 	var scopes []string
-	switch level {
-	case string(wire.MachineLevelView):
+	switch levelRank(level) {
+	case 1:
 		scopes = []string{ScopeView}
-	case string(wire.MachineLevelSteer):
-		scopes = []string{ScopeView, ScopeSteer, ScopeTerminal}
-	case string(wire.MachineLevelTerminal):
+	case 2:
 		scopes = []string{ScopeView, ScopeSteer, ScopeFiles, ScopeTerminal}
 	}
 	return rpc.Caller{ClientID: rpc.CallerSibling + ":" + device, Scopes: scopes, Kind: rpc.CallerSibling, Device: device}

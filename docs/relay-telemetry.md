@@ -17,7 +17,7 @@ Traffic is measured at the server. An inbound message counts when read, an outbo
 
 ## Native iOS clients
 
-Send the following header on `POST /api/v1/ws-ticket` or on the WebSocket upgrade to `/api/v1/clients/connect`. The ticket carries its category through redemption. An explicit type on the upgrade takes precedence.
+Send the following header on `POST /api/v1/ws-ticket` or on the WebSocket upgrade to `/api/v1/clients/connect`. The ticket carries its category through redemption. An explicit type on the upgrade takes precedence. Only a ticket bought with the Outpost app's own sign-in (the web client's token, which the web, desktop and iOS apps use) carries a category: a socket opened with any other token of the account, such as the one the MCP service forwards, is always Other, whatever header it sends.
 
 ```http
 X-Outpost-Client: ios
@@ -29,7 +29,7 @@ In Swift, set the header on the `URLRequest` before passing it to `URLSession`.
 request.setValue("ios", forHTTPHeaderField: "X-Outpost-Client")
 ```
 
-The web app sends `X-Outpost-Client: browser`, including in Safari on iOS. Older clients with a browser user agent fall back to Browser. All other unlabelled clients fall back to Other. The category is self-reported and grants no permissions. Only the client category appears in the exported metrics.
+The web app sends `X-Outpost-Client: browser`, including in Safari on iOS. Older clients with a browser user agent fall back to Browser. All other unlabelled clients fall back to Other. The category is self-reported by the Outpost app and grants no permissions. It does decide whether an open socket holds a phone alert back, which is why no other client may claim one. Only the client category appears in the exported metrics.
 
 ## Datadog
 

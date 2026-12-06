@@ -21,9 +21,8 @@ func TestRefusalsLinkToTheSettingThatLiftsThem(t *testing.T) {
 	}{
 		{ErrMCPOff, AnchorMCP},
 		{ErrReadOnly, AnchorMCP},
-		{fmt.Errorf("start: %w", ErrNoFullAccess), AnchorFullAccess},
 		{readOnlyOn(relayHost{Name: "box"}), AnchorMCP},
-		{noFullAccessOn(relayHost{Name: "box"}), AnchorFullAccess},
+		{noFullAccessOn(relayHost{Name: "box"}), AnchorMCP},
 		{Linked(AnchorIntegrations, errors.New("Connect GitHub.")), AnchorIntegrations},
 		{sibling, AnchorDevices},
 		{fmt.Errorf("on box2: %v", sibling), AnchorDevices},
