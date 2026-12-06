@@ -345,6 +345,11 @@ final class SessionScreenModel {
         }
     }
 
+    func taskOutput(_ taskId: String) async throws -> SessionTaskOutput {
+        let conn = try await manager.connect(hostId)
+        return try await conn.call(HostMethods.sessionTaskOutput, SessionTaskOutputParams(sessionId: sessionId, taskId: taskId))
+    }
+
     func agentHistory(agentId: String, before: String?) async throws -> ClaudeHistoryResult {
         guard let native = session?.nativeId else { throw CancellationError() }
         let conn = try await manager.connect(hostId)
