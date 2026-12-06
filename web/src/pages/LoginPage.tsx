@@ -53,11 +53,12 @@ function GitHubIcon({ className }: { className?: string }) {
 
 // Icon sizes are each kit's proportions in a 48px button: Google's 40px button scaled up, Apple's
 // file edge to edge, and GitHub's and Microsoft's marks at half the button.
+// In alphabetical order, the same as the iOS app and Keycloak's own sign-in page.
 const providers = [
-  { id: 'google', name: 'Google', icon: GoogleIcon, iconClassName: 'size-9' },
-  { id: 'github', name: 'GitHub', icon: GitHubIcon, iconClassName: '!size-6' },
-  { id: 'microsoft', name: 'Microsoft', icon: MicrosoftIcon, iconClassName: '!size-6' },
   { id: 'apple', name: 'Apple', icon: AppleIcon, iconClassName: '!size-12' },
+  { id: 'github', name: 'GitHub', icon: GitHubIcon, iconClassName: '!size-6' },
+  { id: 'google', name: 'Google', icon: GoogleIcon, iconClassName: 'size-9' },
+  { id: 'microsoft', name: 'Microsoft', icon: MicrosoftIcon, iconClassName: '!size-6' },
 ]
 
 export function LoginPage() {
