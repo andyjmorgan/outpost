@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +17,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
 // tokenAuth is a fake sign-in: "host:alice" is alice's host token, "web:alice" her browser's.
@@ -91,22 +94,29 @@ func (h *harness) host(token, device string) (*websocket.Conn, int) {
 	return ws, 101
 }
 
-func (h *harness) client(ticket, device string) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/v1/clients/connect?host="+device+"&ticket="+ticket, nil)
-	if err != nil {
-		if resp != nil {
-			return resp.StatusCode
-		}
-		h.t.Fatal(err)
+// client opens a client socket with ticket and dials device on it. It says "http_<status>" when
+// the socket is refused, the reason when the dial is, and "open" when the dial is not refused
+// in the moment a refusal takes.
+func (h *harness) client(ticket, device string) string {
+	h.t.Helper()
+	cli, code := dialOne(h.t, h.srv.URL, ticket, device, nil)
+	if cli == nil {
+		return fmt.Sprintf("http_%d", code)
 	}
-	ws.CloseNow()
-	return 101
+	defer cli.ws.CloseNow()
+	select {
+	case b := <-cli.frames:
+		if b[4] == sc.KindClose {
+			return string(b[5:])
+		}
+		return "open"
+	case <-time.After(300 * time.Millisecond):
+		return "open"
+	}
 }
 
 func (h *harness) ticket(token string) string {
-	code, body := h.do("POST", "/api/v1/ws-ticket", token, "")
+	code, body := h.do("POST", "/api/v2/ws-ticket", token, "")
 	if code != 200 {
 		h.t.Fatalf("ticket: %d", code)
 	}
@@ -174,26 +184,33 @@ func TestTicketsAreSingleUseAndPerAccount(t *testing.T) {
 	h.host("host:alice", "box1")
 	time.Sleep(50 * time.Millisecond)
 
-	if code := h.client("", "box1"); code != 401 {
-		t.Fatalf("no ticket: %d", code)
+	if got := h.client("", "box1"); got != "http_401" {
+		t.Fatalf("no ticket: %s", got)
 	}
-	if code := h.client("made-up", "box1"); code != 401 {
-		t.Fatalf("invented ticket: %d", code)
+	if got := h.client("made-up", "box1"); got != "http_401" {
+		t.Fatalf("invented ticket: %s", got)
 	}
 	ticket := h.ticket("web:alice")
-	if code := h.client(ticket, "box1"); code != 101 {
-		t.Fatalf("alice's ticket: %d", code)
+	if got := h.client(ticket, "box1"); got != "open" {
+		t.Fatalf("alice's ticket: %s", got)
 	}
-	if code := h.client(ticket, "box1"); code != 401 {
-		t.Fatalf("ticket reused: %d", code)
+	if got := h.client(ticket, "box1"); got != "http_401" {
+		t.Fatalf("ticket reused: %s", got)
 	}
 	// Bob has a valid ticket of his own, and still cannot reach alice's machine. The answer
 	// is the same as for a machine that does not exist, so ids cannot be probed.
-	if code := h.client(h.ticket("web:bob"), "box1"); code != 404 {
-		t.Fatalf("bob reaching alice's machine: %d", code)
+	if got := h.client(h.ticket("web:bob"), "box1"); got != sc.ReasonHostOffline {
+		t.Fatalf("bob reaching alice's machine: %s", got)
 	}
-	if code := h.client(h.ticket("web:alice"), "nope"); code != 404 {
-		t.Fatalf("unknown machine: %d", code)
+	if got := h.client(h.ticket("web:alice"), "nope"); got != sc.ReasonHostOffline {
+		t.Fatalf("unknown machine: %s", got)
+	}
+	// The socket per machine of API v1 is gone, and so is its ticket.
+	if code, _ := h.do("POST", "/api/v1/ws-ticket", "web:alice", ""); code != 404 {
+		t.Fatalf("the v1 ticket: %d", code)
+	}
+	if code, _ := h.do("GET", "/api/v1/clients/connect?host=box1&ticket="+h.ticket("web:alice"), "", ""); code != 404 {
+		t.Fatalf("the v1 socket: %d", code)
 	}
 }
 
@@ -208,8 +225,8 @@ func TestRemovingADeviceDropsItsSocket(t *testing.T) {
 	if code, _ := h.do("DELETE", "/api/v1/devices/box1", "web:alice", ""); code != 204 {
 		t.Fatalf("remove: %d", code)
 	}
-	if code := h.client(h.ticket("web:alice"), "box1"); code != 404 {
-		t.Fatalf("a browser reaching the removed machine: %d", code)
+	if got := h.client(h.ticket("web:alice"), "box1"); got != sc.ReasonHostOffline {
+		t.Fatalf("a browser reaching the removed machine: %s", got)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -384,7 +401,7 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	}
 	asOther(
 		otherCall{"GET", "/api/v1/hosts", 200},
-		otherCall{"POST", "/api/v1/ws-ticket", 200},
+		otherCall{"POST", "/api/v2/ws-ticket", 200},
 		otherCall{"DELETE", "/api/v1/devices/m1", 401},
 		otherCall{"PATCH", "/api/v1/devices/m1", 401},
 		otherCall{"PUT", "/api/v1/preferences", 401},
@@ -678,8 +695,8 @@ func TestARemovalDuringAdmissionStillDropsTheSocket(t *testing.T) {
 	if _, _, err := readHost(ctx, ws); websocket.CloseStatus(err) != closeRevoked {
 		t.Fatalf("the removed machine's socket was not closed as revoked: %v", err)
 	}
-	if code := h.client(h.ticket("web:alice"), "box1"); code != 404 {
-		t.Fatalf("a browser reaching the removed machine: %d", code)
+	if got := h.client(h.ticket("web:alice"), "box1"); got != sc.ReasonHostOffline {
+		t.Fatalf("a browser reaching the removed machine: %s", got)
 	}
 }
 

@@ -188,7 +188,7 @@ func TestRefusesOtherHostsAndOrigins(t *testing.T) {
 		t.Fatalf("localhost: %d", w.Code)
 	}
 	// A page elsewhere using the pass-through.
-	if w := do(s, "POST", "/api/v1/ws-ticket", nil, map[string]string{"Origin": "https://evil.example"}); w.Code != http.StatusForbidden {
+	if w := do(s, "POST", "/api/v2/ws-ticket", nil, map[string]string{"Origin": "https://evil.example"}); w.Code != http.StatusForbidden {
 		t.Fatalf("other origin: %d", w.Code)
 	}
 	if len(*seen) != 0 {
@@ -198,8 +198,8 @@ func TestRefusesOtherHostsAndOrigins(t *testing.T) {
 
 func TestPassesServerPathsThrough(t *testing.T) {
 	s, _, seen := newTest(t)
-	w := do(s, "POST", "/api/v1/ws-ticket", strings.NewReader("{}"), map[string]string{"Origin": testOrigin, "Referer": testOrigin + "/x"})
-	if w.Code != 200 || w.Body.String() != "upstream /api/v1/ws-ticket" {
+	w := do(s, "POST", "/api/v2/ws-ticket", strings.NewReader("{}"), map[string]string{"Origin": testOrigin, "Referer": testOrigin + "/x"})
+	if w.Code != 200 || w.Body.String() != "upstream /api/v2/ws-ticket" {
 		t.Fatalf("%d %q", w.Code, w.Body.String())
 	}
 	r := (*seen)[len(*seen)-1]
@@ -542,7 +542,7 @@ func TestPassesSocketsThrough(t *testing.T) {
 	s.origin = front.URL
 
 	ctx := t.Context()
-	c, _, err := websocket.Dial(ctx, strings.Replace(front.URL, "http", "ws", 1)+"/api/v1/clients/connect", &websocket.DialOptions{
+	c, _, err := websocket.Dial(ctx, strings.Replace(front.URL, "http", "ws", 1)+"/api/v2/clients/connect", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": {front.URL}},
 	})
 	if err != nil {

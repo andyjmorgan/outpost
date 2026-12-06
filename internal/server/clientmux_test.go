@@ -33,16 +33,29 @@ func muxURL(base, ticket string) string {
 // relay's hello.
 func (c *cluster) mux(ticketPod, pod int, owner string) *muxClient {
 	c.t.Helper()
+	m, code := openMux(c.t, c.h[pod].srv.URL, c.h[ticketPod].ticket("web:"+owner), http.Header{"X-Outpost-Client": {"browser"}})
+	if m == nil {
+		c.t.Fatalf("opening the socket: %d", code)
+	}
+	return m
+}
+
+// openMux opens a client socket at base with ticket and takes the relay's hello. When the
+// upgrade is refused it returns nil and the status.
+func openMux(t *testing.T, base, ticket string, header http.Header) (*muxClient, int) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, muxURL(c.h[pod].srv.URL, c.h[ticketPod].ticket("web:"+owner)),
-		&websocket.DialOptions{HTTPHeader: http.Header{"X-Outpost-Client": {"browser"}}})
+	ws, resp, err := websocket.Dial(ctx, muxURL(base, ticket), &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
-		c.t.Fatal(err)
+		if resp != nil {
+			return nil, resp.StatusCode
+		}
+		t.Fatal(err)
 	}
-	c.t.Cleanup(func() { ws.CloseNow() })
+	t.Cleanup(func() { ws.CloseNow() })
 	ws.SetReadLimit(frameLimit + 4)
-	m := &muxClient{t: c.t, ws: ws, frames: make(chan []byte, 4096), texts: make(chan wire.Message, 64), closed: make(chan error, 1)}
+	m := &muxClient{t: t, ws: ws, frames: make(chan []byte, 4096), texts: make(chan wire.Message, 64), closed: make(chan error, 1)}
 	go func() {
 		for {
 			typ, data, err := ws.Read(context.Background())
@@ -64,9 +77,9 @@ func (c *cluster) mux(ticketPod, pod int, owner string) *muxClient {
 	var p RelayHelloParams
 	json.Unmarshal(hello.Params, &p)
 	if hello.Method != MethodRelayHello || p.Protocol != MuxProtocol || p.MaxChannels != muxMaxChannels {
-		c.t.Fatalf("the relay's first message: %s %s", hello.Method, hello.Params)
+		t.Fatalf("the relay's first message: %s %s", hello.Method, hello.Params)
 	}
-	return m
+	return m, 101
 }
 
 func (m *muxClient) text() wire.Message {
@@ -315,27 +328,26 @@ func TestTheOneSocketNeedsATicket(t *testing.T) {
 	}
 }
 
-// With its switch off the one socket is not there at all, and v1 is as it was.
-func TestTheOneSocketIsOffUnlessSwitchedOn(t *testing.T) {
-	c := newCluster(t, 1)
-	c.s[0].Features = Features{}
-	c.enrol("alice", "box1")
-	c.machine(0, "alice", "box1", newKey(t))
-	if code, _ := c.h[0].do("POST", "/api/v2/ws-ticket", "web:alice", ""); code != 404 {
-		t.Fatalf("the v2 ticket with the switch off: %d", code)
-	}
-	ticket := c.h[0].ticket("web:alice")
-	_, resp, err := websocket.Dial(context.Background(), muxURL(c.h[0].srv.URL, ticket), nil)
-	if err == nil || resp == nil || resp.StatusCode != 404 {
-		t.Fatalf("the v2 socket with the switch off: %v", err)
-	}
-	// The ticket was not spent on the refusal, and v1 takes it.
-	if code := c.h[0].client(ticket, "box1"); code != 101 {
-		t.Fatalf("v1 with the switch off: %d", code)
-	}
-	code, body := c.h[0].do("GET", "/api/v1/features", "", "")
-	if code != 200 || strings.Contains(body, FeatureClientMux) {
-		t.Fatalf("features with the switch off: %d %s", code, body)
+// The one socket is always served, whatever OUTPOST_FEATURE_CLIENT_MUX says, and the feature
+// list always names it: clients from before v1 was removed look for it there before they use
+// it, and would otherwise try the v1 paths, which are gone.
+func TestTheOneSocketIsAlwaysServedAndListed(t *testing.T) {
+	for _, env := range [][]string{nil, {"OUTPOST_FEATURE_CLIENT_MUX=true"}, {"OUTPOST_FEATURE_CLIENT_MUX=false"}} {
+		c := newCluster(t, 1)
+		c.s[0].Features = FeaturesFromEnv(env)
+		c.enrol("alice", "box1")
+		box := c.machine(0, "alice", "box1", newKey(t))
+		m := c.mux(0, 0, "alice")
+		m.dial(1, "box1")
+		m.send(1, sc.KindOpen, `{}`)
+		if _, k, _ := box.frame(t); k != sc.KindOpen {
+			t.Fatalf("%v: the machine got kind %d", env, k)
+		}
+		code, body := c.h[0].do("GET", "/api/v1/features", "", "")
+		var listed map[string]bool
+		if json.Unmarshal([]byte(body), &listed) != nil || code != 200 || !listed[FeatureClientMux] {
+			t.Fatalf("%v: features %d %s", env, code, body)
+		}
 	}
 }
 

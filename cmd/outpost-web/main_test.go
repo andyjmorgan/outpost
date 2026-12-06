@@ -27,7 +27,7 @@ func TestHandler(t *testing.T) {
 		{"/assets/gone-xyz.js", "", "no-store", 404},
 		// The server's paths, should they reach this process.
 		{"/api/v1/config", "", "no-store", 404},
-		{"/api/v1/clients/connect", "", "no-store", 404},
+		{"/api/v2/clients/connect", "", "no-store", 404},
 		{"/healthz", "", "no-store", 404},
 		{"/install.sh", "", "no-store", 404},
 		{"/download/outpost-host-linux-amd64", "", "no-store", 404},

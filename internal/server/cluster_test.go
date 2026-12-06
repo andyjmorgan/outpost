@@ -73,8 +73,7 @@ func newCluster(t *testing.T, n int) *cluster {
 	for i := range n {
 		addr := freeAddr(t)
 		s := &Server{Auth: tokenAuth{}, Devices: stores[i], LocalMCP: true, SiblingAccess: true, ProveTimeout: 2 * time.Second,
-			Features:   Features{FeatureClientMux: true},
-			MeshListen: addr, MeshAdvertise: addr, Logf: func(f string, a ...any) { t.Logf("pod %d: "+f, append([]any{i}, a...)...) }}
+			Features: Features{}, MeshListen: addr, MeshAdvertise: addr, Logf: func(f string, a ...any) { t.Logf("pod %d: "+f, append([]any{i}, a...)...) }}
 		if err := s.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -207,40 +206,84 @@ func (m *machine) sendFrame(ch uint32, kind byte, payload []byte) {
 	_ = m.ws.Write(context.Background(), websocket.MessageBinary, append(b, payload...))
 }
 
-// browser opens a client socket at a process, with a ticket from another.
-func (c *cluster) browser(ticketPod, pod int, owner, device string) (*websocket.Conn, int) {
+// browserChannel is the channel a oneChannel client reaches its machine on.
+const browserChannel = 1
+
+// oneChannel is a client with a socket of its own and one machine on it, on channel 1: what
+// the Go client (internal/client) and so the MCP service open for each connection.
+type oneChannel struct{ *muxClient }
+
+// browser opens a client socket at a process, with a ticket from another, and dials device on
+// it. The int is the answer to the upgrade: 101, or the status it was refused with (nil).
+func (c *cluster) browser(ticketPod, pod int, owner, device string) (*oneChannel, int) {
 	c.t.Helper()
-	ticket := c.h[ticketPod].ticket("web:" + owner)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(c.h[pod].srv.URL, "http")+"/api/v1/clients/connect?host="+device+"&ticket="+ticket,
-		&websocket.DialOptions{HTTPHeader: http.Header{"X-Outpost-Client": {"browser"}}})
-	if err != nil {
-		if resp != nil {
-			return nil, resp.StatusCode
+	return dialOne(c.t, c.h[pod].srv.URL, c.h[ticketPod].ticket("web:"+owner), device, http.Header{"X-Outpost-Client": {"browser"}})
+}
+
+// dialOne opens a socket at base with ticket and dials device on channel 1.
+func dialOne(t *testing.T, base, ticket, device string, header http.Header) (*oneChannel, int) {
+	t.Helper()
+	m, code := openMux(t, base, ticket, header)
+	if m == nil {
+		return nil, code
+	}
+	m.dial(browserChannel, device)
+	return &oneChannel{m}, code
+}
+
+// refusal is the reason a dial of device from a client at pod is refused with; it fails the
+// test if the dial is not answered at all.
+func (c *cluster) refusal(ticketPod, pod int, owner, device string) string {
+	c.t.Helper()
+	cli, code := c.browser(ticketPod, pod, owner, device)
+	if cli == nil {
+		c.t.Fatalf("opening the socket: %d", code)
+	}
+	k, p := clientFrame(c.t, cli)
+	if k != sc.KindClose {
+		c.t.Fatalf("dialling %s was answered with kind %d %q", device, k, p)
+	}
+	return string(p)
+}
+
+// Close closes the client's socket.
+func (o *oneChannel) Close(code websocket.StatusCode, reason string) error {
+	return o.ws.Close(code, reason)
+}
+
+// ended waits for the channel to end: a close frame on it, or the socket closing. It returns
+// the reason, or "socket closed".
+func (o *oneChannel) ended(t *testing.T) string {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case b := <-o.frames:
+			if binary.BigEndian.Uint32(b) == browserChannel && b[4] == sc.KindClose {
+				return string(b[5:])
+			}
+		case <-o.closed:
+			return "socket closed"
+		case <-deadline:
+			t.Fatal("the channel stayed open")
+			return ""
 		}
-		c.t.Fatal(err)
 	}
-	c.t.Cleanup(func() { ws.CloseNow() })
-	return ws, 101
 }
 
-func clientFrame(t *testing.T, ws *websocket.Conn) (byte, []byte) {
+// clientFrame is the next frame on the client's channel.
+func clientFrame(t *testing.T, cli *oneChannel) (byte, []byte) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, data, err := ws.Read(ctx)
-	if err != nil || len(data) < 1 {
-		t.Fatalf("the client got no frame: %v", err)
+	ch, kind, payload := cli.frame()
+	if ch != browserChannel {
+		t.Fatalf("a frame on channel %d", ch)
 	}
-	return data[0], data[1:]
+	return kind, []byte(payload)
 }
 
-func clientSend(t *testing.T, ws *websocket.Conn, kind byte, payload string) {
+func clientSend(t *testing.T, cli *oneChannel, kind byte, payload string) {
 	t.Helper()
-	if err := ws.Write(context.Background(), websocket.MessageBinary, append([]byte{kind}, payload...)); err != nil {
-		t.Fatal(err)
-	}
+	cli.send(browserChannel, kind, payload)
 }
 
 func (c *cluster) hosts(pod int, owner string) map[string]map[string]any {
@@ -315,18 +358,18 @@ func TestAClientReachesAMachineHeldByAnotherProcess(t *testing.T) {
 	c.machine(0, "bob", "bobbox", newKey(t))
 	c.enrol("alice", "off")
 	for _, id := range []string{"bobbox", "off", "nobody"} {
-		if _, code := c.browser(1, 2, "alice", id); code != 404 {
-			t.Fatalf("%s: %d", id, code)
+		if reason := c.refusal(1, 2, "alice", id); reason != sc.ReasonHostOffline {
+			t.Fatalf("%s: %q", id, reason)
 		}
 	}
 	// A ticket works once, wherever it is tried.
 	ticket := c.h[0].ticket("web:alice")
-	if code := c.h[1].client(ticket, "box1"); code != 101 {
-		t.Fatalf("first use: %d", code)
+	if got := c.h[1].client(ticket, "box1"); got != "open" {
+		t.Fatalf("first use: %s", got)
 	}
 	for pod := range c.h {
-		if code := c.h[pod].client(ticket, "box1"); code != 401 {
-			t.Fatalf("second use at pod %d: %d", pod, code)
+		if got := c.h[pod].client(ticket, "box1"); got != "http_401" {
+			t.Fatalf("second use at pod %d: %s", pod, got)
 		}
 	}
 }
@@ -455,8 +498,8 @@ func TestRemovalReachesTheProcessThatHoldsTheSocket(t *testing.T) {
 	if code := m.closeCode(t); code != closeRevoked {
 		t.Fatalf("the removed machine's socket closed with %d", code)
 	}
-	if _, code := c.browser(0, 0, "alice", "box1"); code != 404 {
-		t.Fatalf("the removed machine is still reachable: %d", code)
+	if reason := c.refusal(0, 0, "alice", "box1"); reason != sc.ReasonHostOffline {
+		t.Fatalf("the removed machine is still reachable: %q", reason)
 	}
 }
 
@@ -663,10 +706,20 @@ func TestTheMeshForgetsAProcessThatStopped(t *testing.T) {
 	tune(t, &podStale, 400*time.Millisecond)
 	c := newCluster(t, 2)
 	c.enrol("alice", "box1")
-	c.machine(1, "alice", "box1", newKey(t))
-	if _, code := c.browser(0, 0, "alice", "box1"); code != 101 {
-		t.Fatalf("connect: %d", code)
+	m := c.machine(1, "alice", "box1", newKey(t))
+	// reach dials the machine from a client at pod 0 and waits for it to be carried there.
+	reach := func() {
+		t.Helper()
+		cli, code := c.browser(0, 0, "alice", "box1")
+		if code != 101 {
+			t.Fatalf("connect: %d", code)
+		}
+		clientSend(t, cli, sc.KindOpen, `{}`)
+		if _, k, _ := m.frame(t); k != sc.KindOpen {
+			t.Fatalf("the machine got kind %d", k)
+		}
 	}
+	reach()
 	peers := func() int {
 		c.s[0].mesh.mu.Lock()
 		defer c.s[0].mesh.mu.Unlock()
@@ -677,9 +730,7 @@ func TestTheMeshForgetsAProcessThatStopped(t *testing.T) {
 	}
 	// Many channels share the one connection.
 	for range 20 {
-		if _, code := c.browser(0, 0, "alice", "box1"); code != 101 {
-			t.Fatalf("connect: %d", code)
-		}
+		reach()
 	}
 	if peers() != 1 {
 		t.Fatalf("%d mesh connections after 21 channels", peers())
@@ -687,8 +738,8 @@ func TestTheMeshForgetsAProcessThatStopped(t *testing.T) {
 	c.h[1].srv.CloseClientConnections()
 	c.s[1].Close()
 	waitFor(t, "the connection to the stopped process to be dropped", func() bool { return peers() == 0 })
-	if _, code := c.browser(0, 0, "alice", "box1"); code != 404 {
-		t.Fatalf("a machine on a stopped process: %d", code)
+	if reason := c.refusal(0, 0, "alice", "box1"); reason != sc.ReasonHostOffline {
+		t.Fatalf("a machine on a stopped process: %q", reason)
 	}
 }
 
@@ -792,7 +843,7 @@ func TestDrainingMovesAMachineWithoutTakingItOffline(t *testing.T) {
 	waitFor(t, "the agent to connect to pod 0", func() bool { h := c.conn(0, "box1"); return h != nil && h.proof.Load() == proofOK })
 
 	// One client through the process that will stay, one at the process that will go.
-	echo := func(cli *websocket.Conn, text string) {
+	echo := func(cli *oneChannel, text string) {
 		t.Helper()
 		clientSend(t, cli, sc.KindTransport, text)
 		if k, p := clientFrame(t, cli); k != sc.KindTransport || string(p) != text {
@@ -824,8 +875,26 @@ func TestDrainingMovesAMachineWithoutTakingItOffline(t *testing.T) {
 
 	const grace = 20 * time.Second
 	began := time.Now()
-	c.s[0].Drain(0, grace)
-	took := time.Since(began)
+	drained := make(chan time.Duration, 1)
+	go func() { c.s[0].Drain(0, grace); drained <- time.Since(began) }()
+	// The client whose socket is at the process that goes is asked to move it.
+	if msg := near.text(); msg.Method != MethodRelayRelocate {
+		t.Fatalf("the client at the process that goes was sent %s", msg.Method)
+	}
+	// Both clients are told the machine moved, not that it had gone.
+	for name, cli := range map[string]*oneChannel{"by the mesh": far, "directly": near} {
+		if k, p := clientFrame(t, cli); k != sc.KindClose || string(p) != sc.ReasonRelayMoved {
+			t.Fatalf("the client connected %s was told %d %q", name, k, p)
+		}
+	}
+	// It moves: its old socket closes, and the process is left empty.
+	near.Close(websocket.StatusNormalClosure, "")
+	var took time.Duration
+	select {
+	case took = <-drained:
+	case <-time.After(grace):
+		t.Fatal("the drain did not finish")
+	}
 	if took > grace/2 {
 		t.Fatalf("the drain took %s of its %s", took, grace)
 	}
@@ -844,12 +913,6 @@ func TestDrainingMovesAMachineWithoutTakingItOffline(t *testing.T) {
 	if peers.detached.Load() != 0 || peers.attached.Load() != 2 {
 		t.Fatalf("the agent's channels: attached %d times, lost %d times", peers.attached.Load(), peers.detached.Load())
 	}
-	// Both clients were told the machine moved, not that it had gone.
-	for name, cli := range map[string]*websocket.Conn{"by the mesh": far, "directly": near} {
-		if k, p := clientFrame(t, cli); k != sc.KindClose || string(p) != sc.ReasonRelayMoved {
-			t.Fatalf("the client connected %s was told %d %q", name, k, p)
-		}
-	}
 	// And a client that connects again at once, through the balancer's remaining process, works.
 	again, code := c.browser(1, 1, "alice", "box1")
 	if code != 101 {
@@ -860,13 +923,17 @@ func TestDrainingMovesAMachineWithoutTakingItOffline(t *testing.T) {
 }
 
 // An agent from before host.relocate ignores it: its socket is closed when the time is up,
-// with the code that says connect again, and a new connection is refused meanwhile.
+// with the code that says connect again, and a new connection is refused meanwhile. Clients
+// that did not move are told, channel by channel, that the path has gone (relay_moved), whether
+// their machine is at this process or another, and their sockets are closed with the same code.
 func TestDrainingClosesWhatDidNotMove(t *testing.T) {
 	c := newCluster(t, 2)
 	c.enrol("alice", "box1", "box2")
 	m := c.machine(0, "alice", "box1", newKey(t))
-	c.machine(1, "alice", "box2", newKey(t))
+	other := c.machine(1, "alice", "box2", newKey(t))
 	edge, _ := c.browser(0, 0, "alice", "box2")
+	clientSend(t, edge, sc.KindOpen, `{}`)
+	other.frame(t)
 	local, _ := c.browser(0, 0, "alice", "box1")
 	clientSend(t, local, sc.KindOpen, `{}`)
 	m.frame(t)
@@ -880,23 +947,26 @@ func TestDrainingClosesWhatDidNotMove(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the machine was not asked to move")
 	}
-	// A client at this process whose machine is elsewhere is told to connect again.
-	if k, p := clientFrame(t, edge); k != sc.KindClose || string(p) != sc.ReasonRelayMoved {
-		t.Fatalf("the client of a machine elsewhere was told %d %q", k, p)
-	}
 	if _, _, err := dialHost(t, c.h[0].srv.URL, "host:alice", "box1"); err == nil {
 		t.Fatal("a draining process took a new machine connection")
+	}
+	for name, cli := range map[string]*oneChannel{"of a machine elsewhere": edge, "of the machine that did not move": local} {
+		if msg := cli.text(); msg.Method != MethodRelayRelocate {
+			t.Fatalf("the client %s was sent %s", name, msg.Method)
+		}
+		if k, p := clientFrame(t, cli); k != sc.KindClose || string(p) != sc.ReasonRelayMoved {
+			t.Fatalf("the client %s was told %d %q", name, k, p)
+		}
+		if code := cli.closeCode(); code != closeGoingAway {
+			t.Fatalf("the socket of the client %s closed with %d", name, code)
+		}
 	}
 	if code := m.closeCode(t); code != closeGoingAway {
 		t.Fatalf("the machine's socket closed with %d", code)
 	}
-	// Its machine really has gone, for now.
-	if k, p := clientFrame(t, local); k != sc.KindClose || string(p) != sc.ReasonHostGone {
-		t.Fatalf("the client of the machine that did not move was told %d %q", k, p)
-	}
 	<-done
-	if st := &c.s[0].stats; st.drainMoved.Load() != 0 || st.drainClosed.Load() != 1 || st.closes[closedRestarting].Load() != 1 {
-		t.Fatalf("the drain counted %d machines moved, %d closed", st.drainMoved.Load(), st.drainClosed.Load())
+	if st := &c.s[0].stats; st.drainMoved.Load() != 0 || st.drainClosed.Load() != 1 || st.closes[closedRestarting].Load() != 1 || st.drainClientsClosed.Load() != 2 {
+		t.Fatalf("the drain counted %d machines moved, %d closed, %d clients closed", st.drainMoved.Load(), st.drainClosed.Load(), st.drainClientsClosed.Load())
 	}
 	if c.s[0].Ready() {
 		t.Fatal("a drained process says it is ready")
@@ -911,8 +981,8 @@ func TestTelemetryCountsWhatCrossesProcesses(t *testing.T) {
 	c.enrol("alice", "box1")
 	key := newKey(t)
 	m := c.machine(1, "alice", "box1", key)
-	if _, code := c.browser(0, 0, "alice", "nobody"); code != 404 {
-		t.Fatalf("no such machine: %d", code)
+	if reason := c.refusal(0, 0, "alice", "nobody"); reason != sc.ReasonHostOffline {
+		t.Fatalf("no such machine: %q", reason)
 	}
 	cli, _ := c.browser(0, 0, "alice", "box1")
 	clientSend(t, cli, sc.KindOpen, `{}`)
@@ -925,17 +995,21 @@ func TestTelemetryCountsWhatCrossesProcesses(t *testing.T) {
 	defer cancel()
 	values := collect(ctx)
 	for key, want := range map[series]int64{
-		{name: "outpost.relay.mesh.channels", label: "kind=client "}:                   1,
-		{name: "outpost.relay.mesh.channels", label: "kind=link "}:                     0,
-		{name: "outpost.relay.mesh.opens", label: "kind=client result=ok "}:            1,
-		{name: "outpost.relay.mesh.opens", label: "kind=client result=failed "}:        0,
-		{name: "outpost.relay.mesh.peers"}:                                             1,
-		{name: "outpost.relay.mesh.messages", direction: "out"}:                        1,
-		{name: "outpost.relay.mesh.messages", direction: "in"}:                         1,
-		{name: "outpost.relay.mesh.bytes", direction: "in"}:                            6,
-		{name: "outpost.relay.mesh.open.duration"}:                                     1,
-		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}:  1,
+		{name: "outpost.relay.mesh.channels", label: "kind=client "}:            1,
+		{name: "outpost.relay.mesh.channels", label: "kind=link "}:              0,
+		{name: "outpost.relay.mesh.opens", label: "kind=client result=ok "}:     1,
+		{name: "outpost.relay.mesh.opens", label: "kind=client result=failed "}: 0,
+		{name: "outpost.relay.mesh.peers"}:                                      1,
+		{name: "outpost.relay.mesh.messages", direction: "out"}:                 1,
+		{name: "outpost.relay.mesh.messages", direction: "in"}:                  1,
+		{name: "outpost.relay.mesh.bytes", direction: "in"}:                     6,
+		{name: "outpost.relay.mesh.open.duration"}:                              1,
+		// In: the two dials and the open. Out: the machine's frame. A refusal is not counted.
+		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}:  3,
 		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "out"}: 1,
+		{name: "outpost.relay.mux.dials", label: "result=ok "}:                         1,
+		{name: "outpost.relay.mux.dials", label: "result=failed "}:                     1,
+		{name: "outpost.relay.mux.sockets"}:                                            2,
 		{name: "outpost.relay.draining"}:                                               0,
 		{name: "outpost.relay.alerts.held", label: "outcome=seen "}:                    0,
 		{name: "outpost.relay.alerts.held", label: "outcome=unseen "}:                  0,

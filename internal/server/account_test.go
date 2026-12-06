@@ -65,6 +65,8 @@ func TestDeleteAccountAcrossRelayProcesses(t *testing.T) {
 	if code != 101 {
 		t.Fatalf("opening client: %d", code)
 	}
+	clientSend(t, browser, sc.KindOpen, `{}`)
+	b.frame(t)
 	mux := c.mux(0, 1, owner)
 	staleTicket := c.h[1].ticket("web:" + owner)
 	for _, token := range []string{"", "host:" + owner, "app:" + owner} {
@@ -91,16 +93,19 @@ func TestDeleteAccountAcrossRelayProcesses(t *testing.T) {
 			t.Fatal("host stayed connected")
 		}
 	}
-	if k, p := clientFrame(t, browser); k != sc.KindClose || string(p) != sc.ReasonHostGone {
-		t.Fatalf("v1 client: %d %q", k, p)
+	// A client with a channel open to the account's machine at another process: the socket is
+	// closed with the account, or the channel is told the machine has gone, whichever is first.
+	if why := browser.ended(t); why != sc.ReasonHostGone && why != "socket closed" {
+		t.Fatalf("a client with a machine open: %s", why)
 	}
+	// A socket with no machine open is closed all the same.
 	select {
 	case <-mux.closed:
 	case <-time.After(5 * time.Second):
-		t.Fatal("v2 socket stayed connected")
+		t.Fatal("a socket with no machine stayed connected")
 	}
-	if code := c.h[1].client(staleTicket, "first"); code != 401 {
-		t.Fatalf("old ticket: %d", code)
+	if got := c.h[1].client(staleTicket, "first"); got != "http_401" {
+		t.Fatalf("old ticket: %s", got)
 	}
 	if code, _ := c.h[1].do("POST", "/api/v1/devices/enrol", "host:"+owner, `{"deviceId":"again"}`); code != 401 {
 		t.Fatalf("stale host: %d", code)
