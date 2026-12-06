@@ -1,3 +1,7 @@
+//go:build unix
+
+// Uses the Unix session rig and paths from service_test.go.
+
 package session
 
 import (
