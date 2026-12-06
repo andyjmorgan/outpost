@@ -87,7 +87,10 @@ public struct IdentityNotStored: Error, Equatable, Sendable {
 extension Identity {
     /// Loads the device key, creating it on first use. A key is kept only if it reads back unchanged.
     public static func loadOrCreate(in store: SecureStore) throws -> Identity {
-        if let raw = try? store.read(StoreAccount.identity), let identity = try? Identity(rawPrivateKey: raw) {
+        let saved: Data?
+        do { saved = try store.read(StoreAccount.identity) } catch { throw IdentityNotStored() }
+        if let saved {
+            guard let identity = try? Identity(rawPrivateKey: saved) else { throw IdentityNotStored() }
             return identity
         }
         let identity = Identity()
@@ -105,6 +108,8 @@ extension Identity {
     public static func forgetEverythingOnFreshInstall(in store: SecureStore, defaults: UserDefaults = .standard) {
         let marker = "outpost.installed.v1"
         guard !defaults.bool(forKey: marker) else { return }
+        // Before first unlock UserDefaults reads empty too; a Keychain that can't be read is not a fresh install.
+        do { _ = try store.read(StoreAccount.identity) } catch { return }
         for account in StoreAccount.all { try? store.delete(account) }
         defaults.set(true, forKey: marker)
     }

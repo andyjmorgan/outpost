@@ -113,6 +113,8 @@ final class Auth {
                 // Only the provider saying no signs out; a network failure keeps the sign-in and retries.
                 save(nil)
                 state = .signedOut
+                // Not awaited here: the teardown ends connections that may be waiting on this refresh.
+                Task { await self.willSignOut?() }
                 throw refused
             } catch {
                 lastError = error

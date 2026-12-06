@@ -1,11 +1,25 @@
 import Foundation
 
 public struct ServerConfig: Codable, Equatable, Sendable {
-    public let dev: Bool
+    private let relayDev: Bool
     public let issuer: String?
     public let clientId: String?
     public let authorizationEndpoint: String?
     public let endSessionEndpoint: String?
+
+    /// The relay is untrusted: only a debug build skips sign-in on its say-so.
+    public var dev: Bool {
+        #if DEBUG
+        relayDev
+        #else
+        false
+        #endif
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case relayDev = "dev"
+        case issuer, clientId, authorizationEndpoint, endSessionEndpoint
+    }
 }
 
 public struct RelayHost: Codable, Equatable, Sendable {
@@ -24,6 +38,9 @@ public struct RelayHost: Codable, Equatable, Sendable {
     public var level: String? = nil
     /// Where the level stands: waiting, update, changed or applied.
     public var access: String? = nil
+
+    /// Two levels now: an older relay's terminal is steer, which includes it.
+    public var steers: Bool { level == "steer" || level == "terminal" }
 
     /// A machine listed online without a key is treated as offline.
     public var dialableKey: Data? {
@@ -205,7 +222,7 @@ public actor RelayAPI {
 
     public func setLevel(_ hostId: String, to level: String) async throws {
         let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
-        _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level]))
+        _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level == "terminal" ? "steer" : level]))
     }
 
     public func removeDevice(_ hostId: String) async throws {

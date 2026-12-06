@@ -111,7 +111,7 @@ struct DetailsSheet: View {
         do {
             let result = try await panes.signIn(server)
             signIns[server] = .waiting(url: result.url, since: .now)
-            if let url = URL(string: result.url), !result.url.isEmpty { openURL(url) }
+            if let url = URL(string: result.url), WebLink.allows(url) { openURL(url) }
             await ask()
         } catch {
             signIns[server] = .error(SessionScreenModel.describe(error))
@@ -400,8 +400,8 @@ struct ToolServerRow: View {
     }
 
     private var signURL: URL? {
-        guard pending, case .waiting(let url, _) = sign, !url.isEmpty else { return nil }
-        return URL(string: url)
+        guard pending, case .waiting(let url, _) = sign, let link = URL(string: url), WebLink.allows(link) else { return nil }
+        return link
     }
 
     private var busy: Bool { sign == .starting || sign == .reconnecting }

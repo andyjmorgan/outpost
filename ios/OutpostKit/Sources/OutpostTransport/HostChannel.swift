@@ -55,7 +55,7 @@ public actor HostChannel {
             pattern: pattern,
             identity: identity,
             remoteStatic: hostKey,
-            prologue: Prologue.make(pattern: pattern, hostId: hostId, clientId: identity.clientId)
+            prologue: try Prologue.make(pattern: pattern, hostId: hostId, clientId: identity.clientId)
         )
         return try await open(socket: socket, hostId: hostId, clientId: identity.clientId, initiator: &initiator)
     }

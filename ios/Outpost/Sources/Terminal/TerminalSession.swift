@@ -157,6 +157,8 @@ final class TerminalSession: Identifiable {
         func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
         func bell(source: TerminalView) { session?.bell() }
         func clipboardCopy(source: TerminalView, content: Data) {
+            guard TerminalClipboard.accepts(bytes: content.count, onScreen: source.window != nil, focused: source.isFirstResponder),
+                  UIApplication.shared.applicationState == .active else { return }
             if let text = String(data: content, encoding: .utf8) { UIPasteboard.general.string = text }
         }
 

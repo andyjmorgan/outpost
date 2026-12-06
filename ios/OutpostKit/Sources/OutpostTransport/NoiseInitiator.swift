@@ -9,10 +9,11 @@ public enum NoisePattern: String, Sendable {
 }
 
 public enum Prologue {
-    public static func make(pattern: NoisePattern, hostId: String, clientId: String) -> Data {
+    public static func make(pattern: NoisePattern, hostId: String, clientId: String) throws -> Data {
         var out = Data()
         for field in ["outpost/1", pattern.rawValue, hostId, clientId] {
             let bytes = Data(field.utf8)
+            guard bytes.count <= Int(UInt16.max) else { throw TransportError.protocolError }
             out.append(UInt8(bytes.count >> 8))
             out.append(UInt8(bytes.count & 0xff))
             out.append(bytes)

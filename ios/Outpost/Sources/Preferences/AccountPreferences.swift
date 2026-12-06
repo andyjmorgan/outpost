@@ -45,7 +45,6 @@ final class AccountPreferences {
     var shapeTelemetry: Bool { bool("shapeTelemetry") == true }
     var mcp: Bool { bool("mcp") == true }
     var mcpSteer: Bool { mcp && bool("mcpSteer") == true }
-    var mcpFullAccess: Bool { mcpSteer && bool("mcpFullAccess") == true }
     var mcpRevision: Int { values["mcpRevision"]?.intValue ?? 0 }
 
     /// The model last picked for `harness` in the new-session dialog; nil is the agent's own default.

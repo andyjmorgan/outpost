@@ -82,10 +82,9 @@ final class PushNotifications {
     }
 
     /// Before sign-out, while the account's token still works.
-    func signOut() async {
+    func signOut(relay fallback: RelayAPI) async {
         defer { registered = nil; relay = nil; enabled = false; status = .unknown }
-        guard let relay, registered != nil else { return }
-        try? await relay.unregisterPush(installation: Self.installation)
+        try? await (relay ?? fallback).unregisterPush(installation: Self.installation)
     }
 
     func clear(sessionId: String) {

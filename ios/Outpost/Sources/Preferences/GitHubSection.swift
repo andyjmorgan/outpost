@@ -115,7 +115,7 @@ struct NotificationsSection: View {
                             Button { Task { await push.askIfNeeded() } } label: { OPIcon.symbol("bell.badge").view(size: 14) }
                                 .opStyle(.accentOutline, size: .iconSmall).accessibilityLabel("Turn on notifications")
                         case .denied:
-                            Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: { OPIcon.symbol("gear").view(size: 14) }
+                            Button { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) } label: { OPIcon.symbol("gear").view(size: 14) }
                                 .opStyle(.outline, size: .iconSmall).accessibilityLabel("Open Settings")
                         case .failed:
                             Button { Task { await push.start(relay: relay) } } label: { OPIcon.symbol("arrow.clockwise").view(size: 14) }

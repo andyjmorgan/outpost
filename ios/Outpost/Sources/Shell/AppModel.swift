@@ -14,7 +14,6 @@ final class AppModel {
     let preferences: AccountPreferences
     let usage: UsageStore
     let favorites = FavoriteAgents()
-    private(set) var dev = true
     /// Renames made here that the server doesn't have yet.
     private(set) var machineNames: [String: String]
     @ObservationIgnored private let namesStore = MachineNames()
@@ -23,8 +22,12 @@ final class AppModel {
     @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private var networkWasDown = false
 
-    init(transport: Transport) {
+    /// The signed-in account's subject, which keys what was confirmed on this device.
+    let account: @MainActor @Sendable () -> String?
+
+    init(transport: Transport, account: @escaping @MainActor @Sendable () -> String? = { nil }) {
         self.transport = transport
+        self.account = account
         activity = ActivityStore(backend: transport.manager)
         preferences = AccountPreferences(transport: transport)
         usage = UsageStore(transport: transport)
@@ -43,15 +46,19 @@ final class AppModel {
         network.start(queue: .global(qos: .utility))
         let preferences = preferences
         let relay = transport.relay
+        let account = account
         Task {
             // A machine that has just trusted this phone gets the account's MCP setting, as the web carries it over.
             await transport.manager.whenTrusted { _, conn in
                 guard await preferences.refresh() else { return }
-                let want = await MainActor.run {
-                    McpSetting(enabled: preferences.mcp, steer: preferences.mcpSteer,
-                               fullAccess: preferences.mcpFullAccess, revision: preferences.mcpRevision)
+                let (want, revision, confirmed) = await MainActor.run {
+                    (MCPLevel(enabled: preferences.mcp, steer: preferences.mcpSteer), preferences.mcpRevision,
+                     MCPConfirmed.read(account: account()))
                 }
-                _ = try? await MCPAccess.apply(want, on: conn)
+                let plan = MCPAccess.Plan(level: want, revision: revision) {
+                    MCPPolicy.onTrust(want: want, has: $0, confirmed: confirmed)
+                }
+                _ = try? await MCPAccess.apply(plan, on: conn)
             }
             let reported = ShapeReports()
             await transport.manager.whenConnected { hostId, conn in
@@ -98,7 +105,6 @@ final class AppModel {
         activity.resume()
         usage.start()
         Task { await preferences.refresh() }
-        Task { dev = (try? await RelayAPI.config(server: transport.server).dev) ?? dev }
     }
 
     func pause() {
@@ -112,6 +118,10 @@ final class AppModel {
         network.cancel()
         MachineModel.forgetAll()
         AccountPreferences.forgetCache()
+        SessionScreenModel.forgetDrafts()
+        DiagramRenderer.shared.forgetCached()
+        LocalAccountData.forget()
+        URLCache.shared.removeAllCachedResponses()
         await transport.manager.end()
     }
 
