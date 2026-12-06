@@ -9,7 +9,7 @@
 <- {"messages":[],"sessionId":"golden-session","truncated":false}
 == grants.list (none)
 -> null
-<- {"grants":[],"mcp":{"enabled":false,"steer":false,"fullAccess":false,"revision":0,"configured":false}}
+<- {"grants":[],"machines":[],"mcp":{"enabled":false,"steer":false,"fullAccess":false,"revision":0,"configured":false}}
 == mcp.set (no MCP service)
 -> {"enabled":true,"steer":false}
 <- error {"code":-32603,"message":"this machine has no Outpost MCP service configured (OUTPOST_MCP_URL)"}

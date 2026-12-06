@@ -1266,7 +1266,8 @@ export interface GrantsListResult {
     grants: ClientKey[];
     /**
      * The owner's other machines this one may talk to, as a browser last set them
-     * (machines.set). Left out by a machine from before machines.set.
+     * (machines.set): an empty list when none. Left out only by a machine from before
+     * machines.set.
      */
     machines?: TrustedMachine[];
     mcp:       McpState;

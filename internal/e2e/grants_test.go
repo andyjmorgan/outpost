@@ -108,6 +108,13 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 		t.Fatalf("machines.set: %+v, then grants.list: %+v", set1, held.Machines)
 	}
 	must(t, b.Call(r.ctx, wire.MethodMachinesSet, wire.TrustedMachines{Machines: []wire.TrustedMachine{}}, nil))
+	// A machine that trusts none says so with an empty list: a browser reads a missing one as
+	// an agent from before machines.set, and would never offer to confirm a machine to it.
+	var raw map[string]json.RawMessage
+	must(t, b.Call(r.ctx, wire.MethodGrantsList, nil, &raw))
+	if string(raw["machines"]) != "[]" {
+		t.Fatalf("grants.list with no machines: machines = %q", raw["machines"])
+	}
 	var list struct {
 		Grants []peer.Record
 		MCP    peer.MCPState

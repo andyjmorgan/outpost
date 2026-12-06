@@ -2332,7 +2332,7 @@
         "properties": {
           "grants": { "type": "array", "items": { "$ref": "#/components/schemas/ClientKey" } },
           "mcp": { "$ref": "#/components/schemas/McpState" },
-          "machines": { "type": "array", "items": { "$ref": "#/components/schemas/TrustedMachine" }, "description": "The owner's other machines this one may talk to, as a browser last set them (machines.set). Left out by a machine from before machines.set." }
+          "machines": { "x-go-omitzero": true, "type": "array", "items": { "$ref": "#/components/schemas/TrustedMachine" }, "description": "The owner's other machines this one may talk to, as a browser last set them (machines.set): an empty list when none. Left out only by a machine from before machines.set." }
         },
         "required": ["grants", "mcp"]
       },
