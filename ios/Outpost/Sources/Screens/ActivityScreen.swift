@@ -57,10 +57,16 @@ struct ActivityScreen: View {
         PageScroll {
             if regular {
                 OPPageHeader(title: "Activity") {
-                    filterButton
-                    Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
-                        .opStyle(.accentOutline, size: .small).disabled(online == 0)
-                        .accessibilityLabel("New session")
+                    HStack(spacing: 8) {
+                        Button { filtering = true } label: {
+                            Label(filter.isEmpty ? "Filter" : "Filter · \(filter.count)", systemImage: "line.3.horizontal.decrease")
+                        }
+                        .opStyle(filter.isEmpty ? .outline : .accentOutline, size: .small)
+                        .disabled(!app.activity.loaded)
+                        Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
+                            .opStyle(.accentOutline, size: .small).disabled(online == 0)
+                            .accessibilityLabel("New session")
+                    }
                 }
             }
             if let m = app.activity.machines, m.total > 0, m.online == 0 {
