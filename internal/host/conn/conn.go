@@ -811,6 +811,10 @@ func (s *session) pingLoop() {
 				watchCtx, stopWatching = context.WithCancel(s.ctx)
 				go s.c.cfg.WatchLifecycle(watchCtx, func(p wire.HostLifecycleParams) {
 					if !wire.Val(pong.PushRequestLinks, false) {
+						// A relay that takes no request has nothing to take back.
+						if p.Attention == wire.AttentionCleared {
+							return
+						}
 						p.RequestID = nil
 					}
 					if watchCtx.Err() == nil {

@@ -20,7 +20,12 @@ export interface HostNotifyOperatorParams {
 }
 
 export interface HostLifecycleParams {
-    at:        string;
+    at: string;
+    /**
+     * What the session needs, or cleared: the pending request named by requestId was answered
+     * or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+     * in host.hello.
+     */
     attention: Attention;
     /**
      * Opaque Outpost request ID of the pending approval or question.
@@ -31,7 +36,12 @@ export interface HostLifecycleParams {
     v:          number;
 }
 
-export type Attention = "approval" | "question" | "failed" | "completed";
+/**
+ * What the session needs, or cleared: the pending request named by requestId was answered
+ * or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+ * in host.hello.
+ */
+export type Attention = "approval" | "question" | "failed" | "completed" | "cleared";
 
 export interface HostPingResult {
     at: string;

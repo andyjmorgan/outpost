@@ -142,6 +142,15 @@ type relayStore interface {
 	DropLease(ctx context.Context, owner, client string) error
 	LeaseHeld(ctx context.Context, owner, state string) (held, allSeen bool, err error)
 
+	// KeepAlert remembers a request the person was shown and has not answered (alerts.go);
+	// ClearAlert forgets it, and reports whether it was kept. DueAlerts takes out and returns
+	// the kept alerts that should now go to the phone: those whose owner has no client in
+	// use any more, and those seen longer ago than after. Each is returned once, whichever
+	// process asks.
+	KeepAlert(ctx context.Context, a KeptAlert) error
+	ClearAlert(ctx context.Context, a KeptAlert) (bool, error)
+	DueAlerts(ctx context.Context, after time.Duration) ([]DueAlert, error)
+
 	// UpdatePreferences reads owner's preferences, has change make the new document, and
 	// stores it, as one step no other change to them can come between.
 	UpdatePreferences(ctx context.Context, owner string, change func(old json.RawMessage) (json.RawMessage, error)) error
@@ -479,6 +488,60 @@ func (m *MemoryStore) LeaseHeld(_ context.Context, owner, state string) (held, a
 		}
 	}
 	return held, held && allSeen, nil
+}
+
+func (m *MemoryStore) KeepAlert(_ context.Context, a KeptAlert) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.accountDeleted(a.Owner) {
+		return errAccountDeleted
+	}
+	if m.kept == nil {
+		m.kept = map[KeptAlert]time.Time{}
+	}
+	for k := range m.kept {
+		if k.sameRequest(a) {
+			return nil
+		}
+	}
+	m.kept[a] = time.Now()
+	return nil
+}
+
+func (m *MemoryStore) ClearAlert(_ context.Context, a KeptAlert) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	found := false
+	for k := range m.kept {
+		if k.sameRequest(a) {
+			delete(m.kept, k)
+			found = true
+		}
+	}
+	return found, nil
+}
+
+func (m *MemoryStore) DueAlerts(_ context.Context, after time.Duration) ([]DueAlert, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	inUse := func(owner string) bool {
+		for _, l := range m.leases[owner] {
+			if l.state == PresenceActive && l.expires.After(now) {
+				return true
+			}
+		}
+		return false
+	}
+	var due []DueAlert
+	for k, seen := range m.kept {
+		late := now.Sub(seen) >= after
+		if late || !inUse(k.Owner) {
+			due = append(due, DueAlert{KeptAlert: k, Late: late})
+			delete(m.kept, k)
+		}
+	}
+	return due, nil
 }
 
 func (m *MemoryStore) UpdatePreferences(_ context.Context, owner string, change func(json.RawMessage) (json.RawMessage, error)) error {

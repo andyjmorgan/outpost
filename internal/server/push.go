@@ -167,8 +167,19 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	var p wire.HostLifecycleParams
 	dec := json.NewDecoder(bytes.NewReader(msg.Params))
 	dec.DisallowUnknownFields()
-	if len(msg.Params) > 512 || dec.Decode(&p) != nil || p.V != 1 || p.Seq <= h.lastPushSeq ||
-		alertText[p.Attention] == "" || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) {
+	if len(msg.Params) > 512 || dec.Decode(&p) != nil || p.V != 1 {
+		return
+	}
+	// A request that needs nobody any more. It shares the number of the change that ended it,
+	// which may be the next request's, so it is not ordered by it; taking an alert back twice
+	// does nothing.
+	if p.Attention == wire.AttentionCleared {
+		if p.SessionID != nil && p.RequestID != nil && wire.IsOpaqueSessionID(*p.SessionID) && wire.IsOpaqueRequestID(*p.RequestID) {
+			s.cleared(h.owner, h.id, *p.SessionID, *p.RequestID)
+		}
+		return
+	}
+	if p.Seq <= h.lastPushSeq || alertText[p.Attention] == "" || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) {
 		return
 	}
 	if p.RequestID != nil && (p.SessionID == nil || !wire.IsOpaqueRequestID(*p.RequestID) ||
@@ -187,7 +198,7 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	case pushNo:
 		return
 	case pushHold:
-		if s.hold(h.owner, alert) {
+		if s.hold(h.owner, alert, h.clears()) {
 			return
 		}
 	}

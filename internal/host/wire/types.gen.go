@@ -22,7 +22,10 @@ type HostNotifyOperatorParams struct {
 }
 
 type HostLifecycleParams struct {
-	At        string    `json:"at"`
+	At string `json:"at"`
+	// What the session needs, or cleared: the pending request named by requestId was answered
+	// or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+	// in host.hello.
 	Attention Attention `json:"attention"`
 	// Opaque Outpost request ID of the pending approval or question.
 	RequestID *string `json:"requestId,omitempty"`
@@ -1772,6 +1775,9 @@ type RPCError struct {
 	Message string      `json:"message"`
 }
 
+// What the session needs, or cleared: the pending request named by requestId was answered
+// or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+// in host.hello.
 type Attention string
 
 const (
@@ -1779,6 +1785,7 @@ const (
 	AttentionCompleted Attention = "completed"
 	AttentionFailed    Attention = "failed"
 	AttentionQuestion  Attention = "question"
+	AttentionCleared   Attention = "cleared"
 )
 
 // What a machine's agents may do to the owner's other machines: view (list and read), steer

@@ -113,7 +113,7 @@ const (
 	MethodHostMetrics = "host.metrics"
 	// MethodHostKey: The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
 	MethodHostKey = "host.key"
-	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
+	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine. cleared takes an alert back: it shares the seq of the change that caused it and is not ordered by it.
 	MethodHostLifecycle = "host.lifecycle"
 	// MethodHostNotifyOperator: Queue an Apple push for the enrolled host's operator. An attributed caller may supply a short lock-screen message. Success means queued.
 	MethodHostNotifyOperator = "host.notifyOperator"

@@ -370,7 +370,7 @@ func TestStoppingSendsHeldAlerts(t *testing.T) {
 		t.Fatalf("counted %d flushed", n)
 	}
 	// And holds nothing after: what arrives while it stops goes straight to the phone.
-	if r.s.hold("alice", pushAlert{attention: wire.AttentionApproval, hostID: "machine", sessionID: new(alertSession)}) {
+	if r.s.hold("alice", pushAlert{attention: wire.AttentionApproval, hostID: "machine", sessionID: new(alertSession)}, false) {
 		t.Fatal("a stopping process held an alert")
 	}
 }
@@ -378,7 +378,7 @@ func TestStoppingSendsHeldAlerts(t *testing.T) {
 // An alert with nothing an app could name it by cannot wait for one.
 func TestAnAlertWithNoSessionIsNotHeld(t *testing.T) {
 	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
-	if s.hold("alice", pushAlert{attention: wire.AttentionApproval}) {
+	if s.hold("alice", pushAlert{attention: wire.AttentionApproval}, false) {
 		t.Fatal("held an alert no app could say it saw")
 	}
 }
@@ -403,7 +403,7 @@ func TestSeenAtAnotherProcess(t *testing.T) {
 	if route := c.s[0].routePush(c.conn(0, "box"), alert); route != pushHold {
 		t.Fatalf("a lease taken at the other process: route %d", route)
 	}
-	if !c.s[0].hold("alice", alert) || holding() != 1 {
+	if !c.s[0].hold("alice", alert, false) || holding() != 1 {
 		t.Fatal("the alert was not held")
 	}
 	// Word of another session changes nothing.
@@ -423,5 +423,277 @@ func TestSeenAtAnotherProcess(t *testing.T) {
 	c.s[1].holds.mu.Unlock()
 	if kept != 0 {
 		t.Fatalf("the other process kept %d", kept)
+	}
+}
+
+// reportsCleared has the machine's agent say it reports when a request is answered.
+func (r *alertRig) reportsCleared() {
+	r.t.Helper()
+	r.write(`{"jsonrpc":"2.0","method":"host.hello","params":{"os":"linux","arch":"amd64","agentVersion":"test","protocol":1,"capabilities":["` + clearedCapability + `"]}}`)
+	r.ping()
+}
+
+// cleared has the machine report that a request needs nobody any more. It carries the number
+// of the change that ended it, which the next alert may share.
+func (r *alertRig) cleared(session, request string) {
+	r.t.Helper()
+	r.write(fmt.Sprintf(`{"jsonrpc":"2.0","method":"host.lifecycle","params":{"v":1,"seq":%d,"at":%q,"attention":"cleared","sessionId":%q,"requestId":%q}}`,
+		r.seq+1, wire.Time(time.Now()), session, request))
+	r.ping()
+}
+
+func (r *alertRig) kept() int {
+	r.t.Helper()
+	store := r.s.Devices.(*MemoryStore)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return len(store.kept)
+}
+
+// Answered before anyone said they saw it: nothing is left to alert about.
+func TestAnAnsweredRequestIsTakenBack(t *testing.T) {
+	tune(t, &holdFor, 300*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.cleared(alertSession, alertRequest)
+	if r.holding() != 0 {
+		t.Fatal("an answered request is still held")
+	}
+	r.quiet(2*holdFor, "answered while it waited")
+	if n := r.s.stats.alertsHeld[heldAnswered].Load(); n != 1 {
+		t.Fatalf("counted %d answered", n)
+	}
+	// The request that follows at once shares the number of the change, and is not lost.
+	r.alert(wire.AttentionApproval, alertSession, otherRequest)
+	if r.holding() != 1 {
+		t.Fatal("the next request was dropped with the one it followed")
+	}
+	// Word of another request, or of one nobody holds, changes nothing.
+	r.cleared(alertSession, alertRequest)
+	r.cleared(otherSession, otherRequest)
+	r.pushed("the next request, which nobody saw")
+}
+
+// Seen is not answered. Whoever saw a request and then left Outpost is alerted on the phone.
+func TestSeenThenLeft(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.reportsCleared()
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	waitFor(t, "the seen request to be kept", func() bool { return r.kept() == 1 })
+	r.quiet(300*time.Millisecond, "still in the app")
+	r.lease("away")
+	if got := r.pushed("they left without answering"); !strings.Contains(got, alertRequest) || !strings.Contains(got, alertSession) {
+		t.Fatalf("the alert lost what it is about: %s", got)
+	}
+	// Once.
+	r.lease("active")
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "after the one alert")
+	if n := r.s.stats.alertsKept[keptLeft].Load(); n != 1 {
+		t.Fatalf("counted %d left", n)
+	}
+}
+
+func TestSeenThenAnswered(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.reportsCleared()
+	r.lease("active")
+	// Seen before the machine's word arrived, and kept all the same.
+	r.seen("web:alice", alertSession, alertRequest)
+	r.alert(wire.AttentionQuestion, alertSession, alertRequest)
+	waitFor(t, "the seen request to be kept", func() bool { return r.kept() == 1 })
+	r.cleared(alertSession, alertRequest)
+	if r.kept() != 0 {
+		t.Fatal("an answered request is still kept")
+	}
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "they answered, then left")
+	if n := r.s.stats.alertsKept[keptAnswered].Load(); n != 1 {
+		t.Fatalf("counted %d answered", n)
+	}
+}
+
+// Still in the app, and the request still stands: the phone is alerted after a while, once.
+func TestSeenAndLeftStanding(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	tune(t, &repushAfter, 400*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.reportsCleared()
+	r.lease("active")
+	began := time.Now()
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	r.quiet(200*time.Millisecond, "seen a moment ago")
+	r.pushed("left standing")
+	if waited := time.Since(began); waited < repushAfter {
+		t.Fatalf("alerted after %s", waited)
+	}
+	r.quiet(2*repushAfter, "after the one alert")
+	if n := r.s.stats.alertsKept[keptLate].Load(); n != 1 {
+		t.Fatalf("counted %d late", n)
+	}
+}
+
+// An agent from before it reported answers cannot take an alert back, so nothing is kept for
+// it: seen is the end of it, as it was. So is an alert that names no request.
+func TestSeenIsFinalForAnOlderAgent(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	r.reportsCleared()
+	r.alert(wire.AttentionQuestion, otherSession, "")
+	r.seen("web:alice", otherSession, "")
+	time.Sleep(100 * time.Millisecond)
+	if r.kept() != 0 {
+		t.Fatal("kept an alert that can never be taken back")
+	}
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "they left")
+}
+
+// brokenKeep is a store that cannot keep an alert.
+type brokenKeep struct{ *MemoryStore }
+
+func (brokenKeep) KeepAlert(context.Context, KeptAlert) error {
+	return errors.New("the store is unreachable")
+}
+
+// A seen request the store cannot keep would never reach the phone if they walked away.
+func TestSeenAndTheStoreCannotKeepIt(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	r := newAlertRig(t, brokenKeep{&MemoryStore{}})
+	r.reportsCleared()
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	r.pushed("the store could not keep it")
+}
+
+// slowKeep is a store that takes its time keeping an alert, until told to go on.
+type slowKeep struct {
+	*MemoryStore
+	began, goOn chan struct{}
+}
+
+func (k slowKeep) KeepAlert(ctx context.Context, a KeptAlert) error {
+	close(k.began)
+	<-k.goOn
+	return k.MemoryStore.KeepAlert(ctx, a)
+}
+
+// The answer arrives while the seen alert is still being written: it must not be left behind
+// to alert the phone when they go.
+func TestAnsweredWhileBeingKept(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	store := slowKeep{&MemoryStore{}, make(chan struct{}), make(chan struct{})}
+	r := newAlertRig(t, store)
+	r.reportsCleared()
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	<-store.began
+	r.cleared(alertSession, alertRequest)
+	close(store.goOn)
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "they answered, then left")
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if len(store.kept) != 0 {
+		t.Fatal("an answered request is still kept")
+	}
+}
+
+func TestKeptAlertStore(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { checkKeptAlerts(t, &MemoryStore{}) })
+	t.Run("postgres", func(t *testing.T) { checkKeptAlerts(t, openTestPostgres(t)) })
+}
+
+func checkKeptAlerts(t *testing.T, store DeviceStore) {
+	ctx := context.Background()
+	owner, other := "kept-"+randomHex(5), "kept-"+randomHex(5)
+	a := KeptAlert{Owner: owner, Host: "box", Session: alertSession, Request: alertRequest, Attention: "approval"}
+	b := KeptAlert{Owner: owner, Host: "box", Session: alertSession, Request: otherRequest, Attention: "question"}
+	c := KeptAlert{Owner: other, Host: "box", Session: alertSession, Request: alertRequest, Attention: "approval"}
+	keep := func(k KeptAlert) {
+		t.Helper()
+		if err := store.KeepAlert(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// due are this test's alerts among those now due; a shared database may hold others'.
+	due := func(after time.Duration) []DueAlert {
+		t.Helper()
+		all, err := store.DueAlerts(ctx, after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mine []DueAlert
+		for _, d := range all {
+			if d.Owner == owner || d.Owner == other {
+				mine = append(mine, d)
+			}
+		}
+		return mine
+	}
+	lease := func(o, state string) {
+		t.Helper()
+		if err := store.SetLease(ctx, Lease{Owner: o, Client: leaseClient, Kind: "web", State: state}, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lease(owner, PresenceActive)
+	lease(other, PresenceActive)
+	keep(a)
+	keep(a) // twice is once
+	keep(b)
+	keep(c)
+	if got := due(time.Hour); len(got) != 0 {
+		t.Fatalf("due while everyone is in an app: %+v", got)
+	}
+	// Answered: forgotten, and only that one, whatever kind the caller knows it as.
+	if was, err := store.ClearAlert(ctx, KeptAlert{Owner: owner, Host: "box", Session: alertSession, Request: otherRequest}); err != nil || !was {
+		t.Fatalf("clearing a kept alert: %v %v", was, err)
+	}
+	if was, err := store.ClearAlert(ctx, b); err != nil || was {
+		t.Fatalf("clearing it again: %v %v", was, err)
+	}
+	// One account leaves (being at the computer is not being in Outpost): its alert is due, once.
+	lease(owner, PresenceNearby)
+	got := due(time.Hour)
+	if len(got) != 1 || got[0].KeptAlert != a || got[0].Late {
+		t.Fatalf("after the owner left: %+v", got)
+	}
+	if got := due(time.Hour); len(got) != 0 {
+		t.Fatalf("handed out twice: %+v", got)
+	}
+	// The other is still there, and its alert has stood too long.
+	time.Sleep(20 * time.Millisecond)
+	got = due(10 * time.Millisecond)
+	if len(got) != 1 || got[0].KeptAlert != c || !got[0].Late {
+		t.Fatalf("left standing: %+v", got)
+	}
+	// Kept alerts go with the account.
+	lease(owner, PresenceActive)
+	keep(a)
+	if err := store.DeleteAccount(ctx, owner, time.Now().Add(time.Hour), func(*GitHubAccount) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.KeepAlert(ctx, a); !errors.Is(err, errAccountDeleted) {
+		t.Fatalf("keeping an alert for a deleted account: %v", err)
+	}
+	if got := due(0); len(got) != 0 {
+		t.Fatalf("a deleted account's alert is still kept: %+v", got)
 	}
 }

@@ -524,7 +524,7 @@
     },
     {
       "name": "host.lifecycle",
-      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.",
+      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine. cleared takes an alert back: it shares the seq of the change that caused it and is not ordered by it.",
       "x-direction": "agent",
       "x-notification": true,
       "x-transport": "socket",
@@ -1053,7 +1053,7 @@
           "requestId": { "type": "string", "description": "Opaque Outpost request ID of the pending approval or question." },
           "seq": { "type": "integer", "minimum": 1 },
           "at": { "type": "string", "format": "date-time" },
-          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed"] }
+          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed", "cleared"], "description": "What the session needs, or cleared: the pending request named by requestId was answered or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared in host.hello." }
         },
         "required": ["v", "seq", "at", "attention"],
         "additionalProperties": false
