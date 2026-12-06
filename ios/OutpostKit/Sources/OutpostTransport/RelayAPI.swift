@@ -149,6 +149,13 @@ public actor RelayAPI {
                                                                                   headers: ["X-Outpost-Client": "ios"])).ticket
     }
 
+    /// A ticket for the API v2 socket (docs/relay-mux.md). The relay answers 404 while v2 is off.
+    public func ticketV2() async throws -> String {
+        struct Body: Decodable { let ticket: String }
+        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v2/ws-ticket",
+                                                                                  headers: ["X-Outpost-Client": "ios"])).ticket
+    }
+
     /// The server's feature switches; anything absent is off.
     public func features() async throws -> [String: Bool] {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
