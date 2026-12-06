@@ -23,6 +23,7 @@ type fakeShell struct {
 	window     windowState
 	allowed    bool
 	asked      int
+	waiting    []int
 	notices    []notice
 	withdrawn  []string
 	notifyFail error
@@ -55,6 +56,12 @@ func (f *fakeShell) Withdraw(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.withdrawn = append(f.withdrawn, id)
+}
+
+func (f *fakeShell) Attention(waiting int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.waiting = append(f.waiting, waiting)
 }
 
 func (f *fakeShell) Navigate(p string) {

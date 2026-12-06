@@ -11,6 +11,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"image/color"
 	"io/fs"
 	"log"
 	"net"
@@ -141,12 +142,43 @@ func run() error {
 	}
 
 	tray := app.SystemTray.New()
+	// The same icon with a dot, for while a session is waiting (tray.go). Without one the
+	// plain icon stays.
+	plain, template := trayIcon, false
 	if runtime.GOOS == "darwin" {
-		tray.SetTemplateIcon(trayTemplateIcon)
-	} else {
-		tray.SetIcon(trayIcon)
+		plain, template = trayTemplateIcon, true
 	}
-	tray.SetTooltip("Outpost")
+	fill := dotColor
+	if template {
+		fill = color.NRGBA{A: 0xff}
+	}
+	dotted, err := withDot(plain, fill)
+	if err != nil {
+		log.Printf("the tray icon gets no dot: %v", err)
+		dotted = plain
+	}
+	setTray := func(icon []byte) {
+		if template {
+			tray.SetTemplateIcon(icon)
+		} else {
+			tray.SetIcon(icon)
+		}
+	}
+	setTray(plain)
+	if runtime.GOOS == "linux" {
+		// The name a Linux desktop shows above the tooltip; on macOS a label is text in the
+		// menu bar, which the icon doesn't want.
+		tray.SetLabel("Outpost")
+	}
+	tray.SetTooltip(trayTip(0))
+	sh.attend = func(waiting int) {
+		if waiting > 0 {
+			setTray(dotted)
+		} else {
+			setTray(plain)
+		}
+		tray.SetTooltip(trayTip(waiting))
+	}
 	menu := application.NewMenu()
 	menu.Add("Open Outpost").OnClick(func(*application.Context) { show() })
 	menu.AddSeparator()
@@ -168,9 +200,27 @@ type wailsShell struct {
 	notes  *notifier
 	// emit sends an event to the page (events.go).
 	emit func(event)
+	// attend shows on the tray icon how many sessions are waiting (tray.go).
+	attend    func(waiting int)
+	attending sync.Mutex
+	waiting   int
 
 	mu        sync.Mutex
 	announcer *time.Timer
+}
+
+// Attention marks the tray icon while sessions are waiting on the person. The page says so
+// on every change, and again when it loads, so only a change touches the icon.
+func (s *wailsShell) Attention(waiting int) {
+	s.attending.Lock()
+	defer s.attending.Unlock()
+	if s.waiting == waiting {
+		return
+	}
+	s.waiting = waiting
+	if s.attend != nil {
+		s.attend(waiting)
+	}
 }
 
 // Window asks the window and the system. It must not be called on the main thread: the

@@ -300,7 +300,7 @@ for (const engine of engines) {
     {
       // A window in use holds a lease; hidden, it gives the lease up at once; shown, it takes it again.
       const first = await presenceSaid('active')
-      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && first.seen === true && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
+      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && first.seen === true && first.notices === true && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
       const hide = (hidden) => page.evaluate((h) => {
         if (h) Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
         else delete document.visibilityState
@@ -909,6 +909,7 @@ for (const engine of engines) {
     await page.locator('[data-current-sessions] a').first().waitFor()
     await page.waitForTimeout(500)
     ok('nothing needs you while nothing waits', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-sonner-toast]').count()) === 0)
+    ok('and the tab is titled plainly', (await page.title()) === 'Outpost', await page.title())
     // What the page tells the server it showed the person (src/outpost/alerts.ts).
     const seenSaid = []
     page.on('requestfinished', async (req) => {
@@ -934,13 +935,39 @@ for (const engine of engines) {
     const stripBox = await strip.boundingBox()
     const toastBox = await waitToast.boundingBox()
     ok('the strip says so on every page, under the toast', (await strip.getAttribute('data-needs-you')) === '1' && toastBox.y >= stripBox.y + stripBox.height - 1, JSON.stringify({ stripBox, toastBox }))
+    ok('and the tab says how many are waiting, for when it is behind another', (await page.title()) === '(1) Outpost', await page.title())
     await strip.click()
     await page.waitForURL(waitingUrl)
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
     ok('and opens the session, its request pinned', (await strip.count()) === 0)
     await waitToast.waitFor({ state: 'detached' })
+    ok('the session on screen still counts in the tab', (await page.title()) === '(1) Outpost', await page.title())
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
+    await page.waitForFunction(() => document.title === 'Outpost', null, { timeout: 5000 }).catch(() => {})
+    ok('answered, the tab is titled plainly again', (await page.title()) === 'Outpost', await page.title())
+
+    // The agent tells the person something itself (the notify_operator tool, called here as a
+    // session's own command would): it shows in the app they are using, and the server is told.
+    const tell = (kind, message) => `$ python3 ${join(root, 'web/tests/notify-operator.py')} ${join(home, 'cli.log')} ${kind} "${message}"`
+    for (const [kind, message] of [['info', 'Backup finished'], ['steer', 'Come and look']]) {
+      const before = seenSaid.length
+      await page.getByPlaceholder('Message Claude…').fill(tell(kind, message))
+      await page.keyboard.press('Enter')
+      await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
+      const notice = page.locator('[data-sonner-toast]', { hasText: message })
+      await notice.waitFor({ timeout: 15000 })
+      await page.locator('[data-session-status="idle"]').waitFor()
+      // The session is on screen, so its request to run the command is said to be seen too.
+      const said = () => seenSaid.slice(before).filter((x) => !x.request)
+      for (const deadline = Date.now() + 5000; Date.now() < deadline && !said().length; ) await page.waitForTimeout(50)
+      ok(`a note the agent sends (${kind}) shows in the app in use, and the server is told it was seen`,
+        said().length === 1 && said()[0].status === 204 && waitingUrl.endsWith('/' + said()[0].session), JSON.stringify(seenSaid.slice(before)))
+      if (kind === 'steer' && shots) {
+        await page.waitForTimeout(600)
+        await shot('5i-operator-notice')
+      }
+    }
     await afar.context().close()
 
     // A question survives the machine restarting: the session still needs you, listed as such,

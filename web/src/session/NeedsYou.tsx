@@ -17,6 +17,10 @@ import { useActivity, type ActivityRow } from './activity'
 import { isDesktop, onDesktopOpen, withdrawDesktopNotice } from '../desktop'
 import { notifyNearby } from './desktopNotice'
 import { alertSeen } from '../outpost/alerts'
+import { presence } from '../outpost/presence'
+import { onOperatorNotice } from './activity'
+import { showOperatorNotice } from './operatorNotice'
+import { showAttention } from './attentionBadge'
 
 const keyOf = (r: ActivityRow) => r.hostId + '\n' + r.session.id
 const pathOf = (r: ActivityRow) => chatPath(r.hostId, r.session)
@@ -104,6 +108,41 @@ export function NeedsYou() {
   useEffect(() => {
     if (open) toast.dismiss(toastId(open))
   }, [open])
+  // What is waiting, counted where it shows without Outpost in front: the tab's title, and the
+  // tray icon. The session on screen counts: the window may be behind another, or in the tray.
+  const waitingCount = rows.filter((r) => needsYou(r.session) && !r.session.archivedAt).length
+  useEffect(() => {
+    if (loaded) showAttention(waitingCount)
+  }, [loaded, waitingCount])
+  // Signed out, nothing is waiting on this page.
+  useEffect(() => () => showAttention(0), [])
+  // A notice a session's agent sent the person itself (notify_operator).
+  const rowsNow = useRef(rows)
+  rowsNow.current = rows
+  useEffect(
+    () =>
+      onOperatorNotice((n) => {
+        showOperatorNotice(n, {
+          active: () => presence().active(),
+          desktop: isDesktop,
+          session: (hostId, id) => {
+            const r = rowsNow.current.find((x) => x.hostId === hostId && x.session.id === id)
+            return r && { title: r.title, path: pathOf(r) }
+          },
+          toast: ({ id, title, text, steer, path }) =>
+            toast(title, {
+              id: 'notice\n' + id,
+              description: text,
+              duration: steer ? 12000 : 8000,
+              icon: steer ? <span aria-hidden className="size-2 animate-pulse rounded-full bg-warning" /> : undefined,
+              action: path ? { label: 'Open', onClick: () => navigate(path) } : undefined,
+            }),
+          seen: (hostId, sessionId, requestId) => void alertSeen(hostId, sessionId, requestId),
+          nearby: (notice) => void notifyNearby(notice),
+        })
+      }),
+    [navigate],
+  )
   // A click on a system notification brings the window forward and comes here for the session.
   useEffect(() => (isDesktop ? onDesktopOpen((path) => navigate(path)) : undefined), [navigate])
 

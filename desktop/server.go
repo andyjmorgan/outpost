@@ -35,6 +35,8 @@ type shell interface {
 	Notify(n notice) error
 	// Withdraw takes a notification back.
 	Withdraw(id string)
+	// Attention marks the tray icon while waiting sessions need the person, and clears it at 0.
+	Attention(waiting int)
 }
 
 // server is the app's loopback web server. The window loads the web client from it, and it
@@ -138,6 +140,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]bool{"allowed": s.shell.AllowNotifications()})
 		case "/desktop/notify":
 			s.notify(w, r)
+		case "/desktop/attention":
+			s.attention(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -146,6 +150,24 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.client.ServeHTTP(w, r)
 	}
+}
+
+// attention takes the page's count of sessions waiting on the person, for the tray icon.
+func (s *server) attention(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Waiting *int `json:"waiting"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body) != nil || body.Waiting == nil ||
+		*body.Waiting < 0 || *body.Waiting > maxWaiting {
+		http.Error(w, "waiting must be a count of sessions", http.StatusBadRequest)
+		return
+	}
+	s.shell.Attention(*body.Waiting)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
