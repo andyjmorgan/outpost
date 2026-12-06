@@ -61,14 +61,14 @@ func (s *Service) List(c *rpc.Call, p *wire.TmuxListParams) (wire.TmuxListResult
 			return wire.TmuxListResult{Installed: false, Sessions: []wire.TmuxSession{}}, nil
 		}
 	}
-	args := []string{"tmux"}
+	var args []string
 	if socket != "" {
 		args = append(args, "-L", socket)
 	}
 	args = append(args, "list-sessions", "-F", Format)
 	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, args[1:]...)
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -90,7 +90,7 @@ type Effect struct {
 	Kind         string
 	ProcessBound bool
 	Payload      json.RawMessage
-	Status       string // pending | sending | done | failed | cancelled
+	Status       string // pending | sending | done | failed | cancelled | uncertain
 }
 
 // Effect statuses. Sending is recorded just before an instruction is handed to a harness: after
@@ -417,9 +417,7 @@ func (s *Store) Items(ctx context.Context, sessionID string, before, limit int) 
 		before = 1 << 60
 	}
 	items, err := queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE session_id = ? AND ordinal < ? ORDER BY ordinal DESC LIMIT ?`, sessionID, before, limit)
-	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-		items[i], items[j] = items[j], items[i]
-	}
+	slices.Reverse(items)
 	return items, err
 }
 

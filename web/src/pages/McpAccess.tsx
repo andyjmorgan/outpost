@@ -26,7 +26,6 @@ import { DeviceSecurity, MachinesWaiting } from './MachineAccess'
 
 type Status = { kind: 'state'; state: McpState } | { kind: 'offline' } | { kind: 'old' } | { kind: 'applying' } | { kind: 'error'; message: string }
 
-
 function describe(s: Status | undefined, want: McpSetting): { text: string; tone?: 'ok' | 'bad' } {
   if (!s) return { text: 'Checking…' }
   switch (s.kind) {

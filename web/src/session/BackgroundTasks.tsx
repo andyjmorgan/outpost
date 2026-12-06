@@ -42,7 +42,7 @@ export function TaskStatusLabel({ status }: { status: TaskStatus }) {
   )
 }
 
-function useNow(on: boolean) {
+export function useNow(on: boolean) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!on) return
@@ -359,7 +359,6 @@ export function TaskList({
   onSelect,
   onStop,
   canSteer = true,
-  label = 'Background tasks',
 }: {
   running: TaskView[]
   finished: TaskView[]
@@ -367,12 +366,11 @@ export function TaskList({
   onSelect: (id: string, opener: HTMLButtonElement) => void
   onStop?: (id: string) => StopResult
   canSteer?: boolean
-  label?: string
 }) {
   const now = useNow(running.length > 0)
   if (!running.length && !finished.length) return <p className="px-4 py-6 text-center text-xs text-muted-foreground">Nothing is running in the background.</p>
   return (
-    <nav aria-label={label}>
+    <nav aria-label="Background tasks">
       {[
         { label: 'Running', tasks: running },
         { label: 'Recent', tasks: finished },
@@ -483,10 +481,10 @@ export function BackgroundTasksView({
   // The one chosen; on a wide pane, the first one when none is.
   const task = all.find((t) => t.id === selected) ?? null
   const shown = task ?? all[0] ?? null
-  const details = (t: TaskView, back: boolean) => (
+  const details = (t: TaskView) => (
     // On a pane too narrow for both, the first task's details are drawn but hidden until one is
     // picked: nobody sees them, so they ask for nothing.
-    <TaskDetails key={t.id} task={t} load={load} onBack={back ? () => setSelected(null) : undefined} onStop={onStop} onReveal={onReveal} canSteer={canSteer} shown={visible && (task !== null || wide)} />
+    <TaskDetails key={t.id} task={t} load={load} onBack={() => setSelected(null)} onStop={onStop} onReveal={onReveal} canSteer={canSteer} shown={visible && (task !== null || wide)} />
   )
   return (
     <div ref={box} className={cn('@container flex min-h-0 flex-1 flex-col', className)} data-testid="background-tasks">
@@ -495,7 +493,7 @@ export function BackgroundTasksView({
           {header}
           <TaskList running={running} finished={finished} selected={desktop ? shown?.id : undefined} onSelect={(id, el) => ((opener.current = el), setSelected(id))} onStop={onStop} canSteer={canSteer} />
         </div>
-        {desktop && shown && <div className={cn('min-h-0 min-w-0 flex-col @3xl:flex', task ? 'flex' : 'hidden')}>{details(shown, true)}</div>}
+        {desktop && shown && <div className={cn('min-h-0 min-w-0 flex-col @3xl:flex', task ? 'flex' : 'hidden')}>{details(shown)}</div>}
       </div>
       <DialogPrimitive.Root open={!desktop && task !== null} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogPrimitive.Portal>
@@ -509,7 +507,7 @@ export function BackgroundTasksView({
             className="fixed inset-0 z-50 flex min-w-0 flex-col bg-card pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground outline-none"
           >
             <DialogPrimitive.Title className="sr-only">Background task details</DialogPrimitive.Title>
-            {task && details(task, true)}
+            {task && details(task)}
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>

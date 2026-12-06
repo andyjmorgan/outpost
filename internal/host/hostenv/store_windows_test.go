@@ -44,7 +44,7 @@ func TestCodexInTheStoreApp(t *testing.T) {
 }
 
 func TestOnlyKnownToolsAreLookedForInStoreApps(t *testing.T) {
-	if got := installed(nil, "no-such-tool"); got != "" {
+	if got := installed("no-such-tool"); got != "" {
 		t.Errorf("found %q", got)
 	}
 }

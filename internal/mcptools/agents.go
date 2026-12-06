@@ -17,7 +17,7 @@ type AgentCreateInput struct {
 	Machine    string `json:"machine" jsonschema:"home machine ID or name from machines_list"`
 	Name       string `json:"name" jsonschema:"display name for the agent"`
 	Job        string `json:"job" jsonschema:"short description of the agent's job"`
-	Harness    string `json:"harness" jsonschema:"claude or codex"`
+	Harness    string `json:"harness" jsonschema:"claude, codex or antigravity"`
 	Prompt     string `json:"prompt" jsonschema:"standing instructions for the agent, preserved verbatim"`
 	IconURL    string `json:"iconUrl,omitempty" jsonschema:"optional icon URL (HTTPS or a URL on the Outpost site)"`
 	RequestKey string `json:"requestKey,omitempty" jsonschema:"stable creation key for this connection on this machine; defaults to the name. Reuse it for retries, or choose another to create a second agent with the same name"`
@@ -49,11 +49,8 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	if strings.TrimSpace(in.Machine) == "" || in.Name == "" || strings.TrimSpace(in.Job) == "" || strings.TrimSpace(in.Prompt) == "" {
 		return nil, AgentCreated{}, errors.New("pass a home machine, name, job and standing prompt")
 	}
-	if in.Harness == string(wire.HarnessAntigravity) || in.Harness == "gemini" {
-		return nil, AgentCreated{}, errors.New("agent_create does not create Gemini agents. Create the Gemini agent under Agents in the Outpost web app and choose Full access")
-	}
-	if in.Harness != "claude" && in.Harness != "codex" {
-		return nil, AgentCreated{}, errors.New("harness must be claude or codex")
+	if in.Harness != "claude" && in.Harness != "codex" && in.Harness != "antigravity" {
+		return nil, AgentCreated{}, errors.New("harness must be claude, codex or antigravity")
 	}
 	if in.RequestKey == "" {
 		in.RequestKey = in.Name
@@ -61,7 +58,7 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	// Creating also fetches the shared Outpost prompt, with its own 15-second deadline.
 	ctx, cancel := context.WithTimeout(ctx, perHost+20*time.Second)
 	defer cancel()
-	a, err := s.gate(ctx, u, true)
+	a, err := s.Gate(ctx, u, true)
 	if err != nil {
 		return nil, AgentCreated{}, err
 	}

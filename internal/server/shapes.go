@@ -125,9 +125,7 @@ func (s *Server) reportShapes(w http.ResponseWriter, r *http.Request) {
 		if at, err := time.Parse(time.RFC3339Nano, sh.RecordedAt); err == nil {
 			// The line's own stamp identifies it. A version only means something with one.
 			rs.Sighting = at.UTC().Format(time.RFC3339Nano)
-			if at.After(now) {
-				rs.RecordedAt = now
-			} else {
+			if !at.After(now) {
 				rs.RecordedAt = at.UTC()
 			}
 			rs.AgentVersion = sh.AgentVersion[:min(len(sh.AgentVersion), 64)]

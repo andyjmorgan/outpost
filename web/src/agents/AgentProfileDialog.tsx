@@ -1,4 +1,4 @@
-import type { AgentProfile as WireProfile } from '@wire/hostWire'
+import type { AgentProfile as WireProfile, SessionMode } from '@wire/hostWire'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { HarnessLabel, harnessNames, type Harness } from '../components/HarnessIcon'
@@ -11,7 +11,7 @@ import { getPreferences, startMode } from '../preferences'
 import { effortLabel } from '../session/SessionSettings'
 import { ScheduleFields } from './ScheduleFields'
 import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
-import { MODES } from '../session/modes'
+import { modesForHarness, resolveMode } from '../session/modes'
 import { AgentIcon, isAgentSvg } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
 import { cn, webUrl } from '../lib'
@@ -26,7 +26,7 @@ export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'rev
 export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose }: {
   profile?: AgentProfile
   schedule?: ScheduleState
-  machines: { id: string; name: string; gemini?: boolean }[]
+  machines: { id: string; name: string; gemini?: boolean; geminiModes?: SessionMode[] }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
   /** removedWakes are the ids of pending wakes to cancel. */
   onSave: (profile: AgentProfile, schedule?: AgentSchedule | null, removedWakes?: string[]) => void | Promise<void>
@@ -61,15 +61,16 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     return () => { live = false }
   }, [catalogKey, draft.machine, draft.harness, profile, loadModels, scheduleOnly])
   const gemini = draft.harness === 'antigravity'
-  const offersGemini = machines.some((m) => m.id === draft.machine && m.gemini)
+  const machine = machines.find((m) => m.id === draft.machine)
+  const offersGemini = !!machine?.gemini
   const harnesses: Harness[] = offersGemini ? ['codex', 'claude', 'antigravity'] : ['codex', 'claude']
-  const [geminiFullAccess, setGeminiFullAccess] = useState(profile?.harness === 'antigravity' && profile.mode === 'full-access')
   const chooseHarness = (harness: Harness) => {
-    setGeminiFullAccess(false)
-    change({ harness, model: '', plan: false })
+    const nextModes = modesForHarness(harness, harness === 'antigravity' ? machine?.geminiModes : undefined)
+    change({ harness, model: '', plan: draft.plan && nextModes.some((m) => m.plan) })
   }
-  const modes = MODES.filter((m) => gemini ? m.id === 'full-access' : draft.harness === 'claude' || !m.plan)
-  const permission = gemini ? (geminiFullAccess ? modes[0] : undefined) : modes.find((m) => m.id === (draft.plan ? 'plan' : draft.mode))
+  const allowedModes = modesForHarness(draft.harness, gemini ? machine?.geminiModes : undefined)
+  const permission = resolveMode(allowedModes, draft.plan ? 'plan' : draft.mode)
+  const modes = profile && permission && !allowedModes.some((m) => m.id === permission.id) ? [permission, ...allowedModes] : allowedModes
   const efforts = modelOf(models, draft.model)?.efforts ?? []
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -126,7 +127,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           setSaving(true)
           setError('')
           try {
-            await onSave({ ...draft, mode: permission?.mode ?? draft.mode, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() }, changedSchedule, removedWakes)
+            await onSave({ ...draft, mode: permission?.mode ?? draft.mode, plan: !!permission?.plan, name: draft.name.trim(), job: draft.job.trim(), model: draft.model.trim(), iconUrl: draft.iconUrl.trim() }, changedSchedule, removedWakes)
           } catch (e) {
             setError(refusal(e))
           } finally {
@@ -140,7 +141,6 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 <Row label="Job"><input aria-label="Job" className={plain} required value={draft.job} placeholder="Release coordinator" onChange={(e) => change({ job: e.target.value })} /></Row>
                 <Row label="Home machine">
                   <Pick label="Home machine" value={draft.machine} disabled={!!profile} options={machines.map((m) => [m.id, m.name])} onChange={(machine) => {
-                    setGeminiFullAccess(false)
                     const harness = gemini && !machines.find((m) => m.id === machine)?.gemini ? 'codex' : draft.harness
                     change({ machine, harness, model: '' })
                   }} />
@@ -169,18 +169,14 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
               {profile && efforts.length > 0 && <Row label="Reasoning"><Pick label="Reasoning" value={draft.effort ?? ''} options={[
                 ['', 'Harness default'], ...[...new Set([...(draft.effort ? [draft.effort] : []), ...efforts])].map((e): [string, string] => [e, effortLabel(e)]),
               ]} onChange={(effort) => change({ effort })} /></Row>}
-              <Row label="Permissions" hint={gemini && permission?.hint}>
+              <Row label="Permissions" hint={permission?.hint}>
                 <Pick label="Permissions" value={permission?.id ?? ''} danger={permission?.yolo} options={[
-                  ...(gemini && !profile ? [['', 'Choose permissions'] as [string, string]] : []),
+                  ...(!permission ? [['', 'Choose permissions'] as [string, string]] : []),
                   ...modes.map((m): [string, string] => [m.id, m.label]),
                 ]}
                   onChange={(id) => {
-                    if (gemini) {
-                      setGeminiFullAccess(id === 'full-access')
-                      return
-                    }
-                    const selected = modes.find((m) => m.id === id)!
-                    change({ mode: selected.mode, plan: !!selected.plan })
+                    const selected = modes.find((m) => m.id === id)
+                    if (selected) change({ mode: selected.mode, plan: !!selected.plan })
                   }} />
               </Row>
               <Row label="Icon URL">

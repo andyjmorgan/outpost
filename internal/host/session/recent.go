@@ -320,7 +320,7 @@ func askedEntry(item *Item, r *Request, full bool) RecentEntry {
 		lines = append(lines, "Asked permission. "+what)
 	}
 	switch res := r.Resolution; {
-	case r.Status == "pending":
+	case r.Status == RequestPending:
 		lines = append(lines, "Not answered yet.")
 	case res == nil:
 		lines = append(lines, "Ended without an answer ("+r.Status+").")

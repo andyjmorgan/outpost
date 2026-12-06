@@ -47,8 +47,14 @@ func checkGeminiHost(t *testing.T, live bool) {
 	a := agent.New(agent.Options{Home: home, StateDir: testdir.New(t), DetectTools: true, Env: func() []string { return env }})
 	defer a.Shutdown(2 * time.Second)
 	hello := a.Hello().Antigravity
-	if hello == nil || len(hello.PermissionModes) != 1 || hello.PermissionModes[0] != wire.SessionModeFullAccess {
+	wantModes := []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+	if hello == nil || len(hello.PermissionModes) != len(wantModes) {
 		t.Fatalf("inventory: %+v", hello)
+	}
+	for i, m := range wantModes {
+		if hello.PermissionModes[i] != m {
+			t.Fatalf("inventory modes: got %+v, want %+v", hello.PermissionModes, wantModes)
+		}
 	}
 	call := func(method string, args any, scopes ...string) (any, error) {
 		raw, err := json.Marshal(args)
@@ -92,20 +98,33 @@ func checkGeminiHost(t *testing.T, live bool) {
 		return err
 	}
 	args := map[string]any{"harness": "antigravity", "sessionId": id, "cwd": home}
-	for _, mode := range []string{"", "ask", "auto", "accept-edits"} {
-		args["mode"] = mode
-		if err := cmd("session.start", args, true); err == nil {
-			t.Fatalf("accepted mode %q", mode)
-		}
+	args["mode"] = "yolo"
+	if err := cmd("session.start", args, true); err == nil {
+		t.Fatal("accepted unknown mode")
 	}
 	args["mode"] = "full-access"
-	args["plan"] = true
-	if err := cmd("session.start", args, true); err == nil {
-		t.Fatal("accepted plan")
-	}
 	args["plan"] = false
 	if err := cmd("session.start", args, false); err == nil {
-		t.Fatal("accepted unprivileged start")
+		t.Fatal("accepted unprivileged full-access start")
+	}
+	// Restricted modes and Plan start without terminal scope, and reconfigure cleanly.
+	if !live {
+		for _, tc := range []struct {
+			id   string
+			mode string
+			plan bool
+		}{
+			{"ses_google_ask", "ask", false},
+			{"ses_google_edits", "accept-edits", false},
+			{"ses_google_auto", "auto", false},
+			{"ses_google_plan", "ask", true},
+		} {
+			restricted := map[string]any{"harness": "antigravity", "sessionId": tc.id, "cwd": home, "mode": tc.mode, "plan": tc.plan}
+			raw, err := json.Marshal(restricted)
+			must(t, err)
+			_, err = call(wire.MethodCommand, wire.Command{ID: wire.NewUUID(), Args: raw, Op: "session.start"}, "steer")
+			must(t, err)
+		}
 	}
 	word := "OUTPOST-GREEN-482"
 	if live {
@@ -117,8 +136,8 @@ func checkGeminiHost(t *testing.T, live bool) {
 		args["effort"] = models[0].Efforts[0]
 	}
 	must(t, cmd("session.start", args, true))
-	if err := cmd("session.configure", map[string]any{"mode": "ask"}, true); err == nil {
-		t.Fatal("accepted an unsupported reconfiguration")
+	if err := cmd("session.configure", map[string]any{"mode": "yolo"}, true); err == nil {
+		t.Fatal("accepted an unknown reconfiguration")
 	}
 	// Read the same subscription snapshot a returning client receives.
 	for {

@@ -4,7 +4,7 @@ import { Button } from '../ui/components/button'
 import { Callout } from './Callout'
 import { useArmed } from '../lib'
 
-/** A yes/no dialog for destructive actions. The confirm button is tinted danger by default. */
+/** A yes/no dialog for destructive actions. The confirm button is tinted danger. */
 export function ConfirmDialog({
   open,
   title,

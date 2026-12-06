@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -70,25 +69,15 @@ func (s *Tools) deviceAgentSchedule(ctx context.Context, req *mcp.CallToolReques
 			return nil, AgentScheduleResult{}, errors.New("pass both machine and session, or omit both to list this session's wakes")
 		}
 		if in.Machine == "" && in.Session == "" {
-			if s.LocalTarget == nil {
-				return nil, AgentScheduleResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
+			var err error
+			if in.Machine, in.Session, err = s.callingSession(); err != nil {
+				return nil, AgentScheduleResult{}, err
 			}
-			machine, session, ok := s.LocalTarget()
-			if !ok || machine == "" || session == "" {
-				return nil, AgentScheduleResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
-			}
-			in.Machine, in.Session = machine, session
 		}
 	} else if in.Machine == "" || in.Session == "" {
 		return nil, AgentScheduleResult{}, errors.New("pass a home machine and permanent session for recurring schedules")
 	}
-	return s.agentSchedule(ctx, req, AgentScheduleInput{
-		Machine:  in.Machine,
-		Session:  in.Session,
-		Action:   in.Action,
-		Schedule: in.Schedule,
-		Revision: in.Revision,
-	})
+	return s.agentSchedule(ctx, req, AgentScheduleInput(in))
 }
 
 func (s *Tools) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in AgentScheduleInput) (*mcp.CallToolResult, AgentScheduleResult, error) {
@@ -131,7 +120,7 @@ func (s *Tools) agentSchedule(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.Schedule != nil && in.Schedule.Kind == "interval" && errors.As(err, &rpcErr) && strings.Contains(rpcErr.Message, "choose once or daily") {
 		return nil, result, fmt.Errorf("update Outpost on %s to use hourly schedules", h.Name)
 	}
-	if errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
+	if agentsTooOld(err) {
 		return nil, result, fmt.Errorf("update Outpost on %s to manage agent schedules", h.Name)
 	}
 	return nil, result, err

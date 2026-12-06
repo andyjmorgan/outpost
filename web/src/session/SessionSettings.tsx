@@ -1,3 +1,4 @@
+import type { SessionMode } from '@wire/hostWire'
 import { useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Settings } from 'lucide-react'
@@ -5,7 +6,7 @@ import { Button } from '../ui/components/button'
 import { Pick, Row } from '../components/SettingsList'
 import { listModels, modelOf, type Model } from '../outpost/catalog'
 import type { Session } from '../outpost/sessions'
-import { MODES } from './modes'
+import { MODES, modesForHarness } from './modes'
 
 const EFFORT: Record<string, string> = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 export const effortLabel = (e?: string | null) => (e ? (EFFORT[e] ?? e) : '')
@@ -16,6 +17,7 @@ export const modeOf = (s: Pick<Session, 'mode' | 'plan'>) => MODES.find((m) => (
 interface SettingsProps {
   hostId: string
   session: Session
+  permissionModes?: readonly SessionMode[]
   onConfigure: (args: Record<string, unknown>) => void
 }
 
@@ -24,12 +26,12 @@ interface SettingsProps {
  * change is made at once and holds from the next turn; nothing here is a default for other
  * sessions.
  */
-export function SessionSettings({ hostId, session, onConfigure, desktop, disabled }: Omit<SettingsProps, 'session'> & {
+export function SessionSettings({ hostId, session, permissionModes, onConfigure, desktop, disabled }: Omit<SettingsProps, 'session'> & {
   session: Session | null
   desktop: boolean
   disabled: boolean
 }) {
-  const fields = session && <SettingsFields hostId={hostId} session={session} onConfigure={onConfigure} />
+  const fields = session && <SettingsFields hostId={hostId} session={session} permissionModes={permissionModes} onConfigure={onConfigure} />
   return (
     <div className="order-1 flex">
       <DialogPrimitive.Root modal={!desktop}>
@@ -68,7 +70,7 @@ export function SessionSettings({ hostId, session, onConfigure, desktop, disable
   )
 }
 
-function SettingsFields({ hostId, session, onConfigure }: SettingsProps) {
+function SettingsFields({ hostId, session, permissionModes, onConfigure }: SettingsProps) {
   const [models, setModels] = useState<Model[] | null>(null)
   useEffect(() => {
     let live = true
@@ -80,8 +82,9 @@ function SettingsFields({ hostId, session, onConfigure }: SettingsProps) {
       live = false
     }
   }, [hostId, session.harness, session.profile])
-  const modes = MODES.filter((m) => session.harness === 'antigravity' ? m.mode === 'full-access' : session.harness === 'claude' || !m.plan)
+  const allowed = modesForHarness(session.harness, permissionModes)
   const mode = modeOf(session)
+  const modes = allowed.some((m) => m.id === mode.id) ? allowed : [mode, ...allowed]
   // The session's model may be one the machine no longer lists, or the agent's own default.
   const current = modelOf(models, session.model)
   const known = !!session.model && !!current

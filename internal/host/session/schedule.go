@@ -345,7 +345,7 @@ func scheduleFromWire(in *wire.AgentScheduleSpec) *AgentSchedule {
 func scheduleWire(st ScheduleState) wire.AgentScheduleState {
 	out := wire.AgentScheduleState{NextAt: wire.TimePtr(st.NextAt), Revision: st.Revision, Wakes: []wire.AgentWake{}}
 	for _, w := range st.Wakes {
-		out.Wakes = append(out.Wakes, wire.AgentWake{ID: w.ID, At: *wire.TimePtr(&w.At), Message: wire.Opt(w.Message)})
+		out.Wakes = append(out.Wakes, wire.AgentWake{ID: w.ID, At: wire.Time(w.At), Message: wire.Opt(w.Message)})
 	}
 	if a := st.Schedule; a != nil {
 		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Hours: wire.Opt(a.Hours), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task)}

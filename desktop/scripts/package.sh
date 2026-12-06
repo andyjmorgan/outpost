@@ -134,7 +134,7 @@ windows)
       go build "${flags[@]}" -ldflags "$ldflags -H windowsgui" -o "bin/outpost-desktop-$arch.exe" .
     rm -f "rsrc_windows_$arch.syso"
     cp "bin/outpost-desktop-$arch.exe" "$out/outpost-desktop-$version-windows-$arch.exe"
-    (cd build/windows && makensis -V2 -DVERSION="$plain" -DARCH="$arch" \
+    (cd build/windows && makensis -V2 -DVERSION="$plain" \
       -DBINARY="$(native "$root/bin/outpost-desktop-$arch.exe")" \
       -DOUTFILE="$(native "$out/Outpost-$version-windows-$arch-setup.exe")" installer.nsi)
   done

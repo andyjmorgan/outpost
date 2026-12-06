@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -51,23 +49,22 @@ func (s *Tools) deviceAgentWake(ctx context.Context, req *mcp.CallToolRequest, i
 		return nil, AgentWakeResult{}, errors.New("pass both machine and session, or omit both to target this session")
 	}
 	if in.Machine == "" && in.Session == "" {
-		if s.LocalTarget == nil {
-			return nil, AgentWakeResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
+		var err error
+		if in.Machine, in.Session, err = s.callingSession(); err != nil {
+			return nil, AgentWakeResult{}, err
 		}
-		machine, session, ok := s.LocalTarget()
-		if !ok || machine == "" || session == "" {
-			return nil, AgentWakeResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
-		}
-		in.Machine, in.Session = machine, session
 	}
-	return s.agentWake(ctx, req, AgentWakeInput{
-		Machine: in.Machine,
-		Session: in.Session,
-		At:      in.At,
-		Message: in.Message,
-		Cancel:  in.Cancel,
-		ID:      in.ID,
-	})
+	return s.agentWake(ctx, req, AgentWakeInput(in))
+}
+
+// callingSession is this machine and the session outpost-local attributed the caller to.
+func (s *Tools) callingSession() (machine, session string, err error) {
+	if s.LocalTarget != nil {
+		if m, sess, ok := s.LocalTarget(); ok && m != "" && sess != "" {
+			return m, sess, nil
+		}
+	}
+	return "", "", errors.New("cannot identify the calling session; pass machine and session for a named agent")
 }
 
 func (s *Tools) agentWake(ctx context.Context, req *mcp.CallToolRequest, in AgentWakeInput) (*mcp.CallToolResult, AgentWakeResult, error) {
@@ -116,11 +113,10 @@ func (s *Tools) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Agen
 		}
 	}
 	if err != nil {
-		var rpcErr *wire.Error
 		if needsSteer(err) {
 			return nil, result, readOnlyOn(h)
 		}
-		if errors.Is(err, errSingleWake) || errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions")))) {
+		if errors.Is(err, errSingleWake) || agentsTooOld(err) {
 			return nil, result, tooOld
 		}
 		return nil, result, err

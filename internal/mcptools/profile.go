@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -103,7 +102,7 @@ func (s *Tools) agentProfile(ctx context.Context, req *mcp.CallToolRequest, in A
 	var rpcErr *wire.Error
 	if errors.As(err, &rpcErr) {
 		switch {
-		case rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden && (strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions"))):
+		case agentsTooOld(err):
 			return nil, result, fmt.Errorf("update Outpost on %s to manage agent profiles", h.Name)
 		case rpcErr.Code == wire.CodeConflict && in.Action != "get":
 			return nil, result, errors.New("the profile changed since you read it: call agent_profile get, reapply your edit to the latest prompt, and set again with its revision")

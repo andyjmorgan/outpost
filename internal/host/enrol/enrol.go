@@ -335,10 +335,3 @@ func (s *TokenSource) Invalidate() {
 	s.tok = nil
 	s.mu.Unlock()
 }
-
-// Seed caches tokens just obtained (enrol uses the device grant's own access token).
-func (s *TokenSource) Seed(t *Tokens) {
-	s.mu.Lock()
-	s.tok = t
-	s.mu.Unlock()
-}

@@ -78,9 +78,9 @@ type agent struct {
 	// background: the turn that started it has ended while it still works. The session service
 	// leaves such a card running when it settles that turn; the sub-agent's own turn ending is
 	// what finishes it.
+	background                   bool
 	direct                       *bool
 	idleAt                       string
-	background                   bool
 	activeTurn, role             string
 	idle                         bool
 	turns, tools                 map[string]bool
@@ -764,7 +764,6 @@ func (t *Translator) streamed(id, typ, delta string) session.AdapterEvent {
 
 const outputKeep = 64 << 10
 
-// tail keeps the end of a long output, cut on a line where it can be.
 type endedOutput struct {
 	text  string
 	whole bool // Codex's aggregated output, not only what streamed since the item last completed
@@ -787,6 +786,7 @@ func (t *Translator) EndedOutput(id string) (text string, whole, ok bool) {
 	return e.text, e.whole, ok
 }
 
+// tail keeps the end of a long output, cut on a line where it can be.
 func tail(s string) (string, bool) {
 	if len(s) <= outputKeep {
 		return s, false
@@ -818,11 +818,6 @@ func shown(command string, actions []struct {
 
 func itemStatus(native string, completed bool) string {
 	switch native {
-	case "inProgress":
-		if completed {
-			return session.ItemCompleted
-		}
-		return session.ItemRunning
 	case "failed":
 		return session.ItemFailed
 	case "declined":
@@ -1167,7 +1162,7 @@ func (t *Translator) imagePath(id string, saved *string, result json.RawMessage)
 		return ""
 	}
 	ext := ".png"
-	switch kind := http.DetectContentType(img); kind {
+	switch http.DetectContentType(img) {
 	case "image/jpeg":
 		ext = ".jpg"
 	case "image/webp":
@@ -1317,8 +1312,6 @@ func questionActions() []session.Option {
 	return []session.Option{{Decision: "accept", Label: "Answer"}, {Decision: "decline", Label: "Skip"}}
 }
 
-// request turns a server request into a request for the user. False means this client has no
-// way to satisfy it.
 // requestParent is the sub-agent's item key when a request came from its thread, or "".
 func (t *Translator) requestParent(f frame) string {
 	var source struct{ ThreadID string }
@@ -1330,6 +1323,8 @@ func (t *Translator) requestParent(f frame) string {
 	return ""
 }
 
+// request turns a server request into a request for the user. False means this client has no
+// way to satisfy it.
 func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 	key := "req:" + strings.Trim(string(f.ID), `"`)
 	p := &pending{id: append(json.RawMessage(nil), f.ID...), method: f.Method}
@@ -1525,7 +1520,7 @@ func (t *Translator) Answer(key string, a session.Answer) (any, bool) {
 				decision = "decline"
 			}
 		}
-		if decision == "" || decision == nil {
+		if decision == "" {
 			decision = "decline"
 		}
 		result = map[string]any{"decision": decision}
@@ -1592,10 +1587,4 @@ func (t *Translator) Gone() []session.AdapterEvent {
 		}
 	}
 	return out
-}
-
-// EndTurn ends the turn from this side, when the app-server will not (it exited mid-turn).
-func (t *Translator) EndTurn(status string) session.AdapterEvent {
-	t.inTurn = false
-	return session.AdapterEvent{Kind: session.EventTurnEnded, Status: status, Usage: t.usage}
 }

@@ -1,7 +1,6 @@
 // Package metrics samples the host (uptime, load, CPU, memory, network, disks, top processes)
 // with gopsutil and answers host.metrics.*: a snapshot, and subscriptions that send host.metrics
-// notifications on their connection until unsubscribed or the socket drops. Nothing samples while
-// no subscription exists.
+// notifications on their connection until unsubscribed or the socket drops.
 package metrics
 
 import (
@@ -249,7 +248,7 @@ func (s *Sampler) top(ctx context.Context, memTotal uint64) (int64, []wire.HostM
 	}
 	s.procs = seen
 	pick := map[int32]bool{}
-	var out []wire.HostMetricsProcess
+	out := []wire.HostMetricsProcess{}
 	add := func(r row) {
 		if pick[r.p.Pid] {
 			return
@@ -270,9 +269,6 @@ func (s *Sampler) top(ctx context.Context, memTotal uint64) (int64, []wire.HostM
 	sort.Slice(rows, func(a, b int) bool { return rows[a].rss > rows[b].rss })
 	for i := 0; i < len(rows) && i < TopN; i++ {
 		add(rows[i])
-	}
-	if out == nil {
-		out = []wire.HostMetricsProcess{}
 	}
 	return int64(len(procs)), out
 }
