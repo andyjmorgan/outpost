@@ -99,6 +99,11 @@ const (
 	EffectPending   = "pending"
 	EffectSending   = "sending"
 	EffectCancelled = "cancelled"
+	EffectDone      = "done"
+	EffectFailed    = "failed"
+	// EffectUncertain: handed to a harness that never answered. Kept as long as receipts, so
+	// the command it was for is never sent again while a client may still retry it.
+	EffectUncertain = "uncertain"
 )
 
 // Finished sets an outbox row's status as part of a write.
@@ -567,6 +572,7 @@ func (s *Store) Prune(ctx context.Context, r Retention, now time.Time) error {
 			AND seq < (SELECT MAX(seq) FROM events)`, []any{r.PerSession}},
 		{`DELETE FROM receipts WHERE accepted_at < ?`, []any{ts(now.Add(-r.Receipts))}},
 		{`DELETE FROM outbox WHERE status IN ('done','failed','cancelled') AND created_at < ?`, []any{ts(now.Add(-r.Outbox))}},
+		{`DELETE FROM outbox WHERE status = 'uncertain' AND created_at < ?`, []any{ts(now.Add(-r.Receipts))}},
 	}
 	for _, st := range steps {
 		if _, err := s.db.ExecContext(ctx, st.query, st.args...); err != nil {
@@ -594,6 +600,16 @@ func (s *Store) PendingEffects(ctx context.Context) ([]Effect, error) {
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// EffectStatus is an outbox row's status, or "" when there is none.
+func (s *Store) EffectStatus(ctx context.Context, id string) (string, error) {
+	var status string
+	err := s.db.QueryRowContext(ctx, `SELECT status FROM outbox WHERE id = ?`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return status, err
 }
 
 // FinishEffect marks an outbox row done, failed or cancelled.

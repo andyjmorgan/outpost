@@ -188,7 +188,7 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 	if sess.ArchivedAt != nil {
 		// Older hosts archived without stopping work. A completed session must never resend
 		// a pending prompt, pick up queued work, or keep pending wakes when this host starts.
-		if err := s.planComplete(ctx, sess, &w); err != nil {
+		if err := s.planComplete(ctx, l, sess, &w); err != nil {
 			return err
 		}
 		if _, err := s.commit(ctx, w); err != nil {
@@ -220,6 +220,10 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		case "request.answer":
 			if p.RequestID != "" {
 				unanswered = append(unanswered, p.RequestID)
+			}
+		case "subagent.send":
+			if err := s.recoverChildSend(ctx, l, sess, e, &w); err != nil {
+				return err
 			}
 		}
 	}

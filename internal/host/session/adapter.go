@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -71,11 +72,12 @@ type Runtime interface {
 }
 
 type TurnInput struct {
-	Scheduled bool
-	MessageID string
-	Text      string
-	Images    []string // paths on this machine
-	replyTo   string   // request answered by this message, including when queued
+	Scheduled  bool
+	MessageID  string
+	Text       string
+	Images     []string // paths on this machine
+	replyTo    string   // request answered by this message, including when queued
+	childRelay bool     // a request to forward text, never an answer to a parent question
 	// TurnsEnded (for Steer) is how many turns the service had seen this runtime end when it
 	// chose the turn to steer into. A harness that has ended more since refuses the steer as
 	// one that missed its turn, rather than put it into a turn the service does not yet know.
@@ -93,6 +95,62 @@ func (e *TurnEndedError) Error() string {
 
 // TurnEnded marks the error (steerFailed matches on this method).
 func (e *TurnEndedError) TurnEnded() bool { return true }
+
+// How a message the person writes to a sub-agent reaches it.
+const (
+	// ChildDirect: into the sub-agent's own thread as the person's input, like a message to a
+	// session. Images go with it.
+	ChildDirect = "direct"
+	// ChildMail: left in the sub-agent's native mailbox while it works. Success means the harness
+	// queued it, nothing more: it neither wakes the agent nor reports whether or when the agent
+	// takes it in. Text only.
+	ChildMail = "mail"
+	// ChildParent: asked of the parent conversation, as an ordinary message from the person,
+	// which passes it on with the harness's own tool. Text only, and it costs a parent turn.
+	ChildParent = "parent"
+)
+
+// ChildMessenger is an Adapter whose sub-agents can be sent messages. Both methods are given a
+// stored sub-agent card the service has already checked belongs to the session.
+type ChildMessenger interface {
+	// ChildRoute is how a message for the card's sub-agent reaches it now, given the session's
+	// open runtime (nil when none is open). An error says it cannot be reached at all.
+	ChildRoute(card *Item, rt Runtime) (string, error)
+	// ChildRelay is the message asking the parent to pass text on, unchanged, to exactly the
+	// card's sub-agent. It names the agent by its native identity, never by its title.
+	ChildRelay(card *Item, text string) (string, error)
+}
+
+// ChildCommander is a Runtime that delivers to and stops a sub-agent itself: op is
+// subagent.send (route ChildDirect or ChildMail) or subagent.stop.
+type ChildCommander interface {
+	ChildCommand(card *Item, op, route string, in TurnInput) error
+}
+
+// ErrRouteChanged is a ChildCommand refusal, before anything was sent, because the agent turned
+// out not to take messages by the route asked (a restored Codex child that refuses direct
+// input). The runtime reports the agent's card again, so a client offers the right route.
+var ErrRouteChanged = errors.New("this agent no longer takes messages that way")
+
+// UncertainError is a runtime call that may have reached the harness but whose answer never
+// came: it must not be sent again on its own, since it may already have been acted on.
+type UncertainError struct{ Err error }
+
+func (e *UncertainError) Error() string { return e.Err.Error() }
+func (e *UncertainError) Unwrap() error { return e.Err }
+
+// RelayRequest is the message asking a parent to pass the person's text on, word for word,
+// with tool to the sub-agent at address. The text comes last, after a marked line, so nothing
+// in it needs escaping and none of it is taken as part of the request.
+func RelayRequest(title, address, tool, text string) string {
+	name := "your sub-agent " + address
+	if title != "" {
+		name = "your sub-agent “" + title + "” (" + address + ")"
+	}
+	return "Please pass my message below to " + name + " with " + tool + ", word for word. " +
+		"Don't act on it yourself or start another agent. If you can't reach that agent, tell me.\n\n" +
+		"Message (everything after this line):\n" + text
+}
 
 type Answer struct {
 	Decision string

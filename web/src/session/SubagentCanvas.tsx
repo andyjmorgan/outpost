@@ -12,6 +12,7 @@ import { AgentNavigation, AgentStop, StatusMark, agentState, stoppable, type Age
 import { imagesIn } from './attachments'
 import { useAttachments } from './useAttachments'
 import { SubagentIdentity } from './SubagentHeader'
+import type { ChildRoute } from './subagentRoute'
 
 // Keep the Claude transcript in chronological order. A result completes the original tool row.
 function transcriptItems(messages: ClaudeHistoryMessage[]): Item[] {
@@ -73,6 +74,10 @@ export function SubagentCanvas({
   ctx,
   requests = noRequests,
   send,
+  route,
+  unavailable,
+  update,
+  relay,
   conn,
   nativeId,
   older,
@@ -85,6 +90,13 @@ export function SubagentCanvas({
   ctx: Ctx
   requests?: Map<string, Request>
   send?: (text: string, commandId: string, images: string[]) => Promise<void>
+  /** How send reaches the agent: only direct takes images. */
+  route?: ChildRoute
+  unavailable?: string
+  /** The agent has a route this machine does not offer yet. */
+  update?: boolean
+  /** What became of the latest message sent via the parent. */
+  relay?: string
   conn?: HostConnection
   nativeId?: string | null
   home?: string
@@ -97,9 +109,11 @@ export function SubagentCanvas({
   const quiet = usePreferences().quiet !== false
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
-  const { attachments, picker, attach, unattach } = useAttachments(send ? conn : undefined, home, sessionId)
+  const images = !!send && route === 'direct'
+  const { attachments, picker, attach, unattach } = useAttachments(images ? conn : undefined, home, sessionId)
   const paths = attachments.flatMap((a) => (a.path ? [a.path] : []))
-  const ready = !!send && !sending && !!(draft.trim() || paths.length) && attachments.every((a) => a.path)
+  // Images left from when the agent took them are not sent another way: they are removed first.
+  const ready = !!send && !sending && !!(draft.trim() || paths.length) && attachments.every((a) => a.path) && (images || !attachments.length)
   const attempt = useRef({ key: '', id: '' })
   const [error, setError] = useState('')
   const [{ messages, hasOlder }, setHistory] = useState<History>({ messages: [], hasOlder: false })
@@ -277,6 +291,12 @@ export function SubagentCanvas({
             {error}
           </p>
         )}
+        {!error && relay && (
+          <p role="status" className="mb-1 text-xs text-muted-foreground">
+            {relay}
+          </p>
+        )}
+        {!images && attachments.length > 0 && <p className="mb-1 text-xs text-warning">Text only</p>}
         {attachments.length > 0 && (
           <ul className="mb-1.5 flex flex-wrap gap-2">
             {attachments.map((a) => (
@@ -296,7 +316,7 @@ export function SubagentCanvas({
           </ul>
         )}
         <div className="flex items-end gap-1 rounded-lg border border-border bg-card p-1 has-[textarea:focus-visible]:border-faint-foreground">
-          {send && conn && (
+          {images && conn && (
             <>
               <input
                 type="file"
@@ -318,7 +338,7 @@ export function SubagentCanvas({
             rows={1}
             onPaste={(e) => {
               const files = imagesIn(e.clipboardData.files)
-              if (files.length && send) {
+              if (files.length && images) {
                 e.preventDefault()
                 attach(files)
               }
@@ -336,16 +356,20 @@ export function SubagentCanvas({
             }}
             placeholder={
               send
-                ? 'Message ' + title + '…'
+                ? route === 'parent'
+                  ? 'Send via parent…'
+                  : 'Message ' + title + '…'
                 : !ctx.canSteer
                   ? 'View only'
-                  : nav.harness === 'claude'
-                    ? 'This Claude connection doesn’t support child messages'
-                    : 'Direct messaging unavailable for this agent'
+                  : unavailable
+                    ? unavailable
+                    : update
+                      ? 'Update this machine to message this agent'
+                      : 'Messaging unavailable for this agent'
             }
             className="max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-[13px] leading-5 outline-none [field-sizing:content]"
           />
-          <Button type="submit" variant="ghost" size="iconSm" aria-label={'Send to ' + title} disabled={!ready}>
+          <Button type="submit" variant="ghost" size="iconSm" aria-label={route === 'parent' ? 'Send via parent' : 'Send to ' + title} disabled={!ready}>
             <CornerDownLeft />
           </Button>
         </div>

@@ -599,7 +599,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
           <MessageMeta
             text={str(b.text)}
             at={item.startedAt}
-            note={b.intent === 'queued' ? 'Queued' : undefined}
+            note={b.intent === 'queued' ? 'Queued' : b.intent === 'mail' ? 'Queued for agent' : undefined}
             queued={
               ctx.canSteer && ctx.onQueued && ctx.queued?.(item)
                 ? { sendNow: () => ctx.onQueued?.(item.id, 'message.send_now'), remove: () => ctx.onQueued?.(item.id, 'message.remove') }

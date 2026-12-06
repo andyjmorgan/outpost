@@ -8,7 +8,11 @@ the process in the middle of the turn. A prompt starting "form" asks for an MCP 
 FAKE_CODEX_FLOOD=n says n things before answering thread/start. FAKE_CODEX_EXIT_AFTER_OPEN exits
 right after answering it. FAKE_CODEX_SLOW_START waits before answering turn/start and again
 before turn/started, as the real one leaves a gap between them. A thread id starting "unborn-"
-was never prompted, so resuming it fails as the real one does."""
+was never prompted, so resuming it fails as the real one does.
+
+"Native agent cards" starts two native multi-agent children: child-native (direct input refused,
+left working, so it takes mail through thread/inject_items) and child-legacy (finished, and
+never said whether it takes direct input; resumed, it says it does not)."""
 import json, os, shlex, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
@@ -122,6 +126,17 @@ for line in sys.stdin:
             note('item/completed', threadId=thread, turnId=st, item={'type':'commandExecution','id':srv,'command':'npm run serve','status':'failed', 'aggregatedOutput':'booting\nready\nrequest 1\nterminated\n', 'exitCode':143})
             note('turn/completed', threadId=thread, turn={'id':st, 'status':'completed', 'error':None})
             serving, turn = None, None
+    elif method == 'thread/inject_items':
+        # Mail for a native child: queued, which is all the real one says.
+        item = m['params']['items'][0]
+        if m['params']['threadId'] != 'child-native' or item.get('type') != 'agent_message':
+            out({'id': m['id'], 'error': {'code': -32600, 'message': 'not a native child'}})
+            continue
+        out({'id': m['id'], 'result': {}})
+    elif method == 'thread/resume' and m['params']['threadId'] in ('child-native', 'child-legacy'):
+        out({'id': m['id'], 'result': {'thread': {'id': m['params']['threadId'], 'canAcceptDirectInput': False}, 'model': 'gpt-fake'}})
+    elif method in ('turn/start', 'turn/steer') and m['params'].get('threadId') in ('child-native', 'child-legacy'):
+        out({'id': m['id'], 'error': {'code': -32600, 'message': 'direct app-server input is not allowed for multi-agent v2 sub-agents'}})
     elif method in ('turn/start','turn/steer','turn/interrupt') and m['params'].get('threadId') == 'child-counts':
         args = m['params']
         if args.get('input') and args['input'][0]['text'] == 'Try this child message.':
@@ -272,6 +287,26 @@ for line in sys.stdin:
                 if child == 'child-history':
                     event('turn/completed',turn={'id':child_turn,'status':'completed'})
             note('turn/completed',threadId=thread,turn={'id':turn,'status':'completed'})
+            turn = None
+            continue
+        if text.startswith('Please pass my message below to'):
+            # A parent asked to pass a message on: it says so and is done.
+            note('item/completed', threadId=thread, turnId=turn, item={'type': 'agentMessage', 'id': 'relay' + key, 'text': 'Passed it on with followup_task.'})
+            note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed'})
+            turn = None
+            continue
+        if text == 'Native agent cards':
+            for child, title, direct, done in [('child-native', 'native_helper', False, False), ('child-legacy', 'legacy_helper', None, True)]:
+                note('item/started', threadId=thread, item={'type': 'subAgentActivity', 'id': 'spawn-' + child, 'agentThreadId': child, 'agentPath': '/root/' + title, 'model': 'gpt-5.3-codex', 'kind': 'started'})
+                started = {'id': child, 'parentThreadId': thread, 'agentRole': 'Explorer'}
+                if direct is not None:
+                    started['canAcceptDirectInput'] = direct
+                note('thread/started', thread=started)
+                note('turn/started', threadId=child, turn={'id': child + '-1'})
+                note('item/completed', threadId=child, turnId=child + '-1', item={'type': 'agentMessage', 'id': child + '-report', 'text': 'Working through ' + title + '.'})
+                if done:
+                    note('turn/completed', threadId=child, turn={'id': child + '-1', 'status': 'completed'})
+            note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed'})
             turn = None
             continue
         if text == 'hang':
