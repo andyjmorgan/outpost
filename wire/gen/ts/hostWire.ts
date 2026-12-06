@@ -1428,8 +1428,9 @@ export interface Session {
      */
     pullRequests?: SessionPullRequest[];
     /**
-     * Background commands that have ended, newest first, at most 12, with their status. Their
-     * output stays readable with session.taskOutput while they are listed here.
+     * Background commands that have ended, newest first, at most 12 and about 16 KiB of text
+     * together, with their status. Their output stays readable with session.taskOutput while
+     * they are listed here.
      */
     recentTasks?: SessionBackgroundTask[];
     /**
@@ -1478,7 +1479,7 @@ export interface SessionBackgroundTask {
      */
     canStop?: boolean;
     /**
-     * The command line a background command runs, when the harness says (at most 4 KiB).
+     * The command line a background command runs, when the harness says (at most 2 KiB).
      */
     command?: string;
     /**
@@ -1486,7 +1487,8 @@ export interface SessionBackgroundTask {
      */
     cwd?: string;
     /**
-     * When it ended, only when the harness said it ended.
+     * Only with the harness's word that it ended: the harness's time when it gives one,
+     * otherwise when the host received the word. Never set for unknown.
      */
     endedAt?: string;
     /**
@@ -1955,7 +1957,8 @@ export interface SessionTaskOutput {
     status: BackgroundTaskStatus;
     /**
      * What is kept of what the command printed, as printed (terminal escapes included): its
-     * last 128 KiB, from a line start.
+     * last 128 KiB, from a line start, within 1 MiB for the session's tasks together (one let
+     * go of answers empty and truncated).
      */
     text: string;
     /**

@@ -1071,8 +1071,9 @@ type Session struct {
 	PendingRequest *PendingRequest      `json:"pendingRequest"`
 	// What is running in the background now. null or empty when there are none.
 	BackgroundTasks []SessionBackgroundTask `json:"backgroundTasks"`
-	// Background commands that have ended, newest first, at most 12, with their status. Their
-	// output stays readable with session.taskOutput while they are listed here.
+	// Background commands that have ended, newest first, at most 12 and about 16 KiB of text
+	// together, with their status. Their output stays readable with session.taskOutput while
+	// they are listed here.
 	RecentTasks  []SessionBackgroundTask `json:"recentTasks,omitempty"`
 	LastError    *SessionFailure         `json:"lastError"`
 	ContextUsage *ContextUsage           `json:"contextUsage"`
@@ -1110,12 +1111,13 @@ type SessionBackgroundTask struct {
 	LastTool  *string `json:"lastTool,omitempty"`
 	// A command's latest line of output.
 	Output *string `json:"output,omitempty"`
-	// The command line a background command runs, when the harness says (at most 4 KiB).
+	// The command line a background command runs, when the harness says (at most 2 KiB).
 	Command *string `json:"command,omitempty"`
 	// Where it runs, when the harness says. Absent is not the session's folder: it is not known.
 	Cwd    *string               `json:"cwd,omitempty"`
 	Status *BackgroundTaskStatus `json:"status,omitempty"`
-	// When it ended, only when the harness said it ended.
+	// Only with the harness's word that it ended: the harness's time when it gives one,
+	// otherwise when the host received the word. Never set for unknown.
 	EndedAt *string `json:"endedAt,omitempty"`
 	// Only when the harness reported one.
 	ExitCode *int64 `json:"exitCode,omitempty"`
@@ -1427,7 +1429,8 @@ type SessionTaskOutputParams struct {
 
 type SessionTaskOutput struct {
 	// What is kept of what the command printed, as printed (terminal escapes included): its
-	// last 128 KiB, from a line start.
+	// last 128 KiB, from a line start, within 1 MiB for the session's tasks together (one let
+	// go of answers empty and truncated).
 	Text string `json:"text"`
 	// Earlier output is not kept, or was not seen: text is not all the command printed.
 	Truncated bool                 `json:"truncated"`

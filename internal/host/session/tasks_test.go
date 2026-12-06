@@ -188,3 +188,59 @@ func TestRetainedOutputIsBoundedAndHonest(t *testing.T) {
 		t.Fatalf("replaced output: %+v", out)
 	}
 }
+
+// A session's tasks together keep at most TaskOutputSessionKeep of output: the ones that
+// printed least recently are let go first, and then say their output is not all there.
+func TestRetainedOutputIsBoundedPerSession(t *testing.T) {
+	r := newRig(t, false)
+	chunk := strings.Repeat("x", TaskOutputKeep-1) + "\n"
+	n := TaskOutputSessionKeep/TaskOutputKeep + 2
+	for i := range n {
+		if err := r.store.AppendTaskOutput(r.ctx, "s", TaskOutput{ID: fmt.Sprintf("t%d", i), Text: chunk}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	total := 0
+	for i := range n {
+		out, _ := r.store.TaskOutput(r.ctx, "s", fmt.Sprintf("t%d", i))
+		total += len(out.Text)
+		if out.Text == "" && !out.Truncated {
+			t.Fatalf("t%d was let go without saying so", i)
+		}
+	}
+	if total > TaskOutputSessionKeep {
+		t.Fatalf("kept %d bytes across the session", total)
+	}
+	if out, _ := r.store.TaskOutput(r.ctx, "s", "t0"); out.Text != "" {
+		t.Fatal("the oldest output was kept over the newest")
+	}
+	if out, _ := r.store.TaskOutput(r.ctx, "s", fmt.Sprintf("t%d", n-1)); out.Text != chunk || out.Truncated {
+		t.Fatal("the newest output was let go")
+	}
+	if other, _ := r.store.TaskOutput(r.ctx, "other", "t0"); other.Text != "" {
+		t.Fatal("another session's budget was touched")
+	}
+}
+
+// Every session update carries the whole task list, so each task's text and the recent ones
+// together are bounded.
+func TestTaskTextInTheSessionIsBounded(t *testing.T) {
+	sess := &Session{}
+	long := strings.Repeat("é", 4<<10)
+	sess.setRunning([]BackgroundTask{{ID: "big", Kind: "command", Title: long, Command: long, Cwd: long, Output: long}})
+	got := sess.BackgroundTasks[0]
+	if len(got.Title) > titleKeep || len(got.Command) > commandKeep || len(got.Cwd) > cwdKeep || len(got.Output) > lineKeep || !utf8.ValidString(got.Command) {
+		t.Fatalf("running task text: %d %d %d %d", len(got.Title), len(got.Command), len(got.Cwd), len(got.Output))
+	}
+	for i := range recentTaskLimit {
+		sess.setRunning([]BackgroundTask{{ID: fmt.Sprint(i), Kind: "command", Title: long, Command: long}})
+	}
+	sess.setRunning(nil)
+	size := 0
+	for _, r := range sess.RecentTasks {
+		size += r.size()
+	}
+	if size > recentKeep || len(sess.RecentTasks) == 0 || sess.RecentTasks[0].ID != fmt.Sprint(recentTaskLimit-1) {
+		t.Fatalf("%d recent tasks, %d bytes, newest %v", len(sess.RecentTasks), size, sess.RecentTasks[0].ID)
+	}
+}

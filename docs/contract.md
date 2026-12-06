@@ -310,18 +310,30 @@ that leaves the list moves to `recentTasks` (at most 12, newest first, kept with
 `status` is `completed`, `failed` or `stopped` only on the harness's own word: Claude Code's
 `task_updated` and `task_notification`, a Codex command item that completed with an exit code, or a
 Codex terminal Outpost terminated on `task.stop`. Without that word it is `unknown`; leaving the
-list, or the process exiting, is never taken as success. `exitCode` and `endedAt` are present only
-when the harness reported them. A completion with a non-zero exit code is `failed`. `cwd` is present
+list, or the process exiting, is never taken as success; word that arrives after a task went
+`unknown` still settles it, and a list that still names a task the harness said ended does not
+start it again. `exitCode` is present only when the harness reported one. `endedAt` is present only
+with that word: the harness's own time when it gives one (Claude Code), otherwise when the host
+received the word (Codex). An `unknown` task has no `endedAt`, so no duration is shown for it. A
+completion with a non-zero exit code is `failed`. `cwd` is present
 only when the harness says where the command runs (Codex does; Claude Code doesn't). `canStop` says
 `task.stop` stops that one task alone; the host refuses `task.stop` for a listed task without it.
 Older hosts send none of these fields: their tasks are running and stoppable.
+
+Every `session.updated` carries the whole session, so the task text it carries is bounded: a title
+and latest line at 512 bytes, a command at 2 KiB, a folder at 1 KiB, and the recent tasks together
+at about 16 KiB (the oldest are let go past it, never the newest). `backgroundTasks` and
+`recentTasks` stay separate: callers that treat a non-empty `backgroundTasks` as live work (busy,
+reload, recovery, badges, MCP counts) are unaffected by ended tasks.
 
 `session.taskOutput { sessionId, taskId }` answers `{ text, truncated, status }` for a running or
 recent command: the last 128 KiB of what it printed, from a line start, terminal escapes included.
 `truncated` is true when earlier output was dropped, by the host or by the harness before the host
 saw it. Output is not pushed to subscribers; a client showing a running task asks again (every two
 seconds in the web client). Scope `view`, as `session.subscribe`, which carries command output too.
-The host keeps output only for tasks the session still lists, and deletes it with the session.
+The host keeps output only for tasks the session still lists, at most 1 MiB for a session's tasks
+together: past that, the output of the tasks that printed least recently is let go, and they
+answer empty text with `truncated: true`. It is deleted with the session.
 - The host keeps `session.repositories` in first-touch order. The selected GitHub repository or
   local checkout seeds the list. Successful structured edits, Claude push events with a checkout
   path, and identified pull requests can add entries. Each repository carries its local checkout

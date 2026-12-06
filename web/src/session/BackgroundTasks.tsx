@@ -238,7 +238,7 @@ export function TaskDetails({
         >
           {!lines.length && (
             <p className="px-4 text-xs text-muted-foreground">
-              {out.state === 'loading' ? 'Loading output…' : out.state === 'error' ? 'Could not load the output.' : running ? 'Waiting for output…' : 'No output was captured.'}
+              {out.state === 'loading' ? 'Loading output…' : out.state === 'error' ? 'Could not load the output.' : out.truncated ? 'This output is no longer kept.' : running ? 'Waiting for output…' : 'No output was captured.'}
             </p>
           )}
           {lines.length > 0 && (

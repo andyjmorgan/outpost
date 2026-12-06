@@ -23,9 +23,32 @@ const recentTaskLimit = 12
 // TaskOutputKeep is how much of a command's output is kept: its end, from a line start.
 const TaskOutputKeep = 128 << 10
 
-// commandKeep bounds a command line carried in the session, which every client watching the
-// machine's sessions is sent.
-const commandKeep = 4 << 10
+// TaskOutputSessionKeep bounds the output kept for all of one session's tasks together. Past
+// it, the output of the tasks that printed least recently is let go, and they say so.
+const TaskOutputSessionKeep = 1 << 20
+
+// Every session.updated carries the whole session, tasks included, to every client watching
+// the machine: each task's text is bounded, and so are the recent tasks together.
+const (
+	commandKeep = 2 << 10
+	titleKeep   = 512
+	lineKeep    = 512
+	cwdKeep     = 1 << 10
+	// recentKeep is about how much text the recent tasks may carry between them. The oldest
+	// past it are let go, though never the newest.
+	recentKeep = 16 << 10
+)
+
+// bounded is t with its text cut to what a session carries.
+func (t BackgroundTask) bounded() BackgroundTask {
+	t.Command, t.Title = clipBytes(t.Command, commandKeep), clipBytes(t.Title, titleKeep)
+	t.Output, t.Cwd = clipBytes(t.Output, lineKeep), clipBytes(t.Cwd, cwdKeep)
+	return t
+}
+
+func (t BackgroundTask) size() int {
+	return len(t.ID) + len(t.Title) + len(t.Command) + len(t.Cwd) + len(t.Output) + len(t.ItemID) + 128
+}
 
 // setRunning makes tasks (the harness's whole list, ItemIDs resolved) the running ones. A
 // command no longer listed is retired as unknown, unless the harness has already said how it
@@ -38,8 +61,7 @@ func (sess *Session) setRunning(tasks []BackgroundTask) {
 			continue
 		}
 		t.Status, t.EndedAt, t.ExitCode = TaskRunning, nil, nil
-		t.Command = clipBytes(t.Command, commandKeep)
-		running = append(running, t)
+		running = append(running, t.bounded())
 		listed[t.ID] = true
 	}
 	for _, t := range sess.BackgroundTasks {
@@ -102,9 +124,15 @@ func (sess *Session) retire(t BackgroundTask, end *TaskEnd) {
 	if end != nil {
 		t.applyEnd(*end)
 	}
-	recent = append([]BackgroundTask{t}, recent...)
+	recent = append([]BackgroundTask{t.bounded()}, recent...)
 	if len(recent) > recentTaskLimit {
 		recent = recent[:recentTaskLimit]
+	}
+	for total, i := 0, 0; i < len(recent); i++ {
+		if total += recent[i].size(); total > recentKeep && i > 0 {
+			recent = recent[:i]
+			break
+		}
 	}
 	sess.RecentTasks = recent
 }
@@ -225,9 +253,46 @@ func (s *Store) AppendTaskOutput(ctx context.Context, sessionID string, out Task
 		truncated = true
 	}
 	text, cut := keepTail(text+out.Text, TaskOutputKeep)
-	_, err = s.db.ExecContext(ctx, `INSERT INTO task_output (session_id, task_id, text, truncated) VALUES (?,?,?,?)
-		ON CONFLICT(session_id, task_id) DO UPDATE SET text=excluded.text, truncated=excluded.truncated`, sessionID, out.ID, text, truncated || cut)
-	return err
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO task_output (session_id, task_id, text, truncated, updated) VALUES (?,?,?,?,?)
+		ON CONFLICT(session_id, task_id) DO UPDATE SET text=excluded.text, truncated=excluded.truncated, updated=excluded.updated`,
+		sessionID, out.ID, text, truncated || cut, time.Now().UnixNano()); err != nil {
+		return err
+	}
+	return s.boundTaskOutput(ctx, sessionID, out.ID)
+}
+
+// boundTaskOutput keeps a session's task output within TaskOutputSessionKeep, letting go of
+// what the tasks that printed least recently printed (never the one printing now). A task let
+// go of keeps its row, empty and truncated, so it says its output is unavailable.
+func (s *Store) boundTaskOutput(ctx context.Context, sessionID, current string) error {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(length(CAST(text AS BLOB))), 0) FROM task_output WHERE session_id=?`, sessionID).Scan(&total); err != nil {
+		return err
+	}
+	if total <= TaskOutputSessionKeep {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT task_id, length(CAST(text AS BLOB)) FROM task_output WHERE session_id=? AND task_id<>? AND text<>'' ORDER BY updated`, sessionID, current)
+	if err != nil {
+		return err
+	}
+	var drop []string
+	for rows.Next() && total > TaskOutputSessionKeep {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			rows.Close()
+			return err
+		}
+		drop, total = append(drop, id), total-n
+	}
+	rows.Close()
+	for _, id := range drop {
+		if _, err := s.db.ExecContext(ctx, `UPDATE task_output SET text='', truncated=1 WHERE session_id=? AND task_id=?`, sessionID, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // TaskOutput is what is kept of a command's output: empty when nothing was.

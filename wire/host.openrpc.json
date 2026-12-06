@@ -2594,10 +2594,10 @@
           "tools": { "type": "integer" },
           "lastTool": { "type": "string" },
           "output": { "type": "string", "description": "A command's latest line of output." },
-          "command": { "type": "string", "description": "The command line a background command runs, when the harness says (at most 4 KiB)." },
+          "command": { "type": "string", "description": "The command line a background command runs, when the harness says (at most 2 KiB)." },
           "cwd": { "type": "string", "description": "Where it runs, when the harness says. Absent is not the session's folder: it is not known." },
           "status": { "$ref": "#/components/schemas/BackgroundTaskStatus", "description": "Absent from older hosts, whose listed tasks are all running." },
-          "endedAt": { "type": "string", "format": "date-time", "description": "When it ended, only when the harness said it ended." },
+          "endedAt": { "type": "string", "format": "date-time", "description": "Only with the harness's word that it ended: the harness's time when it gives one, otherwise when the host received the word. Never set for unknown." },
           "exitCode": { "type": "integer", "description": "Only when the harness reported one." },
           "canStop": { "type": "boolean", "description": "task.stop can stop this task alone. Absent from older hosts, which offered task.stop for every task." }
         },
@@ -2620,7 +2620,7 @@
         "type": "object",
         "x-go-ordered": true,
         "properties": {
-          "text": { "type": "string", "description": "What is kept of what the command printed, as printed (terminal escapes included): its last 128 KiB, from a line start." },
+          "text": { "type": "string", "description": "What is kept of what the command printed, as printed (terminal escapes included): its last 128 KiB, from a line start, within 1 MiB for the session's tasks together (one let go of answers empty and truncated)." },
           "truncated": { "type": "boolean", "description": "Earlier output is not kept, or was not seen: text is not all the command printed." },
           "status": { "$ref": "#/components/schemas/BackgroundTaskStatus" }
         },
@@ -2665,7 +2665,7 @@
           "activeTurnId": { "type": ["string", "null"] },
           "pendingRequest": { "oneOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "kind": { "$ref": "#/components/schemas/RequestKind" }, "createdAt": { "type": "string", "format": "date-time" } }, "required": ["id", "kind", "createdAt"] }, { "type": "null" }] },
           "backgroundTasks": { "type": ["array", "null"], "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "What is running in the background now. null or empty when there are none." },
-          "recentTasks": { "type": "array", "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "Background commands that have ended, newest first, at most 12, with their status. Their output stays readable with session.taskOutput while they are listed here." },
+          "recentTasks": { "type": "array", "items": { "$ref": "#/components/schemas/SessionBackgroundTask" }, "description": "Background commands that have ended, newest first, at most 12 and about 16 KiB of text together, with their status. Their output stays readable with session.taskOutput while they are listed here." },
           "lastError": { "oneOf": [{ "$ref": "#/components/schemas/SessionFailure" }, { "type": "null" }] },
           "contextUsage": { "oneOf": [{ "type": "object", "properties": { "used": { "type": "integer" }, "window": { "type": "integer" } }, "required": ["used", "window"] }, { "type": "null" }] },
           "external": { "type": "boolean", "description": "Other clients can drive it (Codex's shared daemon)." },

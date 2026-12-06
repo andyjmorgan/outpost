@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS outbox_status ON outbox (status);
 CREATE INDEX IF NOT EXISTS items_open ON items (session_id, ordinal) WHERE status IN ('running','waiting');
 CREATE INDEX IF NOT EXISTS outbox_session_kind ON outbox (session_id, kind, created_at);
 CREATE INDEX IF NOT EXISTS receipts_accepted ON receipts (accepted_at);
-CREATE TABLE IF NOT EXISTS task_output (session_id TEXT NOT NULL, task_id TEXT NOT NULL, text TEXT NOT NULL, truncated INTEGER NOT NULL, PRIMARY KEY (session_id, task_id));
+CREATE TABLE IF NOT EXISTS task_output (session_id TEXT NOT NULL, task_id TEXT NOT NULL, text TEXT NOT NULL, truncated INTEGER NOT NULL, updated INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (session_id, task_id));
 `
 
 // Open opens (and creates) the database at path.
