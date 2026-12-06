@@ -423,28 +423,29 @@ struct ComposerPanel: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-        HStack(alignment: .center, spacing: 16) {
-            let settings = model.session?.agent == nil
-            (settings ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
+        VStack(alignment: .leading, spacing: 0) {
+            Menu {
                 ForEach(ImageSource.available) { source in
-                    Button { addImage(source) } label: {
-                        Image(systemName: source.symbol).font(.system(size: 15))
-                            .foregroundStyle(model.canAttach ? c.foreground : c.faintForeground)
-                            .frame(width: 40, height: 40)
-                            .opBorder(c.border, radius: OPRadius.md)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!model.canAttach)
-                    .accessibilityLabel(source.label)
+                    Button { addImage(source) } label: { Label(source.label, systemImage: source.symbol) }
                 }
+            } label: {
+                HStack(spacing: 10) {
+                    Text("Image").opFont(.footnote)
+                    Spacer(minLength: 8)
+                    HStack(spacing: 4) {
+                        Text("Add").opFont(.footnoteMedium)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
+                    }
+                }
+                .foregroundStyle(model.canAttach ? c.foreground : c.faintForeground)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: settings ? nil : .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .disabled(!model.canAttach)
             if model.session?.agent == nil, let s = model.session {
                 SettingsRows(model: model, session: s)
             }
-        }
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)

@@ -43,10 +43,10 @@ struct NewSessionSheet: View {
             .toolbar { toolbar }
             .navigationDestination(for: String.self) { page in
                 if page == "branches" {
-                    BranchPicker(branches: model.githubBranches ?? [], chosen: model.githubBase) { branch in
-                        model.githubBase = branch
-                        path.removeLast()
-                    }
+                    BranchPicker(options: (model.githubBranches ?? []).map { ($0, $0) }, chosen: model.githubBase,
+                                 pinnedNote: "Default") { model.githubBase = $0; path.removeLast() }
+                } else if page == "local-branches" {
+                    BranchPicker(options: model.sources, chosen: model.source) { model.source = $0; path.removeLast() }
                 } else if page == "github" {
                     GitHubRepoPicker(model: model) { repo in
                         model.choose(repo: repo)
@@ -418,15 +418,17 @@ struct NewSessionSheet: View {
             }
             hairline
             line("Start from", hint: model.source.hasPrefix("published ") ? "Fetches the latest on Create" : "Uses this machine's commit") {
-                Menu {
-                    Picker("Start from", selection: $model.source) {
-                        ForEach(model.sources, id: \.value) { Text($0.label).tag($0.value) }
+                Button { path.append("local-branches") } label: {
+                    HStack(spacing: 4) {
+                        Text(model.sources.first { $0.value == model.source }?.label ?? "—").opFont(.monoSmall)
+                            .foregroundStyle(c.foreground).lineLimit(1).truncationMode(.middle)
+                        OPIcon.chevronRight.view(size: 11).foregroundStyle(c.faintForeground)
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    menuValue(model.sources.first { $0.value == model.source }?.label ?? "—", mono: true)
+                    .contentShape(Rectangle().inset(by: -8))
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Start from")
+                .accessibilityValue(model.sources.first { $0.value == model.source }?.label ?? "")
             }
         }
     }
@@ -579,3 +581,4 @@ extension PermissionMode {
         }
     }
 }
+
