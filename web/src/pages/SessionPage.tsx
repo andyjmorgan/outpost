@@ -778,7 +778,7 @@ function SessionPage() {
                 <Plus />
               </Button>
               {!session?.agent && (
-                <SessionSettings hostId={hostId} session={session} desktop={desktop} disabled={!canSteer || preparing} onConfigure={(args) => run('session.configure', args)} />
+                <SessionSettings hostId={hostId} session={session} permissionModes={session ? machine?.[session.harness]?.permissionModes : undefined} desktop={desktop} disabled={!canSteer || preparing} onConfigure={(args) => run('session.configure', args)} />
               )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (

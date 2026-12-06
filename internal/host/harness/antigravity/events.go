@@ -14,13 +14,22 @@ import (
 )
 
 type pending struct {
-	id   json.RawMessage
-	form *mcpform.Form
+	id      json.RawMessage
+	kind    string // "elicitation" | "permission"
+	form    *mcpform.Form
+	options map[string]string // Outpost decision -> ACP optionId
 }
 type tool struct {
-	Kind, Name, Status, Output string
-	ExitCode                   *int
-	Input                      json.RawMessage
+	Kind, Name, Title, Status, Output string
+	ExitCode                          *int
+	Input                             json.RawMessage
+	Locations                         []string
+}
+type location struct{ Path string }
+type permissionOption struct {
+	OptionID string `json:"optionId"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
 }
 type content struct{ Type, Text string }
 type update struct {
@@ -29,7 +38,10 @@ type update struct {
 		Input             struct{ Hint string }
 	}
 	SessionUpdate, ToolCallID, Title, Name, Kind, Status string
+	CurrentModeID                                        string      `json:"currentModeId"`
+	ConfigOptions                                        []selection `json:"configOptions"`
 	Used, Size                                           int64
+	Locations                                            []location
 	Content                                              json.RawMessage
 	RawInput, RawOutput                                  json.RawMessage
 }
@@ -40,6 +52,8 @@ func (rt *runtime) receive(f frame) {
 	var p struct {
 		SessionID       string
 		Update          update
+		ToolCall        update
+		Options         []permissionOption
 		Mode, Message   string
 		RequestedSchema json.RawMessage
 	}
@@ -75,9 +89,15 @@ func (rt *runtime) receive(f frame) {
 	}
 	switch f.Method {
 	case "session/request_permission":
-		// With permissions skipped, any exceptional request still belongs to the user.
-		// Until its option set is presented by Outpost, cancel it at the ACP boundary.
-		rt.reply(object{"id": f.ID, "result": object{"outcome": object{"outcome": "cancelled"}}})
+		if (p.SessionID != "" && !match) || len(rt.prompts) == 0 {
+			rt.reply(object{"id": f.ID, "result": object{"outcome": object{"outcome": "cancelled"}}})
+			return
+		}
+		key := string(f.ID)
+		open, optionIDs := rt.permissionRequest(key, p.ToolCall, p.Options)
+		rt.requests[key] = pending{id: f.ID, kind: "permission", options: optionIDs}
+		rt.finishText()
+		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: open})
 	case "elicitation/create":
 		fm, ok := mcpform.Parse(p.RequestedSchema)
 		if !ok || (p.Mode != "" && p.Mode != "form") || (p.SessionID != "" && !match) || len(rt.prompts) == 0 {
@@ -85,12 +105,188 @@ func (rt *runtime) receive(f frame) {
 			return
 		}
 		key := string(f.ID)
-		rt.questions[key] = pending{id: f.ID, form: fm}
+		rt.requests[key] = pending{id: f.ID, kind: "elicitation", form: fm}
 		rt.finishText()
 		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{Key: key, Kind: "elicitation", Title: cmp.Or(p.Message, "Gemini has a question"), Answer: session.AnswerLive, Questions: fm.Questions, Options: []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}}})
 	default:
 		rt.reply(object{"id": f.ID, "error": object{"code": -32601, "message": "Unsupported ACP client method"}})
 	}
+}
+
+func (rt *runtime) permissionRequest(key string, tc update, opts []permissionOption) (*session.RequestOpen, map[string]string) {
+	var prior *tool
+	if tc.ToolCallID != "" && rt.tools != nil {
+		prior = rt.tools[tc.ToolCallID]
+	}
+	kind, name, title := tc.Kind, tc.Name, tc.Title
+	rawInput := tc.RawInput
+	if prior != nil {
+		kind = cmp.Or(kind, prior.Kind)
+		name = cmp.Or(name, prior.Name)
+		title = cmp.Or(title, prior.Title)
+		if len(rawInput) == 0 {
+			rawInput = prior.Input
+		}
+	}
+	var in map[string]any
+	if len(rawInput) > 0 {
+		_ = json.Unmarshal(rawInput, &in)
+	}
+	var paths []string
+	seenPath := map[string]bool{}
+	addPath := func(s string) {
+		if s != "" && !seenPath[s] {
+			seenPath[s] = true
+			paths = append(paths, s)
+		}
+	}
+	for _, loc := range tc.Locations {
+		addPath(loc.Path)
+	}
+	if prior != nil {
+		for _, loc := range prior.Locations {
+			addPath(loc)
+		}
+	}
+	var textParts []string
+	var blocks []struct {
+		Type    string
+		Path    string
+		Content content
+	}
+	if json.Unmarshal(tc.Content, &blocks) == nil {
+		for _, b := range blocks {
+			if b.Type == "diff" {
+				addPath(b.Path)
+			}
+			if b.Content.Type == "text" && b.Content.Text != "" {
+				textParts = append(textParts, b.Content.Text)
+			}
+		}
+	}
+	strField := func(keys ...string) string {
+		for _, k := range keys {
+			if v, ok := in[k].(string); ok && v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	for _, k := range []string{"Path", "path", "file_path", "TargetFile", "AbsolutePath", "DestinationPath"} {
+		addPath(strField(k))
+	}
+	open := &session.RequestOpen{Key: key, Answer: session.AnswerLive}
+	detail := object{}
+	switch kind {
+	case "execute":
+		open.Kind = "command"
+		open.Title = cmp.Or(title, "Run a command")
+		cmd := cmp.Or(strField("CommandLine", "command"), title)
+		detail["command"] = cmd
+		if cwd := strField("Cwd", "cwd"); cwd != "" {
+			detail["cwd"] = cwd
+		}
+		if name != "" {
+			detail["tool"] = name
+		}
+		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+			detail["input"] = in
+		}
+	case "edit", "delete", "move":
+		open.Kind = "file_change"
+		open.Title = title
+		if open.Title == "" {
+			if len(paths) > 1 {
+				open.Title = fmt.Sprintf("Change %d files", len(paths))
+			} else {
+				open.Title = "Change a file"
+			}
+		}
+		if paths == nil {
+			paths = []string{}
+		}
+		detail["paths"] = paths
+		if name != "" {
+			detail["tool"] = name
+		}
+		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+			detail["input"] = in
+		}
+	case "switch_mode":
+		open.Kind = "plan"
+		open.Title = cmp.Or(title, "Approve the plan")
+		detail["plan"] = strings.Join(textParts, "\n")
+		if name != "" {
+			detail["tool"] = name
+		}
+	default:
+		open.Kind = "tool"
+		switch {
+		case title != "":
+			open.Title = title
+		case name != "":
+			open.Title = "Use " + name
+		default:
+			open.Title = "Allow Gemini action"
+		}
+		if name != "" {
+			detail["tool"] = name
+		}
+		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+			detail["input"] = in
+		}
+		if len(textParts) > 0 {
+			detail["message"] = strings.Join(textParts, "\n")
+		} else if len(paths) > 0 && len(in) == 0 {
+			detail["message"] = strings.Join(paths, "\n")
+		}
+	}
+	optionIDs := map[string]string{}
+	var allowOnce, allowAlways, rejectOnce, rejectAlways *permissionOption
+	for i := range opts {
+		o := &opts[i]
+		if o.OptionID == "" {
+			continue
+		}
+		switch o.Kind {
+		case "allow_once":
+			if allowOnce == nil {
+				allowOnce = o
+			}
+		case "allow_always":
+			if allowAlways == nil {
+				allowAlways = o
+			}
+		case "reject_once":
+			if rejectOnce == nil {
+				rejectOnce = o
+			}
+		case "reject_always":
+			if rejectAlways == nil {
+				rejectAlways = o
+			}
+		}
+	}
+	if allowOnce != nil {
+		optionIDs["accept"] = allowOnce.OptionID
+		open.Options = append(open.Options, session.Option{Decision: "accept", Label: cmp.Or(allowOnce.Name, "Allow")})
+	}
+	if allowAlways != nil {
+		optionIDs["accept_session"] = allowAlways.OptionID
+		open.Options = append(open.Options, session.Option{Decision: "accept_session", Label: cmp.Or(allowAlways.Name, "Allow for this session")})
+	}
+	if reject := rejectOnce; reject != nil {
+		optionIDs["decline"] = reject.OptionID
+		open.Options = append(open.Options, session.Option{Decision: "decline", Label: cmp.Or(reject.Name, "Deny")})
+	} else if rejectAlways != nil {
+		optionIDs["decline"] = rejectAlways.OptionID
+		open.Options = append(open.Options, session.Option{Decision: "decline", Label: cmp.Or(rejectAlways.Name, "Deny")})
+	} else {
+		open.Options = append(open.Options, session.Option{Decision: "decline", Label: "Deny"})
+	}
+	open.Options = append(open.Options, session.Option{Decision: "cancel", Label: "Deny and stop"})
+	open.Detail, _ = json.Marshal(detail)
+	return open, optionIDs
 }
 func (rt *runtime) reply(o object) {
 	if err := rt.write(o); err != nil {
@@ -100,9 +296,43 @@ func (rt *runtime) reply(o object) {
 func (rt *runtime) Answer(key string, a session.Answer) error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	p, ok := rt.questions[key]
+	p, ok := rt.requests[key]
 	if !ok {
-		return errors.New("Gemini question is no longer pending")
+		return errors.New("Gemini request is no longer pending")
+	}
+	if p.kind == "permission" {
+		var outcome object
+		cancelTurn := false
+		switch a.Decision {
+		case "accept", "accept_session":
+			optID := p.options[a.Decision]
+			if optID == "" {
+				return fmt.Errorf("Gemini permission option %q was not offered", a.Decision)
+			}
+			outcome = object{"outcome": "selected", "optionId": optID}
+		case "decline":
+			if optID := p.options["decline"]; optID != "" {
+				outcome = object{"outcome": "selected", "optionId": optID}
+			} else {
+				outcome = object{"outcome": "cancelled"}
+			}
+		case "cancel":
+			outcome = object{"outcome": "cancelled"}
+			cancelTurn = true
+		default:
+			return fmt.Errorf("unknown Gemini answer %q", a.Decision)
+		}
+		if err := rt.write(object{"id": p.id, "result": object{"outcome": outcome}}); err != nil {
+			return err
+		}
+		delete(rt.requests, key)
+		if cancelTurn && len(rt.prompts) > 0 {
+			if err := rt.write(object{"method": "session/cancel", "params": object{"sessionId": rt.sid}}); err != nil {
+				return err
+			}
+			rt.turnStatus = session.TurnInterrupted
+		}
+		return nil
 	}
 	r := object{"action": a.Decision}
 	switch a.Decision {
@@ -115,11 +345,22 @@ func (rt *runtime) Answer(key string, a session.Answer) error {
 	if err := rt.write(object{"id": p.id, "result": r}); err != nil {
 		return err
 	}
-	delete(rt.questions, key)
+	delete(rt.requests, key)
 	return nil
 }
 func (rt *runtime) update(u update) {
 	switch u.SessionUpdate {
+	case "current_mode_update":
+		if u.CurrentModeID != "" {
+			if rt.current == nil {
+				rt.current = map[string]string{}
+			}
+			rt.current["mode"] = u.CurrentModeID
+		}
+	case "config_option_update":
+		if len(u.ConfigOptions) > 0 {
+			rt.current = values(u.ConfigOptions)
+		}
 	case "usage_update":
 		if u.Size > 0 && u.Used >= 0 {
 			rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, ContextUsage: &session.ContextUsage{Window: u.Size, Used: u.Used}})
@@ -152,7 +393,16 @@ func (rt *runtime) update(u update) {
 			rt.tools[u.ToolCallID] = t
 		}
 		t.Name = cmp.Or(u.Name, t.Name, u.Title, "Gemini tool")
+		t.Title = cmp.Or(u.Title, t.Title)
 		t.Kind = cmp.Or(u.Kind, t.Kind)
+		if len(u.Locations) > 0 {
+			t.Locations = make([]string, 0, len(u.Locations))
+			for _, loc := range u.Locations {
+				if loc.Path != "" {
+					t.Locations = append(t.Locations, loc.Path)
+				}
+			}
+		}
 		if len(u.RawInput) > 0 {
 			t.Input = u.RawInput
 		}

@@ -1270,7 +1270,12 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 	}
 	localKey := strings.Join(append([]string{sess.MCPURL}, sess.LocalMCP...), "\x00")
 	caps := adapter.Capabilities()
-	if caps.ApprovalsAtStart && localKey != "" && sess.Mode == ModeFullAccess {
+	fullAccess := sess.Mode == ModeFullAccess && !sess.Plan
+	if caps.FullAccessAtStart && fullAccess {
+		// Full-access mode is a launch flag on the process, so crossing into or out of it
+		// replaces the process even when Outpost's own tools are not configured.
+		localKey += "\x00" + ModeFullAccess
+	} else if caps.ApprovalsAtStart && localKey != "" && sess.Mode == ModeFullAccess {
 		// How Outpost's tools are configured for the process also says whether it may call
 		// them all without asking, which only a session in full access may.
 		localKey += "\x00" + ModeFullAccess

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   ImagePlus,
+  Loader2,
   LoaderCircle,
   Plus,
   X,
@@ -25,7 +26,7 @@ import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from
 import { useFeature } from "../features";
 import { HarnessGlyph, HarnessIcon, type Harness as HarnessID } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
-import { chatPath, command, refusal, type CommandArgs } from "../outpost/sessions";
+import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { useActivity } from "../session/activity";
 import { listModels, lowestUsageHarness, profileChoices, readHarnessUsage, type HarnessChoice, type HeadroomChoice, type Model } from "../outpost/catalog";
@@ -43,7 +44,7 @@ import {
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
 import { FilterPick, Pick, plain, Row, Switch } from "../components/SettingsList";
-import { MODES, type Mode } from "../session/modes";
+import { modesForHarness, resolveMode, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
 import { thisMachine } from "../desktop";
 
@@ -55,6 +56,8 @@ interface Harness {
   name: string;
   version?: string;
   installed: boolean;
+  /** Outpost can drive it today. */
+  supported: boolean;
   modes: Mode[];
 }
 
@@ -66,22 +69,24 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       name: "Claude Code",
       version: clean(info?.host.claude?.version),
       installed: !!info?.host.claude?.version,
-      modes: MODES,
+      supported: true,
+      modes: modesForHarness("claude", info?.host.claude?.permissionModes),
     },
     {
       id: "codex",
       name: "Codex",
       version: clean(info?.host.codex?.version),
       installed: !!info?.host.codex?.version,
+      supported: true,
       // Codex has no separate planning mode.
-      modes: MODES.filter((m) => !m.plan),
+      modes: modesForHarness("codex", info?.host.codex?.permissionModes),
     },
   ];
   const google = info?.host.antigravity;
   if (supportsGemini(info?.host)) {
     agents.push({
       id: "antigravity", name: "Gemini", version: clean(google?.version),
-      installed: true, modes: MODES.filter(m => m.id === "full-access"),
+      installed: true, supported: true, modes: modesForHarness("antigravity", google?.permissionModes),
     });
   }
   return agents;
@@ -183,13 +188,15 @@ export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () =>
 }
 
 export function NewSessionDialog({
+  initialHostId,
   onClose,
 }: {
+  initialHostId?: string;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
   const [machines, setMachines] = useState<MachineRow[] | null>(null);
-  const [hostId, setHostId] = useState<string | undefined>();
+  const [hostId, setHostId] = useState<string | undefined>(initialHostId);
   const [link, setLink] = useState<{
     hostId: string;
     conn?: HostConnection;
@@ -206,7 +213,6 @@ export function NewSessionDialog({
   }, []);
   const [pickedMode, setModeId] = useState<string>();
   const modeId = pickedMode ?? defaultMode;
-  const [googleFullAccess, setGoogleFullAccess] = useState(false);
   const [path, setPath] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [repo, setRepo] = useState<{
@@ -352,7 +358,7 @@ export function NewSessionDialog({
   const harnesses = useMemo(() => harnessesOf(info), [info]);
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
-    .filter((h) => h.installed && (preferred === "lowest-usage" || preferred === h.id))
+    .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
     .flatMap((h) => preferred === "lowest-usage"
       ? profileChoices(h.id, info?.host[h.id]?.profiles)
       : [{ id: h.id, profile: pickedProfile || undefined }]), [harnesses, info, preferred, pickedProfile]);
@@ -385,23 +391,16 @@ export function NewSessionDialog({
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
   const profiles = info?.host[harness.id]?.profiles ?? [];
   const profile = preferred === "lowest-usage" ? measured?.profile : pickedProfile || undefined;
-  const usable = harnessId === harness.id && harness.installed && (!profile || profiles.includes(profile));
-  // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
-  const requestedMode = MODES.find((m) => m.id === modeId);
-  const google = harness.id === "antigravity";
-  // A mode this page does not know (a preference from elsewhere) is the one that asks.
-  const mode = google ? (googleFullAccess ? harness.modes[0] : undefined)
-    : harness.modes.find((m) => m.id === modeId)
-    ?? harness.modes.find((m) => m.id === requestedMode?.mode)
-    ?? harness.modes.find((m) => m.id === "ask")
-    ?? harness.modes[0];
+  const usable = harnessId === harness.id && harness.installed && harness.supported && (!profile || profiles.includes(profile));
+  // Inherit the account's default permission mode (or the user's pick) whenever this harness
+  // supports it, falling back safely without escalating into full access on restricted hosts.
+  const mode = resolveMode(harness.modes, modeId);
   function chooseHarness(h: Harness) {
     if (pickedHarness === h.id) return;
     setPickedHarness(h.id);
     setPickedProfile("");
     setPickedModel(undefined);
-    setGoogleFullAccess(false);
-    if (h.id !== "antigravity" && !h.modes.some(m => m.id === modeId))
+    if (pickedMode !== undefined && !h.modes.some(m => m.id === pickedMode))
       setModeId(undefined); // back to the account's default, once it is read
   }
   const folder = path.trim();
@@ -497,6 +496,7 @@ export function NewSessionDialog({
   const unsent = attachments.some((a) => a.error);
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
+  // Behind the github feature flag.
   const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
@@ -514,7 +514,7 @@ export function NewSessionDialog({
     !!conn &&
     usable && !!mode &&
     // Not in the built-in default mode while the account's own is still being read.
-    (preferencesReady || pickedMode !== undefined || google) &&
+    (preferencesReady || pickedMode !== undefined) &&
     (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : folder.startsWith("/")) &&
     !busy &&
     !uploading &&
@@ -620,7 +620,9 @@ export function NewSessionDialog({
         defaultModel: { ...remembered, [start.harness]: start.model },
       }).catch(() => {});
     onClose();
-    navigate(chatPath(start.hostId, { id: sessionId }));
+    navigate(
+      `/machines/${encodeURIComponent(start.hostId)}/sessions/${sessionId}`,
+    );
   };
   const failure = (e: unknown) =>
     (refusal(e) || "The session could not be started.") +
@@ -658,13 +660,12 @@ export function NewSessionDialog({
                 <Row label="Machine">
                   {machines === null ? (
                     <span className="text-muted-foreground">Finding…</span>
-                  ) : machines.filter((m) => m.online).length > 1 ? (
+                  ) : (machines.filter((m) => m.online).length ?? 0) > 1 ? (
                     <Pick
                       label="Machine"
                       value={hostId ?? ""}
                       onChange={(id) => {
                         if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity") setPickedHarness(undefined);
-                        setGoogleFullAccess(false);
                         setPickedModel(undefined);
                         setPickedProfile("");
                         setHostId(id);
@@ -716,7 +717,7 @@ export function NewSessionDialog({
                           type="button"
                           role="radio"
                           aria-checked={h.id === harnessId}
-                          disabled={!info || !h.installed}
+                          disabled={!info || !h.installed || !h.supported}
                           title={
                             !info
                               ? undefined
@@ -750,7 +751,7 @@ export function NewSessionDialog({
                     value={harnessId ?? ""} disabled={!info}
                     onChange={e => { const agent = harnesses.find(h => h.id === e.target.value); if (agent) chooseHarness(agent) }}>
                     <option value="" disabled>Choose agent</option>
-                    {harnesses.map(h => <option key={h.id} value={h.id} disabled={!h.installed}>{h.name}</option>)}
+                    {harnesses.map(h => <option key={h.id} value={h.id} disabled={!h.installed || !h.supported}>{h.name}</option>)}
                   </select>
                 </div>
                 {profiles.length > 0 && (
@@ -766,11 +767,11 @@ export function NewSessionDialog({
                   <Pick
                     label="Permissions"
                     value={mode?.id ?? ""}
-                    onChange={id => google ? setGoogleFullAccess(id === "full-access") : setModeId(id)}
+                    onChange={setModeId}
                     danger={mode?.yolo}
                     disabled={!harnessId || harness.modes.length === 0}
                     options={[
-                      ...(google ? [["", "Choose permissions"] as [string, string]] : []),
+                      ...(!mode ? [["", "Choose permissions"] as [string, string]] : []),
                       ...harness.modes.map((m): [string, string] => [m.id, m.label]),
                     ]}
                   />
@@ -1075,7 +1076,7 @@ export function NewSessionDialog({
               <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
             )}
             <Button variant="primary" type="submit" disabled={!canCreate}>
-              {busy && <LoaderCircle className="animate-spin" />}
+              {busy && <Loader2 className="animate-spin" />}
               {fetchError && worktreeOn && usePublished ? "Retry fetch" : "Create"}
             </Button>
           </DialogFooter>

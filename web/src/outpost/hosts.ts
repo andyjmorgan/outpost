@@ -44,7 +44,7 @@ export type HostInfo = Omit<HostInfoResult, 'host'> & { host: Partial<HostHelloP
 
 export function supportsGemini(host?: HostInfo['host']): boolean {
   const cli = host?.antigravity
-  return !!cli?.version && !!cli.permissionModes?.includes('full-access')
+  return !!cli?.version && !!cli.permissionModes?.length
 }
 
 /**
