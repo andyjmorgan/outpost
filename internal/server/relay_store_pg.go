@@ -81,8 +81,6 @@ func (p *PostgresStore) Tell(ctx context.Context, e Event) error {
 	return err
 }
 
-func seconds(d time.Duration) float64 { return d.Seconds() }
-
 func (p *PostgresStore) Heartbeat(ctx context.Context, pod Pod) error {
 	_, err := p.pool.Exec(ctx, `INSERT INTO relay_pods (id, mesh_addr, mesh_token, heartbeat) VALUES ($1, $2, $3, now())
 		ON CONFLICT (id) DO UPDATE SET mesh_addr = EXCLUDED.mesh_addr, mesh_token = EXCLUDED.mesh_token, heartbeat = now()`,
@@ -111,7 +109,7 @@ func (p *PostgresStore) RemovePod(ctx context.Context, id string) error {
 }
 
 func (p *PostgresStore) LivePods(ctx context.Context) ([]Pod, error) {
-	rows, err := p.pool.Query(ctx, `SELECT id, mesh_addr, mesh_token FROM relay_pods WHERE heartbeat > now() - make_interval(secs => $1)`, seconds(podStale))
+	rows, err := p.pool.Query(ctx, `SELECT id, mesh_addr, mesh_token FROM relay_pods WHERE heartbeat > now() - make_interval(secs => $1)`, podStale.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +232,7 @@ func (p *PostgresStore) Release(ctx context.Context, id, pod string, gen int64) 
 func (p *PostgresStore) Route(ctx context.Context, id string) (*Route, error) {
 	var r Route
 	err := p.pool.QueryRow(ctx, `SELECT d.owner, d.conn_gen, p.id, p.mesh_addr, p.mesh_token FROM devices d JOIN relay_pods p ON p.id = d.owner_pod
-		WHERE d.id = $1 AND p.heartbeat > now() - make_interval(secs => $2)`, id, seconds(podStale)).
+		WHERE d.id = $1 AND p.heartbeat > now() - make_interval(secs => $2)`, id, podStale.Seconds()).
 		Scan(&r.Owner, &r.Gen, &r.Pod.ID, &r.Pod.MeshAddr, &r.Pod.MeshToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -288,7 +286,7 @@ func (p *PostgresStore) NewTicket(ctx context.Context, hash []byte, owner, clien
 	return p.withActiveAccount(ctx, owner, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `WITH expired AS (DELETE FROM relay_tickets WHERE expires < now())
 		INSERT INTO relay_tickets (hash, owner, client_type, expires) VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
-			hash, owner, clientType, seconds(ttl))
+			hash, owner, clientType, ttl.Seconds())
 		return err
 	})
 }
@@ -315,7 +313,7 @@ func (p *PostgresStore) SetPresence(ctx context.Context, pod string, owners []st
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO relay_presence (owner, pod, expires) SELECT o, $1, now() + make_interval(secs => $3) FROM unnest($2::text[]) o
 			WHERE NOT EXISTS (SELECT 1 FROM revoked_accounts WHERE subject_hash = sha256(convert_to(o, 'UTF8')) AND expires > now())
-			ON CONFLICT (owner, pod) DO UPDATE SET expires = EXCLUDED.expires`, pod, owners, seconds(ttl))
+			ON CONFLICT (owner, pod) DO UPDATE SET expires = EXCLUDED.expires`, pod, owners, ttl.Seconds())
 		return err
 	})
 }
@@ -323,7 +321,7 @@ func (p *PostgresStore) SetPresence(ctx context.Context, pod string, owners []st
 func (p *PostgresStore) Present(ctx context.Context, owner string) (bool, error) {
 	var ok bool
 	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM relay_presence r JOIN relay_pods p ON p.id = r.pod
-		WHERE r.owner = $1 AND r.expires > now() AND p.heartbeat > now() - make_interval(secs => $2))`, owner, seconds(podStale)).Scan(&ok)
+		WHERE r.owner = $1 AND r.expires > now() AND p.heartbeat > now() - make_interval(secs => $2))`, owner, podStale.Seconds()).Scan(&ok)
 	return ok, err
 }
 
@@ -331,7 +329,7 @@ func (p *PostgresStore) SetLease(ctx context.Context, l Lease, ttl time.Duration
 	return p.withActiveAccount(ctx, l.Owner, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO relay_leases (owner, client, kind, state, seen, notices, expires) VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))
 			ON CONFLICT (owner, client) DO UPDATE SET kind = EXCLUDED.kind, state = EXCLUDED.state, seen = EXCLUDED.seen, notices = EXCLUDED.notices, expires = EXCLUDED.expires`,
-			l.Owner, l.Client, l.Kind, l.State, l.Seen, l.Notices, seconds(ttl))
+			l.Owner, l.Client, l.Kind, l.State, l.Seen, l.Notices, ttl.Seconds())
 		return err
 	})
 }
@@ -366,7 +364,7 @@ func (p *PostgresStore) DueAlerts(ctx context.Context, after time.Duration) ([]D
 		WHERE k.seen_at <= now() - make_interval(secs => $1)
 		   OR NOT EXISTS (SELECT 1 FROM relay_leases l WHERE l.owner = k.owner AND l.state = $2 AND l.expires > now())
 		RETURNING k.owner, k.host, k.session, k.request, k.attention, k.seen_at <= now() - make_interval(secs => $1)`,
-		seconds(after), PresenceActive)
+		after.Seconds(), PresenceActive)
 	if err != nil {
 		return nil, err
 	}
@@ -408,11 +406,7 @@ func (p *PostgresStore) UpdatePreferences(ctx context.Context, owner string, cha
 // transaction mode does not carry LISTEN.
 func (p *PostgresStore) Subscribe(ctx context.Context, fn func(Event)) {
 	for ctx.Err() == nil {
-		err := p.listen(ctx, fn)
-		if ctx.Err() != nil {
-			return
-		}
-		_ = err
+		_ = p.listen(ctx, fn)
 		select {
 		case <-ctx.Done():
 			return

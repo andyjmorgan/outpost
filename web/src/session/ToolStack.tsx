@@ -37,10 +37,10 @@ export function ToolStack({ items, serverIcons, compact = false }: { items: Item
       if (el) at.set(t.key, el.getBoundingClientRect().left - right)
     }
     const prev = seen.current
-    seen.current = { order: ranked.map((t) => t.key), counts: new Map(ranked.map((t) => [t.key, t.count])), at }
+    const order = ranked.map((t) => t.key)
+    seen.current = { order, counts: new Map(ranked.map((t) => [t.key, t.count])), at }
     if (!prev || still()) return
 
-    const order = ranked.map((t) => t.key)
     const entered = order.filter((k) => !prev.order.includes(k))
     const shuffled = order.some((k, i) => prev.order.includes(k) && prev.order.indexOf(k) !== i)
     const timers: number[] = []

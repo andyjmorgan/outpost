@@ -12,15 +12,16 @@ MCP lets an agent inspect or assign work in Outpost. Agents running inside Outpo
 
 Claude Code, Codex and Gemini sessions receive `outpost-local` on their home machine without another sign-in. Use these tools first when they are available. They can inspect and steer sessions on the same machine, including full-access sessions. The external MCP switches below do not limit this local access.
 
-Codex does not ask for approval on each call to Outpost’s own `outpost` and `outpost-local` servers. Outpost still enforces the connection’s access settings. Other MCP servers keep their own approval settings.
+In a full-access session, Codex does not ask for approval on each call to Outpost’s own `outpost` and `outpost-local` servers. In any other mode it asks before a tool that acts, and reads without asking. Outpost still enforces the connection’s access settings. Other MCP servers keep their own approval settings.
 
 To reach your other machines, set the source machine’s level under **Preferences → Device security**. The level controls what agents on that machine may do elsewhere:
 
 | Level | Access to your other machines |
 | --- | --- |
 | View | Read sessions, folders and status |
-| Steer | Also start and steer sessions, including full-access sessions, and manage agents |
-| Terminal | Also use terminals, processes, files and Git |
+| Steer | Also start and steer sessions, including full-access sessions, manage agents, and use terminals, processes, files and Git |
+
+A machine has no access to your other machines until you confirm it in a browser under **Device security**. Lowering a level or removing a machine needs no confirmation.
 
 Changing a level closes that machine’s open channels. Its next call uses the new level, but sessions it already started keep running.
 
@@ -52,7 +53,7 @@ Give the delegating agent the machine name, project folder and outcome you want.
 
 The delegating agent can use `session_start` to open the worktree and send the assignment. Codex edits the files and runs the tests on devbox. Ask the delegating agent for an update. It can use `session_read` to inspect the diff and test output, or `session_send` to pass along a follow-up. You can also open the session in Agent Outpost to review the change yourself.
 
-For Gemini, `session_start` uses `agent: "antigravity"` and requires an explicit `permissions: "full-access"`. An external client also needs **Allow full access**. See [Gemini’s CLI requirements](/docs/#prepare-your-machine). To create a named Gemini agent, use **Agents → Add** in the web console.
+For Gemini, `session_start` uses `agent: "antigravity"` and requires an explicit `permissions: "full-access"`. See [Gemini’s CLI requirements](/docs/#prepare-your-machine). To create a named Gemini agent, use **Agents → Add** in the web console.
 
 ## Coordinate a team across machines
 
@@ -68,7 +69,7 @@ The coding CLIs use the account signed in on each selected host and consume its 
 
 **Allow MCP** grants read access to session summaries. **Allow steering** also lets clients start sessions, read detailed results, send follow-ups and answer pending requests. These settings apply across the account’s machines. A delegated session starts in **Ask** mode by default.
 
-**Allow full access** is a separate permission for sessions that can run commands and edit files without asking. You can leave it off for the example above. To stop new assignments while keeping read access, turn off **Allow steering**.
+**Allow steering** includes starting sessions in full access, which run commands and edit files without asking. To stop new assignments while keeping read access, turn off **Allow steering**.
 
 These account settings control the external MCP connection. Use **Device security** for calls from agents on your own machines. If a tool refuses access, follow its link to the relevant setting.
 

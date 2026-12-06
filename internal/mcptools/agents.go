@@ -61,7 +61,7 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	// Creating also fetches the shared Outpost prompt, with its own 15-second deadline.
 	ctx, cancel := context.WithTimeout(ctx, perHost+20*time.Second)
 	defer cancel()
-	a, err := s.gate(ctx, u, true)
+	a, err := s.Gate(ctx, u, true)
 	if err != nil {
 		return nil, AgentCreated{}, err
 	}

@@ -91,11 +91,6 @@ func (l *Login) capture() []string {
 	return withLocalBin(base)
 }
 
-// Volatile names a login shell sets for itself that a child must not inherit from it.
-var volatile = map[string]bool{"_": true, "PWD": true, "OLDPWD": true, "SHLVL": true, "PS1": true}
-
-var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
 func mergeLists(base, over []string) []string {
 	overrides := map[string]*string{}
 	for _, kv := range over {
@@ -130,17 +125,14 @@ var versionRE = regexp.MustCompile(`\d+\.\d+(\.\d+)?([-+.][0-9A-Za-z.-]+)?`)
 
 // Version runs `<name> --version` (or `python3 --version`) with env's PATH and returns the
 // version it prints, "" when the tool is missing or says nothing usable.
-func Version(env []string, name string, args ...string) string {
-	if len(args) == 0 {
-		args = []string{"--version"}
-	}
+func Version(env []string, name string) string {
 	path := LookPath(env, name)
 	if path == "" {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -161,5 +153,5 @@ func LookPath(env []string, name string) string {
 			return found
 		}
 	}
-	return installed(env, name)
+	return installed(name)
 }

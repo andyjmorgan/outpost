@@ -332,7 +332,7 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                     {details.mcpServers.map((s) => {
                       const sign = signIns[s.name]
                       // One that needed no page has failed once the harness says so.
-                      const pending = !!sign && live(sign) && s.status !== 'connected' && !(sign.phase === 'waiting' && !sign.url && s.status === 'failed')
+                      const pending = !!sign && live(sign) && s.status !== 'connected' && !(!sign.url && s.status === 'failed')
                       const open = pending && !!sign.url
                       const callbackPort = open && sign.callback ? signInCallbackPort(sign.url) : null
                       // Where the sign-in really leads: the server chose its own name.

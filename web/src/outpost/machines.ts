@@ -141,7 +141,7 @@ export function confirmMachines(chosen: readonly Vouched[]) {
 }
 
 /** The machines a machine trusts, or null when its Outpost is from before it kept its own list. */
-export async function readMachines(conn: HostConnection): Promise<TrustedMachine[] | null> {
+async function readMachines(conn: HostConnection): Promise<TrustedMachine[] | null> {
   return (await conn.call('grants.list')).machines ?? null
 }
 

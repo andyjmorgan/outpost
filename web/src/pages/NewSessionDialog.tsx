@@ -4,7 +4,6 @@ import {
   ChevronRight,
   ChevronsUpDown,
   ImagePlus,
-  Loader2,
   LoaderCircle,
   Plus,
   X,
@@ -26,7 +25,7 @@ import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from
 import { useFeature } from "../features";
 import { HarnessGlyph, HarnessIcon, type Harness as HarnessID } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
-import { command, refusal, type CommandArgs } from "../outpost/sessions";
+import { chatPath, command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { useActivity } from "../session/activity";
 import { listModels, lowestUsageHarness, profileChoices, readHarnessUsage, type HarnessChoice, type HeadroomChoice, type Model } from "../outpost/catalog";
@@ -56,8 +55,6 @@ interface Harness {
   name: string;
   version?: string;
   installed: boolean;
-  /** Outpost can drive it today. */
-  supported: boolean;
   modes: Mode[];
 }
 
@@ -69,7 +66,6 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       name: "Claude Code",
       version: clean(info?.host.claude?.version),
       installed: !!info?.host.claude?.version,
-      supported: true,
       modes: MODES,
     },
     {
@@ -77,7 +73,6 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       name: "Codex",
       version: clean(info?.host.codex?.version),
       installed: !!info?.host.codex?.version,
-      supported: true,
       // Codex has no separate planning mode.
       modes: MODES.filter((m) => !m.plan),
     },
@@ -86,7 +81,7 @@ function harnessesOf(info: HostInfo | null): Harness[] {
   if (supportsGemini(info?.host)) {
     agents.push({
       id: "antigravity", name: "Gemini", version: clean(google?.version),
-      installed: true, supported: true, modes: MODES.filter(m => m.id === "full-access"),
+      installed: true, modes: MODES.filter(m => m.id === "full-access"),
     });
   }
   return agents;
@@ -188,15 +183,13 @@ export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () =>
 }
 
 export function NewSessionDialog({
-  initialHostId,
   onClose,
 }: {
-  initialHostId?: string;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
   const [machines, setMachines] = useState<MachineRow[] | null>(null);
-  const [hostId, setHostId] = useState<string | undefined>(initialHostId);
+  const [hostId, setHostId] = useState<string | undefined>();
   const [link, setLink] = useState<{
     hostId: string;
     conn?: HostConnection;
@@ -359,7 +352,7 @@ export function NewSessionDialog({
   const harnesses = useMemo(() => harnessesOf(info), [info]);
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
-    .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
+    .filter((h) => h.installed && (preferred === "lowest-usage" || preferred === h.id))
     .flatMap((h) => preferred === "lowest-usage"
       ? profileChoices(h.id, info?.host[h.id]?.profiles)
       : [{ id: h.id, profile: pickedProfile || undefined }]), [harnesses, info, preferred, pickedProfile]);
@@ -392,7 +385,7 @@ export function NewSessionDialog({
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
   const profiles = info?.host[harness.id]?.profiles ?? [];
   const profile = preferred === "lowest-usage" ? measured?.profile : pickedProfile || undefined;
-  const usable = harnessId === harness.id && harness.installed && harness.supported && (!profile || profiles.includes(profile));
+  const usable = harnessId === harness.id && harness.installed && (!profile || profiles.includes(profile));
   // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
   const requestedMode = MODES.find((m) => m.id === modeId);
   const google = harness.id === "antigravity";
@@ -504,7 +497,6 @@ export function NewSessionDialog({
   const unsent = attachments.some((a) => a.error);
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
-  // Behind the github feature flag.
   const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
@@ -628,9 +620,7 @@ export function NewSessionDialog({
         defaultModel: { ...remembered, [start.harness]: start.model },
       }).catch(() => {});
     onClose();
-    navigate(
-      `/machines/${encodeURIComponent(start.hostId)}/sessions/${sessionId}`,
-    );
+    navigate(chatPath(start.hostId, { id: sessionId }));
   };
   const failure = (e: unknown) =>
     (refusal(e) || "The session could not be started.") +
@@ -668,7 +658,7 @@ export function NewSessionDialog({
                 <Row label="Machine">
                   {machines === null ? (
                     <span className="text-muted-foreground">Finding…</span>
-                  ) : (machines.filter((m) => m.online).length ?? 0) > 1 ? (
+                  ) : machines.filter((m) => m.online).length > 1 ? (
                     <Pick
                       label="Machine"
                       value={hostId ?? ""}
@@ -726,7 +716,7 @@ export function NewSessionDialog({
                           type="button"
                           role="radio"
                           aria-checked={h.id === harnessId}
-                          disabled={!info || !h.installed || !h.supported}
+                          disabled={!info || !h.installed}
                           title={
                             !info
                               ? undefined
@@ -760,7 +750,7 @@ export function NewSessionDialog({
                     value={harnessId ?? ""} disabled={!info}
                     onChange={e => { const agent = harnesses.find(h => h.id === e.target.value); if (agent) chooseHarness(agent) }}>
                     <option value="" disabled>Choose agent</option>
-                    {harnesses.map(h => <option key={h.id} value={h.id} disabled={!h.installed || !h.supported}>{h.name}</option>)}
+                    {harnesses.map(h => <option key={h.id} value={h.id} disabled={!h.installed}>{h.name}</option>)}
                   </select>
                 </div>
                 {profiles.length > 0 && (
@@ -1085,7 +1075,7 @@ export function NewSessionDialog({
               <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
             )}
             <Button variant="primary" type="submit" disabled={!canCreate}>
-              {busy && <Loader2 className="animate-spin" />}
+              {busy && <LoaderCircle className="animate-spin" />}
               {fetchError && worktreeOn && usePublished ? "Retry fetch" : "Create"}
             </Button>
           </DialogFooter>

@@ -234,7 +234,7 @@ type Turn struct {
 	SessionID      string     `json:"sessionId"`
 	Ordinal        int        `json:"ordinal"`
 	Status         string     `json:"status"`
-	Trigger        string     `json:"trigger"`  // user | steer | background | continuation
+	Trigger        string     `json:"trigger"`  // user | steer | background | continuation | scheduled
 	NativeID       *string    `json:"nativeId"` // the harness's own id for the turn, when it has one
 	ContinuationOf *string    `json:"continuationOf"`
 	StartedAt      time.Time  `json:"startedAt"`

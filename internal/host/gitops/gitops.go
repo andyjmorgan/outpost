@@ -66,12 +66,7 @@ func (s *Service) Register(r *rpc.Router) {
 }
 
 func (s *Service) git(ctx context.Context, dir string, timeout time.Duration, args ...string) (int, string, string, error) {
-	return s.gitWith(ctx, dir, timeout, nil, args...)
-}
-
-// gitWith runs git with extra configuration (key=value pairs) on top of the hardening.
-func (s *Service) gitWith(ctx context.Context, dir string, timeout time.Duration, config []string, args ...string) (int, string, string, error) {
-	return s.runGit(ctx, dir, timeout, append([]string{"credential.helper="}, config...), nil, args...)
+	return s.runGit(ctx, dir, timeout, []string{"credential.helper="}, nil, args...)
 }
 
 func (s *Service) runGit(ctx context.Context, dir string, timeout time.Duration, config, extraEnv []string, args ...string) (int, string, string, error) {
@@ -333,9 +328,7 @@ func parseStatus(out string) (string, []wire.GitFile, string) {
 		}
 		if rest, ok := strings.CutPrefix(entry, "## "); ok {
 			branch, _, _ = strings.Cut(rest, "...")
-			if strings.HasPrefix(branch, "No commits yet on ") {
-				branch = strings.TrimPrefix(branch, "No commits yet on ")
-			}
+			branch = strings.TrimPrefix(branch, "No commits yet on ")
 			continue
 		}
 		if len(entry) < 4 {

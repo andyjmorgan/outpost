@@ -57,7 +57,7 @@ function Node({ name, value, depth }: { name?: string; value: Json; depth: numbe
   )
 }
 
-const kindOf = (path: string) => (/\.(md|markdown|mdx)$/i.test(path) ? 'markdown' : /\.(json|jsonl?|ndjson|webmanifest)$/i.test(path) || /\.(prettierrc|eslintrc|babelrc)$/i.test(path) ? 'json' : 'text')
+const kindOf = (path: string) => (/\.(md|markdown|mdx)$/i.test(path) ? 'markdown' : /\.(jsonl?|ndjson|webmanifest)$/i.test(path) || /\.(prettierrc|eslintrc|babelrc)$/i.test(path) ? 'json' : 'text')
 
 export function FileView({ path, text, className }: { path: string; text: string; className?: string }) {
   const kind = kindOf(path)

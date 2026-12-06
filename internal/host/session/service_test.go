@@ -89,7 +89,6 @@ type fakeRuntime struct {
 	owner     *fake
 	mu        sync.Mutex
 	calls     []string
-	answers   []Answer
 }
 
 func (r *fakeRuntime) record(call string) {
@@ -117,9 +116,6 @@ func (r *fakeRuntime) Steer(in TurnInput) error {
 }
 func (r *fakeRuntime) Interrupt() error { r.record("interrupt"); return nil }
 func (r *fakeRuntime) Answer(id string, a Answer) error {
-	r.mu.Lock()
-	r.answers = append(r.answers, a)
-	r.mu.Unlock()
 	r.record("answer:" + id + ":" + a.Decision)
 	r.owner.wait("answer")
 	return nil

@@ -173,7 +173,7 @@ func (m *Manager) Spawn(o SpawnOptions) (*Process, error) {
 func (m *Manager) start(o SpawnOptions) (*Process, error) {
 	// The child's PATH (the login environment) decides, as a shell would; the agent's own is the
 	// fallback, and a name with a slash is taken as it is.
-	path := lookPathIn(o.Argv[0], o.Env)
+	path := LookPath(o.Argv[0], o.Env)
 	if path == "" {
 		var err error
 		if path, err = exec.LookPath(o.Argv[0]); err != nil {
@@ -289,9 +289,7 @@ func pump(r io.ReadCloser, rg *ring.Ring, touch func()) {
 }
 
 // LookPath finds name on env's PATH ("" when it is not there, or when name has a slash).
-func LookPath(name string, env []string) string { return lookPathIn(name, env) }
-
-func lookPathIn(name string, env []string) string {
+func LookPath(name string, env []string) string {
 	if hostenv.IsPath(name) {
 		return ""
 	}
@@ -544,8 +542,6 @@ func setOffset(o *wire.ProcessOffsets, stream string, v int64) {
 		o.Stderr = wire.Ptr(v)
 	case TTY:
 		o.TTY = wire.Ptr(v)
-	case Stdin:
-		o.Stdin = wire.Ptr(v)
 	}
 }
 

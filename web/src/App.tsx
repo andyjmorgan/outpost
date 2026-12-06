@@ -21,12 +21,9 @@ export function App() {
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/agents/:hostId/:sessionId" element={<SessionRoute />} />
         <Route path="/activity" element={<SessionsPage onNewSession={newSession} />} />
-        {/* The view was called Sessions; old links still land on it. */}
-        <Route path="/sessions" element={<Navigate to="/activity" replace />} />
         <Route path="/machines" element={<MachinesPage />} />
         <Route path="/machines/:hostId" element={<MachinePage />} />
         <Route path="/machines/:hostId/sessions/:sessionId" element={<SessionRoute />} />
-        <Route path="/usage" element={<Navigate to="/activity" replace />} />
         <Route path="/terminals/:hostId" element={<TerminalPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
         <Route path="/gallery/background-tasks" element={<BackgroundTasksPreviewPage />} />

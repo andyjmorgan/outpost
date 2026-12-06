@@ -190,7 +190,7 @@ func (s *Service) Attach(c *rpc.Call, p *wire.CodexAttachParams) (wire.CodexAtta
 				bound = true // revoked when the daemon is gone (the service sweeps)
 			}
 		}
-		a, err = connect(c.Ctx, bin, cwd, env, func(attempt int, why string) {
+		a, err = connect(c.Ctx, bin, cwd, env, func(why string) {
 			step("connect", "app-server proxy not ready ("+why+"); retrying")
 		})
 	} else {
@@ -215,7 +215,7 @@ func (s *Service) Attach(c *rpc.Call, p *wire.CodexAttachParams) (wire.CodexAtta
 	s.attaches[attachKey{c.Mux, ch.ID}] = a
 	s.mu.Unlock()
 	step("ready", "app-server channel open")
-	c.After(func() { s.run(a, c.Mux) })
+	c.After(func() { s.run(a) })
 	return wire.CodexAttachResult{Channel: ch.ID, Daemon: daemon, Version: version, PID: int64(a.cmd.Process.Pid)}, nil
 }
 
@@ -253,7 +253,7 @@ func start(bin string, args []string, cwd string, env []string) (*attachment, er
 }
 
 // connect starts `codex app-server proxy` and upgrades it, retrying while the daemon boots.
-func connect(ctx context.Context, bin, cwd string, env []string, retry func(int, string)) (*attachment, error) {
+func connect(ctx context.Context, bin, cwd string, env []string, retry func(string)) (*attachment, error) {
 	last := ""
 	for attempt := range ConnectAttempts {
 		a, err := start(bin, []string{"app-server", "proxy"}, cwd, env)
@@ -280,7 +280,7 @@ func connect(ctx context.Context, bin, cwd string, env []string, retry func(int,
 		if ctx.Err() != nil || attempt == ConnectAttempts-1 {
 			break
 		}
-		retry(attempt+1, err.Error())
+		retry(err.Error())
 		select {
 		case <-time.After(time.Duration(500+500*attempt) * time.Millisecond):
 		case <-ctx.Done():
@@ -314,10 +314,10 @@ func (a *attachment) send(frameOrLine []byte) error {
 }
 
 // run moves messages until the exec, the channel or the connection ends.
-func (s *Service) run(a *attachment, mux *channel.Mux) {
+func (s *Service) run(a *attachment) {
 	go func() {
 		select {
-		case <-mux.Done():
+		case <-a.mux.Done():
 			s.stop(a, "")
 		case <-a.ctx.Done():
 		}
