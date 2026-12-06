@@ -266,6 +266,25 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	if ends := r.kinds(session.EventTurnEnded); len(ends) < 2 {
 		t.Fatalf("background task: the wake-up turn is missing (%d turns)", len(ends))
 	}
+	// In the recording the list empties first, then task_updated says it completed and when,
+	// then the notification gives its exit code: each end comes after the list let it go, and
+	// only the notification carries the code.
+	emptied, ends := -1, []session.TaskEnd{}
+	for i, e := range r.events {
+		switch {
+		case e.Kind == session.EventTasks && len(e.Tasks) == 0 && emptied < 0 && i > 0:
+			emptied = i
+		case e.Kind == session.EventTaskEnded:
+			if emptied < 0 {
+				t.Fatal("background task: an end before the list let the task go, unlike the recording")
+			}
+			ends = append(ends, *e.TaskEnd)
+		}
+	}
+	if len(ends) != 2 || ends[0].Status != session.TaskCompleted || ends[0].EndedAt == nil || ends[0].ExitCode != nil ||
+		ends[1].ExitCode == nil || *ends[1].ExitCode != 0 || ends[1].Key == "" || ends[0].ID != ends[1].ID {
+		t.Fatalf("background task ends: %+v", ends)
+	}
 
 	// The three ways a turn goes wrong.
 	failed := func(name, class string) bool {
