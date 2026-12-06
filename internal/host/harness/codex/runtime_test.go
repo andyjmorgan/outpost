@@ -187,6 +187,33 @@ func TestASessionThroughTheAppServer(t *testing.T) {
 	}
 }
 
+func TestCompletingASessionStopsTheAppServerAndResumesItsThread(t *testing.T) {
+	r := newCLIRig(t)
+	exits := make(chan struct{}, 2)
+	r.a.Spawn = func(string) ([]string, func(int), func()) {
+		return nil, func(int) {}, func() { exits <- struct{}{} }
+	}
+	const id = "ses_complete"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "prompt": "first"})
+	first := r.until(id, "the first approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	r.cmd(id, "session.archive", nil)
+	select {
+	case <-exits:
+	case <-r.ctx.Done():
+		t.Fatal("completion did not stop the app-server process")
+	}
+	r.cmd(id, "session.archive", map[string]any{"archived": false})
+	if n := len(r.sent("initialize")); n != 1 {
+		t.Fatalf("reopening started a process: %d launches", n)
+	}
+	r.cmd(id, "turn.send", map[string]any{"text": "follow-up"})
+	r.until(id, "the follow-up approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	resume := r.sent("thread/resume")
+	if len(r.sent("initialize")) != 2 || len(resume) != 1 || resume[0]["threadId"] != *first.NativeID {
+		t.Fatalf("follow-up did not resume in a new process: %v", resume)
+	}
+}
+
 // After the agent restarts, the conversation is resumed by its id, not started over.
 func TestAsyncQuestionAnsweredAsMessage(t *testing.T) {
 	const title = "What would you most like to try first with Agent Outpost?"
