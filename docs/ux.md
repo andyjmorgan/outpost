@@ -29,10 +29,16 @@ a disabled input with the reason. Stop targets only the selected child.
 
 The floating control counts working agents and independent background tasks. Its halves open
 the corresponding tabs. Join Claude agent tasks to conversation cards by item or native agent
-identity. A task-only agent opens its own transcript. Background commands have their own rows
-with elapsed time, latest available output, Stop and a link to the originating item. Ended
-tasks stay under **Just finished** for a minute. Codex background terminals come from the
-app-server's terminal list when available.
+identity. A task-only agent opens its own transcript; ended task-only agents stay under **Just
+finished** for a minute. Background commands are listed under **Running** and **Recent**, each
+with its status and time. One opens to its command, folder when known, exit code when reported,
+and the output the machine kept: followed while it runs, with copy, download and a link to the
+originating item. A wide pane shows list and details side by side, a narrow one one at a time,
+and a phone opens the details full screen with **All tasks** to go back. Stop is in the details
+of a running task, disabled with a note when the harness can't stop that task alone. A command
+that ended without the harness saying how is **Outcome unknown**, never done. Recent commands
+are the host's (`recentTasks`), so they survive a reload. Codex background terminals come from
+the app-server's terminal list when available.
 
 ## Quiet mode
 

@@ -141,7 +141,9 @@ Session {
   status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // can also wait between turns for a question answered by message
   activeTurnId: string | null
   pendingRequest: { id, kind, createdAt } | null             // what "needs you" is
-  backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output? }[]   // output: a command's latest line
+  backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output?,
+                     command?, cwd?, status?, endedAt?, exitCode?, canStop? }[]   // what runs now; output: a command's latest line
+  recentTasks?: BackgroundTask[]   // ended commands, newest first, at most 12 ("Background tasks", below)
   lastError: { class, message, resetAt? } | null
   contextUsage: { used: number, window: number } | null
   external: boolean          // other clients can drive it; always false today (each session runs its own process)
@@ -298,7 +300,28 @@ Event { seq: number, at: string, commandId: string | null,
   coalesces native deltas every 50 ms. Resume and multi-device sync therefore need no reassembly, and
   a client that joins mid-stream is correct after one event.
 - There is no live stream of a running command's output. The output arrives in the item when the
-  command ends; a background command's latest line is on its `Session.backgroundTasks` entry.
+  command ends; a background command's latest line is on its `Session.backgroundTasks` entry, and
+  what the host kept of its output is read with `session.taskOutput` ("Background tasks", below).
+
+### Background tasks
+
+`backgroundTasks` is what the harness lists as running, each with `status: 'running'`. A command
+that leaves the list moves to `recentTasks` (at most 12, newest first, kept with the session). Its
+`status` is `completed`, `failed` or `stopped` only on the harness's own word: Claude Code's
+`task_updated` and `task_notification`, a Codex command item that completed with an exit code, or a
+Codex terminal Outpost terminated on `task.stop`. Without that word it is `unknown`; leaving the
+list, or the process exiting, is never taken as success. `exitCode` and `endedAt` are present only
+when the harness reported them. A completion with a non-zero exit code is `failed`. `cwd` is present
+only when the harness says where the command runs (Codex does; Claude Code doesn't). `canStop` says
+`task.stop` stops that one task alone; the host refuses `task.stop` for a listed task without it.
+Older hosts send none of these fields: their tasks are running and stoppable.
+
+`session.taskOutput { sessionId, taskId }` answers `{ text, truncated, status }` for a running or
+recent command: the last 128 KiB of what it printed, from a line start, terminal escapes included.
+`truncated` is true when earlier output was dropped, by the host or by the harness before the host
+saw it. Output is not pushed to subscribers; a client showing a running task asks again (every two
+seconds in the web client). Scope `view`, as `session.subscribe`, which carries command output too.
+The host keeps output only for tasks the session still lists, and deletes it with the session.
 - The host keeps `session.repositories` in first-touch order. The selected GitHub repository or
   local checkout seeds the list. Successful structured edits, Claude push events with a checkout
   path, and identified pull requests can add entries. Each repository carries its local checkout
@@ -336,6 +359,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `subscription.cancel { sub }` | Ends a subscription opened on this connection. |
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
+| `session.taskOutput { sessionId, taskId }` | What is kept of a background command's output ("Background tasks", above). Scope `view`. |
 | `session.inspect { sessionId, ifRunning? }` | "Session details", below. Scope `view`; starting the agent's process to answer needs `steer`. |
 | `session.commands { sessionId }` | Returns `{ commands: [{ token, description, argumentHint }] }` for the session's harness, profile and working directory. Scope `steer`. |
 | `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
