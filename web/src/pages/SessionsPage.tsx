@@ -1,7 +1,7 @@
 import { chatPath } from '../outpost/sessions'
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronRight, MessageSquare, Server, SlidersHorizontal } from "lucide-react";
+import { ChevronRight, Funnel, MessageSquare, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { ListCard, ListEmpty, ListRows } from "../components/ListCard";
 import { Callout } from "../components/Callout";
@@ -52,9 +52,13 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
     <>
       <PageHeader
         title="Activity"
-        actions={<NewSessionButton onClick={onNewSession} />}
+        actions={
+          <>
+            <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} disabled={!loaded} />
+            <NewSessionButton onClick={onNewSession} />
+          </>
+        }
       />
-      <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} disabled={!loaded} />
       {machines && machines.total > 0 && machines.online === 0 && (
         <Callout tone="warning">
           Your machines are offline.{" "}
@@ -81,7 +85,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         <ListCard data-sessions-empty>
           {hasActivityFilter(filters) ? (
             <ListEmpty
-              icon={SlidersHorizontal}
+              icon={Funnel}
               title="No matching sessions"
               hint="Choose another machine or repository, or clear your filters."
               action={<Button variant="outline" size="sm" onClick={() => setFilters(emptyActivityFilter())}>Clear filters</Button>}
