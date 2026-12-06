@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BackgroundTask, Item } from '../outpost/sessions'
-import { elapsed, endedOnOlderHost, outputLines, taskStatus, taskView, type TaskStatus, type TaskView } from './backgroundTasks'
+import { elapsed, endedOnOlderHost, outputLines, outputPollDelay, taskStatus, taskView, type TaskStatus, type TaskView } from './backgroundTasks'
 import { TaskDetails, TaskList, TaskStatusLabel } from './BackgroundTasks'
 
 const command: BackgroundTask = { id: 'b1', kind: 'command', title: 'Build image', startedAt: '2026-12-06T10:00:00Z', output: 'step 9/9' }
@@ -84,5 +84,21 @@ describe('task details', () => {
     expect(html.indexOf('Running')).toBeLessThan(html.indexOf('Dev server'))
     expect(html.indexOf('Recent')).toBeLessThan(html.indexOf('Tests'))
     expect(html.indexOf('Dev server')).toBeLessThan(html.indexOf('Recent'))
+  })
+})
+
+describe('when output is asked for', () => {
+  it('asks while details can be seen, ended or not, and never while they can’t', () => {
+    expect(outputPollDelay('running', true)).toBe(2000)
+    for (const status of ['completed', 'failed', 'stopped', 'unknown'] as const) expect(outputPollDelay(status, true)).toBe(5000)
+    for (const status of ['running', 'completed', 'unknown'] as const) expect(outputPollDelay(status, false)).toBeUndefined()
+  })
+
+  it('bounds a long command so the output and its controls stay in reach', () => {
+    const script = Array.from({ length: 30 }, (_, i) => `echo step ${i}`).join('\n')
+    const html = renderToStaticMarkup(<TaskDetails task={view({ command: script })} />)
+    const box = html.match(/<div class="([^"]*)"[^>]*aria-label="Command"/)
+    expect(box?.[1]).toContain('max-h-32')
+    expect(box?.[1]).toContain('overflow-y-auto')
   })
 })

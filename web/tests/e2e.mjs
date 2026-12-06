@@ -1412,6 +1412,18 @@ for (const engine of engines) {
       (await jobsTab.innerText()).trim() === '1' && await jobsPane.getByRole('heading', { name: 'Background jobs' }).isVisible()
       && await jobsPane.getByRole('button', { name: openChild }).count() === 0)
     if (shots) await side.screenshot({ path: join(shots, `${engine}-background-jobs.png`) })
+    // Details stop asking for output while their tab is hidden and ask again when it shows:
+    // the page keeps working through that, and the output is there when they come back.
+    await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).click()
+    const sideDetail = jobsPane.getByTestId('task-detail')
+    await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    await side.getByRole('tab', { name: 'Details' }).click()
+    await page.waitForTimeout(500)
+    await jobsTab.click()
+    await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    ok('task details hidden and shown again still show their output', true)
+    const sideBack = sideDetail.getByRole('button', { name: 'All tasks' })
+    if (await sideBack.isVisible()) await sideBack.click()
     // The overlapping animated icons are part of the card's navigation target.
     const toolChip = await mainCard.locator('[data-tool]').first().boundingBox()
     await page.mouse.click(toolChip.x + toolChip.width / 2, toolChip.y + toolChip.height / 2)

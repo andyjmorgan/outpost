@@ -102,3 +102,13 @@ export function elapsed(task: TaskView, now: number): string | undefined {
   const end = task.status === 'running' ? now : Date.parse(task.endedAt ?? '')
   return Number.isFinite(start) && Number.isFinite(end) ? clock(end - start) : undefined
 }
+
+/**
+ * How long until a task's output is asked for again: every two seconds while it runs, every
+ * five once it has ended (a harness can say a command ended before the last of its output is
+ * in), and never while its details can't be seen.
+ */
+export function outputPollDelay(status: TaskStatus, seen: boolean): number | undefined {
+  if (!seen) return undefined
+  return status === 'running' ? 2000 : 5000
+}

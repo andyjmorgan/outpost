@@ -6,7 +6,7 @@ import { siGooglegemini } from 'simple-icons'
 import { HarnessGlyph } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
 import { cn, DESKTOP, useMedia } from '../lib'
-import { elapsed, outputLines, type TaskOutput, type TaskStatus, type TaskView } from './backgroundTasks'
+import { elapsed, outputLines, outputPollDelay, type TaskOutput, type TaskStatus, type TaskView } from './backgroundTasks'
 
 // Background commands beside the conversation: a list of what runs and what ended, and one
 // task's details: its command, folder, status, time, exit code when known, and the output the
@@ -56,6 +56,22 @@ function useNow(on: boolean) {
 /** What asking to stop gives back; it settles when the request is taken or refused. */
 export type StopResult = void | boolean | Promise<boolean | void>
 
+/** Whether a container is wide enough (Tailwind's @3xl, 48rem) for the list and details side by side. */
+function useWide(box: React.RefObject<HTMLDivElement | null>) {
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    const check = () => setWide(el.clientWidth >= 48 * rem)
+    check()
+    const watch = new ResizeObserver(check)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [box])
+  return wide
+}
+
 function usePageVisible() {
   return useSyncExternalStore(
     (on) => {
@@ -76,12 +92,12 @@ type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
  */
 function useTaskOutput(task: TaskView, load: ((id: string) => Promise<TaskOutput>) | undefined, shown: boolean): Loaded {
   const [out, setOut] = useState<Loaded>({ text: '', truncated: false, state: 'loading' })
-  const running = task.status === 'running'
   // Not asked for while nobody can see it (another tab, a folded pane, a hidden page); asked
   // for at once when it can be seen again.
-  const active = shown && usePageVisible()
+  const pageVisible = usePageVisible()
+  const delay = outputPollDelay(task.status, shown && pageVisible)
   useEffect(() => {
-    if (!load || !active) return
+    if (!load || delay === undefined) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const tick = () =>
@@ -89,14 +105,14 @@ function useTaskOutput(task: TaskView, load: ((id: string) => Promise<TaskOutput
         (r) => live && setOut({ text: r.text, truncated: r.truncated, state: 'ready' }),
         () => live && setOut((o) => (o.state === 'ready' ? o : { text: '', truncated: false, state: 'error' })),
       ).finally(() => {
-        if (live) timer = setTimeout(tick, running ? 2000 : 5000)
+        if (live) timer = setTimeout(tick, delay)
       })
     void tick()
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [task.id, task.status, task.exitCode, running, load, active])
+  }, [task.id, task.status, task.exitCode, load, delay])
   // A host that keeps no output has only the latest line, which is never all of it.
   if (!load) return { text: task.latest ?? '', truncated: true, state: 'latest' }
   return out
@@ -411,16 +427,20 @@ export function BackgroundTasksView({
 }) {
   const desktop = useMedia(DESKTOP)
   const opener = useRef<HTMLButtonElement | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const wide = useWide(box)
   const [selected, setSelected] = useState<string | null>(null)
   const all = [...running, ...finished]
   // The one chosen; on a wide pane, the first one when none is.
   const task = all.find((t) => t.id === selected) ?? null
   const shown = task ?? all[0] ?? null
   const details = (t: TaskView, back: boolean) => (
-    <TaskDetails key={t.id} task={t} load={load} onBack={back ? () => setSelected(null) : undefined} onStop={onStop} onReveal={onReveal} canSteer={canSteer} shown={visible} />
+    // On a pane too narrow for both, the first task's details are drawn but hidden until one is
+    // picked: nobody sees them, so they ask for nothing.
+    <TaskDetails key={t.id} task={t} load={load} onBack={back ? () => setSelected(null) : undefined} onStop={onStop} onReveal={onReveal} canSteer={canSteer} shown={visible && (task !== null || wide)} />
   )
   return (
-    <div className={cn('@container flex min-h-0 flex-1 flex-col', className)} data-testid="background-tasks">
+    <div ref={box} className={cn('@container flex min-h-0 flex-1 flex-col', className)} data-testid="background-tasks">
       <div className={cn('grid min-h-0 flex-1 overflow-hidden', shown && '@3xl:grid-cols-[250px_minmax(0,1fr)]')}>
         <div className={cn('min-h-0 min-w-0 flex-col overflow-y-auto bg-sidebar @3xl:flex @3xl:border-r @3xl:border-border', desktop && task ? 'hidden' : 'flex')}>
           {header}
