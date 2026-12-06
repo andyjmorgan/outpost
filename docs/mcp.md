@@ -81,7 +81,7 @@ Steering answer one or send a message.
 | `session_answer { machine, session, request, decision, answers, note }` | Answers what the session is waiting on (`request.answer`). `request` is `waitingOn.id`, so an answer never lands on a later request; the machine refuses a decision the request does not offer, and the first answer wins. |
 | `session_send { machine, session, text }` | Sends a message (`turn.send`). |
 | `session_stop { machine, session }` | Stops the turn under way (`turn.interrupt`). |
-| `session_complete { machine, session, reopen? }` | Marks the session complete, as the web app's Complete does (`session.archive` with `archived: true`), or reopens it with `reopen: true`. Returns the session as it now stands; `archivedAt` is set while it is complete. A complete session shows in `sessions_list` only with `archived: true`. A named agent's permanent chat, or a session whose worktree is still being set up, is refused with a plain error. |
+| `session_complete { machine, session, reopen? }` | Marks the session complete, as the web app's Complete does (`session.archive` with `archived: true`), or reopens it with `reopen: true`. Completion stops active and background work, cancels queued instructions, and closes the agent process after saving. History and files remain. Reopening starts no process; the next message resumes the conversation. Returns the session as it now stands; `archivedAt` is set while it is complete. A complete session shows in `sessions_list` only with `archived: true`. A named agent's permanent chat, or a session whose worktree is still being set up, is refused with a plain error. |
 | `agent_wake { machine, session, at?, message?, cancel?, id? }` | Adds a wake for a named agent at an RFC3339 timestamp, with an optional plain-text `message` of up to 4 KiB, and returns its `id` and time. `cancel: true` with an `id` removes that wake; without one it removes them all. The result's `cancelled` says how many. |
 | `agent_schedule { machine, session, action, schedule?, revision? }` | Read (`get`), replace (`set`) or remove (`cancel`) the recurring assignment in a named agent’s chat. The result includes its schedule, revision, next occurrence and the pending `wakes` (`id`, `at`, `message`). |
 | `agent_create { machine, name, job, harness, prompt, iconUrl?, requestKey? }` | Creates a named agent with an idle permanent chat. The result includes its machine ID, session ID, chat URL and permission mode. |
@@ -280,7 +280,8 @@ over stdio.
 
 Where the note shows depends on where the person is: a toast in an Outpost app they are
 using, a system notification from the desktop app when they are at the computer but not in
-Outpost (`steer` only), and otherwise the phone. A `steer` note shown in an app goes to the
+Outpost (`steer` only; the phone follows if it is not opened within 20 seconds), and
+otherwise the phone. A `steer` note shown in an app goes to the
 phone too unless the app reports it was seen within 10 seconds; an `info` note shown in an
 app goes nowhere else. The full rules are in
 [the contract](contract.md#notes-from-an-agent).

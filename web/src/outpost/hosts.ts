@@ -8,10 +8,11 @@ import type { HostHelloParams, HostInfoResult } from '@wire/hostWire'
 import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
-import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
+import { ChannelClosed, HostConnection, RpcError, unhex, type Wire } from './connection'
 import { localHostKey } from '../desktop'
 import { loadIdentity, pinHost, pinnedHosts, unpinHost, type PinnedHost } from './keystore'
 import { applyMachines, confirmedMachines, levelOf, others, settle } from './machines'
+import { checkRelay, relayWire } from './relay'
 import { applyMcp, confirmedMcp, decide, rank, settingOf } from './mcp'
 import { freshPreferences } from '../preferences'
 
@@ -195,7 +196,12 @@ async function dial(hostId: string): Promise<HostConnection> {
     }
   }
   if (!listed.online || !listed.hostKey) throw new ChannelClosed('host_offline')
-  return openChannel(hostId, listed.hostKey, identity, known, listed.name, async () => ({ ticket: await ticket() }), { relay, pinned })
+  // Through the relay: a channel of the socket this browser shares between its machines where
+  // the relay serves that (API v2), and a socket of its own where it does not.
+  return openChannel(hostId, listed.hostKey, identity, known, listed.name, async () => {
+    const wire = await relayWire(hostId)
+    return wire ? { wire } : { ticket: await ticket() }
+  }, { relay, pinned })
 }
 
 /**
@@ -208,7 +214,7 @@ async function openChannel(
   identity: Awaited<ReturnType<typeof loadIdentity>>,
   known: Awaited<ReturnType<typeof pinnedHosts>>[number] | undefined,
   name: string | undefined,
-  path: () => Promise<{ ticket: string } | { local: true }>,
+  path: () => Promise<{ ticket: string } | { local: true } | { wire: Wire }>,
   account: { relay: RelayHost[]; pinned: PinnedHost[] },
 ): Promise<HostConnection> {
   // The key was pinned on first contact. A different one now is either a reinstalled agent or
@@ -453,6 +459,7 @@ if (typeof document !== 'undefined') {
   const wake = () => {
     if (document.visibilityState !== 'visible') return
     if (relayPoll) void listRelayHosts().catch(() => {})
+    checkRelay()
     for (const hostId of recovering.keys()) void recover(hostId, true)
     if (gaveUp.size > 0 && !relayPoll) {
       void listRelayHosts().then((hosts) => {

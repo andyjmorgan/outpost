@@ -23,8 +23,8 @@ export interface NoticeEnv {
   toast(n: { id: string; title: string; text: string; steer: boolean; path?: string }): void
   /** Tells the server the person was shown it (outpost/alerts.ts). */
   seen(hostId: string, sessionId: string, requestId?: string): void
-  /** A system notification, if the person is at the computer (desktopNotice.ts). */
-  nearby(n: DesktopNotice): void
+  /** A system notification for the note `n`, if the person is at the computer (desktopNotice.ts). */
+  nearby(notice: DesktopNotice, n: OperatorNotice): void
 }
 
 /** Shows a notice where the person is. Says where: 'app', 'computer' or nowhere. */
@@ -40,7 +40,7 @@ export function showOperatorNotice(n: OperatorNotice, env: NoticeEnv): 'app' | '
     return 'app'
   }
   if (env.desktop && steer) {
-    env.nearby({ id: 'notice/' + n.id, title, body: text, path: session?.path ?? '/activity' })
+    env.nearby({ id: 'notice/' + n.id, title, body: text, path: session?.path ?? '/activity' }, n)
     return 'computer'
   }
   return null

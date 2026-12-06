@@ -1,0 +1,41 @@
+package session
+
+import (
+	"context"
+	"time"
+)
+
+// planComplete settles work in the same write as the archive. Closing the runtime afterwards
+// ignores its remaining events, so the record must already say that nothing is running or
+// waiting to be sent. History, including unsent messages, stays available when reopened.
+func (s *Service) planComplete(ctx context.Context, sess *Session, w *Write) error {
+	if sess.ActiveTurnID != nil {
+		if err := s.settle(ctx, sess, w, TurnInterrupted, nil, nil, true); err != nil {
+			return err
+		}
+	} else if err := s.closeItems(ctx, sess, w, TurnInterrupted, true); err != nil {
+		return err
+	}
+	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	for _, turn := range queued {
+		turn.Status, turn.EndedAt = TurnInterrupted, &now
+		w.Changes = append(w.Changes, turn)
+	}
+	effects, err := s.store.PendingEffects(ctx)
+	if err != nil {
+		return err
+	}
+	for _, effect := range effects {
+		if effect.SessionID == sess.ID {
+			w.Finish = append(w.Finish, Finished{ID: effect.ID, Status: EffectCancelled})
+		}
+	}
+	sess.Status, sess.ActiveTurnID, sess.PendingRequest = StatusIdle, nil, nil
+	sess.BackgroundTasks = []BackgroundTask{}
+	w.Changes = append(w.Changes, touch(sess))
+	return nil
+}

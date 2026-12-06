@@ -281,12 +281,20 @@ func TestPresenceDecidesThePush(t *testing.T) {
 			if !waiting(s, h) {
 				t.Fatal("someone is using an app, and a question did not wait for them")
 			}
-			// At the computer but not in Outpost is not in Outpost.
+			// At the computer but not in Outpost is not in Outpost: nothing is kept from the
+			// phone. A question only waits a while for the desktop app's notification to be
+			// opened (alerts.go), and a session that finished shows none.
 			set("alice", leaseClient, "desktop", PresenceNearby)
-			if !pushing(s, h) {
-				t.Fatal("a nearby lease held the push back")
+			if got := s.routePush(h, pushAlert{attention: wire.AttentionQuestion}); got != pushHoldNearby {
+				t.Fatalf("a question with someone at the computer: %v", got)
+			}
+			if got := s.routePush(h, pushAlert{attention: wire.AttentionCompleted}); got != pushNow {
+				t.Fatalf("a finished session with someone at the computer: %v", got)
 			}
 			// Another account's lease is not this one's.
+			if err := store.DropLease(ctx, "alice", leaseClient); err != nil {
+				t.Fatal(err)
+			}
 			set("bob", otherClient, "web", PresenceActive)
 			if !pushing(s, h) {
 				t.Fatal("another account's lease held the push back")
@@ -307,12 +315,13 @@ func TestPresenceDecidesThePush(t *testing.T) {
 					t.Fatalf("an older client in use: %s routed %d", kind, route)
 				}
 			}
-			set("alice", leaseClient, "desktop", PresenceNearby)
-			if err := store.DropLease(ctx, "alice", otherClient); err != nil {
-				t.Fatal(err)
+			for _, client := range []string{leaseClient, otherClient} {
+				if err := store.DropLease(ctx, "alice", client); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if !pushing(s, h) {
-				t.Fatal("no push after the client said away")
+				t.Fatal("no push after the clients said away")
 			}
 			// An operator's alert has no kind and always goes to the phone.
 			set("alice", leaseClient, "web", PresenceActive)

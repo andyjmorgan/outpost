@@ -586,7 +586,9 @@ func (s *Store) PendingEffects(ctx context.Context) ([]Effect, error) {
 
 // FinishEffect marks an outbox row done, failed or cancelled.
 func (s *Store) FinishEffect(ctx context.Context, id, status string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET status = ? WHERE id = ?`, status, id)
+	// An in-flight call can return after completion cancelled it. Its result cannot undo
+	// that cancellation, including when it was just about to mark itself as sending.
+	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET status = ? WHERE id = ? AND status != 'cancelled'`, status, id)
 	return err
 }
 

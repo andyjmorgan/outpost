@@ -178,7 +178,13 @@ notification service: the notification centre on macOS, toasts on Windows,
 - **A note from an agent** (`notify_operator`) raises one the same way when it is one that
   needs you (`steer`). A note that only informs (`info`) raises none. A click opens the
   session that sent it.
-- **The phone is alerted as before.** Showing a notification holds nothing back yet.
+- **The phone waits 20 seconds.** While its window is not in use, the app tells the relay
+  whether a notification would be shown here (`nearby`: the same test as above, asked again
+  every 15 seconds). The relay then gives a request 20 seconds before it alerts the phone.
+  Clicking the notification opens the session and tells the relay the request was seen, and
+  the phone stays quiet. With notifications switched off, or nobody at the computer, the
+  app says `away` and the phone is alerted at once
+  ([contract](contract.md#alerts-seen-in-an-app)).
 - **What it says** comes from the page, which knows the session over its encrypted channel.
   The title never passes the relay.
 - **A click** brings the window forward and opens the session. `/desktop/notify` takes only a
@@ -307,5 +313,3 @@ no internet at all. The agent's side does, once it knows a key.
   [Windows quickstart](https://agentoutpost.app/docs/#add-a-windows-machine).
 - **Updates.** Updates are manual: install the newer package. The plan is to check the same
   Ed25519 release signatures the agent uses ([releases.md](releases.md#signed-releases)).
-- **Holding the phone back** while a notification is showing on this computer. Today both
-  alert.

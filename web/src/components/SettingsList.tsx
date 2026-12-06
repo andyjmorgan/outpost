@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { ChevronsUpDown } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronsUpDown, Search } from "lucide-react";
 import { cn } from "../lib";
 
 // The form is a settings list: a label, its value, a hairline. A field only gets a box of its
@@ -69,6 +69,50 @@ export function Pick({
         ))}
       </select>
       <ChevronsUpDown className="pointer-events-none absolute right-0 size-3.5 text-faint-foreground" />
+    </span>
+  );
+}
+
+const FILTER_FROM = 8;
+
+/** The options whose id or text holds every word of the query, keeping the chosen one. */
+export function filterOptions(options: [string, string][], query: string, value: string): [string, string][] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return options;
+  return options.filter(
+    ([id, text]) => id === value || words.every((w) => id.toLowerCase().includes(w) || text.toLowerCase().includes(w)),
+  );
+}
+
+/** A Pick that grows a filter box once its list is too long to scroll through. */
+export function FilterPick(props: Parameters<typeof Pick>[0]) {
+  const [query, setQuery] = useState("");
+  if (props.options.length <= FILTER_FROM) return <Pick {...props} />;
+  const shown = filterOptions(props.options, query, props.value);
+  return (
+    <span className="flex min-w-0 max-w-full items-center gap-2">
+      <span className="flex w-28 shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-0.5">
+        <Search className="size-3 shrink-0 text-faint-foreground" />
+        <input
+          type="search"
+          aria-label={`Filter ${props.label.toLowerCase()}`}
+          placeholder={`Filter ${props.options.length}`}
+          spellCheck={false}
+          autoCapitalize="off"
+          className="w-full min-w-0 bg-transparent text-xs outline-none placeholder:text-faint-foreground"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+        />
+      </span>
+      <Pick {...props} options={shown} />
     </span>
   );
 }

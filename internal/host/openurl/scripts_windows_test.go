@@ -16,7 +16,13 @@ func TestBrowserIsAProgramNotABatchFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(t.TempDir(), "open-url")
+	// A short directory: the service listens on a socket in it, and a socket's path is short.
+	tmp, err := os.MkdirTemp("", "ou")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	dir := filepath.Join(tmp, "open-url")
 	bin := filepath.Join(dir, "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)

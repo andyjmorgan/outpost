@@ -125,7 +125,12 @@ export function armAfter(ms: number, onArmed?: () => void): { armed: () => boole
  */
 export function useArmed(key: unknown = null, ms = ARM_MS): boolean {
   const [armedFor, setArmedFor] = useState<{ key: unknown } | null>(null)
-  useEffect(() => armAfter(ms, () => setArmedFor({ key })).cancel, [key, ms])
+  useEffect(() => {
+    // Whatever was armed before is not: a key that comes back (a dialog closed and reopened)
+    // waits again.
+    setArmedFor(null)
+    return armAfter(ms, () => setArmedFor({ key })).cancel
+  }, [key, ms])
   // Armed for this key only: a change of key is unarmed from its first render, not its effect.
   return armedFor !== null && Object.is(armedFor.key, key)
 }
