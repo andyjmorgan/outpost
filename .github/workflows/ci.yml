@@ -322,8 +322,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
-    # Advisory until it has gone green once; nothing waits for it.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: swift test
