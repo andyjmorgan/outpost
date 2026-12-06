@@ -49,9 +49,13 @@ type Translator struct {
 	// adrift: a sub-agent went on working after the turn that started it ended, and what it did
 	// was reported with no turn of this thread's open. The session service holds that work in a
 	// turn of its own, which ends when the sub-agent's turn does.
-	adrift   bool
-	text     map[string]*strings.Builder // streamed text per item (message, reasoning, command output)
-	changes  map[string][]string         // the paths of a file change, by item id
+	adrift bool
+	text   map[string]*strings.Builder // streamed text per item (message, reasoning, command output)
+	// The whole of what a watched command printed, kept when its item completes (its card keeps
+	// less), until the runtime takes it for the background terminal it ran in.
+	watched  map[string]bool
+	ended    map[string]endedOutput
+	changes  map[string][]string // the paths of a file change, by item id
 	requests map[string]*pending
 	agents   map[string]*agent // sub-agents, by the thread each one runs in
 	// The app-server reports the thread's running total of tokens. A turn's usage is the
@@ -755,6 +759,28 @@ func (t *Translator) streamed(id, typ, delta string) session.AdapterEvent {
 const outputKeep = 64 << 10
 
 // tail keeps the end of a long output, cut on a line where it can be.
+type endedOutput struct {
+	text  string
+	whole bool // Codex's aggregated output, not only what streamed since the item last completed
+}
+
+// WatchOutput asks for the whole of what a command item printed to be kept when it completes:
+// it runs in a background terminal, whose output is kept beyond its card.
+func (t *Translator) WatchOutput(id string) {
+	if t.watched == nil {
+		t.watched = map[string]bool{}
+	}
+	t.watched[id] = true
+}
+
+// EndedOutput hands over, once, what a watched command printed by the time its item completed,
+// and whether that is all of it (Codex's aggregate) or only what streamed.
+func (t *Translator) EndedOutput(id string) (text string, whole, ok bool) {
+	e, ok := t.ended[id]
+	delete(t.ended, id)
+	return e.text, e.whole, ok
+}
+
 func tail(s string) (string, bool) {
 	if len(s) <= outputKeep {
 		return s, false
@@ -936,6 +962,13 @@ func (t *Translator) item(parent, turnID string, raw json.RawMessage, completed 
 			out = *it.Output
 		} else if b := t.text[it.ID]; b != nil {
 			out = b.String()
+		}
+		if completed && t.watched[it.ID] {
+			delete(t.watched, it.ID)
+			if t.ended == nil {
+				t.ended = map[string]endedOutput{}
+			}
+			t.ended[it.ID] = endedOutput{out, it.Output != nil}
 		}
 		out, cut := tail(out)
 		status := itemStatus(it.Status, completed)

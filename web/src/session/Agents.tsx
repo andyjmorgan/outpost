@@ -8,7 +8,7 @@ import { SubagentCard, taskCard } from './SubagentCard'
 import { revealItem } from './Conversation'
 import type { useSessionWork } from './sessionWork'
 import { clock, endedOnOlderHost, taskView, type TaskOutput } from './backgroundTasks'
-import { BackgroundTasksView } from './BackgroundTasks'
+import { BackgroundTasksView, type StopResult } from './BackgroundTasks'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the
 // tasks it left running in the background. A small pill floats over the conversation while
@@ -39,7 +39,7 @@ export function Agents({
 }: {
   work: ReturnType<typeof useSessionWork>
   canSteer: boolean
-  onStop: (taskId: string) => void
+  onStop: (taskId: string) => StopResult
   /** The session's harness, which ran its background commands. */
   harness: Harness
   /** A task's kept output (session.taskOutput), when the machine keeps it. */

@@ -53,9 +53,16 @@ function useNow(on: boolean) {
   return now
 }
 
+/** What asking to stop gives back: false when the request was refused or failed. */
+export type StopResult = void | boolean | Promise<boolean | void>
+
 type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
 
-/** A task's kept output: asked for again every two seconds while it runs, once more when it ends. */
+/**
+ * A task's kept output: asked for again every two seconds while it runs, and again whenever its
+ * status changes, so output that arrives with a late final result (after the task first looked
+ * gone) is shown too.
+ */
 function useTaskOutput(task: TaskView, load?: (id: string) => Promise<TaskOutput>): Loaded {
   const [out, setOut] = useState<Loaded>({ text: '', truncated: false, state: 'loading' })
   const running = task.status === 'running'
@@ -75,7 +82,7 @@ function useTaskOutput(task: TaskView, load?: (id: string) => Promise<TaskOutput
       live = false
       clearTimeout(timer)
     }
-  }, [task.id, running, load])
+  }, [task.id, task.status, running, load])
   // A host that keeps no output has only the latest line, which is never all of it.
   if (!load) return { text: task.latest ?? '', truncated: true, state: 'latest' }
   return out
@@ -96,7 +103,7 @@ export function TaskDetails({
   task: TaskView
   load?: (id: string) => Promise<TaskOutput>
   onBack?: () => void
-  onStop?: (id: string) => void
+  onStop?: (id: string) => StopResult
   onReveal?: (itemId: string) => void
   canSteer?: boolean
   className?: string
@@ -168,7 +175,8 @@ export function TaskDetails({
               className="shrink-0 text-danger hover:text-danger"
               onClick={() => {
                 setStopping(true)
-                onStop(task.id)
+                // A refused or failed request leaves the task running: let it be tried again.
+                void Promise.resolve(onStop(task.id)).then((ok) => ok === false && setStopping(false))
               }}
               aria-label={`Stop ${task.title}`}
             >
@@ -362,7 +370,7 @@ export function BackgroundTasksView({
   running: TaskView[]
   finished: TaskView[]
   load?: (id: string) => Promise<TaskOutput>
-  onStop?: (id: string) => void
+  onStop?: (id: string) => StopResult
   onReveal?: (itemId: string) => void
   canSteer: boolean
   header?: React.ReactNode

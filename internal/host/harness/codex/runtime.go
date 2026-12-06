@@ -417,9 +417,7 @@ func (rt *runtime) read(stdout io.Reader) {
 			}
 			for _, e := range res.Events {
 				rt.out.Send(e)
-				for _, end := range rt.terminalEnded(e) {
-					rt.out.Send(end)
-				}
+				rt.terminalEnded(e)
 				if (e.Item != nil && e.Item.ParentKey == "" && e.Item.Type == "command") || e.Kind == session.EventTurnEnded {
 					rt.refreshTerminals()
 				}

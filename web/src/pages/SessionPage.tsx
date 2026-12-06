@@ -257,9 +257,14 @@ function SessionPage() {
   }
 
   const run = useCallback(
-    (op: string, args: CommandArgs) => {
-      command(hostId, op, sessionId, args).catch((e) => toast.error(refusal(e)))
-    },
+    (op: string, args: CommandArgs): Promise<boolean> =>
+      command(hostId, op, sessionId, args).then(
+        () => true,
+        (e) => {
+          toast.error(refusal(e))
+          return false
+        },
+      ),
     [hostId, sessionId],
   )
   const reload = async () => {

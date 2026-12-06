@@ -29,6 +29,7 @@ work = bool(work_home) and os.environ.get('CODEX_HOME') == work_home
 workspace = 'work-seat' if work else 'workspace'
 child_turn = None
 terminals = []
+serving = None  # a background server whose terminal is polled through its life
 goal = None
 skill_reads = 0
 id_prefix = ''
@@ -83,9 +84,32 @@ for line in sys.stdin:
         note('turn/completed', threadId=thread, turn={'id':key,'status':'completed'})
     elif method == 'thread/backgroundTerminals/list':
         out({'id':m['id'], 'result':{'data':terminals, 'nextCursor':None}})
+        if serving and any(t['itemId'] == serving['item'] for t in terminals):
+            # Each poll moves the server on, so what the poller reads and what the reader
+            # reads cross: the list answer goes out before these.
+            serving['polls'] += 1
+            srv, st = serving['item'], serving['turn']
+            command = {'type':'commandExecution','id':srv,'command':'npm run serve'}
+            if serving['polls'] == 2:
+                # The terminal is handed back to the agent with what it printed so far, some of
+                # which never streamed.
+                note('item/completed', threadId=thread, turnId=st, item={**command, 'status':'completed', 'aggregatedOutput':'booting\nready\n', 'exitCode':None})
+                note('item/commandExecution/outputDelta', threadId=thread, turnId=st, itemId=srv, delta='request 1\n')
+            elif serving['polls'] == 3 and not serving['stop']:
+                note('item/commandExecution/outputDelta', threadId=thread, turnId=st, itemId=srv, delta='request 2\n')
+                terminals = [t for t in terminals if t['itemId'] != srv]
+                note('item/completed', threadId=thread, turnId=st, item={**command, 'status':'failed', 'aggregatedOutput':'booting\nready\nrequest 1\nrequest 2\n', 'exitCode':1})
+                note('turn/completed', threadId=thread, turn={'id':st, 'status':'completed', 'error':None})
+                serving, turn = None, None
     elif method == 'thread/backgroundTerminals/terminate':
         terminals = [t for t in terminals if t['processId'] != m['params']['processId']]
         out({'id':m['id'], 'result':{}})
+        if serving and serving['stop'] and m['params']['processId'] == serving['process']:
+            # Acknowledged first; the command's own last word comes after.
+            srv, st = serving['item'], serving['turn']
+            note('item/completed', threadId=thread, turnId=st, item={'type':'commandExecution','id':srv,'command':'npm run serve','status':'failed', 'aggregatedOutput':'booting\nready\nrequest 1\nterminated\n', 'exitCode':143})
+            note('turn/completed', threadId=thread, turn={'id':st, 'status':'completed', 'error':None})
+            serving, turn = None, None
     elif method in ('turn/start','turn/steer','turn/interrupt') and m['params'].get('threadId') == 'child-counts':
         args = m['params']
         if args.get('input') and args['input'][0]['text'] == 'Try this child message.':
@@ -186,6 +210,14 @@ for line in sys.stdin:
             note('turn/completed', threadId=child, turn={'id': 'child-1', 'status': 'completed'})
             note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed'})
             turn = None
+            continue
+        if text in ('Serve in the background', 'Serve and stop'):
+            srv = 'srv-' + key
+            serving = {'item':srv, 'process':'proc-' + key, 'turn':turn, 'polls':0, 'stop':text == 'Serve and stop'}
+            terminals = [{'command':'npm run serve', 'itemId':srv, 'processId':serving['process'], 'cwd':os.getcwd()}]
+            note('item/started', threadId=thread, turnId=turn, item={'type':'commandExecution','id':srv,'command':'npm run serve','status':'inProgress'})
+            # Printed before the first poll lists the terminal.
+            note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId=srv, delta='booting\n')
             continue
         if text in ('ask asynchronously', 'ask and keep working'):
             title = 'What would you most like to try first with Agent Outpost?'

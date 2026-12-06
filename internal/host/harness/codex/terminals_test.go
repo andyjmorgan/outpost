@@ -2,15 +2,46 @@ package codex
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
-func commandItem(key, status string, exitCode *int) session.AdapterEvent {
-	body, _ := json.Marshal(map[string]any{"command": "npm run dev", "exitCode": exitCode})
-	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: "command", Status: status, Body: body}}
+// rig is a runtime with its translator and feed, fed Codex frames as its reader would be.
+func rig(t *testing.T) *runtime {
+	rt := &runtime{tr: NewTranslator(), out: feed.New()}
+	t.Cleanup(rt.out.Stop)
+	return rt
+}
+
+// take takes in one frame as the reader does: the translator under rt.mu, its events out, and
+// each one's word on a terminal after it. It returns what the terminals added.
+func (rt *runtime) take(frame string) []session.AdapterEvent {
+	rt.mu.Lock()
+	res := rt.tr.Frame([]byte(frame))
+	rt.mu.Unlock()
+	var sent []session.AdapterEvent
+	for _, e := range res.Events {
+		rt.out.Send(e)
+		sent = append(sent, rt.terminalEnded(e)...)
+	}
+	return sent
+}
+
+func delta(item, text string) string {
+	b, _ := json.Marshal(map[string]any{"method": "item/commandExecution/outputDelta", "params": map[string]any{"itemId": item, "delta": text}})
+	return string(b)
+}
+
+func completed(item, status string, output *string, code *int) string {
+	b, _ := json.Marshal(map[string]any{"method": "item/completed", "params": map[string]any{"item": map[string]any{
+		"type": "commandExecution", "id": item, "command": "npm run dev", "status": status, "aggregatedOutput": output, "exitCode": code}}})
+	return string(b)
 }
 
 func ends(events []session.AdapterEvent) (out string, end *session.TaskEnd) {
@@ -25,56 +56,126 @@ func ends(events []session.AdapterEvent) (out string, end *session.TaskEnd) {
 	return out, end
 }
 
-// A background terminal's output is passed on as it grows, and its end only on Codex's word:
-// a command item that completes without an exit code may only have handed its terminal back.
-func TestBackgroundTerminalOutputAndEnd(t *testing.T) {
-	rt := &runtime{tr: NewTranslator(), terminalOf: map[string]string{"item-1": "p1", "item-2": "p2"}}
-	rt.tr.builder("item-1").WriteString("ready\n")
-	if out := rt.terminalOutput("p1", "item-1", false); out == nil || out.TaskOutput.Text != "ready\n" || out.TaskOutput.Skipped {
-		t.Fatalf("first output: %+v", out)
-	}
-	if out := rt.terminalOutput("p1", "item-1", false); out != nil {
-		t.Fatalf("nothing new was printed: %+v", out.TaskOutput)
-	}
-	rt.tr.builder("item-1").WriteString("hmr update\n")
-
-	if got := rt.terminalEnded(commandItem("item-1", session.ItemCompleted, nil)); got != nil {
-		t.Fatalf("a completion without an exit code ended it: %+v", got)
-	}
-	code := 2
-	out, end := ends(rt.terminalEnded(commandItem("item-1", session.ItemFailed, &code)))
-	if out != "hmr update\n" || end == nil || end.ID != "p1" || end.Key != "item-1" || end.Status != session.TaskFailed || *end.ExitCode != 2 {
-		t.Fatalf("the end: %q %+v", out, end)
-	}
-	if again := rt.terminalEnded(commandItem("item-1", session.ItemFailed, &code)); again != nil {
-		t.Fatalf("ended twice: %+v", again)
-	}
-	if got := rt.terminalEnded(commandItem("not-a-terminal", session.ItemFailed, &code)); got != nil {
-		t.Fatalf("a foreground command is not a task: %+v", got)
-	}
-
-	// A completed item carries all of its output, also what was never streamed (Codex returns
-	// a command's first output to the agent when it hands the terminal back): it replaces
-	// what was kept, and says when Codex cut it.
-	rt.terminalOf["item-3"] = "p3"
-	rt.tr.builder("item-3").WriteString("line 2\n")
-	rt.terminalOutput("p3", "item-3", false)
-	full, _ := json.Marshal(map[string]any{"exitCode": 3, "output": "line 1\nline 2\nerr\n", "outputTruncated": false})
-	var final *session.TaskOutput
-	for _, e := range rt.terminalEnded(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "item-3", Type: "command", Status: session.ItemFailed, Body: full}}) {
-		if e.Kind == session.EventTaskOutput {
-			final = e.TaskOutput
+// taskEvents is what the feed carried for tasks, in order, until it has been quiet a moment.
+func taskEvents(rt *runtime) []session.AdapterEvent {
+	var got []session.AdapterEvent
+	for {
+		select {
+		case e := <-rt.out.Events():
+			if e.Kind == session.EventTasks || e.Kind == session.EventTaskOutput || e.Kind == session.EventTaskEnded {
+				got = append(got, e)
+			}
+		case <-time.After(150 * time.Millisecond):
+			return got
 		}
 	}
-	if final == nil || !final.Replace || final.Skipped || final.Text != "line 1\nline 2\nerr\n" {
-		t.Fatalf("final output: %+v", final)
-	}
+}
 
-	// Asked to stop: stopped, whatever code the kill left.
-	rt.stopping = map[string]bool{"p2": true}
-	killed := 143
-	if _, end := ends(rt.terminalEnded(commandItem("item-2", session.ItemFailed, &killed))); end == nil || end.Status != session.TaskStopped || *end.ExitCode != 143 {
-		t.Fatalf("a stopped terminal: %+v", end)
+func ptr[T any](v T) *T { return &v }
+
+// A terminal's output is passed on as it streams. When its item completes only to hand the
+// terminal back, the aggregate (with what was returned to the agent and never streamed)
+// replaces what was kept and the terminal runs on; its end comes with its exit code and the
+// whole of its output, and nothing after.
+func TestBackgroundTerminalOutputAndEnd(t *testing.T) {
+	rt := rig(t)
+	listed := []listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}}
+	rt.take(delta("item-1", "booting\n"))
+	rt.publishTerminals(listed)
+	rt.take(completed("item-1", "completed", ptr("booting\nready\n"), nil))
+	rt.take(delta("item-1", "request 1\n"))
+	rt.publishTerminals(listed)
+	rt.publishTerminals(listed)
+	rt.take(delta("item-1", "request 2\n"))
+	rt.take(completed("item-1", "failed", ptr("booting\nready\nrequest 1\nrequest 2\n"), ptr(2)))
+	rt.publishTerminals(nil)
+	rt.take(completed("item-1", "failed", ptr("again"), ptr(2)))
+
+	got := taskEvents(rt)
+	var steps []string
+	for _, e := range got {
+		switch e.Kind {
+		case session.EventTasks:
+			steps = append(steps, fmt.Sprintf("tasks %d", len(e.Tasks)))
+		case session.EventTaskOutput:
+			steps = append(steps, fmt.Sprintf("output %q replace=%v cut=%v", e.TaskOutput.Text, e.TaskOutput.Replace, e.TaskOutput.Skipped))
+		case session.EventTaskEnded:
+			steps = append(steps, fmt.Sprintf("ended %s %d", e.TaskEnd.Status, *e.TaskEnd.ExitCode))
+		}
+	}
+	want := []string{
+		"tasks 1",
+		`output "booting\n" replace=false cut=false`,
+		`output "booting\nready\n" replace=true cut=false`,
+		"tasks 1", // its latest line changed
+		`output "request 1\n" replace=false cut=false`,
+		`output "booting\nready\nrequest 1\nrequest 2\n" replace=true cut=false`,
+		"ended failed 2",
+		"tasks 0",
+	}
+	if !slices.Equal(steps, want) {
+		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(steps, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Without Codex's aggregate, the completed item's streamed text is all there is: only what the
+// last poll didn't pass on is added, so nothing is lost or said twice.
+func TestATerminalEndWithoutAggregateAddsOnlyTheRest(t *testing.T) {
+	rt := rig(t)
+	listed := []listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}}
+	rt.publishTerminals(listed)
+	rt.take(delta("item-1", "one\n"))
+	rt.publishTerminals(listed)
+	rt.take(delta("item-1", "two\n"))
+	out, end := ends(rt.take(completed("item-1", "completed", nil, ptr(0))))
+	if out != "two\n" || end == nil || end.Status != session.TaskCompleted {
+		t.Fatalf("the end: %q %+v", out, end)
+	}
+	if rt.take(completed("item-1", "completed", nil, ptr(0))) != nil {
+		t.Fatal("ended twice")
+	}
+	if rt.take(completed("not-a-terminal", "failed", nil, ptr(1))) != nil {
+		t.Fatal("a foreground command is not a task")
+	}
+}
+
+// A terminal is listed before any of its output goes out: the session drops output for a task
+// it doesn't know, and the poll has already moved past it.
+func TestATerminalIsListedBeforeItsOutput(t *testing.T) {
+	rt := rig(t)
+	rt.take(delta("item-1", "starting\n"))
+	listed := []listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}}
+	rt.publishTerminals(listed)
+	rt.publishTerminals(listed)
+	got := taskEvents(rt)
+	if len(got) != 2 || got[0].Kind != session.EventTasks || got[1].Kind != session.EventTaskOutput || got[1].TaskOutput.Text != "starting\n" {
+		t.Fatalf("events: %+v", got)
+	}
+}
+
+// Codex can acknowledge a stop before the command's own last word. The stop stands, and the
+// exit code and output that come after are still passed on, once.
+func TestAStoppedTerminalStillGetsItsLastWord(t *testing.T) {
+	rt := rig(t)
+	rt.publishTerminals([]listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}})
+	rt.stopping = map[string]bool{"p1": true}
+	rt.mu.Lock()
+	_, end := ends(rt.terminalEnd("p1", "item-1", session.TaskStopped, nil, nil))
+	rt.mu.Unlock()
+	if end == nil || end.Status != session.TaskStopped || end.ExitCode != nil {
+		t.Fatalf("the acknowledged stop: %+v", end)
+	}
+	out, end := ends(rt.take(completed("item-1", "failed", ptr("serving\nterminated\n"), ptr(143))))
+	if end == nil || end.Status != session.TaskStopped || end.ExitCode == nil || *end.ExitCode != 143 || out != "serving\nterminated\n" {
+		t.Fatalf("the command's last word: %q %+v", out, end)
+	}
+	if again := rt.take(completed("item-1", "failed", ptr("serving\nterminated\n"), ptr(143))); len(again) != 0 {
+		t.Fatalf("passed on twice: %+v", again)
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if again := rt.terminalEnd("p1", "item-1", session.TaskStopped, nil, nil); len(again) != 0 {
+		t.Fatalf("a bare end after the last word: %+v", again)
 	}
 }
 
@@ -107,4 +208,64 @@ func TestStoppingABackgroundTerminalThroughTheAppServer(t *testing.T) {
 	if stops := r.sent("thread/backgroundTerminals/terminate"); len(stops) != 1 || stops[0]["processId"] != "test-terminal" {
 		t.Fatalf("terminate calls: %v", stops)
 	}
+}
+
+// output is what the session kept of a task's output, once it is not empty.
+func (r *cliRig) output(id, task string, done func(session.TaskOutputPage) bool) session.TaskOutputPage {
+	r.t.Helper()
+	for {
+		page, err := r.svc.TaskOutput(r.ctx, id, task)
+		if err == nil && done(page) {
+			return page
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-r.ctx.Done():
+			r.t.Fatalf("timed out waiting for %s's output; last %+v %v", task, page, err)
+		}
+	}
+}
+
+// Through the stand-in app-server, whose polls and notifications cross: what a server printed
+// before its terminal was first listed is kept, what it printed when its terminal was handed
+// back is kept too, and its end brings its exit code and all of its output.
+func TestABackgroundServerKeepsAllItPrinted(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_codex_serve"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "mode": session.ModeAuto, "prompt": "Serve in the background", "messageId": "msg-1"})
+	s := r.until(id, "the server to be listed", func(s *session.Session) bool { return len(s.BackgroundTasks) == 1 })
+	task := s.BackgroundTasks[0].ID
+	if first := r.output(id, task, func(p session.TaskOutputPage) bool { return p.Text != "" }); first.Text != "booting\n" || first.Truncated {
+		t.Fatalf("what it printed before it was listed: %+v", first)
+	}
+	s = r.until(id, "the server to end", func(s *session.Session) bool {
+		return len(s.RecentTasks) == 1 && s.RecentTasks[0].Status != session.TaskRunning
+	})
+	if got := s.RecentTasks[0]; got.Status != session.TaskFailed || got.ExitCode == nil || *got.ExitCode != 1 || got.EndedAt == nil {
+		t.Fatalf("ended: %+v", got)
+	}
+	if page, _ := r.svc.TaskOutput(r.ctx, id, task); page.Text != "booting\nready\nrequest 1\nrequest 2\n" || page.Truncated || page.Status != session.TaskFailed {
+		t.Fatalf("all it printed: %+v", page)
+	}
+}
+
+// Stopped through the stand-in, which acknowledges before the command's last word: the task
+// stays stopped and still gets that word's exit code and output.
+func TestAStoppedServerGetsItsLastWord(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_codex_serve_stop"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "mode": session.ModeAuto, "prompt": "Serve and stop", "messageId": "msg-1"})
+	s := r.until(id, "the server to be listed", func(s *session.Session) bool { return len(s.BackgroundTasks) == 1 })
+	task := s.BackgroundTasks[0].ID
+	r.output(id, task, func(p session.TaskOutputPage) bool { return strings.HasSuffix(p.Text, "request 1\n") })
+	r.cmd(id, "task.stop", map[string]any{"taskId": task})
+	s = r.until(id, "the stop and the last word", func(s *session.Session) bool {
+		return len(s.RecentTasks) == 1 && s.RecentTasks[0].ExitCode != nil
+	})
+	if got := s.RecentTasks[0]; got.Status != session.TaskStopped || *got.ExitCode != 143 {
+		t.Fatalf("stopped: %+v", got)
+	}
+	r.output(id, task, func(p session.TaskOutputPage) bool {
+		return p.Text == "booting\nready\nrequest 1\nterminated\n" && !p.Truncated
+	})
 }
